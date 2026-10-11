@@ -2,23 +2,31 @@ import { type BrowserContext, type Locator, type Page, expect, test } from '@pla
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
+import { GRID_FINE_MPP, GRID_SAMPLE_M, gridLines } from '../src/scene/grid';
+import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
+import { COLORS } from '../src/scene/palette';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
-import type { SimEvent } from '../src/transport/types';
+import type { SimEvent, TerrainHeader } from '../src/transport/types';
+import { HELD_SINCE_TITLE } from '../src/ui/cardText';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
-import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
-import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { STRICT_PX } from '../src/ui/areaPlaces';
+import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
+import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
-import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
+import { TRACK_AGE_TITLE } from '../src/ui/lists';
+import { gridText, utmFrameOf } from '../src/ui/mgrs';
+import { FIGURE_HZ, FIGURE_MS, PULSE_MS } from '../src/ui/rates';
+import { TOAST_MS } from '../src/ui/alerts';
 import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -86,8 +94,11 @@ interface TestStore {
     sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
     droneInfo: { id: number; tick: number } | null;
+    setDroneInfo(info: { id: number; tick: number } | null): void;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
+    /** Whether a watch area is being drawn (`W`; the rail's Watch area). */
+    drawing: boolean;
     horizon: number;
     /** Start and seek landings (`receiveFrame`). */
     seeks: number;
@@ -106,8 +117,16 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
-    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows. */
-    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines', boolean>;
+    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start (M1.5d Task 4). */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid', boolean>;
+    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid'): void;
+    /** The basemap asked for, its loaded drape, its load's state, and the switch (M1.5d Task 3; design §4.4 F14). */
+    basemap: 'relief' | 'imagery';
+    imagery: object | null;
+    imageryState: 'idle' | 'loading' | 'failed';
+    /** Counts the notices shown, and their clears. */
+    toastSeq: number;
+    setBasemap(b: 'relief' | 'imagery'): void;
     /** The acknowledged annunciations, each `ackKey` with the tick it names (M1.5c Task 6). */
     acks: Map<string, number>;
     ackAlert(key: string): void;
@@ -154,8 +173,39 @@ interface TestAreas {
   dashed: number;
 }
 
-/** The leading digit of every shown label key of one kind (`KEY`), for a `[data-key^=…]` selector. */
-const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
+/**
+ * The MGRS grid's figures shown (D3): each label in `KEY.grid`'s span, read by its number (a track's prefix, `1`, starts
+ * the grid's `11` too), with its line's axis (a northing's key adds `GRID_NORTHING`), its words, and its left edge on the
+ * stage, px.
+ */
+function gridFigures(page: Page): Promise<{ axis: 'e' | 'n'; text: string; x: number }[]> {
+  return page.evaluate(
+    ({ start, span, northing }) => {
+      const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      return [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].flatMap((el) => {
+        const id = Number(el.dataset.key) - start;
+        const x = el.getBoundingClientRect().left - stage.left;
+        return id >= 0 && id < span ? [{ axis: id >= northing ? ('n' as const) : ('e' as const), text: el.textContent ?? '', x }] : [];
+      });
+    },
+    { start: KEY.grid, span: KEY_SPAN, northing: GRID_NORTHING },
+  );
+}
+
+/** How many pairs of shown labels overlap (spec §9 rule 4): none should. */
+function labelOverlaps(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.label:not([hidden])')].map((el) => el.getBoundingClientRect());
+    let n = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) n++;
+      }
+    }
+    return n;
+  });
+}
 
 /**
  * A test's budget on CI. Each test states its own: its time here × 5.5 (frames drawn in software on CI) × 1.6. GitHub's
@@ -193,7 +243,7 @@ async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> 
   await framesSettled(page);
 }
 
-/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13). */
+/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), and the basemap. */
 interface TestSceneStats {
   trailSegments: number;
   drSegments: number;
@@ -207,6 +257,12 @@ interface TestSceneStats {
   contextShown: number;
   contourAlpha: number;
   errorLineSegments: number;
+  /** 1 while the terrain draws the Imagery drape, else 0 (M1.5d Task 3). */
+  imageryOn: number;
+  /** The MGRS grid's segments drawn, 0 while it is off or in 3D (M1.5d Task 4), only those in view (M1.5d Task 10). */
+  gridSegments: number;
+  /** Their step, 100 or 1000 m; 0 while none is drawn (M1.5d Task 10). */
+  gridStep: number;
 }
 
 declare global {
@@ -216,13 +272,20 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number; mode: 'map' | '3d'; moving: boolean };
+    __skeinView: { footprint: Float64Array; width: number; height: number; azimuth: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
     /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
     /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them, solid and dotted. */
     __skeinSceneStats: TestSceneStats;
+    /** The Imagery loader's per-file bound, ms, which a test shortens to time out a stalled file (M1.5d Task 3 fix round, m-4). */
+    __skeinImagery: { fetchMs: number };
+    /**
+     * The label layer's figure clock (`ui/figureClock.ts`; PR #10's CI fix): its period, ms, `FIGURE_MS` unless a test lengthens
+     * it or holds it (`Infinity`), and the ticks it has struck.
+     */
+    __skeinFigureClock: { ms: number; ticks: number };
   }
 }
 
@@ -768,7 +831,8 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
     vehicleFloats: 72,
   });
   expect(first.playing).toBe(true);
-  await page.waitForTimeout(1_200);
+  // A later frame, polled: a runner drawing a frame in about a second can post none in a fixed 1.2 s.
+  await expect.poll(async () => (await sample()).tick, { timeout: 20_000 }).toBeGreaterThan(first.tick);
   const later = await sample();
   expect(later.tick).toBeGreaterThan(first.tick);
   expect(later.droneFloats).toBe(300);
@@ -960,16 +1024,17 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
   await page.mouse.move(stage.x + target!.x, stage.y + target!.y, { steps: 5 });
   await page.mouse.up();
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
-  await page.waitForTimeout(100);
-  const back = await page.evaluate(
-    ({ id, x, y }) => {
-      const m = window.__skeinMarks;
-      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
-      return Infinity;
-    },
-    { id: target!.id, x: target!.x, y: target!.y },
-  );
-  expect(back).toBeLessThanOrEqual(14);
+  // Polled until the frame that draws the pan back: a fixed 100 ms is less than a frame drawn in software.
+  const back = () =>
+    page.evaluate(
+      ({ id, x, y }) => {
+        const m = window.__skeinMarks;
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
+        return Infinity;
+      },
+      { id: target!.id, x: target!.x, y: target!.y },
+    );
+  await expect.poll(back, { timeout: 20_000 }).toBeLessThanOrEqual(14);
 });
 
 test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
@@ -978,8 +1043,10 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   // About 25.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch through three scenes in two lenses. The larger canvas and the context
   // ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 25.1 s × 5.5 ×
-  // 1.6 = 221 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(25_100 * 5.5 * 1.6))));
+  // 1.6 = 221 s. PR #10's CI fix (round 4) reads each scene once its frames settle (`framesSettled`), not after a fixed
+  // second: re-timed by the loaded rule this file keeps (two batches of three runs on one worker while a second browser
+  // runs the smoke suite, the QoS watcher on), 37.1, 36.6, 35.4, 37.4, 37.5 and 32.0 s, so 37.5 s × 5.5 × 1.6 = 330 s.
+  test.setTimeout(onCi(ciTimeout(37_500)));
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
@@ -990,7 +1057,9 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
       s.pause();
       await s.seek(t);
     }, tick);
-    await page.waitForTimeout(1000);
+    // The scene's labels once its frames settle (`framesSettled`: a quiet stretch of at least `FIGURE_MS`, longer on a runner
+    // that draws slower), not after a fixed second, which a runner drawing a frame in about a second can read mid-change.
+    await framesSettled(page);
   };
   const labels = () =>
     page.evaluate((minGap) => {
@@ -1045,7 +1114,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
     // The Truth lens adds a ghost for each of the 12 vehicles, an obstacle and a label each: still
     // no overlap, and every alert keeps its label.
     await page.keyboard.press('2');
-    await page.waitForTimeout(1000);
+    await framesSettled(page);
     const truth = await labels();
     expect(truth.overlaps, `truth, tick ${tick}`).toBe(0);
     expect(truth.close, `truth, tick ${tick}`).toBe(0);
@@ -1066,7 +1135,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
     s.select({ kind: 'drone', id: drone });
     return drone;
   });
-  await page.waitForTimeout(300);
+  await framesSettled(page);
   const selected = await labels();
   expect(selected.tier).toBe('mid');
   expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 M AGL$/)]);
@@ -1168,14 +1237,34 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(errors).toEqual([]);
 });
 
-test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)", async ({ page }) => {
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone, toggles a layer with one frame, the MGRS grid on and off again, and switches the basemap (F31; M1.5d Tasks 3 and 4)", async ({ page }) => {
   // About 24.7 s here at its slowest (M1.5c Task 13 and its fix round, which added the Layers checks: `L` in Picture and
   // Truth, each of the six toggles off and on, three focus checks, and under View as the footprint's checkbox and the
   // page-wide read, twice): 24.4, 24.1 and 24.7 s over three runs on one worker at ~90 % CPU from other sessions. It seeks
   // Valley Watch 100 ticks, then 3,100 and back to 1,000 through three lenses. The larger canvas and the context ring make
   // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 24.7 s × 5.5 × 1.6 = 217 s
-  // (it was 169 s from Task 11's minor round's 19.1 s).
-  test.setTimeout(onCi(ciTimeout(24_700)));
+  // (it was 169 s from Task 11's minor round's 19.1 s). M1.5d Task 2 adds Truth's count at 16× (a fit, a seek to 2,600, the
+  // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
+  // so 40.3 s × 5.5 × 1.6 = 355 s. Its fix round reads the count's accounting twice, each after the frames settle (about
+  // 3 s more): 46 s estimated, the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8
+  // and 106.9 s, were taken at 100 % CPU while another task's suites ran, before the QoS watcher, and set nothing. M1.5d
+  // Task 3 adds the Basemap control's pass (a load of the drape, two switches): 46.7, 48.2 and 48.3 s with it before that
+  // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s estimated, 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
+  // the fix round (163.5–175.6 s) came while a paused seek to 3,100 took 93–138 s on its base build too, and are no basis.
+  // Task 3's own fix round adds one press of the pressed button (m-1), well under a second; its runs at about 90 % CPU from
+  // other processes (65.4, 71.1 and 113.1 s) are no basis either. M1.5d Task 4 adds the MGRS grid's checkbox, on and off:
+  // 51.9, 51.3 and 49.2 s over three runs on one worker at about 56 % CPU from other sessions, before Task 3's fix round;
+  // on it, 48.1, 48.4 and 49.4 s at about 45 % CPU. The budget keeps the more loaded 51.9 s and the round's press: 52.9 s,
+  // so 52.9 s × 5.5 × 1.6 = 466 s. Task 4's fix round shows the grid under View as and turns it off again, a frame
+  // or two each: paired in one session, this version took 2.3 and 2.3 min and the one before it 2.4 and 2.4 min, so
+  // nothing measurable. That session ran every seek-heavy test at 2–4× its basis, on either version, so its runs are no
+  // basis and the budget stays. M1.5d Task 11 timed it by the loaded rule this file keeps (the slowest of three runs beside
+  // a second browser running the smoke suite, × 5.5 × 1.6), so the estimates above are replaced, with the QoS watcher on (the
+  // headless browser freed of Windows' efficiency-core throttling; `docs/perf/m1-5/d-measurements.md`): 57.2, 51.9 and
+  // 59.999 s over three runs on one worker while a second browser ran the smoke suite throughout, the processor near
+  // 100 %; 47.6, 47.9 and 46.9 s on a quiet machine. So the loaded 59.999 s, taken as 60 s: 60 s × 5.5 × 1.6 = 528 s,
+  // which `onCi` doubles on CI.
+  test.setTimeout(onCi(ciTimeout(60_000)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1297,6 +1386,38 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     await box.check();
     await expect.poll(drawn, { timeout: 20_000, message: `${stat} on again` }).toBeGreaterThan(0);
   }
+  // The MGRS grid's checkbox (M1.5d Task 4; D3), proved the same way in reverse, since the grid starts off: checked, its
+  // lines draw and the store records it on; unchecked, they go.
+  const gridBox = layers.getByRole('checkbox', { name: 'Show MGRS grid' });
+  const gridDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridSegments);
+  await expect(gridBox).not.toBeChecked();
+  expect(await gridDrawn(), 'gridSegments before').toBe(0);
+  await gridBox.check();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(true);
+  await expect.poll(gridDrawn, { timeout: 20_000, message: 'gridSegments on' }).toBeGreaterThan(0);
+  await gridBox.uncheck();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await expect.poll(gridDrawn, { timeout: 20_000, message: 'gridSegments off' }).toBe(0);
+  // The Basemap row's control (M1.5d Task 3; design §4.11), proved by what the terrain drew, as the toggles are: Imagery
+  // loads the drape and the shader draws it, Relief returns with its contours; each button pressed as the map is asked to
+  // show, the row's caption saying what Imagery is, then its date once loaded (E4).
+  const basemaps = layers.getByRole('group', { name: 'Basemap' });
+  const [relief, imagery] = [basemaps.getByRole('button', { name: 'Relief', exact: true }), basemaps.getByRole('button', { name: 'Imagery', exact: true })];
+  const imageryOn = () => page.evaluate(() => window.__skeinSceneStats.imageryOn);
+  await expect(relief).toHaveAttribute('aria-pressed', 'true');
+  await expect(basemaps).toHaveAccessibleDescription(IMAGERY_CAPTION);
+  // The pressed button pressed again keeps its choice, a selection and no toggle (m-1): Relief still, nothing fetched.
+  await relief.click();
+  expect(await page.evaluate(() => [window.__skeinStore.getState().basemap, window.__skeinStore.getState().imageryState])).toEqual(['relief', 'idle']);
+  expect(await drapeRequests(page)).toBe(0);
+  await expect(relief).toHaveAttribute('aria-pressed', 'true');
+  await imagery.click();
+  await expect.poll(imageryOn, { timeout: 20_000 }).toBe(1);
+  await expect(imagery).toHaveAttribute('aria-pressed', 'true');
+  await expect(layers.locator('[data-row="basemap"] .layer-caption')).toHaveText('Imagery: USDA NAIP, 12 June 2022, gray at 2.5 m');
+  await relief.click();
+  await expect.poll(imageryOn, { timeout: 20_000 }).toBe(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.contours)).toBe(true);
   await framesSettled(page);
   // The focus never falls to the page (design §10.1): a checkbox the lens takes away (Truth's error lines) hands it to the
   // panel's heading, and `L` pressed in the panel hands it to the panel's rail button as the slot collapses.
@@ -1372,6 +1493,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   expect(await page.evaluate(() => window.__skeinStore.getState().showFootprint)).toBe(footprintShown);
   await expect(footprint).toBeFocused();
   await expect(footprint).toBeChecked({ checked: footprintShown });
+  // The MGRS grid is lens-neutral (the Lenses constraint; Task 4 review m-2): on under View as, its figures stand on the map
+  // as in the operator picture, bare digits, and the page-wide reads below take them in.
+  await layers.getByRole('checkbox', { name: 'Show MGRS grid' }).check();
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThanOrEqual(6);
   // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
   // regions included, and every visible element's placeholder, title and accessible name, which show as text too (Task 13
   // review I-2). The glossary's fixed examples (`T039`) are legend text, not a track's number, so its `[data-glossary]` is
@@ -1397,9 +1522,12 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.locator('.tool-rail button[data-panel="tracks"]').click();
   const list = page.getByTestId('list-slot');
   await expect(list).toHaveAttribute('data-panel', 'tracks');
-  await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'D12·#26');
+  await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'Find D12·#26');
   await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
   expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  expect((await gridFigures(page)).length, 'the grid still on').toBeGreaterThanOrEqual(6);
+  await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBe(0);
   // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
   // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
   const afterSeek = await page.evaluate(async () => {
@@ -1418,6 +1546,74 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect.poll(async () => (await kinds()).drones).toBe(50);
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await expect(page.getByTestId('show-footprint')).toBeEnabled();
+  // At 16× the evaluator's custody rule flaps, and Truth's count with it (M1.5c Task 11 review m-3): from tick 2,600 V1 is
+  // held about 50 ticks, then unheld about 60. The map zoomed into its south-east corner, the vehicles stand off the stage,
+  // where no label shows them and the count counts them; written on every change there, the count's words flicker 175 to
+  // 185 ms apart (measured). Written on the figures' tick alone (D7), they change at most once a second: at most 6 times
+  // over a 5 s window, never two changes closer than `FIGURE_MS` (less 50 ms for the times taken), and none written unchanged.
+  // The positive control, settled before the window and after it (the readability sweep's invariant, Task 2 review m1): every
+  // untracked vehicle is labeled NOT IN PICTURE or counted, so a count frozen at its mount, or never written, fails here.
+  const accounted = () =>
+    page.evaluate(
+      ({ stride, holder }) => {
+        const v = window.__skeinStore.getState().curr!.vehicles;
+        let untracked = 0;
+        for (let o = 0; o + stride <= v.length; o += stride) if (v[o + holder] < 0) untracked++;
+        const labeled = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])')).filter((el) => el.querySelector('.l2')?.textContent === 'NOT IN PICTURE').length;
+        const text = document.querySelector('[data-untracked-count]')?.textContent ?? '';
+        const counted = text === '' ? 0 : Number(/^(\d+) not in picture$/.exec(text)?.[1] ?? Number.NaN);
+        return { untracked, accounted: labeled + counted, labeled, text, tick: window.__skeinStore.getState().curr!.tick };
+      },
+      { stride: VEHICLE_STRIDE, holder: VEHICLE.holderOrigin },
+    );
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await page.locator('.tool-rail button[data-panel="tracks"]').click();
+  await expect(list).toHaveCount(0);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.setLens('truth');
+    await s.seek(2600);
+  });
+  await expect(count).toHaveCount(1);
+  // From the exercise area fitted (`F` with nothing selected), whatever the flies above left: then the corner's zoom.
+  await page.keyboard.press('f');
+  await framesSettled(page);
+  const box = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
+  await framesSettled(page);
+  const zoomed = await accounted();
+  expect(zoomed.accounted, `untracked vehicles, zoomed at tick ${zoomed.tick}: ${zoomed.labeled} labeled, the count '${zoomed.text}'`).toBe(zoomed.untracked);
+  expect(zoomed.text, 'the zoomed corner leaves vehicles off the stage, counted').not.toBe('');
+  const windowMs = 5000;
+  const fast = await page.evaluate(async (ms) => {
+    const el = document.querySelector('[data-untracked-count]')!;
+    const seen = { writes: 0, at: [] as number[], last: el.textContent };
+    // Each change stamped with its frame's own time (the label driver writes the count in the frame's callback), not when
+    // the observer runs after the frame's render: on CI a frame's render varies by more than the gap check's 50 ms (m7).
+    const observer = new MutationObserver((records) => {
+      seen.writes += records.length;
+      if (el.textContent === seen.last) return;
+      seen.at.push(Number(document.timeline.currentTime));
+      seen.last = el.textContent;
+    });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
+    const s = window.__skeinStore.getState();
+    const from = s.curr!.tick;
+    s.setRate(160);
+    s.play();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    s.pause();
+    observer.disconnect();
+    return { changes: seen.at.length, writes: seen.writes, gaps: seen.at.slice(1).map((t, i) => Math.round(t - seen.at[i])), ticks: window.__skeinStore.getState().curr!.tick - from };
+  }, windowMs);
+  console.log(`three lenses: Truth's count over ${windowMs} ms at 16× (${fast.ticks} ticks): ${fast.changes} changes, gaps ${JSON.stringify(fast.gaps)} ms`);
+  expect(fast.changes, `the count's changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
+  expect(Math.min(Infinity, ...fast.gaps), `the closest two changes of the count, ms (${JSON.stringify(fast.gaps)})`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+  expect(fast.writes, `count writes at 16×, for ${fast.changes} changes of its words`).toBeLessThanOrEqual(fast.changes);
+  await framesSettled(page);
+  const after = await accounted();
+  expect(after.accounted, `untracked vehicles after the window, at tick ${after.tick}: ${after.labeled} labeled, the count '${after.text}'`).toBe(after.untracked);
   expect(errors).toEqual([]);
 });
 
@@ -1427,7 +1623,8 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   // then plays until each input applies, and reads each order's card at SENT and at AT STATION, and under View as. Frames
   // drawn in software run ~5.5× slower on CI, so 19.2 s × 5.5 × 1.6 = 169 s (it was 244 s from M1.5a's 27.7 s, before
   // the scene's canvas, M1.5c Task 7a, drew its frames faster). M1.5c Task 10's fix round adds the jump to the area's input
-  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s.
+  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s. Task 12d B2's paused words and their fit: 18.8,
+  // 19.2 and 19.6 s over three runs on one worker, within it.
   test.setTimeout(onCi(ciTimeout(22_100)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1491,8 +1688,16 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   const newest = page.getByTestId('orders-panel').getByTestId('order-card').first();
   await expect(newest.locator('.order-title')).toHaveText('Watch area · Smoke watch · P1');
   await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  // Paused, nothing applies until play: its card says so beside the chip, in words a screen reader reads after it (Task 12d B2).
+  await expect(newest.locator('.past')).toHaveText('applies on play');
   await expect(page.getByTestId('orders-count')).toHaveText('1');
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
+  // The head says what it counts, its word in sight, as the Alerts panel's head does (Q13): a bare figure read as the count
+  // of the cards listed, `0` beside an order AT STATION (Task 12e; the third cold visitor).
+  const ordersHead = page.getByTestId('orders-head-count');
+  await expect(ordersHead).toHaveText('1 in progress');
+  expect(await ordersHead.locator('.visually-hidden').count(), 'the word in sight').toBe(0);
+  expect((await ordersHead.boundingBox())!.width, 'the word in sight').toBeGreaterThan(60);
   // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
   // knowledge: no dashed outline, no pending label, no Smoke watch at all.
   await page.evaluate(() => {
@@ -1521,6 +1726,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
   await expect(newest.locator('.past')).toHaveText('sent T+05:10');
   await expect(page.getByTestId('orders-count')).toHaveText('0');
+  await expect(ordersHead).toHaveText('0 in progress');
   await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
@@ -1540,9 +1746,13 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(track.high).toBe(0);
   const button = page.getByTestId('high-priority');
   await expect(button).toHaveText('Set high priority');
+  const offered = (await button.boundingBox())!;
   await page.keyboard.press('h');
-  await expect(button).toHaveText('Pending…');
+  // Paused, its pending words say it applies on play, heard the same, on the one line the offer took (Task 12d B2).
+  await expect(button).toHaveText('Pending · applies on play');
+  await expect(button).toHaveAccessibleName('Pending · applies on play');
   await expect(button).toBeDisabled();
+  expect(await button.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, height: el.getBoundingClientRect().height }))).toEqual({ cut: false, height: offered.height });
   // Its order, the newest card, named by the track's station number: SENT, and in progress.
   const named = `High priority · ${numberName(track.number)}`;
   await expect(newest.locator('.order-title')).toHaveText(named);
@@ -1550,8 +1760,9 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // Paused, it stays pending; the frame's HIGH flag has not moved.
   await page.waitForTimeout(1200);
-  await expect(button).toHaveText('Pending…');
+  await expect(button).toHaveText('Pending · applies on play');
   await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(newest.locator('.past')).toHaveText('applies on play');
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -1618,8 +1829,9 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
 }) => {
   // About 1.8 s here in one run on one worker (M1.5c Task 9's fix round, with another lane's browser suite on the machine;
   // 1.0 to 1.2 s on a quiet one before the fix round's focus checks, 0.9 s before the Orders checks): the load, the drawing
-  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor.
-  test.setTimeout(onCi(ciTimeout(1_800)));
+  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor. M1.5d Task
+  // 9's fix round keeps the focus on Watch area through the run's end: 1.3 to 2.1 s in six runs on a loaded machine.
+  test.setTimeout(onCi(ciTimeout(2_200)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -1670,6 +1882,8 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
   // checks between it and its own, which CI's pace can make longer than its 4 s.
   await holdNotices(page);
+  // Watch area holds the focus as the run reaches its end (Task 9 review I-1).
+  await page.getByRole('button', { name: 'Watch area', exact: true }).focus();
   const end = await page.evaluate(async (input) => {
     const s = window.__skeinStore.getState();
     await s.seek(s.session!.durationTicks);
@@ -1683,11 +1897,22 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
   await expect(cards.first().locator('.detail')).toHaveText('the run has ended, so nothing more can be applied');
   // There the view refuses a watch area at once, before anything is drawn, and its button is off (by its exact name: an
-  // order card's Go to names a watch area too).
-  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toBeDisabled();
+  // order card's Go to names a watch area too): `aria-disabled`, so the focus it held before the run reached its end stays
+  // on it (R1; Task 9 review I-1).
+  const watchArea = page.getByRole('button', { name: 'Watch area', exact: true });
+  await expect(watchArea).toBeFocused();
+  await expect(watchArea).toBeDisabled();
+  await expect(watchArea).toHaveAttribute('aria-disabled', 'true');
+  // Its icon fades, as the zoom pair's spent one does, never the button, so its focus ring stays whole.
+  expect(await watchArea.evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el.querySelector('svg')!).opacity])).toEqual(['1', '0.5']);
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
+  // Enter on the focused button goes to the same refusal: nothing drawn, and the focus stays.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().drawing)).toBe(false);
+  await expect(watchArea).toBeFocused();
   await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
@@ -1818,7 +2043,7 @@ test('a paused jump shows the fleet of the tick it lands on as the clock moves, 
       const off = store.subscribe((next, prev) => {
         if (next.seeks === prev.seeks) return;
         off();
-        // After the landing frame's own task: what the view commits for it, and no 2 Hz sample.
+        // After the landing frame's own task: what the view commits for it, and no figure sample (`FIGURE_HZ`).
         setTimeout(() =>
           resolve({
             fleet: document.querySelector('[data-testid="fleet"]')!.textContent!,
@@ -1840,8 +2065,9 @@ test('a click on a label selects what it names, and a press on one still pans th
   // About 16.0 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks from the start. The larger canvas and the context ring
   // make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 16.0 s × 5.5 × 1.6
-  // = 141 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(16_000 * 5.5 * 1.6))));
+  // = 141 s. PR #10's CI fix (round 4) chooses its label once the seek's frames settle (`framesSettled`): re-timed by the
+  // same rule, 16.8, 17.6, 13.8, 15.3, 16.4 and 12.0 s, so 17.6 s × 5.5 × 1.6 = 155 s.
+  test.setTimeout(onCi(ciTimeout(17_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -1850,14 +2076,19 @@ test('a click on a label selects what it names, and a press on one still pans th
     s.pause();
     await s.seek(3100);
   });
-  await page.waitForTimeout(700);
+  // Once the seek's frames settle, not after a fixed 700 ms: the label chosen is the one the click will find.
+  await framesSettled(page);
   // A shown track label whose centre lies outside every drawn symbol and farther than the pick radius
   // from each, so only the label can name what a click there selects: page coordinates, and its key.
   const label = await page.evaluate(
-    ({ prefix, extents, pickPx }) => {
+    ({ start, span, extents, pickPx }) => {
       const m = window.__skeinMarks;
       const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
-      for (const el of document.querySelectorAll<HTMLElement>(`.label:not([hidden])[data-key^="${prefix}"]`)) {
+      // A track's label by its key's span, never by the prefix `1`, which the grid's `11…` keys match too (Task 4
+      // review m-4).
+      for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+        const key = Number(el.dataset.key);
+        if (!(key >= start && key < start + span)) continue;
         const r = el.getBoundingClientRect();
         const [x, y] = [r.left + r.width / 2 - stage.left, r.top + r.height / 2 - stage.top];
         let clear = true;
@@ -1871,7 +2102,7 @@ test('a click on a label selects what it names, and a press on one still pans th
       }
       return null;
     },
-    { prefix: keyPrefix('track'), extents: Array.from(EXTENTS), pickPx: PICK_PX },
+    { start: KEY.track, span: KEY_SPAN, extents: Array.from(EXTENTS), pickPx: PICK_PX },
   );
   expect(label, 'a track label clear of every symbol').not.toBeNull();
   const { origin, seq } = trackOfKey(label!.key);
@@ -1883,8 +2114,10 @@ test('a click on a label selects what it names, and a press on one still pans th
   // label takes no pointer events, so the press lands on the map's canvas; were labels to take them,
   // the click above would fail (a press on a label is no press on the map), and this pan with it.
   const before = await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection));
-  const other = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`).first();
-  const drone = Number(await other.getAttribute('data-key')) - KEY.drone;
+  await expect.poll(async () => (await labelKeys(page, 'drone')).length).toBeGreaterThan(0);
+  const otherKey = (await labelKeys(page, 'drone'))[0];
+  const other = page.locator(`.label:not([hidden])[data-key="${otherKey}"]`);
+  const drone = otherKey - KEY.drone;
   const ob = (await other.boundingBox())!;
   const [ox, oy] = [ob.x + ob.width / 2, ob.y + ob.height / 2];
   const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === document.querySelector('[data-testid="stage"] canvas'), [ox, oy]);
@@ -1913,12 +2146,205 @@ test('a click on a label selects what it names, and a press on one still pans th
     .toBeLessThanOrEqual(3);
 });
 
+test('a wheel draws until the map settles, then nothing; all the way out, turned and tilted, the ring clamp settles inside the ring (Task 8b; Task 8 review M2)', async ({ page }) => {
+  // Placed here, in shard 2's span of the untagged tests, by M1.5d Task 11's balance of CI's shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, thirteen wheel steps, a
+  // right-drag and three still windows. Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  await page.mouse.move(cx, cy);
+  const mpp = () => page.getByTestId('scale-bar').getAttribute('data-mpp');
+  const [was, before] = [await mpp(), await framesDrawn(page)];
+  await page.mouse.wheel(0, -400);
+  // The wheel draws: the map zooms in, and the scale bar follows the frame drawn.
+  await expect.poll(async () => (await framesDrawn(page)) - before, FRAME_WAIT).toBeGreaterThan(0);
+  await expect.poll(mpp, FRAME_WAIT).not.toBe(was);
+  expect(await framesWhileStill(page, frame), 'frames once the wheel stops').toBeLessThanOrEqual(2);
+  // All the way out, then turned and tilted by a right-drag: the clamp fits the canvas inside the ring in the frames the
+  // moves draw, leaving nothing for a frame that would never come, and then the canvas draws nothing.
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(cx + 160, cy - 120, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth)), FRAME_WAIT).toBeGreaterThan(0.1);
+  expect(await framesWhileStill(page, frame), 'frames once the clamp settles').toBeLessThanOrEqual(2);
+  // The ring's outermost samples, ENU m (`ringSquare` of the Valley of Fire tile), against the footprint at both levels.
+  const outside = await page.evaluate(() => {
+    const f = window.__skeinView.footprint;
+    return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
+  });
+  expect(outside).toEqual([]);
+});
+
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
+  // Placed here, in shard 2's span of the untagged tests, by M1.5d Task 11's balance of CI's shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
+  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
+  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
+  // reopened entry's scene first: 27.1–28.2 s in three runs.
+  test.setTimeout(onCi(ciTimeout(28_200)));
+  const poll = { timeout: 20_000 };
+  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
+  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
+  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
+  // cleared at 2,288 (`not measured for 0:25`).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2500);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
+  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
+  await page.keyboard.press('n');
+  for (const [width, height] of [
+    [1366, 768],
+    [1600, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
+    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
+    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
+  }
+  await atFiveTen(page, 1366, 768);
+  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  const rows = page.getByTestId('list-slot').locator('button.list-row');
+  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
+  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
+  expect(first).not.toBe(second);
+  await rows.nth(0).click();
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(panel.getByTestId('back')).toHaveText('Tracks');
+  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
+  await expect.poll(focusedRow, poll).toBe(second);
+  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
+  // Enter on the row opens its card again; the back control hands the focus back to the row too.
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(second);
+  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
+  // (review I-1); Esc goes back to that control (the controller's focus ruling).
+  const selectKey = (sel: string) =>
+    page.evaluate((k) => {
+      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
+      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
+    }, sel);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect(panel).toHaveAttribute('data-selected', first!, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(first);
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await expect.poll(focusedLabel, poll).toBe('Zoom in');
+  // A drone's card steps through the Drones list, never into the tracks (review m-5).
+  const drone = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
+    return l[0];
+  });
+  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
+  const top = await panel.getAttribute('data-selected');
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
+  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
+  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
+  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await twoFrames();
+  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
+  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
+  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
+  const rename = await page.evaluate(async () => {
+    const st = () => window.__skeinStore.getState();
+    const from = st().curr!.tick;
+    const tracks = st().curr!.tracks;
+    const held = (o: number, q: number) => {
+      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
+      return false;
+    };
+    await st().seek(from + 300);
+    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
+    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
+    await st().seek(from);
+    if (!found) return null;
+    const r = found.kind.TrackRenamed as Renamed;
+    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
+  });
+  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  await zoomIn.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await expect(panel).not.toHaveAttribute('data-selected', 'none');
+  await twoFrames();
+  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
+  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
+  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  const heading = panel.locator('.card-head h2');
+  await heading.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await twoFrames();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
+});
+
 test('a frame at a tick reached by playing is the frame a seek to that tick shows', async ({ page }) => {
   // With the look-ahead, as the app ships: it pins that the look-ahead keeps seek equal to live (C14).
   await page.goto('/?scenario=/crossing.json&seed=3');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  // Live: the frames playback posts at 16×, over 3 s.
-  const live = await page.evaluate(async () => {
+  // Live: the frames playback posts at 16×, over 3 s and on until more than 20 have come, 20 s at most. A runner drawing in
+  // software posts fewer, its core shared by the worker and the frames (PR #10's sweep at CI speed: 14 in 3 s), so the
+  // count closes the window as well as the time. Crossing runs 600 s, 37.5 s at 16×: the window ends well short of it.
+  const { seen: live, ended, ms } = await page.evaluate(async () => {
     const store = window.__skeinStore;
     const seen: { tick: number; arrays: string }[] = [];
     const off = store.subscribe((s, p) => {
@@ -1928,12 +2354,16 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
     });
     store.getState().setRate(160);
     store.getState().play();
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const began = performance.now();
+    while ((performance.now() - began < 3000 || seen.length <= 20) && performance.now() - began < 20_000) await new Promise((resolve) => setTimeout(resolve, 50));
     store.getState().pause();
     off();
-    return seen;
+    const s = store.getState();
+    return { seen, ended: s.curr!.tick >= s.session!.durationTicks, ms: Math.round(performance.now() - began) };
   });
-  expect(live.length).toBeGreaterThan(20);
+  console.log(`seek equals live: ${live.length} frames played over ${ms} ms at 16×`);
+  expect(ended, 'premise: the run had not ended').toBe(false);
+  expect(live.length, 'the frames played').toBeGreaterThan(20);
   // The same ticks by seeking, latest first, so each seek goes back to a snapshot and re-simulates.
   // Not the last frame played: the engine stands there after the pause, and a seek to it would
   // compare the engine with itself.
@@ -2060,8 +2490,18 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
 
 test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
   // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
-  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. Budgeted at 20 s.
-  test.setTimeout(onCi(ciTimeout(20_000)));
+  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. With a seek on to T+09:40
+  // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
+  // machine shared with another worktree's sweep, so 38.2 s × 5.5 × 1.6 = 337 s. With the jump back's premise asserted, the
+  // jump made again at most twice (Task 12e+12f fix round): 37.0, 36.9 and 36.8 s over three runs on one worker, each meeting
+  // it at the first jump, within the budget, which stood. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the
+  // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
+  // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 45.6, 47.3 and 43.9 s, then 49.6, 41.8 and 43.4 s, two batches
+  // of three runs on one worker, so the slowest of the six, 49.6 s × 5.5 × 1.6 = 436 s; the quiet runs above set nothing.
+  // With the jump back's figure clock held, one jump and no retry (PR #10's CI fix): 35.2, 36.9 and 37.5 s over three runs on
+  // one worker, quiet, as before (36.8 to 37.0 s at the Task 12e+12f fix round), so the budget stands; and 181.4, 175.6 and
+  // 176.8 s with the test run on one efficiency core, the browser's GPU process with it (frames about 1.4 s, slower than CI's).
+  test.setTimeout(onCi(ciTimeout(49_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -2104,7 +2544,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   // Labeled at the far tier, and only they: every other drone stands in a badge.
   // Each with its altitude, as a selected drone at every tier; the one handing over says so.
   for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(HANDOVER · )?\\d+ M AGL$`), poll);
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
+  await expect.poll(() => labelKeys(page, 'drone'), poll).toHaveLength(2);
   // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
   // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
   // software, about a second a frame, and records the check as left to the unit test.
@@ -2172,7 +2612,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await release();
   // The notice cleared, the names go with it.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(0, poll);
+  await expect.poll(() => labelKeys(page, 'drone'), poll).toEqual([]);
   // A switch to View as clears a notice made in the Picture, held or not, so no station number shows under it; nor does
   // any mark's name (review I-1, m3).
   const held = await holdNotices(page);
@@ -2187,6 +2627,105 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   expect(names.length).toBeGreaterThan(0);
   expect(names.filter((n) => /T\d{3}/.test(n))).toEqual([]);
   await held();
+  // A jump back from a later tick (Task 12e; the third cold visitor saw T030 and T003 where the landed tick holds neither):
+  // from the landing's first drawn frame on, every track label names its track by the number the landed tick gives it, the
+  // Tracks list's name for it, never a later moment's. Seed 1's (21, 64) is T015 from its confirmation at T+09:29 until T015
+  // merges into T012 a second later, so at T+09:40 its label reads T012, which another track holds at T+09:29.
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await page.keyboard.press('f');
+  await page.evaluate(() => window.__skeinStore.getState().seek(5800));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 5800, null, poll);
+  await framesSettled(page);
+  const renumbered = KEY.track + 21 * TRACK_ORIGIN + 64;
+  await expect(page.locator(`.label:not([hidden])[data-key="${renumbered}"]`), 'premise: (21, 64) is T012 at T+09:40').toHaveText('T012');
+  const confirmedMark = strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true });
+  await confirmedMark.focus();
+  /**
+   * The jump back from T+09:40, the scene still, the label layer's figure clock held from the click to the window's end
+   * (`__skeinFigureClock.ms` at `Infinity`; PR #10's CI fix): no frame in it is a figure tick, on any runner, so only the
+   * landing can name a track again, and a name it fails to give stays on every frame read. Every animation frame from the
+   * landing's first drawn frame on, for `ms`, gives the track labels shown, by key. `ticks` counts the figure ticks struck from
+   * the click to the window's end; `gap` is the time from the jump's first frame to the landing's, each read in the frame that
+   * drew it (a callback asked after the canvas asked its own runs after it in the same frame), a measurement only. The clock is
+   * put back at the end, and a frame asked, so the figures read again at their own period.
+   */
+  const jumpBack = () =>
+    page.evaluate(
+      async ({ start, span, ms, figureMs }) => {
+        const store = window.__skeinStore;
+        const render = window.__skeinRender;
+        const clock = window.__skeinFigureClock;
+        const frameAt = (drawn: () => boolean) =>
+          new Promise<number>((resolve) => {
+            const step = (ts: number) => (drawn() ? resolve(ts) : requestAnimationFrame(step));
+            requestAnimationFrame(step);
+          });
+        let landing: { frames: number; at: number; drawnAt: Promise<number> } | null = null;
+        const off = store.subscribe((next, prev) => {
+          const c = next.curr;
+          if (landing === null && c !== null && c !== prev.curr && !c.stats.preview && c.stats.ticksStepped === 0) {
+            const frames = render.frames;
+            landing = { frames, at: performance.now(), drawnAt: frameAt(() => render.frames > frames) };
+          }
+        });
+        clock.ms = Infinity;
+        const ticks = clock.ticks;
+        const f0 = render.frames;
+        (document.activeElement as HTMLElement).click();
+        render.request();
+        const read = await frameAt(() => render.frames > f0);
+        const samples: [number, string][][] = [];
+        await new Promise<void>((resolve) => {
+          const step = () => {
+            if (landing !== null && render.frames > landing.frames) {
+              samples.push(
+                [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+                  .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+                  .map((el): [number, string] => [Number(el.dataset.key), el.querySelector('.l1')?.firstChild?.textContent ?? '']),
+              );
+            }
+            if (landing === null || performance.now() - landing.at < ms) requestAnimationFrame(step);
+            else resolve();
+          };
+          requestAnimationFrame(step);
+        });
+        off();
+        const struck = clock.ticks - ticks;
+        clock.ms = figureMs;
+        render.request();
+        const l = landing as unknown as { drawnAt: Promise<number> };
+        return { gap: (await l.drawnAt) - read, ticks: struck, samples };
+      },
+      { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000, figureMs: FIGURE_MS },
+    );
+  // The premise (Task 12e+12f review m6; the final review's m-2, made deterministic for PR #10's CI): no figure tick from the
+  // click to the window's end, the clock held, however long the runner takes to land the jump (about 1.6 s on CI, 0.23 s here;
+  // a tick would name every track again and hide a missing rename). A hold not honored fails here, never passing for nothing.
+  const back = await jumpBack();
+  test.info().annotations.push({ type: 'timing', description: `the landing's first frame came ${Math.round(back.gap)} ms after the jump's first frame, the figure clock held` });
+  expect(back.ticks, 'premise: the figure clock held from the jump to the end of the frames read, no figure tick').toBe(0);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(5690);
+  // The Tracks list at the landed tick: each track's name by its identity.
+  await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
+  await framesSettled(page);
+  const listed = Object.fromEntries(
+    await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"]').evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.sel!, el.querySelector('.name')!.textContent!])),
+  );
+  expect(listed['track:21.64'], 'premise: (21, 64) is T015 at T+09:29').toBe('T015');
+  // Each row's age figure says what it measures on its tooltip (Task 12e: `0 s` on every row went unexplained).
+  const ages = await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"] .aside').evaluateAll((els) => els.map((el) => el.getAttribute('title')));
+  expect(new Set(ages)).toEqual(new Set([TRACK_AGE_TITLE]));
+  const misnamed = back.samples.flatMap((labels, i) =>
+    labels.flatMap(([key, text]) => {
+      const { origin, seq } = trackOfKey(key);
+      return listed[`track:${origin}.${seq}`] === text ? [] : [`frame ${i}: ${origin}.${seq} labelled ${text}, listed ${listed[`track:${origin}.${seq}`] ?? 'nowhere'}`];
+    }),
+  );
+  expect(misnamed).toEqual([]);
+  expect(back.samples.length, 'frames read from the landing on').toBeGreaterThan(0);
+  expect(back.samples.some((labels) => labels.some(([key]) => key === renumbered)), "T015's label read on them").toBe(true);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -2251,33 +2790,46 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
     // The live region is on the page before the seek, and empty: words that arrive in a region already there are read
     // out; a region that mounts with its words may not be (N-1).
     const before = { role: region()?.getAttribute('role') ?? null, text: region()?.textContent ?? null };
+    // The pill as it first shows, read in the commit that mounts it, from an observer set before the seek: read after two
+    // frames instead, a runner drawing a frame in about a second lands this small run's seek within them (PR #10's fourth
+    // CI run read no pill). A far seek shows at once: React commits it in a microtask, before any task (`atOnce`).
+    type First = { during: string | null; announced: string | null; pill: { hidden: string | null; roles: number }; overlaps: number; atOnce: boolean };
+    let first: First | null = null;
+    let tookTask = false;
+    const observer = new MutationObserver(() => {
+      const status = read();
+      if (first !== null || status === null) return;
+      const box = status.getBoundingClientRect();
+      const overlaps = Array.from(document.querySelectorAll<HTMLElement>('[data-chrome]'))
+        .filter((el) => el !== status)
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
+      const pill = { hidden: status.getAttribute('aria-hidden'), roles: status.querySelectorAll('[role]').length };
+      first = { during: status.textContent, announced: region()?.textContent ?? null, pill, overlaps, atOnce: !tookTask };
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
     // To the run's end from its start: the whole run to simulate.
     const landing = s.seek(s.session!.durationTicks);
-    await painted();
-    const status = read();
-    const box = status?.getBoundingClientRect();
-    const overlaps = Array.from(document.querySelectorAll<HTMLElement>('[data-chrome]'))
-      .filter((el) => el !== status)
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => box && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
-    const during = status?.textContent ?? null;
-    const announced = region()?.textContent ?? null;
-    const pill = { hidden: status?.getAttribute('aria-hidden') ?? null, roles: status?.querySelectorAll('[role]').length ?? -1 };
+    setTimeout(() => (tookTask = true), 0);
     await landing;
+    observer.disconnect();
     await painted();
     const [after, quiet] = [read()?.textContent ?? null, region()?.textContent ?? null];
-    return { before, during, announced, pill, overlaps, after, quiet, end: s.session!.durationTicks, hz: s.session!.tickHz };
+    return { before, first: first as First | null, after, quiet, end: s.session!.durationTicks, hz: s.session!.tickHz };
   });
   expect(seen.before).toEqual({ role: 'status', text: '' });
+  expect(seen.first, 'premise: the status showed while the seek settled').not.toBeNull();
+  const first = seen.first!;
   // The target and the tick drawn, both in mission time; the `+` of `T+` escaped, as it is no quantifier here.
   const target = formatClock(seen.end, seen.hz).replace('+', '\\+');
-  expect(seen.during).toMatch(new RegExp(`^Simulating to ${target} · at T\\+\\d\\d:\\d\\d$`));
+  expect(first.during).toMatch(new RegExp(`^Simulating to ${target} · at T\\+\\d\\d:\\d\\d$`));
+  expect(first.atOnce, 'shown at once, in the commit of the seek, its target far past the frame drawn').toBe(true);
   // A screen reader hears the target (M-8), politely; the tick drawn, which changes four times a
   // second, is outside the live region, so it does not chatter. The pill it reads from is hidden from
   // assistive technology, so nothing is read twice.
-  expect(seen.announced).toBe(`Simulating to ${formatClock(seen.end, seen.hz)}`);
-  expect(seen.pill).toEqual({ hidden: 'true', roles: 0 });
-  expect(seen.overlaps).toBe(0);
+  expect(first.announced).toBe(`Simulating to ${formatClock(seen.end, seen.hz)}`);
+  expect(first.pill).toEqual({ hidden: 'true', roles: 0 });
+  expect(first.overlaps).toBe(0);
   expect(seen.after).toBeNull();
   expect(seen.quiet).toBe('');
 });
@@ -2577,8 +3129,14 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // at 4×, the seeks with the panel open, the focus, Info and closed-row checks and every entry acknowledged): the test
   // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it with
   // the red toast played into at 4×, the map's square, the stacked notices and the View-as pass: 12.7–12.9 s in three runs
-  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s.
-  test.setTimeout(onCi(ciTimeout(16_000)));
+  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s. M1.5d Task 2's figures at 1 Hz lengthen its
+  // wait for a sample (`FIGURE_MS + 100`) and its alerts' readings: 18.2, 18.2 and 18.5 s in three runs, one worker, about
+  // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s. M1.5d Task 7 reads the bell's level icon: 19.1, 19.2 and 19.2 s in three runs
+  // beside a second browser, 18.5–19.5 s alone (the QoS fix on; the test waits more than it computes), so the slowest of
+  // the six: 19.5 s × 5.5 × 1.6 = 172 s. Its review's fix round reads the level's fill and ink and the bell at 1500 px: 19.3,
+  // 19.2 and 19.6 s in three runs beside another task's readability sweep: 19.6 s × 5.5 × 1.6 = 173 s. M1.5d Task 9 reads
+  // the bell's pulse too: 19.7, 19.6 and 19.6 s in three runs on a loaded machine (58–100 % CPU): 19.7 s × 5.5 × 1.6 = 173 s.
+  test.setTimeout(onCi(ciTimeout(19_700)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2659,6 +3217,18 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // brings is no news (Review Focus 1), as the custody figure never pulses across one (C7).
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
   expect(await seen()).toMatchObject({ pulses: [], notes: [], alarms: [] });
+  // The bell shows its level by shape as well as hue (TR5; M1.5d Task 7): the lost track's square beside it, filled, in the
+  // alert token, as the rows' icons are.
+  const bellLevel = page.getByTestId('bell').getByTestId('bell-level');
+  await expect(bellLevel).toHaveAttribute('data-level', 'alert');
+  expect(
+    await bellLevel.evaluate((l) => {
+      const hex = getComputedStyle(document.documentElement).getPropertyValue('--alert').trim();
+      const svg = l.querySelector('svg')!;
+      const drawn = svg.querySelector('rect, path, circle')!;
+      return { shape: drawn.tagName, fill: drawn.getAttribute('fill'), inked: getComputedStyle(svg).color === `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})` };
+    }),
+  ).toEqual({ shape: 'rect', fill: 'currentColor', inked: true });
   // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
   // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
   // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
@@ -2698,12 +3268,14 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     s.setRate(40);
     s.play();
   });
-  await expect.poll(async () => (await seen()).lifetimes['custody:6:1361'] ?? null, { timeout: 60_000 }).not.toBeNull();
+  await expect.poll(async () => { const l = (await seen()).lifetimes; return 'custody:6:1361' in l && 'bell' in l; }, { timeout: 60_000 }).toBe(true);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const played = await seen();
   expect(played.pulses).toContain('bell:onset:0.6s');
   expect(played.pulses).toContain('custody:6:1361:onset:0.6s');
   expect(played.lifetimes['custody:6:1361'], "the row's pulse is not cut short by the panel's next read").toBeGreaterThanOrEqual(550);
+  // The bell's too: its `PULSE_MS` runs from the commit that puts its class on the page (`usePulse`; M1.5c 96c9d80's carry).
+  expect(played.lifetimes.bell, "the bell's pulse is not cut short by a frame before its commit").toBeGreaterThanOrEqual(550);
   expect(played.notes.some((n) => /^Needs attention: T006, unheld for \d+:\d\d$/.test(n)), JSON.stringify(played.notes)).toBe(true);
   expect(await page.getByTestId('toast').count()).toBe(0);
   console.log(`alerts: as the run played, pulses ${played.pulses.join(', ')}; the row's class held ${played.lifetimes['custody:6:1361']} ms; heard ${JSON.stringify(played.notes)}`);
@@ -2877,6 +3449,21 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
         bell: [...bell.classList].find((c) => c !== 'bell'),
         bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
         bellName: bell.getAttribute('aria-label'),
+        // The level's shape beside the bell (TR5; M1.5d Task 7): its level, what its icon draws, filled or hollow (hollow is
+        // an acknowledged entry's form, ruling 6), and the token its ink is (Task 7 review m-3).
+        bellLevel: bell.querySelector<HTMLElement>('[data-testid="bell-level"]')?.dataset.level ?? null,
+        bellShape: bell.querySelector('[data-testid="bell-level"] svg')?.firstElementChild?.tagName ?? null,
+        bellFill: bell.querySelector('[data-testid="bell-level"] svg')?.firstElementChild?.getAttribute('fill') ?? null,
+        bellInk: (() => {
+          const svg = bell.querySelector('[data-testid="bell-level"] svg');
+          if (!svg) return null;
+          const ink = getComputedStyle(svg).color;
+          const token = (name: string) => {
+            const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+            return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+          };
+          return ['--alert', '--attention', '--muted', '--text'].find((name) => token(name) === ink) ?? ink;
+        })(),
         rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
         railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
         railName: rail.getAttribute('aria-label'),
@@ -2888,6 +3475,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   const before = await badge();
   expect(before).toMatchObject({
     bell: 'alert',
+    bellLevel: 'alert',
+    bellShape: 'rect',
+    bellFill: 'currentColor',
+    bellInk: '--alert',
     worst: 'alert',
     railMark: 'alert',
     bellCount: before.panel,
@@ -2895,7 +3486,14 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     rail: before.panel,
     railName: `Alerts: ${before.panel} unacknowledged`,
   });
-  await expect(panel.locator('.list-head [title="Unacknowledged"]')).toHaveText(`${before.panel} unacknowledged`);
+  // The head says what it counts (Q13): `4 unacknowledged`, the bell's count with its word in sight, never a bare figure,
+  // which would read as the Active section's count below it.
+  const headCount = panel.getByTestId('alerts-head-count');
+  await expect(headCount).toHaveText(`${before.panel} unacknowledged`);
+  expect(await headCount.locator('.visually-hidden').count(), 'the word in sight').toBe(0);
+  expect((await headCount.boundingBox())!.width, 'the word in sight').toBeGreaterThan(60);
+  // And a screen reader hears the same words after the panel's heading (Task 12c review M3).
+  expect(await panel.locator('.list-head').ariaSnapshot(), 'what a screen reader hears from the head').toBe(`- heading "Alerts" [level=2]\n- text: ${before.panel} unacknowledged`);
   /**
    * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
    * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink, of an acknowledged one muted
@@ -2928,7 +3526,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     });
   expect(await icons()).toEqual([]);
   // Acknowledged from the keyboard's focus: the count falls at once, a task on, in the panel, the bell and the rail alike,
-  // never at their next 2 Hz read (D3; the badge's one reading, Task 7 review m-12).
+  // never at their next read, up to a second on (`FIGURE_HZ`; D3; the badge's one reading, Task 7 review m-12).
   await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'false');
   const atAck = await page.evaluate(async (k) => {
     const ack = document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="ack"]`)!;
@@ -2960,6 +3558,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   expect(after).toMatchObject({
     panel: before.panel - 1,
     bell: 'attention',
+    bellLevel: 'attention',
+    bellShape: 'path',
+    bellFill: 'currentColor',
+    bellInk: '--attention',
     bellCount: before.panel - 1,
     bellName: `Alerts: ${before.panel - 1} unacknowledged, the worst needing attention`,
     rail: before.panel - 1,
@@ -3006,7 +3608,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.mouse.click(1100, 500);
   await seekLanded(5500);
   // Nothing to wait for but a sample (`FIGURE_MS`): the row moved at the landing, and the next reading leaves the focus too.
-  await page.waitForTimeout(FIGURE_MS + 100);
+  // Waited on the page's own clock, so the panel's sampler, due sooner, has read before the wait ends however busy the page
+  // is (a wait in the test's process can end before a late page timer fires).
+  await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), FIGURE_MS + 100);
   expect(await focusedIn()).toBe('BODY|');
   // An Info entry (the run complete) has nothing to acknowledge, and says so; its Go to, with nowhere to go, looks disabled
   // (Task 7 review m-12, m-2).
@@ -3024,6 +3628,25 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     return s.sendInput({ SetTrackPriority: { track: { origin: t[0], seq: t[1] }, high: true } });
   });
   await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
+  /**
+   * The bell keeps its level's shape beside its count, whole, at 1500 px and below it, the strip's last part, the Keys button
+   * at the rail's foot (R2; TR5; M1.5d Task 7; its review m-5; OD42 3): the laptop strip's reference state counts nothing, so
+   * the level is read here, where entries count.
+   */
+  const bellWhole = async () => {
+    await expect(page.getByTestId('bell-level')).toHaveAttribute('data-level', /^(alert|attention)$/, poll);
+    expect(
+      await page.getByTestId('bell').evaluate((b) => ({
+        levelPx: b.querySelector('[data-testid="bell-level"]')!.getBoundingClientRect().width,
+        counted: b.querySelector('.count') !== null,
+        whole: b.scrollWidth <= b.clientWidth + 0.5,
+        last: b.parentElement!.lastElementChild === b,
+        keysInRail: document.querySelector('.tool-rail button[aria-label="Keys"]') !== null,
+      })),
+    ).toEqual({ levelPx: 16, counted: true, whole: true, last: true, keysInRail: true });
+  };
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await bellWhole();
   // At the laptop a card takes the slot, its back control named for the panel it gave way to; back hands the focus to that
   // panel's rail button, found by `data-panel` (its name carries the count), never to the page (design §3.2 F3, §10.1).
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -3040,6 +3663,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.getByTestId('bell').click();
   await expect(panel).toBeVisible(poll);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await bellWhole();
   // The closed rows at the laptop's width: the same chips, every message whole.
   const narrow = await closed();
   expect(narrow.rows, 'closed rows at the laptop').toBeGreaterThanOrEqual(1);
@@ -3053,9 +3677,12 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     await next.click();
   }
   await expect(page.getByTestId('alerts-count')).toHaveText('0', poll);
+  // With nothing unacknowledged the head says so in the same words: `0 unacknowledged` (Q13).
+  await expect(headCount).toHaveText('0 unacknowledged');
   await expect(page.getByTestId('bell')).toHaveClass(/\bnone\b/, poll);
   await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Alerts: nothing flagged');
   expect(await page.locator('[data-testid="bell"] .count').count()).toBe(0);
+  expect(await page.getByTestId('bell-level').count(), 'with nothing counted, no level beside the bell').toBe(0);
   expect(await page.getByTestId('rail-alerts').count()).toBe(0);
   expect(await panel.locator('[data-testid="alert-row"][data-state="acknowledged"]').count()).toBeGreaterThanOrEqual(2);
 });
@@ -3063,8 +3690,16 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
 test("the red toast: a lost row's facts whole in MGRS and in latitude and longitude at 1600 and 1366; the toast closes 8 s after each raise, an acknowledgment leaving an entry keeps its time; its region says each raise once; whatever closes it hands the focus back where it came from, else to the bell (C7; design §4.9, §10.1; Task 8 review I-2, m-2, m-3)", async ({ page }) => {
   // Cut Off's load and a seek to its real loss, four readings of its row, then two timed toasts (8 and 13 s) and four quick
   // closes: 35.3–37.1 s in three runs on a loaded machine. M1.5c Task 10's fix round adds two jumps onto the loss, a played
-  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s.
-  test.setTimeout(onCi(ciTimeout(43_200)));
+  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s. M1.5d Task 12f
+  // adds Space on the loss's mark, a moment played: 46.5, 46.6 and 45.0 s over three runs on one worker, so 46.6 s × 5.5 ×
+  // 1.6 = 410 s. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the slowest run while a second browser runs
+  // the smoke suite, the QoS watcher on, × 5.5 × 1.6; `docs/perf/m1-5/d-measurements.md`, "The final figures"): 54.3 s, a run
+  // the list reporter printed as 1.0m (tenths of a minute, so under 63 s) and 56.9 s, then 57.8, 54.6 and 47.7 s, two
+  // batches of three runs on one worker, the second read to the millisecond. So the slowest of the six, taken as 63 s:
+  // 63 s × 5.5 × 1.6 = 554 s; the quiet runs above set nothing. PR #10's CI fix (round 2) times its acknowledgment and
+  // growth in the page and holds the timer from (c): by the same rule, 52.0, 50.2, 47.5, 49.7, 53.8 and 53.4 s, under 63 s,
+  // which stays the budget's.
+  test.setTimeout(onCi(ciTimeout(63_000)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
@@ -3135,6 +3770,13 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
   await expect(lossMark).toBeFocused();
+  // Space there plays and pauses, as everywhere outside a text field (the owner's ruling, 2026-10-09): it jumps nowhere, and
+  // the focus stays on the mark. Enter or a click jumps.
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect(lossMark).toBeFocused();
+  expect(await asked(), 'Space on the mark jumps nowhere').toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3299);
   // A deliberate move into the panel still takes the focus: a click on the lost square, framed by the row's Go to, focuses
@@ -3157,7 +3799,7 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
    * Each raise and close of the red toast, timed as the store makes it, against the toast last seen; and each word the
    * assertive region gains (a span added or its words rewritten), never its emptying: what a screen reader would say.
    */
-  await page.evaluate(() => {
+  await page.evaluate((ms) => {
     const w = window as unknown as { __toast: { at: number; seq: number | null }[]; __said: string[] };
     w.__toast = [];
     w.__said = [];
@@ -3176,24 +3818,74 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
       const words = region.textContent ?? '';
       if (words !== '') w.__said.push(words);
     }).observe(region, { subtree: true, childList: true, characterData: true });
-  });
+    // Beside each raise, a timer of the page's own for the toast's 8 s, set once the raise's commit is done (an observer runs
+    // after React's commit, the effect that sets the toast's timer among it), so it falls due just after the toast's own: the
+    // toast closes before it fires, however late a busy page runs both. An absolute bound read the page's lateness instead
+    // (the sweep with slow frames: closed 14,338 ms after its raise). The page's own `setTimeout`, taken before (c) maps it.
+    const due = ((window as unknown as { __toastDue: Record<number, number> }).__toastDue = {} as Record<number, number>);
+    const wait = window.setTimeout.bind(window);
+    let probed: number | null = null;
+    new MutationObserver(() => {
+      const t = window.__skeinStore.getState().alertToast;
+      if (t === null || t.seq === probed) return;
+      const seq = (probed = t.seq);
+      wait(() => (due[seq] = performance.now()), ms);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, TOAST_MS);
+  /** When the page's own timer set beside raise `seq` fired, polled until it has. */
+  const dueOf = async (seq: number) => {
+    await expect.poll(() => page.evaluate((k) => (window as unknown as { __toastDue: Record<number, number> }).__toastDue[k] ?? null, seq), { timeout: 20_000 }).not.toBeNull();
+    return page.evaluate((k) => (window as unknown as { __toastDue: Record<number, number> }).__toastDue[k], seq);
+  };
   const timeline = () => page.evaluate(() => (window as unknown as { __toast: { at: number; seq: number | null }[] }).__toast.splice(0));
   const said = () => page.evaluate(() => (window as unknown as { __said: string[] }).__said.splice(0));
   const entry = (n: number) => ({ ackKey: `lost:${n}:1@1`, key: `lost:${n}:1`, number: n, track: { origin: 1, seq: n }, e: 0, n: 0 });
   const raise = (...numbers: number[]) => page.evaluate((es) => window.__skeinStore.getState().showAlertToast({ entries: es, onset: 1 }), numbers.map(entry));
   const toast = page.getByTestId('alert-toast');
+  /**
+   * In the page, `ms` after the toast's last raise by the page's clock, where its timer runs: acknowledges `ack` or grows the
+   * toast to `grow`, and reads the toast's words in the commit that shows the change. On a slow runner a 5 s wait between
+   * round trips outlasted the toast's 8 s (PR #10's sweep at CI speed: the growth came after the close), so whether the
+   * toast was still up when the page acted is returned, a premise each step asserts.
+   */
+  const actAt = (ms: number, act: { ack: string } | { grow: ReturnType<typeof entry>[] }) =>
+    page.evaluate(
+      async ({ ms, act }) => {
+        const w = window as unknown as { __toast: { at: number; seq: number | null }[] };
+        const raised = w.__toast.filter((x) => x.seq !== null).pop()!.at;
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, raised + ms - performance.now())));
+        const s = window.__skeinStore.getState();
+        const [up, after] = [s.alertToast !== null, Math.round(performance.now() - raised)];
+        const words = () => document.querySelector('[data-testid="alert-toast"]')?.textContent ?? '';
+        const before = words();
+        const shown = new Promise<string>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (words() === before) return;
+            observer.disconnect();
+            resolve(words());
+          });
+          observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+          setTimeout(() => (observer.disconnect(), resolve(words())), 2000);
+        });
+        if ('ack' in act) s.ackAlert(act.ack);
+        else s.showAlertToast({ entries: act.grow, onset: 1 });
+        return { up, after, words: await shown };
+      },
+      { ms, act },
+    );
   // (a) An acknowledgment that leaves an entry keeps the 8 s from the raise, and the region says nothing of it.
   await raise(91, 92);
   await expect(toast).toBeVisible(poll);
-  await page.waitForTimeout(5000);
-  await page.evaluate(() => window.__skeinStore.getState().ackAlert('lost:91:1@1'));
-  await expect(toast).toContainText('Track lost: T092');
+  const acked = await actAt(5000, { ack: 'lost:91:1@1' });
+  expect(acked, `premise: up at the acknowledgment, ${acked.after} ms after the raise`).toMatchObject({ up: true, words: expect.stringContaining('Track lost: T092') });
   await expect(toast).toHaveCount(0, poll);
   const a = await timeline();
   expect(a.map((x) => x.seq === null), 'one raise, then its close').toEqual([false, true]);
   const closedA = a[1].at - a[0].at;
+  // No sooner than its 8 s (a timer never fires early), and no later than the page's own 8 s timer set beside its raise.
+  const dueA = await dueOf(a[0].seq!);
   expect(closedA, `closed ${Math.round(closedA)} ms after its raise`).toBeGreaterThanOrEqual(7_900);
-  expect(closedA, `closed ${Math.round(closedA)} ms after its raise`).toBeLessThanOrEqual(9_500);
+  expect(a[1].at, `closed ${Math.round(closedA)} ms after its raise, the page's own 8 s then ${Math.round(dueA - a[0].at)} ms on`).toBeLessThanOrEqual(dueA);
   expect(await said(), 'said once, at the raise').toEqual(['Tracks lost: T091, T092']);
   // (b) A raise that grows it restarts the 8 s; the focus in it when its time closes it goes back where it came from.
   const lens = page.locator('[data-testid="lens-bar"] button').first();
@@ -3201,15 +3893,26 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await lens.focus();
   await raise(93);
   await toast.getByRole('button', { name: 'Acknowledge' }).focus();
-  await page.waitForTimeout(5000);
-  await raise(93, 94);
+  const grown = await actAt(5000, { grow: [93, 94].map(entry) });
+  expect(grown, `premise: up at the growth, ${grown.after} ms after the raise`).toMatchObject({ up: true, words: expect.stringContaining('Tracks lost: T093, T094') });
   await expect(toast).toHaveCount(0, poll);
   const b = await timeline();
   expect(b.map((x) => x.seq === null), 'two raises, then a close').toEqual([false, false, true]);
   const [sinceFirst, sinceGrowth] = [b[2].at - b[0].at, b[2].at - b[1].at];
-  expect([sinceFirst >= 12_800, sinceGrowth >= 7_900 && sinceGrowth <= 9_500], `closed ${Math.round(sinceFirst)} ms after the first raise, ${Math.round(sinceGrowth)} after the growth`).toEqual([true, true]);
+  const dueB = await dueOf(b[1].seq!);
+  expect([sinceFirst >= 12_800, sinceGrowth >= 7_900, b[2].at <= dueB], `closed ${Math.round(sinceFirst)} ms after the first raise, ${Math.round(sinceGrowth)} after the growth, the page's own 8 s from the growth then ${Math.round(dueB - b[1].at)} ms on`).toEqual([true, true, true]);
   expect(await back(), 'the focus back on the lens switch after the timer closed the toast').toBe(true);
   expect(await said(), 'each raise said once').toEqual(['Track lost: T093', 'Tracks lost: T093, T094']);
+  // (c) to (f) read the toast up across round trips, which a slow runner can stretch past its 8 s, and a close by its timer
+  // would hand the focus back as the controls under test do. From here the page's `setTimeout` for `TOAST_MS`, the timer each
+  // raise sets, runs an hour, each counted, so only the switch's close and the controls close it; (a) and (b) timed it.
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __toastTimers: number; __toastTimersBack: () => void };
+    const real = window.setTimeout;
+    w.__toastTimers = 0;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => real(handler, delay === ms ? (w.__toastTimers++, 3_600_000) : delay, ...args)) as typeof window.setTimeout;
+    w.__toastTimersBack = () => (window.setTimeout = real);
+  }, TOAST_MS);
   // (c) A lens switch with the toast up: its words follow the lens, the region says nothing again (Task 8 review m-2).
   await raise(95);
   await expect(toast).toContainText('Track lost: T095');
@@ -3245,7 +3948,13 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await page.keyboard.press('Enter');
   await expect(toast).toHaveCount(0, poll);
   expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName)).toBe('bell');
-  console.log(`toast: closed ${Math.round(closedA)} ms after a raise (an entry acknowledged at 5 s), ${Math.round(sinceFirst)} ms after a raise grown at 5 s`);
+  const held = await page.evaluate(() => {
+    const w = window as unknown as { __toastTimers: number; __toastTimersBack: () => void };
+    w.__toastTimersBack();
+    return w.__toastTimers;
+  });
+  expect(held, 'premise: each raise from (c) on set its timer, held (95 to 98)').toBe(4);
+  console.log(`toast: closed ${Math.round(closedA)} ms after a raise (an entry acknowledged at ${acked.after} ms), ${Math.round(sinceFirst)} ms after a raise grown at ${grown.after} ms, ${Math.round(sinceGrowth)} ms after the growth`);
 });
 
 test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
@@ -3758,7 +4467,9 @@ test('opening or closing the card or the list, or a resize, renders the scene no
 
 test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the head marked, a click back there; RUN COMPLETE at the end (F9)', async ({ page }) => {
   // About 3.5 s here at its slowest of three (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI,
-  // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor.
+  // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor. Task 12d B3 plays its last two seconds and reads the controls at
+  // the end: 1.9, 1.9 and 1.8 s over three runs on one worker, within it. Its fix round reads the two glyphs paused, playing
+  // and at the end (m2): 2.0, 2.3 and 1.7 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(3_500 * 5.5 * 1.6))));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -3815,14 +4526,109 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
   await expect(chip).toHaveText('RUN COMPLETE');
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  // Played to its end (Task 12d B3): two seconds before it, a track's card open and its high priority control focused.
+  const end = await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks);
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), end - 20);
+  await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, end - 20, { timeout: 20_000 });
+  const tracks = await page.evaluate(
+    (k) => {
+      const s = window.__skeinStore.getState();
+      const t = s.curr!.tracks;
+      if (t.length >= k.stride) s.select({ kind: 'track', origin: t[k.origin], seq: t[k.seq] });
+      return t.length / k.stride;
+    },
+    { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq },
+  );
+  expect(tracks, 'premise: an operator track two seconds before the end').toBeGreaterThan(0);
+  const priority = page.getByTestId('high-priority');
+  const control = page.locator('.timeline > button').first();
+  await expect(priority).toHaveText(/^(Set|Clear) high priority$/);
+  await expect(priority).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(control).toHaveAccessibleName('Play');
+  // What each shows, paused: the control the Play glyph, the strip's rate chip the Pause glyph (Task 12d fix m2).
+  const glyph = (of: Locator) => of.locator('svg').evaluate((el) => el.outerHTML);
+  const rateChip = page.getByTestId('rate-chip');
+  const [playGlyph, pauseGlyph] = [await glyph(control), await glyph(rateChip)];
+  expect(playGlyph).not.toBe(pauseGlyph);
+  await priority.focus();
+  // Playing, each shows the other glyph, read in the commit that shows the play: the run has 20 ticks left, half a second at
+  // 4×, which a runner drawing in software spends between two reads from here (PR #10's CI read the end's glyphs). React
+  // commits the play in a microtask; the worker's frames that carry the run on are tasks, so none comes before this read.
+  const shown = await page.evaluate(
+    () =>
+      new Promise<{ label: string | null; glyphs: string[]; title: string | null; playing: boolean }>((resolve) => {
+        const control = document.querySelector<HTMLElement>('.timeline > button')!;
+        const rate = document.querySelector<HTMLElement>('[data-testid="rate-chip"]')!;
+        const read = () => ({
+          label: control.getAttribute('aria-label'),
+          glyphs: [control.querySelector('svg')!.outerHTML, rate.querySelector('svg')!.outerHTML],
+          title: rate.getAttribute('title'),
+          playing: window.__skeinStore.getState().playing,
+        });
+        const observer = new MutationObserver(() => {
+          if (control.getAttribute('aria-label') !== 'Pause') return;
+          observer.disconnect();
+          resolve(read());
+        });
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label'] });
+        window.__skeinStore.getState().play();
+        // A control that never says Pause: what it shows, after the expect timeout's 20 s.
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(read());
+        }, 20_000);
+      }),
+  );
+  expect(shown).toEqual({ label: 'Pause', glyphs: [pauseGlyph, playGlyph], title: 'Playing', playing: true });
+  await expect(chip).toHaveText('RUN COMPLETE', { timeout: 20_000 });
+  // At the end each shows what it shows paused, not only its name and title: the control Play, the rate chip Pause.
+  await expect.poll(async () => [await glyph(control), await glyph(rateChip)], { timeout: 20_000 }).toEqual([playGlyph, pauseGlyph]);
+  // The play control shows the run ended: Play, off as an event button with nothing to go to is, and why; a press does
+  // nothing, nor Space.
+  await expect(control).toHaveAccessibleName('Play');
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(control).toHaveAttribute('title', 'The run is complete: seek back to play it again');
+  // The strip's rate chip says so too: nothing plays, though the rate is kept for a seek back.
+  await expect(page.getByTestId('rate-chip')).toHaveAttribute('title', 'The run is complete: nothing plays');
+  // Every control that applies an order is off as Watch area is, in its words, and the focus it held stays (R1).
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveAttribute('aria-disabled', 'true');
+  await expect(priority).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  // Pressed, it goes to the same refusal and sends nothing; the focus stays. The notice held (`holdNotices`): it clears itself
+  // after 4 s, which the steps from the press to the read can outlast on a slow runner.
+  await holdNotices(page);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
+  await expect(priority).toBeFocused();
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  const playing = () => page.evaluate(() => window.__skeinStore.getState().playing);
+  const was = await playing();
+  // Off, the play control keeps the focus (R1): Enter on it does nothing, nor does Space from the page.
+  await control.focus();
+  await page.keyboard.press('Enter');
+  await expect(control).toBeFocused();
+  expect(await playing()).toBe(was);
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(' ');
+  expect(await playing()).toBe(was);
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
   // 10.0–10.8 s over three runs. Frames drawn in software run ~5.5× slower on CI, so 10.8 s × 5.5 × 1.6 = 96 s.
-  test.setTimeout(onCi(ciTimeout(10_800)));
+  // M1.5d Task 7 reads every width in R2's reference state, the seek first, and adds four widths, each read until the strip
+  // settles: 12.4–13.1 s alone; 19.8, 20.0 and 13.0 s in three runs beside a second browser (the QoS fix on), the loaded
+  // runs the budget takes (the Global Constraints' timeouts): 20 s × 5.5 × 1.6 = 176 s. Its review's fix round adds a change
+  // of words with no resize and reads either side of where the exercise changes form: three short seeks at about 1213 px,
+  // where the name leaves since OD42 3. Task 12b's fix round reads the cut where it happens, on Valley Watch (radio) in the
+  // same replay (a second load, its seek to T+04:21 and four widths), and the name as a screen reader meets it at five
+  // states: 51.5, 57.3 and 59.8 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so
+  // 59.8 s × 5.5 × 1.6 = 527 s.
+  test.setTimeout(onCi(ciTimeout(59_800)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -3849,10 +4655,22 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveAttribute('title', /^\d{6}Z [A-Z]{3} \d\d: .*: epoch ignored; session start used\.$/);
   const began = /The session began (\d{6}Z [A-Z]{3} \d\d) \(UTC\)/.exec((await dtgShown.getAttribute('title'))!)![1];
   expect([dtg(loaded, 0, 1), dtg(Date.now(), 0, 1)]).toContain(began);
+  // R2's reference state (the Global Constraints' crowding rule), in which every width below is read: Valley Watch seed 1 at
+  // T+04:20, replayed from T+04:21 (R2 measured it from T+04:50: the chip's tabular digits are as wide), in replay and short
+  // of custody by the widest breakdown, the REPLAY chip. R2 read one entry counted there (M1.5c `3cae31b`); since custody's
+  // 10 s on-delay (`e8da7be`) the bell counts nothing, the track unheld for less than that (M1.5d Task 7).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
-   * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
-   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7); no part ending
+   * the message rate is read out but not shown); `T+`, the DTG and the time chip inside its box and shown, not hidden by
+   * `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7), the strip's last part since the keys
+   * button went to the rail's foot (OD42 3); no part ending
    * past its content edge; whether the exercise is cut, and by how much, so no squeeze hides behind its ellipsis; the DTG
    * whole; and the DTG's type, Plex Mono 13 px in the muted ink `--muted` names (the Global Constraints' DTG; Task 5 review
    * m-4). One read: each costs a round trip.
@@ -3872,13 +4690,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         ['fleet', '.fleet'],
         ['message rate', '[data-testid="message-rate"]'],
         ['bell', '[data-testid="bell"]'],
-        ['keys', 'button[aria-label="Keys"]'],
       ];
       const at = named
         .map(([name, sel]) => ({ name, e: el.querySelector(sel)! }))
         .filter(({ e }) => !e.classList.contains('visually-hidden'))
         .map(({ name, e }) => ({ name, e, r: e.getBoundingClientRect() }));
-      const required = ['clock', 'dtg', 'chip', 'bell', 'keys'];
+      const required = ['clock', 'dtg', 'chip', 'bell'];
       const inside = (r: DOMRect) => r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
       const parts = [...el.children, ...el.querySelector('.mission-time')!.children].filter((c) => !c.classList.contains('visually-hidden'));
       const exercise = el.querySelector('.exercise')!;
@@ -3892,14 +4709,105 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         outside: at.filter((p) => required.includes(p.name) && !inside(p.r)).map((p) => p.name),
         hidden: at.filter((p) => required.includes(p.name) && !p.e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((p) => p.name),
         past: parts.filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName),
-        cut: exercise.scrollWidth > exercise.clientWidth,
+        // Gone from the row (OD42 3): visually hidden, its 1 px box no cut.
+        gone: exercise.classList.contains('visually-hidden'),
+        cut: !exercise.classList.contains('visually-hidden') && exercise.scrollWidth > exercise.clientWidth,
         cutPx: exercise.scrollWidth - exercise.clientWidth,
         dtgCut: dtgShown.scrollWidth > dtgShown.clientWidth,
         slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
       };
     });
-  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
+  /**
+   * R2 at the strip's width (the Global Constraints' crowding rule; Review Focus 6), in one read: its problems, none once
+   * the strip has settled, and the exercise's width. The clock, the DTG, the bell and the custody figure each whole (a part
+   * squeezed overflows its own box); no Keys button, now at the rail's foot (OD42 3); the bell's level icon, 16 px, wherever the bell counts (here it
+   * counts nothing, so the alerts test reads the icon at the laptop's width; R2's fixed width assumes the icon and a
+   * two-digit count, so none only adds room); every part but the exercise, the spacer and the message rate, which yield,
+   * marked fixed and neither growing nor shrinking; the exercise at least 80 px or whole, and when cut taking all the room
+   * left (read from its natural width, never its clipped one, it widens again with the strip) and exactly as wide as its cap,
+   * which is set: a reading too small or stale leaves the cap wide and flex squeezes the exercise under it, which the strip
+   * alone would never show (Task 7 review m-1); gone from the row (OD42 3) only where the room left, its own gap with it,
+   * is less than its width, and then visually hidden; the message rate shown at 1500 px and over and folded below, out of
+   * the row with no gap left for it; its measuring twin never shown, and as wide as the rate where the rate shows (m-4);
+   * nothing past the strip's edge.
+   */
+  const r2 = (width: number) =>
+    strip.evaluate((el, w) => {
+      const rect = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
+      const exercise = el.querySelector<HTMLElement>('.exercise')!;
+      const form = exercise.dataset.form;
+      const gone = form === 'gone';
+      const extent = document.createRange();
+      extent.selectNodeContents(exercise);
+      const natural = extent.getBoundingClientRect().width;
+      const cap = exercise.style.maxWidth;
+      const twin = el.querySelector('.message-rate-twin')!;
+      const keys = el.querySelector('button[aria-label="Keys"]') !== null;
+      const level = el.querySelector<HTMLElement>('[data-testid="bell"] [data-testid="bell-level"]');
+      const counted = el.querySelector('[data-testid="bell"] .count') !== null;
+      const rateForm = el.querySelector<HTMLElement>('[data-testid="message-rate"]')!.dataset.form;
+      const exercisePx = rect('.exercise').width;
+      const cutPx = exercise.scrollWidth - exercise.clientWidth;
+      const spacer = rect('.spacer').width;
+      const gap = rect('[data-testid="bell"]').left - rect('.fleet').right;
+      const yielding = ['exercise', 'spacer', 'message-rate', 'message-rate-twin'];
+      const problems = [
+        el.scrollWidth > el.clientWidth ? `the strip overflows by ${el.scrollWidth - el.clientWidth} px` : '',
+        ...(
+          [
+            ['clock', '[data-testid="clock"]'],
+            ['dtg', '[data-testid="dtg"]'],
+            ['bell', '[data-testid="bell"]'],
+            ['custody', '[data-testid="custody"]'],
+          ] as const
+        ).map(([name, sel]) => {
+          const e = el.querySelector(sel)!;
+          return e.scrollWidth > e.clientWidth + 0.5 ? `${name} squeezed: ${e.scrollWidth} in ${e.clientWidth} px` : '';
+        }),
+        keys ? 'a Keys button in the strip' : '',
+        counted !== (level !== null) ? `bell-level ${level === null ? 'missing beside a count' : 'with nothing counted'}` : '',
+        level !== null && level.getBoundingClientRect().width !== 16 ? `bell-level ${level.getBoundingClientRect().width} px` : '',
+        ...[...el.children]
+          .filter((c) => !yielding.some((y) => c.classList.contains(y)))
+          .map((c) => {
+            const s = getComputedStyle(c);
+            return (c as HTMLElement).dataset.strip === 'fixed' && s.flexShrink === '0' && s.flexGrow === '0' ? '' : `${c.className || c.tagName} yields`;
+          }),
+        !gone && cutPx > 0 && exercisePx < 80 - 0.01 ? `the exercise cut to ${exercisePx} px` : '',
+        !gone && cutPx > 0 && spacer > 0.5 ? `the exercise cut by ${cutPx} px with ${spacer} px spare` : '',
+        !gone && cutPx > 0 && cap === '' ? 'the exercise cut with no cap' : '',
+        !gone && cutPx > 0 && cap !== '' && Math.abs(exercisePx - parseFloat(cap)) > 0.5 ? `the exercise ${exercisePx} px under its cap of ${cap}` : '',
+        gone && spacer >= Math.min(80, natural) + 24 - 0.5 ? `the exercise gone with ${spacer} px spare for its ${natural} px and gap` : '',
+        gone !== exercise.classList.contains('visually-hidden') ? `the exercise ${form} but ${gone ? 'shown' : 'hidden'}` : '',
+        rateForm === (w >= 1500 ? 'shown' : 'folded') ? '' : `the message rate ${rateForm} at ${w} px`,
+        rateForm === 'folded' && Math.abs(gap - 24) > 0.5 ? `the folded message rate leaves ${gap} px between the fleet and the bell` : '',
+        twin.checkVisibility({ visibilityProperty: true }) ? 'the message rate twin shown' : '',
+        rateForm === 'shown' && Math.abs(twin.getBoundingClientRect().width - rect('[data-testid="message-rate"]').width) > 0.5
+          ? `the message rate twin ${twin.getBoundingClientRect().width} px against the rate's ${rect('[data-testid="message-rate"]').width} px`
+          : '',
+      ].filter((p) => p !== '');
+      return { problems, form, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
+    }, width);
+  /** Settled at `width` with R2 holding (the forms follow the strip's size within a frame or two), its reading logged. */
+  const r2Read: string[] = [];
+  const settled = async (width: number) => {
+    await expect.poll(async () => (await r2(width)).problems, { timeout: 20_000 }).toEqual([]);
+    const at = await r2(width);
+    r2Read.push(`${width}: the exercise ${at.form === 'gone' ? 'gone' : `${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}`}, ${at.spacer.toFixed(1)} px spare`);
+    return at;
+  };
+  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
+  const FULL = 'Valley Watch · Valley of Fire, NV';
+  /**
+   * The exercise name as a screen reader meets the strip (Task 12b review M9), from its ARIA snapshot (the strip's name and
+   * the words in it): how often the full name is heard, and how often the scenario's own name, which the full name holds.
+   * Once each: the full name once, and the scenario's name nowhere else.
+   */
+  const heard = async (full: string) => {
+    const snap = await strip.ariaSnapshot();
+    return { full: snap.split(full).length - 1, scenario: snap.split(full.split(' · ')[0]).length - 1 };
+  };
   // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
   // slider and the notice line in it, still fits its 56 px.
   const lanesCanvas = page.getByTestId('event-strip');
@@ -3914,8 +4822,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   expect(await band()).toEqual({ timeline: 56, strip: 12, inside: true });
   const foldedDraws = Number(await lanesCanvas.getAttribute('data-draws'));
   await expect(dtgShown).toBeVisible();
+  const atShort = await settled(1366);
   const short = await fit();
   expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // Compact, the strip shows the scenario's name alone: the strip's own name carries the full name, the short words are not
+  // read again.
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   await page.getByRole('button', { name: 'Keys' }).click();
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -3929,9 +4841,10 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   expect(await lanesCanvas.evaluate((c) => (c as HTMLCanvasElement).height === Math.round(28 * (window.devicePixelRatio || 1)))).toBe(true);
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(dtgShown).toBeVisible();
+  await settled(1366);
   const tall = await fit();
   expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
-  console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768`);
+  console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768; the bell: ${atShort.bell}`);
   // At 1600 px: the scenario and its place, and the rate in the strip again.
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect(exercise).toHaveText('Valley Watch · Valley of Fire, NV');
@@ -3941,27 +4854,67 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
-  // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
-  const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // Whole here; the full layout would first cut the exercise where the strip loses what is spare: R2's 1,581 px with its
+  // bell (a level icon and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5), and 52 px
+  // lower again since the keys button went to the rail's foot (OD42 3): under 1500 px, where the compact layout takes over,
+  // so in this state the full layout never cuts it, and the cut is read on Valley Watch (radio) below.
+  const firstCut = 1600 - (await settled(1600)).spacer;
+  // S10's tail, the message rate shown again between the fleet and the bell, the bell last (Task 5 review m-5; Task 7; the
+  // keys at the rail's foot since OD42 3).
+  const WIDE = [...S10.slice(0, -1), 'message rate', 'bell'];
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  expect(firstCut, "premise: Valley Watch's first cut under the full layout's narrowest").toBeLessThan(1500);
+  expect(firstCut).toBeGreaterThan(1440);
+  // The full name in the strip's words, read there once.
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
-  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
-  // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
-  // way, ruling 5's first drop, behind its ellipsis, its tooltip holding the whole (the slack and the cut are logged).
-  await page.evaluate(async () => {
-    const s = window.__skeinStore.getState();
-    await s.seek(2610);
-    await s.seek(2600);
-  });
-  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
-  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
+  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review) with the keys button in the
+  // strip. The bell, T+, the DTG and the chip still fit and show whole, in S10's order, and nothing passes the strip's edge;
+  // the keys button's 52 px leave the exercise whole too (the slack is logged).
   await page.setViewportSize({ width: 1500, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
+  await settled(1500);
   const replay = await fit();
-  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
+  // Below 1500 px the scenario's own name, Valley Watch at 74.9 px, under the 80 px floor, is its own threshold: it stands
+  // whole, or leaves the strip (OD42 3), never cut. It leaves where the compact strip runs out of what was spare at 1366 px.
+  const firstGone = 1366 - atShort.spacer;
+  // The words change with no resize, 2 px under that width (Task 7 review m-1): at T+04:20 the name is gone; at T+04:19 the
+  // breakdown is `1 untracked`, so the strip's words are narrower and the name comes back whole; back at T+04:20 it leaves
+  // again. The chip keeps its words. Each settles to a reading of its own words, never the last one's.
+  const under = Math.floor(firstGone) - 2;
+  await page.setViewportSize({ width: under, height: 900 });
+  for (const [tick, words, form] of [
+    [2600, '1 unheld · 1 untracked', 'gone'],
+    [2590, '1 untracked', 'whole'],
+    [2600, '1 unheld · 1 untracked', 'gone'],
+  ] as const) {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await expect(page.getByTestId('custody-breakdown')).toHaveText(words);
+    await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+    expect((await settled(under)).form, `the exercise at ${under} px at tick ${tick}`).toBe(form);
+  }
+  // Gone, the strip reads its name still, once, and SKEIN's tooltip names it; the parts left keep S10's order.
+  await expect(strip).toHaveAttribute('aria-label', 'Valley Watch · Valley of Fire, NV');
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
+  await expect(strip.locator('.brand')).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10.filter((p) => p !== 'exercise'), outside: [], hidden: [], past: [], gone: true, cut: false, dtgCut: false });
+  // Either side of where it leaves: gone 2 px under (above), whole 1 px over, read from its natural width. Then 1499 px, the
+  // compact layout's widest, the rate folded.
+  await page.setViewportSize({ width: Math.ceil(firstGone) + 1, height: 900 });
+  expect((await settled(Math.ceil(firstGone) + 1)).form).toBe('whole');
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  await page.setViewportSize({ width: 1499, height: 900 });
+  await expect(dtgShown).toHaveText(/^\d{6}Z$/);
+  await expect(exercise).toHaveText('Valley Watch');
+  await settled(1499);
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
+  console.log(`the strip under R2 in its reference state, the full layout's first cut below ${firstCut.toFixed(1)} px, the name gone below ${firstGone.toFixed(1)} px: ${r2Read.join('; ')}`);
   // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
   // never below it on the slider (C10; Task 10 review R11).
   await page.setViewportSize({ width: 1366, height: 630 });
@@ -3974,17 +4927,623 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   const foldedBox = (tick: number) => laneBox(markOf(folded.find((e) => e.tick === tick && markOf(e) !== null)!)!, 1, 12);
   expect(new Set(foldedButtons.map((b) => LANE_OF[markOf(folded.find((e) => e.tick === b.tick && markOf(e) !== null)!)!])), 'premise: Tracks and Custody marks').toEqual(new Set(['tracks', 'custody']));
   expect(foldedButtons.map((b) => [b.tick, b.top, b.height])).toEqual(foldedButtons.map((b) => [b.tick, foldedBox(b.tick).top, foldedBox(b.tick).height]));
+  // Where the name is cut (Task 12b review I2): Valley Watch (radio), whose full name is 41.5 px longer, in the same replay,
+  // T+04:20 replayed from T+04:21, short of custody by the widest breakdown. Its full layout first cuts it within the full
+  // layout, so at 1500 px it stands cut behind its ellipsis, and every cut check of R2's reading (`r2`) reads it: at least its
+  // floor, no width spare while cut, its cap set and exactly the width it shows (Task 7 review m-1). SKEIN's tooltip names
+  // it: the strip's words hold the full name here, so only the cut says it is not shown whole.
+  const RADIO = 'Valley Watch (radio) · Valley of Fire, NV';
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/valley-watch-radio.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
+  await expect(exercise).toHaveText(RADIO);
+  const radioCut = 1600 - (await settled(1600)).spacer;
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  expect(radioCut, 'the exercise first cut within the full layout').toBeGreaterThan(1503);
+  expect(radioCut).toBeLessThan(1597);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const cutAt = await settled(1500);
+  expect([cutAt.form, cutAt.cutPx > 0], 'premise: the name cut at 1500 px').toEqual(['cut', true]);
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: true, dtgCut: false });
+  await expect(strip.locator('.brand')).toHaveAttribute('title', RADIO);
+  await expect(exercise).toHaveAttribute('title', RADIO);
+  expect(await heard(RADIO)).toEqual({ full: 1, scenario: 1 });
+  // Either side of where it is first cut: cut 2 px under it, whole 1 px over it, the name widening with the strip (its
+  // natural width read, not its clipped one), the message rate shown throughout.
+  for (const [width, cut] of [
+    [Math.floor(radioCut) - 2, true],
+    [Math.ceil(radioCut) + 1, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await settled(width)).form, `the name at ${width} px`).toBe(cut ? 'cut' : 'whole');
+    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut, dtgCut: false });
+  }
+  console.log(`Valley Watch (radio) in the same replay: cut to ${cutAt.exercisePx.toFixed(1)} px at 1500 px, first cut below ${radioCut.toFixed(1)} px`);
+});
+
+test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, the name read once (Task 12b review M9), nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1)", async ({ page }) => {
+  // A load, a seek, three widths and the keys list opened three times: 11.4, 11.5 and 11.4 s over three runs on one worker,
+  // the machine at about 50 % CPU from other sessions. Task 12b's fix round reads the strip's ARIA snapshot once: 18.5, 22.5
+  // and 35.9 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so 35.9 s × 5.5 × 1.6 = 316 s.
+  test.setTimeout(onCi(ciTimeout(35_900)));
+  const poll = { timeout: 20_000 };
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  const strip = page.locator('.status-strip');
+  const full = 'Valley Watch · Valley of Fire, NV';
+  /**
+   * The strip in one read: the exercise whole, cut (and how wide) or gone from the row (visually hidden, still read out);
+   * SKEIN's tooltip; the strip's accessible name; every part shown that reaches into the strip's padding; any Keys button
+   * left in it.
+   */
+  const read = () =>
+    strip.evaluate((el) => {
+      const ex = el.querySelector<HTMLElement>('.exercise')!;
+      const [box, cs] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      const [left, right] = [box.left + parseFloat(cs.paddingLeft), box.right - parseFloat(cs.paddingRight)];
+      const gone = ex.classList.contains('visually-hidden');
+      return {
+        exercise: gone ? 'gone' : ex.scrollWidth > ex.clientWidth ? 'cut' : 'whole',
+        exercisePx: Math.round(ex.getBoundingClientRect().width * 10) / 10,
+        brandTitle: el.querySelector('.brand')!.getAttribute('title'),
+        name: el.getAttribute('aria-label'),
+        padding: [...el.children]
+          .filter((c) => !c.classList.contains('visually-hidden') && !c.classList.contains('message-rate-twin'))
+          .filter((c) => {
+            const r = c.getBoundingClientRect();
+            return r.width > 0 && (r.left < left - 0.5 || r.right > right + 0.5);
+          })
+          .map((c) => c.className || c.tagName),
+        keysInStrip: el.querySelector('[aria-label="Keys"]') !== null,
+      };
+    });
+  // Settled: the strip's forms follow its size within a frame or two, and its words the sample after the landing.
+  await framesSettled(page);
+  const at1280 = await read();
+  expect(at1280).toMatchObject({ brandTitle: full, name: full, padding: [], keysInStrip: false });
+  // A screen reader meets the name once, in full: the strip's name, the short words not read again (Task 12b review M9).
+  const snap = await strip.ariaSnapshot();
+  expect([snap.split(full).length - 1, snap.split('Valley Watch').length - 1]).toEqual([1, 1]);
+  // No stub: whole, cut no narrower than its 80 px floor, or gone.
+  expect(at1280.exercise === 'cut' ? at1280.exercisePx >= 80 : true, `the exercise ${at1280.exercise} at ${at1280.exercisePx} px`).toBe(true);
+  console.log(`the strip at 1280 × 720: the exercise ${at1280.exercise}, ${at1280.exercisePx} px`);
+  const rail = page.getByRole('navigation', { name: 'Tools' });
+  const keys = rail.getByRole('button', { name: 'Keys', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  /** The rail's buttons in order, the last one's gap to the rail's foot, and those not inside the rail or not hit at their centre. */
+  const railRead = () =>
+    page.locator('.tool-rail').evaluate((nav) => {
+      const box = nav.getBoundingClientRect();
+      const buttons = [...nav.querySelectorAll<HTMLElement>('button')];
+      const last = buttons[buttons.length - 1].getBoundingClientRect();
+      return {
+        last: buttons[buttons.length - 1].getAttribute('aria-label'),
+        foot: Math.round(box.bottom - parseFloat(getComputedStyle(nav).paddingBottom) - last.bottom),
+        unreachable: buttons
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.top < box.top || r.bottom > box.bottom || hit === null || !b.contains(hit);
+          })
+          .map((b) => b.getAttribute('aria-label')),
+      };
+    });
+  expect(await railRead()).toEqual({ last: 'Keys', foot: 0, unreachable: [] });
+  await expect(keys).toHaveAttribute('title', 'Keyboard shortcuts (?)');
+  // The rail's arrows reach it: End from the first button.
+  await rail.getByRole('button').first().focus();
+  await page.keyboard.press('End');
+  await expect(keys).toBeFocused();
+  // Enter opens the list; Esc closes it and the focus comes back to the button.
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeFocused(poll);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(keys).toBeFocused();
+  // A click opens it; `?` closes it, the focus back on the button as well.
+  await keys.click();
+  await expect(dialog).toBeVisible(poll);
+  await page.keyboard.press('?');
+  await expect(dialog).toHaveCount(0);
+  await expect(keys).toBeFocused();
+  // At every width: the 1600 desktop and the 1366 × 630 laptop, where the rail is shortest.
+  for (const [width, height] of [
+    [1600, 900],
+    [1366, 630],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(railRead, poll).toEqual({ last: 'Keys', foot: 0, unreachable: [] });
+    expect((await read()).keysInStrip).toBe(false);
+  }
+  // `?` opens it from the page as before.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('?');
+  await expect(dialog).toBeVisible(poll);
+});
+
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
+  // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
+  // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
+  // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
+  // label and the list sampled on every animation frame over four windows (Task 12d fix I1): 33.8, 31.8 and 33.6 s over
+  // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s. With the View-as window sampled until its answer lands (Task
+  // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s. With a
+  // drag's landings and figure changes timed (Task 12f): 37.9, 37.8 and 37.7 s over three runs on one worker, so 37.9 s ×
+  // 5.5 × 1.6 = 334 s. With a paused seek and a drag under View as (Task 12e+12f fix round): 46.0, 47.1, 46.3 and 46.5 s over
+  // four runs on one worker, so 47.1 s × 5.5 × 1.6 = 414 s. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the
+  // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
+  // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 53.4, 52.6 and 54.9 s, then 51.2, 50.9 and 47.8 s, two batches
+  // of three runs on one worker, so the slowest of the six, 54.9 s × 5.5 × 1.6 = 483 s; the quiet runs above set nothing.
+  // With its two drags at a 4 s figure clock, each until two or three figures change (PR #10's CI fix): 59.5, 59.8 and 59.4 s
+  // over three runs on one worker, quiet, and 157.7, 157.1 and 153.8 s with the test run on one efficiency core, the
+  // browser's GPU process with it; re-timed by the same loaded rule: 67.6, 66.6 and 64.1 s, then 82.6, 63.9 and 65.0 s, two
+  // batches of three runs on one worker, so the slowest of the six, 82.6 s × 5.5 × 1.6 = 727 s.
+  test.setTimeout(onCi(ciTimeout(82_600)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const missing: Record<string, string[]> = {};
+  const wrong: Record<string, string[]> = {};
+  // T+05:10 first, so the sampling below starts from T+01:00 where this leaves the run.
+  for (const tick of [3100, 600]) {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await framesSettled(page);
+    // The area labels shown, read as the visitor sees the scene, with the Tracks list open: the words on screen (line 1's
+    // own text), and what a screen reader hears, those and the unseen words after them.
+    const labels = await page.evaluate(
+      ({ start, span }) =>
+        [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+          .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+          .map((el) => ({ shown: el.querySelector('.l1')?.firstChild?.textContent ?? '', heard: el.textContent ?? '' })),
+      { start: KEY.area, span: KEY_SPAN },
+    );
+    // Every area's count as the Areas list shows it (`44 inside`), as `d-five-seconds.json` reads it.
+    await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
+    const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
+    await expect(rows.first()).toBeVisible();
+    const counts = await rows.evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', aside: el.querySelector('.aside')?.textContent ?? '' })));
+    await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
+    const inside = new Map(counts.map((r) => [r.name, Number(/^(\d+) inside$/.exec(r.aside)?.[1] ?? NaN)]));
+    const swarm = counts.filter((r) => (inside.get(r.name) ?? 0) >= 3).map((r) => r.name);
+    expect(swarm.length, `areas with three or more drones inside at tick ${tick}`).toBeGreaterThan(0);
+    // Where the swarm works: named, with its count (`Highway corridor · P2 · 44`).
+    missing[tick] = swarm.filter((name) =>
+      labels.every((l) => {
+        const parts = l.shown.split(' · ');
+        return parts.length !== 3 || parts[0] !== name || !/^P[12]$/.test(parts[1]) || parts[2] !== String(inside.get(name));
+      }),
+    );
+    // Every label: its name, priority (or pending) and figure, the figure the list's count for that area, heard in words.
+    wrong[tick] = labels.flatMap(({ shown, heard }) => {
+      const m = /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown);
+      if (!m) return [`"${shown}": not name · priority · figure`];
+      const [, name, , figure] = m;
+      const problems: string[] = [];
+      if (Number(figure) !== inside.get(name)) problems.push(`"${shown}": the Areas list counts ${inside.get(name)} inside`);
+      if (heard !== `${shown} drone${figure === '1' ? '' : 's'} inside`) problems.push(`"${shown}" heard as "${heard}"`);
+      return problems;
+    });
+    console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; the list ${counts.map((r) => `${r.name} ${r.aside}`).join(', ')}; named ${labels.map((l) => l.shown).join(', ')}`);
+    await framesSettled(page);
+  }
+  expect({ missing, wrong }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] } });
+  // One figure, one clock (Task 12d fix I1): with the Areas list open, every area label and its row read the same figure and
+  // the same status on every painted frame, sampled on each animation frame: playing at 4× from T+01:00, after a paused seek,
+  // after a switch to View as with a drone selected, and after a watch area is sent while paused (its `· pending ·` label and
+  // its row's `pending` together).
+  await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
+  await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
+  await framesSettled(page);
+  type Act = { kind: 'play' } | { kind: 'seek'; tick: number; answer?: true } | { kind: 'view' } | { kind: 'send'; input: WatchInput };
+  /**
+   * Each animation frame for `ms` from `act`: the area labels shown (name, status, figure: '' for none yet) and the Areas list's
+   * rows, and whether the canvas has drawn since `act`. A switch to View as is sampled on until a figure of 1 or more shows
+   * (the viewed drone inside an area), 20 s at most, so its answer lands within the window on any runner (Task 12e); a seek
+   * under View as (`answer`), for `ms` from the frame the viewed drone's answer for its tick is in the store, 20 s at most
+   * before it (Task 12e+12f review I1).
+   */
+  const sampled = (ms: number, act: Act) =>
+    page.evaluate(
+      ({ ms, act, start, span }) =>
+        new Promise<{ tick: number; lens: string; drawn: boolean; labels: string[][]; rows: string[][] }[]>((resolve) => {
+          const out: { tick: number; lens: string; drawn: boolean; labels: string[][]; rows: string[][] }[] = [];
+          const s = window.__skeinStore.getState();
+          const f0 = window.__skeinRender.frames;
+          if (act.kind === 'play') {
+            s.setRate(40);
+            s.play();
+          } else if (act.kind === 'seek') void s.seek(act.tick);
+          else if (act.kind === 'view') s.setLens('view');
+          else void s.sendInput(act.input);
+          const t0 = performance.now();
+          let answeredAt = -1;
+          const step = () => {
+            const labels = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+              .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+              .map((el) => {
+                const shown = el.querySelector('.l1')?.firstChild?.textContent ?? '';
+                const m = /^(.+) · (P1|P2|pending)(?: · (\d+))?$/.exec(shown);
+                return m ? [m[1], m[2], m[3] ?? ''] : [shown, '?', '?'];
+              });
+            const rows = [...document.querySelectorAll<HTMLElement>('.list-slot[data-panel="areas"] .list-row')].map((el) => {
+              const aside = el.querySelector('.aside')?.textContent ?? '';
+              return [el.querySelector('.name')?.textContent ?? '', el.querySelector('.status')?.textContent ?? '', aside === '' ? '' : (/^(\d+) inside$/.exec(aside)?.[1] ?? '?')];
+            });
+            const st = window.__skeinStore.getState();
+            out.push({ tick: st.curr?.tick ?? -1, lens: `${st.lens}:${st.selection?.id ?? ''}`, drawn: window.__skeinRender.frames > f0, labels, rows });
+            const elapsed = performance.now() - t0;
+            if (act.kind === 'seek' && act.answer && answeredAt < 0 && st.landed === act.tick && st.viewResult?.view.tick === act.tick) answeredAt = elapsed;
+            const waiting = act.kind === 'view' && !labels.some(([, , figure]) => /^[1-9]/.test(figure)) && elapsed < 20_000;
+            const more = act.kind === 'seek' && act.answer ? (answeredAt < 0 ? elapsed < 20_000 : elapsed - answeredAt < ms) : elapsed < ms || waiting;
+            if (more) requestAnimationFrame(step);
+            else resolve(out);
+          };
+          requestAnimationFrame(step);
+        }),
+      { ms, act, start: KEY.area, span: KEY_SPAN },
+    );
+  /**
+   * What a run of samples shows: each label read on a frame that disagrees with the list (a figure or a status unlike its
+   * row's, or no row for it while the list shows rows), how many labels were compared, and the figures each label showed.
+   */
+  const judged = (samples: Awaited<ReturnType<typeof sampled>>) => {
+    const differ: string[] = [];
+    let compared = 0;
+    const figures = new Map<string, Set<string>>();
+    for (const { tick, lens, labels, rows } of samples) {
+      if (rows.length === 0) continue;
+      const row = new Map(rows.map(([name, status, count]) => [name, `${status} · ${count}`]));
+      for (const [name, status, figure] of labels) {
+        compared++;
+        figures.set(name, (figures.get(name) ?? new Set()).add(figure));
+        if (row.get(name) !== `${status} · ${figure}`) differ.push(`tick ${tick} ${lens}: label ${name} · ${status} · ${figure}, row ${row.get(name) ?? 'none'}`);
+      }
+    }
+    return { frames: samples.length, compared, differ: differ.slice(0, 6), differing: differ.length, figures: Object.fromEntries([...figures].map(([k, v]) => [k, [...v]])) };
+  };
+  const playing = judged(await sampled(3000, { kind: 'play' }));
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await framesSettled(page);
+  const seek = judged(await sampled(1500, { kind: 'seek', tick: 300 }));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  // A drag of the timeline lands its seeks (Task 12e measured 119 of 120), yet the area figures change at most once a second
+  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet period of the figure clock after their last
+  // reading, else the clock's tick does. The rule is relative: figures change no faster than the clock, whatever its period.
+  // So each drag runs with the label layer's figure clock lengthened to `DRAG_CLOCK_MS` (`__skeinFigureClock`; PR #10's CI
+  // fix), and put back after: a runner drawing in software lands these seeks 1.45 s apart (PR #10's CI), past FIGURE_MS,
+  // which no longer let the drag show the clock holding back landings faster than it; four seconds is 2.8 times CI's gap,
+  // past the runners' twofold variation between runs (PR #6), and they come faster here too (about 0.46 s). Paused, from
+  // tick `from`, seeks sent each once the one before has landed, for `ms` and on until `want` figures have changed, three
+  // times `ms` at most; each change of an area label's figure caught as it is written (a mutation of the labels), never by a
+  // sampled frame, whose lag on a slow runner can be a frame, and stamped with its frame's own time (the label driver reads
+  // and writes them in the frame's callback; the observer runs after the frame's render, which on a slow runner varies by
+  // far more than the gap check's 50 ms: round 4 measured two changes 10,701 ms apart at an 11 s clock, the Truth count's
+  // m7 again). On (`on`): 10 s apart, from 10 s past `from` to 250 s past it
+  // and back, and so on (T+00:40 to T+04:40: inside the run simulated by T+05:10, and no round as short as the clock's
+  // period, so its ticks never keep reading one moment, as a 30 s step round T+01:00 to T+05:00 did here, nine landings to
+  // the period). Back and forth (`flip`, under View as D3; Task 12e+12f review I1), where each seek frame drops the viewed
+  // drone's answer, so the figures are read only once one stands at a figure tick: two landings on the other side of Highway
+  // corridor from the one its label counts (T+00:30 and T+00:40, where D3 is inside it; T+01:10 and T+01:20, where it is
+  // outside), then, unless a figure changed since the pair began, a hold until one does, the clock's period and half a
+  // second at most, so each pass has a figure to read.
+  // The period is this runner's, measured first: four seeks sent each once the one before has landed, as a drag sends them,
+  // and the clock at least 4 s and at least three times the slowest gap between their landings, so the landings stay faster
+  // than the clock on any runner (round 4's sweep with slow frames landed them 3.6 to 7.3 s apart: a fixed 4 s let the View
+  // as drag run out of time with one figure changed). Here it stays 4 s; the premises below still check the landings.
+  const landingGaps = await page.evaluate(async () => {
+    const at: number[] = [];
+    const t0 = performance.now();
+    for (const t of [400, 500, 600, 500, 400]) {
+      void window.__skeinStore.getState().seek(t);
+      while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < 120_000) await new Promise((r) => setTimeout(r, 4));
+      at.push(performance.now());
+    }
+    return at.slice(1).map((t, k) => Math.round(t - at[k]));
+  });
+  const DRAG_CLOCK_MS = Math.max(4 * FIGURE_MS, Math.ceil((3 * Math.max(...landingGaps)) / FIGURE_MS) * FIGURE_MS);
+  console.log(`swarm: test landings ${JSON.stringify(landingGaps)} ms apart, so the drags' figure clock at ${DRAG_CLOCK_MS} ms`);
+  await page.evaluate(() => window.__skeinStore.getState().seek(300));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  const dragged = (mode: 'on' | 'flip', from: number, ms: number, want: number) =>
+    page.evaluate(
+      ({ start, span, mode, from, ms, want, period, figureMs }) =>
+        new Promise<{ landed: number[]; changes: number[] }>((resolve) => {
+          const figures = () => {
+            const out = new Map<string, string>();
+            for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+              if (Number(el.dataset.key) < start || Number(el.dataset.key) >= start + span) continue;
+              const m = /^(.+) · (?:P1|P2|pending)(?: · (\d+))?$/.exec(el.querySelector('.l1')?.firstChild?.textContent ?? '');
+              if (m) out.set(m[1], m[2] ?? '');
+            }
+            return out;
+          };
+          window.__skeinFigureClock.ms = period;
+          const t0 = performance.now();
+          const [landed, changes] = [[] as number[], [] as number[]];
+          let last = figures();
+          const observer = new MutationObserver(() => {
+            const now = figures();
+            if ([...now].some(([name, figure]) => last.has(name) && last.get(name) !== figure)) changes.push(Number(document.timeline.currentTime) - t0);
+            last = now;
+          });
+          observer.observe(document.querySelector('[data-testid="labels"]')!, { subtree: true, childList: true, characterData: true });
+          const sleep = (n: number) => new Promise((r) => setTimeout(r, n));
+          const land = async (t: number) => {
+            void window.__skeinStore.getState().seek(t);
+            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < 3 * ms + 20_000) await sleep(4);
+            landed.push(performance.now() - t0);
+          };
+          const more = () => (performance.now() - t0 < ms || changes.length < want) && performance.now() - t0 < 3 * ms;
+          void (async () => {
+            if (mode === 'on') for (let k = 0; more(); k++) await land(from + 100 * (1 + (k % 48 <= 24 ? k % 48 : 48 - (k % 48))));
+            else {
+              for (let t = from; more(); ) {
+                // The side its label does not count it on (the side of `t` while it shows none yet), never `t` first.
+                const inside = figures().get('Highway corridor');
+                const side = inside === '1' || (inside !== '0' && t >= 700) ? [700, 800] : [300, 400];
+                const seen = changes.length;
+                for (const s of side[0] === t ? [side[1], side[0]] : side) await land((t = s));
+                const held = performance.now();
+                while (changes.length === seen && performance.now() - held < period + 500) await sleep(4);
+              }
+            }
+            observer.disconnect();
+            window.__skeinFigureClock.ms = figureMs;
+            window.__skeinRender.request();
+            resolve({ landed, changes });
+          })();
+        }),
+      { start: KEY.area, span: KEY_SPAN, mode, from, ms, want, period: DRAG_CLOCK_MS, figureMs: FIGURE_MS },
+    );
+  const gaps = (at: number[]) => at.slice(1).map((t, k) => Math.round(t - at[k]));
+  /** A drag's premise, landings closer than the clock's period and figures that change during it; and its rule. */
+  const paced = (name: string, d: Awaited<ReturnType<typeof dragged>>) => {
+    console.log(`${name}: a drag's landings and area figure changes, the figure clock at ${DRAG_CLOCK_MS} ms, ms: ${JSON.stringify({ landed: d.landed.map(Math.round), changes: d.changes.map(Math.round) })}`);
+    expect(Math.min(...gaps(d.landed)), `${name}: gaps between landings: ${gaps(d.landed)}`).toBeLessThan(DRAG_CLOCK_MS);
+    expect(d.changes.length, `${name}: area figure changes while dragging`).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...gaps(d.changes)), `${name}: gaps between area figure changes: ${gaps(d.changes)}`).toBeGreaterThanOrEqual(DRAG_CLOCK_MS - 50);
+  };
+  paced('picture', await dragged('on', 300, 2 * DRAG_CLOCK_MS, 2));
+  await page.evaluate(() => window.__skeinStore.getState().seek(300));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await framesSettled(page);
+  const viewed = await sampled(1500, { kind: 'view' });
+  const view = judged(viewed);
+  /** Each label's figures in the order shown, on the frames drawn since the act. */
+  const runsOf = (samples: Awaited<ReturnType<typeof sampled>>) => {
+    const runs = new Map<string, string[]>();
+    for (const { drawn, labels } of samples) {
+      if (!drawn) continue;
+      for (const [name, , figure] of labels) {
+        const run = runs.get(name) ?? [];
+        if (run[run.length - 1] !== figure) run.push(figure);
+        runs.set(name, run);
+      }
+    }
+    return runs;
+  };
+  // Under View as, paused, each area's figure shows once (Task 12e; the third cold visitor saw Highway corridor's go 0 → 1):
+  // none yet until the display frame holds the viewed drone's answer, then the one figure it gives, never a 0 it does not hold
+  // first.
+  const runs = runsOf(viewed);
+  const shifted = [...runs].filter(([, run]) => run.filter((x) => x !== '').length > 1 || (run.length > 1 && run[0] !== '')).map(([name, run]) => `${name}: ${run.join(' → ')}`);
+  // A paused seek under View as (Task 12e+12f review I1: Highway corridor's label went `· 1`, none yet, `· 1` within half a
+  // second, its row with it): the landing drops the viewed drone's answer, yet each label keeps the figure last read, never
+  // none yet nor a 0, and changes once at most, label and row together, from the seek until FIGURE_MS after the answer for
+  // the tick landed is in the store.
+  await framesSettled(page);
+  const viewSought = await sampled(FIGURE_MS + 300, { kind: 'seek', tick: 400, answer: true });
+  const viewSeek = judged(viewSought);
+  const seekRuns = runsOf(viewSought);
+  const blinked = [...seekRuns].filter(([, run]) => run.includes('') || run.length > 2).map(([name, run]) => `${name}: ${run.join(' → ')}`);
+  // A drag under View as, D3 viewed (a switch, whose figures show once its answer is read), back and forth across Highway
+  // corridor: its landings drop the answer each time, yet the figures change at most once a second. It starts once D3's own
+  // answer is in the store and a frame drawn since the switch has its corridor label read it: D1, viewed before, stands
+  // inside the corridor too, and a frame held back can leave D1's label standing beside D3's answer.
+  const switched = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: 3 });
+    s.setLens('view');
+    return window.__skeinRender.frames;
+  });
+  const corridor = () =>
+    page.evaluate(
+      ({ start, span, switched }) => {
+        const viewed = (window.__skeinStore.getState().viewResult as { view: { id: number } } | null)?.view.id ?? null;
+        const label = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+          .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+          .map((el) => el.querySelector('.l1')?.firstChild?.textContent ?? '')
+          .find((t) => t.startsWith('Highway corridor · '));
+        return `D${viewed}: ${label ?? 'none'}${window.__skeinRender.frames > switched ? '' : ', no frame drawn since the switch'}`;
+      },
+      { start: KEY.area, span: KEY_SPAN, switched },
+    );
+  await expect.poll(corridor, { timeout: 20_000 }).toBe('D3: Highway corridor · P2 · 1');
+  paced('under View as D3', await dragged('flip', 400, 2 * DRAG_CLOCK_MS, 3));
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select(null);
+    s.setLens('picture');
+    void s.seek(300);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  await framesSettled(page);
+  const wash = watchAreaInput('South wash', [{ e: 7000, n: 600 }, { e: 7800, n: 600 }, { e: 7800, n: 1400 }, { e: 7000, n: 1400 }], 1) as WatchInput;
+  const sent = await sampled(1500, { kind: 'send', input: wash });
+  const send = judged(sent);
+  console.log(`one figure, one clock: ${JSON.stringify({ playing, seek, view, viewSeek, send, seekRuns: Object.fromEntries(seekRuns) })}`);
+  // Never apart, and each window non-vacuous: labels compared; playing, a figure that changed; under View as, its rows; sent,
+  // the pending area's label beside its pending row.
+  expect([playing.differ, seek.differ, view.differ, viewSeek.differ, send.differ]).toEqual([[], [], [], [], []]);
+  expect([playing.compared, seek.compared, view.compared, viewSeek.compared, send.compared].every((n) => n > 0)).toBe(true);
+  expect(Object.values(playing.figures).some((v) => v.length > 1), 'a figure changed while playing').toBe(true);
+  expect(sent.some((f) => f.labels.some(([name, status]) => name === 'South wash' && status === 'pending') && f.rows.some(([name, status]) => name === 'South wash' && status === 'pending'))).toBe(true);
+  // Under View as each figure showed once, and the window is not vacuous: D1 stands inside an area there, counted 1.
+  expect(shifted).toEqual([]);
+  expect([...runs.values()].some((run) => run.includes('1')), 'the viewed drone counted inside its area').toBe(true);
+  // The seek under View as: no label blinked, and D1 still counted inside its area on the frames read.
+  expect(blinked).toEqual([]);
+  expect([...seekRuns.values()].some((run) => run.includes('1')), 'the viewed drone counted inside its area after the seek').toBe(true);
+});
+
+test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
+  // Eight loads and seeks: 60 s on one worker, then 134.6 and 98.2 s with the machine at about 93 % CPU from other
+  // sessions and this checkout's unit tests, so 134.7 s × 5.5 × 1.6 = 1,186 s. Tagged @heavy: the untagged shards have
+  // no room for eight Valley Watch loads.
+  test.setTimeout(onCi(ciTimeout(134_700)));
+  const found: Record<string, string[]> = {};
+  for (const [width, height] of [
+    [1280, 720],
+    [1366, 768],
+    [1600, 900],
+    [1920, 1080],
+  ] as const) {
+    for (const tick of [600, 3100]) {
+      // A fresh load and one seek: the slot memory carries no place from another scene.
+      await page.setViewportSize({ width, height });
+      await page.goto('/?seed=1&lookahead=0');
+      await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+      await page.evaluate(async (t) => {
+        const s = window.__skeinStore.getState();
+        s.pause();
+        await s.seek(t);
+      }, tick);
+      await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+      await framesSettled(page);
+      // The label boxes as shown and the area outlines as the camera projects them, both px from the canvas's top-left. A
+      // label stands by the point (the vertex mean, or a point along the outline) it lies `NEAR_GAP_PX` or `FAR_GAP_PX` off,
+      // centred across; inside means inside by the even–odd rule and more than `STRICT_PX` from every side.
+      const read = await page.evaluate(
+        ({ start, span, gaps, strict }) => {
+          type Areas = { anchors: { text: string; e: number; n: number; u: number; corners: Float32Array; along: Float32Array }[] };
+          type Cam = { projectionMatrix: { elements: number[] }; matrixWorldInverse: { elements: number[] } };
+          const anchors = (window as unknown as { __skeinAreas: Areas }).__skeinAreas.anchors;
+          const camera = (window as unknown as { __skeinView: { camera: Cam } }).__skeinView.camera;
+          const canvas = document.querySelector('[data-testid="stage"] canvas')!.getBoundingClientRect();
+          const host = document.querySelector('[data-testid="labels"]')!.getBoundingClientRect();
+          const [p, v] = [camera.projectionMatrix.elements, camera.matrixWorldInverse.elements];
+          /** (x, y, z), three.js axes, on the canvas, px; null behind the camera or past its far plane. */
+          const project = (x: number, y: number, z: number): [number, number] | null => {
+            const q = [0, 1, 2, 3].map((r) => v[r] * x + v[4 + r] * y + v[8 + r] * z + v[12 + r]);
+            const c = [0, 1, 2, 3].map((r) => p[r] * q[0] + p[4 + r] * q[1] + p[8 + r] * q[2] + p[12 + r] * q[3]);
+            if (c[3] <= 0 || Math.abs(c[2] / c[3]) > 1) return null;
+            return [((c[0] / c[3] + 1) / 2) * canvas.width, ((1 - c[1] / c[3]) / 2) * canvas.height];
+          };
+          const outlines = anchors.map((a) => {
+            const pts: [number, number][] = [];
+            for (let q = 0; q < a.corners.length; q += 3) {
+              const s = project(a.corners[q], a.corners[q + 1], a.corners[q + 2]);
+              if (s) pts.push(s);
+            }
+            return pts.length === a.corners.length / 3 ? pts : null;
+          });
+          const within = (poly: [number, number][], x: number, y: number) => {
+            let odd = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+              const [xi, yi] = poly[i];
+              const [xj, yj] = poly[j];
+              if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) odd = !odd;
+              const [dx, dy] = [xj - xi, yj - yi];
+              const t = Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / (dx * dx + dy * dy || 1)));
+              if (Math.hypot(x - xi - t * dx, y - yi - t * dy) <= strict) return false;
+            }
+            return odd;
+          };
+          const problems: string[] = [];
+          const seen: string[] = [];
+          for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+            const k = Number(el.dataset.key) - start;
+            if (k < 0 || k >= span) continue;
+            const a = anchors[k];
+            const r = el.getBoundingClientRect();
+            const [x0, y0, x1, y1] = [r.left - canvas.left, r.top - canvas.top, r.right - canvas.left, r.bottom - canvas.top];
+            const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+            // Its words on screen, line 1's own text: the area's name and priority, then the drones inside (OD43).
+            const shown = el.querySelector('.l1')?.firstChild?.textContent ?? '';
+            const at = `"${shown}" at (${Math.round(x0)}, ${Math.round(y0)})–(${Math.round(x1)}, ${Math.round(y1)})`;
+            seen.push(at);
+            if (/^(.+) · \d+$/.exec(shown)?.[1] !== a?.text) {
+              problems.push(`${at}: not area ${k}'s label ("${a?.text} · n")`);
+              continue;
+            }
+            // Its points: the vertex mean, then every point along the outline.
+            const points: [number, number][] = [];
+            const mean = project(a.e, a.u, -a.n);
+            if (mean) points.push(mean);
+            for (let t = 0; t < a.along.length; t += 4) {
+              const s = project(a.along[t], a.along[t + 1], a.along[t + 2]);
+              if (s) points.push(s);
+            }
+            const near = (u: number, w: number) => Math.abs(u - w) <= 1;
+            const own = points.filter(([px, py]) =>
+              gaps.some((g) => (near(cy, py) && (near(x0, px + g) || near(x1, px - g))) || (near(cx, px) && (near(y1, py - g) || near(y0, py + g)))),
+            );
+            if (own.length === 0) {
+              problems.push(`${at}: by no point of its own`);
+              continue;
+            }
+            const probes: [string, number, number][] = [
+              ['centre', cx, cy],
+              ['top-left', x0, y0],
+              ['top-right', x1, y0],
+              ['bottom-left', x0, y1],
+              ['bottom-right', x1, y1],
+            ];
+            outlines.forEach((poly, j) => {
+              if (j === k || poly === null) return;
+              const into = probes.filter(([, x, y]) => within(poly, x, y)).map(([name]) => name);
+              if (into.length > 0 && !own.some(([px, py]) => within(poly, px, py))) {
+                problems.push(`${at}: its ${into.join(', ')} inside ${anchors[j].text}, which does not hold its point (${own.map(([px, py]) => `${Math.round(px)}, ${Math.round(py)}`).join(' or ')})`);
+              }
+            });
+          }
+          return { problems, seen, aligned: Math.abs(host.left - canvas.left) < 0.5 && Math.abs(host.top - canvas.top) < 0.5 };
+        },
+        { start: KEY.area, span: KEY_SPAN, gaps: [NEAR_GAP_PX, FAR_GAP_PX], strict: STRICT_PX },
+      );
+      expect(read.aligned, 'premise: the labels stand on the canvas').toBe(true);
+      found[`${width}x${height} T${tick}`] = read.problems;
+      console.log(`${width} × ${height}, tick ${tick}: ${read.seen.join('; ')}`);
+    }
+  }
+  expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
   // About 1.7 s here at its slowest of three: a load, a few keys and reads, no seek; frames drawn in software run ~5.5×
-  // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(1_700 * 5.5 * 1.6))));
+  // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor. M1.5d Task 8 reads the menu's edge: 8.1, 9.2 and 9.8 s
+  // over three runs on one worker with the machine at about 93 % CPU from other sessions (7.9, 8.3 and 9.0 s without the
+  // read, so the load, not the read), so 9.8 s × 5.5 × 1.6 = 87 s.
+  test.setTimeout(onCi(ciTimeout(9_800)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await expect(page.getByRole('group', { name: 'Playback speed' })).toHaveCount(0);
   const menu = page.getByRole('combobox', { name: 'Playback speed' });
+  // Its edge reads on the panel (WCAG 1.4.11; M1.5a carry): 2 px or more in the muted ink, 6.9:1 there.
+  const edge = await menu.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.borderTopColor, width: parseFloat(s.borderTopWidth), muted: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() };
+  });
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+  expect([edge.color, edge.width >= 2], JSON.stringify(edge)).toEqual([rgb(edge.muted), true]);
   await menu.selectOption({ label: '8×' });
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().rate)).toBe(80);
   // A pick leaves the focus on the menu, as a mouse pick does. The menu takes no type-ahead (`data-operator-keys`), so
@@ -4014,12 +5573,31 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   await expect(menu).toHaveCount(0);
 });
 
-test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12)', async ({ page }) => {
+test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
-  // on CI, so 13.7 s × 5.5 × 1.6 = 121 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(13_700 * 5.5 * 1.6))));
+  // on CI, so 13.7 s × 5.5 × 1.6 = 121 s. M1.5d Task 4 adds the grid: Layers opened and its checkbox pressed, three
+  // settlings of the canvas, the zoom on to 100 m lines, and 3D and back: 21.1, 20.4 and 19.4 s over three runs on one
+  // worker at about 56 % CPU from other sessions, so 21.1 s × 5.5 × 1.6 = 186 s. Its fix round (Task 4 review m-2, m-8)
+  // pins the lines to the figures' step at three scales, with three zooms in and three out between, docks Layers at the
+  // 100 m step and reads the figures' aria-hidden: 33.9, 31.6 and 31.3 s over three runs on one worker at a median
+  // 16 % CPU (paired in one session, this version 33.7 and 32.2 s, the one before it 21.7 and 21.3 s), so
+  // 33.9 s × 5.5 × 1.6 = 298 s. M1.5d Task 6 adds Go to: View as a drone, a reference typed, two flies, the readout read,
+  // a refusal, and the row's fit at 1366 × 630 and 768: 43.3, 38.1 and 40.5 s over three runs on one worker, loaded (a
+  // second browser ran the lists-and-instruments test throughout; with none, 38.9 and 40.4 s), so 43.3 s × 5.5 × 1.6 = 381 s.
+  // Its fix round adds a 1 km square framed, the exercise area's corner flown to and a square past it refused, the row
+  // pressed and the map pressed: 45.3, 42.0 and 41.2 s over three runs on one worker, loaded (a second browser of this
+  // checkout ran the lists-and-instruments test throughout, beside another worktree's), so 45.3 s × 5.5 × 1.6 = 399 s.
+  // M1.5d Task 8a adds the Go to in 3D, read at the inset centre, and back to the map: 43.7, 47.2 and 46.9 s over three
+  // runs on one worker, the machine at about 60 % CPU from other sessions, so 47.2 s × 5.5 × 1.6 = 415 s. Task 8's fix
+  // round adds the pressed bars and the tooltips read, and Go to the tile's highest post with a click there (review m-4,
+  // m-5, m-6): 48.4, 47.6 and 47.6 s over three runs on one worker at about 13 % CPU, so 48.4 s × 5.5 × 1.6 = 426 s. M1.5d
+  // Task 10's fix round adds the readout under a still pointer after the wheel and the Go to, and the dash over the zoom
+  // pair after a settle (review I-1, m-1): 44.8, 46.0 and 45.3 s over three runs on one worker, inside the 48.4 s kept.
+  test.setTimeout(onCi(ciTimeout(48_400)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4027,6 +5605,91 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const stage = (await page.getByTestId('stage').boundingBox())!;
+  const readout = page.getByTestId('cursor-readout');
+  // The MGRS grid (D3; design §4.4 F16) is off by default: no figure on the map.
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await framesSettled(page);
+  expect(await gridFigures(page)).toEqual([]);
+  // On from Layers: at the fit, its kilometer lines, each labelled with its two figures where it comes into the visible
+  // stage, inside it, clear of the furniture and of every other label.
+  await page.keyboard.press('l');
+  const gridBox = page.getByTestId('layers-panel').getByRole('checkbox', { name: 'Show MGRS grid' });
+  await expect(gridBox).not.toBeChecked();
+  await gridBox.check();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(true);
+  await framesSettled(page);
+  // Each pressed state shows itself by a 3 px bar in the control accent, inset, as drawn (Task 8 review m-5): the View
+  // switch's Map on the stage's pill, the lens switch's Picture in the lens bar, Layers' Relief on the panel, and the rail's
+  // Layers button beside it.
+  const bars = await page.evaluate(() => {
+    const hex = getComputedStyle(document.documentElement).getPropertyValue('--control').trim();
+    const control = `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+    return ['.mode-switch', '.lens-switch', '.basemap-switch', '.tool-rail'].map((place) => {
+      const pressed = document.querySelector(`${place} button[aria-pressed="true"]`);
+      const m = pressed ? /^(rgb\([^)]+\)) (-?[\d.]+)px (-?[\d.]+)px 0px 0px inset$/.exec(getComputedStyle(pressed).boxShadow) : null;
+      return [place, m !== null && m[1] === control && Math.max(Math.abs(Number(m[2])), Math.abs(Number(m[3]))) === 3];
+    });
+  });
+  expect(bars).toEqual([['.mode-switch', true], ['.lens-switch', true], ['.basemap-switch', true], ['.tool-rail', true]]);
+  // The lines drawn are the step the figures show (Task 4 review m-2): that step's lines (`gridStep`), as many segments as
+  // lie on the ground the canvas shows (culled to the view: M1.5d Task 10), the tile's eastings and northings each in
+  // pieces of `GRID_SAMPLE_M`, as `gridSegments` drapes them. At the fit the whole tile is in view: every kilometer segment.
+  const header = await page.evaluate(() => (window.__skeinStore.getState().session as unknown as { terrain: { header: TerrainHeader } }).terrain.header);
+  const segmentsAt = (step: number) => {
+    const lines = gridLines(header, utmFrameOf(header)!, step);
+    const pieces = (extent: number) => Math.ceil(extent / GRID_SAMPLE_M);
+    return lines.e.length * pieces((header.rows - 1) * header.cell_m) + lines.n.length * pieces((header.cols - 1) * header.cell_m);
+  };
+  // Valley of Fire's: 20 kilometer lines in 205 pieces each, and 206 lines every 100 m.
+  expect([segmentsAt(1000), segmentsAt(100)]).toEqual([4100, 42230]);
+  const gridDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridSegments);
+  const gridStepDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridStep);
+  expect([await gridDrawn(), await gridStepDrawn()]).toEqual([segmentsAt(1000), 1000]);
+  const fit = await gridFigures(page);
+  expect(fit.length, JSON.stringify(fit)).toBeGreaterThanOrEqual(6);
+  expect(fit.length, JSON.stringify(fit)).toBeLessThanOrEqual(30);
+  expect(fit.filter((f) => !/^\d{2}$/.test(f.text))).toEqual([]);
+  // Both axes labeled.
+  expect([...new Set(fit.map((f) => f.axis))].sort(), JSON.stringify(fit)).toEqual(['e', 'n']);
+  // Out of the accessibility tree, every figure and no other label (Task 4 review m-8).
+  const ariaHidden = () =>
+    page.evaluate((start) => [...document.querySelectorAll<HTMLElement>('.label:not([hidden])[aria-hidden="true"]')].filter((el) => Number(el.dataset.key) < start).length, KEY.grid);
+  expect(await ariaHidden()).toBe(0);
+  expect(await page.locator('.label:not([hidden])[aria-hidden="true"]').count()).toBe(fit.length);
+  expect(await labelsOutside(page)).toEqual([]);
+  expect(await labelOverlaps(page)).toBe(0);
+  // Its figures are the readout's own kilometers: under the visible stage's center, the readout's easting begins with an
+  // easting shown, or the one just west of it.
+  const v = await page.evaluate(() => ({ ...window.__skeinStage }));
+  await page.mouse.move(stage.x + (v.left + v.right) / 2, stage.y + (v.top + v.bottom) / 2);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
+  const km = Number(/^11S QA (\d{2})/.exec((await readout.textContent())!)![1]);
+  const eastings = fit.filter((f) => f.axis === 'e').map((f) => Number(f.text));
+  expect(eastings.length).toBeGreaterThan(0);
+  expect(eastings.flatMap((f) => [f, (f + 99) % 100]), `the readout's ${km} among the eastings shown`).toContain(km);
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toHaveCount(0);
+  // Just above the switch the lines and the figures are still the kilometer step's, together (Task 4 review m-2): three
+  // presses of Zoom in from the fit, a factor of 2 each, land about 1.93 m per px, between `GRID_FINE_MPP` and 2; three of
+  // Zoom out return to the fit for the steps below.
+  const zoomBy = async (name: 'Zoom in' | 'Zoom out') => {
+    const done = await page.evaluate(() => window.__skeinFlight.doneAt);
+    await page.getByRole('button', { name }).click();
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), FRAME_WAIT)
+      .toBe(true);
+  };
+  for (let i = 0; i < 3; i++) await zoomBy('Zoom in');
+  await framesSettled(page);
+  const above = await page.evaluate(() => window.__skeinView.mpp);
+  expect([above > GRID_FINE_MPP, above < 2], `${above} m per px`).toEqual([true, true]);
+  // The kilometer step's lines, those in view: some of the tile's.
+  const kmDrawn = await gridDrawn();
+  expect([await gridStepDrawn(), kmDrawn > 0, kmDrawn < segmentsAt(1000)], `${kmDrawn} segments`).toEqual([1000, true, true]);
+  const kilometers = await gridFigures(page);
+  expect(kilometers.length).toBeGreaterThan(0);
+  expect(kilometers.filter((f) => !/^\d{2}$/.test(f.text)), `${above} m per px`).toEqual([]);
+  for (let i = 0; i < 3; i++) await zoomBy('Zoom out');
   /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
   const station = async () => {
     const found = await page.waitForFunction((kind) => {
@@ -4036,42 +5699,261 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     }, MARK.station);
     const at = (await found.jsonValue())!;
     await page.mouse.move(stage.x + at.x, stage.y + at.y);
+    return { x: stage.x + at.x, y: stage.y + at.y };
   };
   // Zoom about the ground station until a pixel is under 2 m: polled, since the scale bar follows a frame later.
-  await station();
+  const resting = await station();
   for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
   await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
+  // The wheel moved the camera under a still pointer: the readout followed the frames it drew, so it already reads what a
+  // move of the pointer to the same spot reads (Task 10 review I-1: the readout steps after every canvas frame).
+  await framesSettled(page);
+  const [afterWheel, moved] = await page.evaluate(([x, y]) => {
+    const el = document.querySelector('[data-testid="cursor-readout"]')!;
+    const before = el.textContent ?? '';
+    document.querySelector('[data-testid="stage"] canvas')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true }));
+    return [before, el.textContent ?? ''];
+  }, [resting.x, resting.y]);
+  expect([afterWheel, /^11S QA \d{4} \d{4} · \d+ m MSL$/.test(afterWheel)]).toEqual([moved, true]);
   await station();
-  const readout = page.getByTestId('cursor-readout');
   await expect(readout).toHaveAttribute('data-grid', 'utm');
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   // Its name says what it is and what a click does, whatever its text (Task 6 review M1).
   await expect(readout).toHaveAccessibleName('Coordinates as a grid reference (MGRS): switch to latitude and longitude');
+  // Its tooltip names the datum the readout prints, `m MSL` (Task 8 review m-6).
+  await expect(readout).toHaveAttribute('title', /^Grid reference \(MGRS, to 10 m\) and elevation above mean sea level \(MSL\) under the pointer/);
   const [, e, n] = /^11S QA (\d{4}) (\d{4})/.exec((await readout.textContent())!)!;
   // The station stands at (5115, 5115), 11S QA 2231 3450, exactly on 10 m lines: a pixel off reads one less.
   expect([Math.abs(Number(e) - 2231) <= 1, Math.abs(Number(n) - 3450) <= 1]).toEqual([true, true]);
   // A coordinate, so set in Plex Mono, and drawn in it (design §4.2).
   await page.evaluate(() => document.fonts.ready);
   await expect.poll(() => platformFonts(page, '[data-testid="cursor-readout"] span'), { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
+  // A click moves nothing: the readout keeps its box in either form, its longer one, with the datum, inside the width it
+  // holds (`app.css`; M1.5d Task 8).
+  const box = await readout.boundingBox();
   await readout.click();
   await station();
-  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m$/);
+  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m MSL$/);
+  expect(await readout.boundingBox()).toEqual(box);
   await expect(readout).toHaveAccessibleName('Coordinates as latitude and longitude: switch to the grid reference (MGRS)');
+  await expect(readout).toHaveAttribute('title', /^Latitude and longitude, degrees, and elevation above mean sea level \(MSL\) under the pointer/);
   // GDAL puts the station at 36.429986° N, 114.520083° W (web/src/ui/fixtures/utm-reference.json, its (5115, 5115)): the
   // pointer stands within a pixel of it, under 2 m, some 2e-5°.
   const [, lat, lon] = /^([\d.]+)° N ([\d.]+)° W/.exec((await readout.textContent())!)!;
   expect([Math.abs(Number(lat) - 36.429986) < 5e-5, Math.abs(Number(lon) - 114.520083) < 5e-5]).toEqual([true, true]);
   await readout.click();
   await station();
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
+  // Closer, once 100 m spans 64 px, the grid steps by 100 m: three figures each, still clear and apart (D3).
+  const mpp = () => page.evaluate(() => window.__skeinView.mpp);
+  for (let before = await mpp(); before > GRID_FINE_MPP; before = await mpp()) {
+    await page.mouse.wheel(0, -600);
+    await expect.poll(mpp, FRAME_WAIT).toBeLessThan(before);
+  }
+  await framesSettled(page);
+  const close = await gridFigures(page);
+  expect(close.length, JSON.stringify(close)).toBeGreaterThan(0);
+  expect(close.filter((f) => !/^\d{3}$/.test(f.text))).toEqual([]);
+  // The 100 m step's lines, only those in view: well under its 42,230 segments, which took a frame in software from 152 to
+  // 383 ms when all were drawn (M1.5d Task 10; Task 4 review m-6).
+  const fineDrawn = await gridDrawn();
+  expect([await gridStepDrawn(), fineDrawn > 0, fineDrawn < segmentsAt(100) / 10], `${fineDrawn} segments`).toEqual([100, true, true]);
+  expect(await labelsOutside(page)).toEqual([]);
+  expect(await labelOverlaps(page)).toBe(0);
+  // The figures come in from the visible stage, not the canvas (Task 4 review m-2): with Layers docked over the canvas's
+  // left, the northings stand at the visible stage's left edge, and both axes keep their figures.
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
+  await framesSettled(page);
+  const docked = await gridFigures(page);
+  const left = await page.evaluate(() => window.__skeinStage.left);
+  expect([...new Set(docked.map((f) => f.axis))].sort(), JSON.stringify(docked)).toEqual(['e', 'n']);
+  expect(docked.filter((f) => f.axis === 'n' && !(f.x >= left && f.x <= left + 60)), `the visible stage's left at ${left} px`).toEqual([]);
+  expect(await labelsOutside(page)).toEqual([]);
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toHaveCount(0);
+  // On the tactical map only (E7): 3D draws neither its lines nor its figures, and the map brings both back.
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await framesSettled(page);
+  expect([await page.evaluate(() => window.__skeinSceneStats.gridSegments), (await gridFigures(page)).length]).toEqual([0, 0]);
+  await page.keyboard.press('m');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.gridSegments), FRAME_WAIT).toBeGreaterThan(0);
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThan(0);
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
+  // Onto the map, then onto the stage's own furniture, the pointer still inside the stage: a dash there too, since the move
+  // itself steps the readout, whatever it lands on (Task 10 review m-1).
+  const mapAt = await insetCentreOf(page);
+  await page.mouse.move(stage.x + mapAt.x, stage.y + mapAt.y);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
+  // The canvas still, so no frame steps the readout but the move itself.
+  await framesSettled(page);
+  const zoomInBox = (await page.getByRole('button', { name: 'Zoom in' }).boundingBox())!;
+  await page.mouse.move(zoomInBox.x + zoomInBox.width / 2, zoomInBox.y + zoomInBox.height / 2);
+  await expect(readout).toHaveText('—');
+  // A grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4). Go to keeps the zoom, here
+  // under 2 m per px, where the 10 m square it names spans five pixels or more: at the fit a pixel spans more than the
+  // square, and the readout at its centre could name a neighbor. The readout is read where a fly centers, the visible
+  // stage's inset centre (`insetCentreOf`: the lens bar's row off its top), and under View as, the lens a Go to keeps.
+  expect(Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThanOrEqual(2);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  const tag = page.getByTestId('lens-tag');
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await page.keyboard.press('/');
+  const search = page.getByTestId('list-search');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('2231 3450');
+  const goto = page.getByTestId('grid-goto');
+  await expect(goto).toHaveText('Go to 11S QA 2231 3450');
+  await expect(goto).toHaveAccessibleName('Go to 11S QA 2231 3450');
+  /** Press `key` (or click the row) and wait for the fly it asks for to end. */
+  const flyBy = async (key: string | 'click') => {
+    const flown = await page.evaluate(() => window.__skeinFlight.doneAt);
+    await (key === 'click' ? goto.click() : page.keyboard.press(key));
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, flown), FRAME_WAIT)
+      .toBe(true);
+  };
+  /** The readout with the pointer at the inset centre, where a fly ends. */
+  const atCentre = async () => {
+    const centre = await insetCentreOf(page);
+    await page.mouse.move(stage.x + centre.x, stage.y + centre.y);
+    return readout;
+  };
+  // The pointer rests at the inset centre before the fly and stays there: the camera moving under a still pointer steps the
+  // readout with the frames it draws, so it names the square flown to with no move of the mouse (Task 10 review I-1). The
+  // search keeps the focus through the mouse's move.
+  await atCentre();
+  await expect(search).toBeFocused();
+  await flyBy('Enter');
+  await expect(readout).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
+  // The query, the lens and the selection stay as they were, and nothing is marked on the map; the search's title offers
+  // the forms it reads with no station number under View as (the Lenses constraint).
+  await expect(search).toHaveValue('2231 3450');
+  await expect(search).toBeFocused();
+  expect(await page.evaluate(() => [window.__skeinStore.getState().lens, window.__skeinStore.getState().selection])).toEqual(['view', { kind: 'drone', id: 1 }]);
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await expect(search).toHaveAttribute('title', 'D12·#26 or a grid reference such as 11S QA 2231 3450');
+  expect(await search.getAttribute('title')).not.toMatch(/\bT\d{3}\b/);
+  // In 3D, at the map's scale, the same Go to names the same square at the inset centre: there the ground rises about
+  // 1.4 m per metre away from the camera, and the readout's pick once read it 70 m short (`2230 3443`). It now follows the
+  // ray to the first ground it meets (Task 8a; Task 6 review). Then back to the map for the squares below.
+  const viewMode = (mode: '3d' | 'map') =>
+    page.evaluate((m) => (window.__skeinStore.getState() as unknown as { setViewMode: (to: '3d' | 'map') => void }).setViewMode(m), mode);
+  await viewMode('3d');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await expect(search).toBeFocused();
+  await flyBy('Enter');
+  expect(await page.evaluate(() => window.__skeinView.mpp)).toBeLessThanOrEqual(2);
+  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
+  await viewMode('map');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  // The readout holds its width for a four-figure elevation (Task 8 review m-4). On the tile's highest post, 1,133.8 m,
+  // flown to by Go to, its longest form, latitude and longitude with `1134 m MSL` or so, stands in the box the grid
+  // reference does, so a click moves nothing.
+  const peak = await page.evaluate(() => {
+    const t = (window.__skeinStore.getState().session as unknown as { terrain: { header: { cols: number; rows: number; cell_m: number }; heights: Uint16Array } }).terrain;
+    const { cols, rows, cell_m: cell } = t.header;
+    let best = cols + 1;
+    for (let r = 1; r < rows - 1; r++) for (let c = 1; c < cols - 1; c++) if (t.heights[r * cols + c] > t.heights[best]) best = r * cols + c;
+    return { e: (best % cols) * cell, n: Math.floor(best / cols) * cell };
+  });
+  await search.fill(gridText(peak.e, peak.n, utmFrameOf(header)!, 'mgrs'));
+  await flyBy('Enter');
+  await expect(await atCentre()).toHaveText(/^11S QA \d{4} \d{4} · 1\d{3} m MSL$/);
+  const gridBox4 = await readout.boundingBox();
+  await readout.click();
+  await atCentre();
+  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · 1\d{3} m MSL$/);
+  expect(await readout.boundingBox()).toEqual(gridBox4);
+  await readout.click();
+  // A kilometer square is framed, its side and a margin across the inset's shorter side, and centred (E8; review m-4): its
+  // centre, 722,500 / 4,034,500, lies on 10 m lines, so a pixel either side reads one less.
+  await search.fill('22 34');
+  await expect(goto).toHaveText('Go to 11S QA 22 34');
+  await flyBy('Enter');
+  const framed = await page.evaluate((inset) => {
+    const v = window.__skeinStage;
+    const [w, h] = [v.right - inset.right - (v.left + inset.left), v.bottom - inset.bottom - (v.top + inset.top)];
+    return { mpp: window.__skeinView.mpp, want: (1.25 * 1000) / Math.min(w, h) };
+  }, FIT_INSET);
+  expect(Math.abs(framed.mpp / framed.want - 1), JSON.stringify(framed)).toBeLessThan(0.01);
+  await expect.poll(async () => (await atCentre()).textContent(), FRAME_WAIT).toMatch(/^11S QA 22(49|50) 34(49|50) · \d+ m MSL$/);
+  // The exercise area is what Go to reads, all of it within the camera's reach (Task 6 review I-1): its north-east corner's
+  // square is flown to and named at the centre; a square on the context ring beyond it is refused, read back.
+  await search.fill('2742 3961');
+  await flyBy('Enter');
+  await expect(await atCentre()).toHaveText(/^11S QA 2742 3961 · \d+ m MSL$/);
+  await search.fill('3764 3450');
+  await expect(goto).toHaveText('11S QA 3764 3450: outside the exercise area');
+  await expect(goto).toHaveClass('grid-goto-refused');
+  // Tab reaches the row, which flies there too, keeps the lens and keeps the focus; Esc there clears the search, the row
+  // leaves with the query, and the focus goes to the list (R1; review m-5).
+  await search.fill('2231 3450');
+  await page.keyboard.press('Tab');
+  await expect(goto).toBeFocused();
+  await flyBy('Enter');
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await expect(goto).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(goto).toHaveCount(0);
+  await expect(page.locator('#list-body')).toBeFocused();
+  // A press on the map ends the row's hold on the focus: clicked, then the map pressed, Esc clears the search and leaves the
+  // focus where the press put it, never pulled into the list (review m-5).
+  await page.keyboard.press('/');
+  await page.keyboard.type('2231 3450');
+  await flyBy('click');
+  const ground = (await openGround(page))!;
+  await page.mouse.click(stage.x + ground.x, stage.y + ground.y);
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(goto).toHaveCount(0);
+  await expect(page.locator('#list-body')).not.toBeFocused();
+  // An unequal pair is refused, with why, in a muted line in the row's place that flies nowhere.
+  await page.keyboard.press('/');
+  await page.keyboard.type('2231 345');
+  await expect(goto).toHaveText('2231 345: a grid reference has as many easting digits as northing digits');
+  await expect(goto).toHaveClass('grid-goto-refused');
+  await expect(page.getByRole('button', { name: /^Go to / })).toHaveCount(0);
+  // On the laptop, with the list in the slot (no card: nothing selected), the longest Go to fits the 272 px slot whole on
+  // its 28 px row, and a refusal wraps inside it, the longest and one typed as a single run of digits (Review Focus 6): the
+  // row inside the slot, its words inside the row and none cut.
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  const fits = () =>
+    page.evaluate(() => {
+      const slot = document.querySelector('[data-testid="list-slot"]')!.getBoundingClientRect();
+      const row = document.querySelector<HTMLElement>('[data-testid="grid-goto"]')!;
+      // The Go to button's words, or the refusal's line itself.
+      const words = row.tagName === 'BUTTON' ? row.querySelector<HTMLElement>('.grid-goto-text')! : row;
+      const [r, w] = [row.getBoundingClientRect(), words.getBoundingClientRect()];
+      const within = (a: DOMRect, b: DOMRect) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+      return { slot: slot.width, inside: within(r, slot) && within(w, r), height: r.height, cut: words.scrollWidth > words.clientWidth };
+    });
+  for (const height of [630, 768]) {
+    await page.setViewportSize({ width: 1366, height });
+    await search.fill('22310 34500');
+    await expect(goto).toHaveText('Go to 11S QA 22310 34500');
+    expect(await fits(), `the Go to row at 1366 × ${height}`).toEqual({ slot: 272, inside: true, height: 28, cut: false });
+    for (const [typed, why] of [
+      ['12S QA 22310 34500', 'zone 12S is off this map, which lies in 11S'],
+      ['223103450022310345002', 'a grid reference has as many easting digits as northing digits'],
+    ]) {
+      await search.fill(typed);
+      await expect(goto).toHaveText(`${typed}: ${why}`);
+      expect(await fits(), `the refusal of ${typed} at 1366 × ${height}`).toMatchObject({ slot: 272, inside: true, cut: false });
+    }
+  }
   expect(errors).toEqual([]);
 });
 
-test('on a test world with no place on the earth the readout gives the tile’s own metres, and never throws (pre-flight H4)', async ({ page }) => {
+test('on a test world with no place on the earth the readout gives the tile’s own metres, and never throws, and the MGRS grid’s checkbox is off and says why (pre-flight H4; E7)', async ({ page }) => {
   // About 0.74 s here at its slowest of three (one worker): Test Ridges loads, paused, and the pointer crosses it; frames
-  // drawn in software run ~5.5× slower on CI, so 0.74 s × 5.5 × 1.6 = 6.5 s, under the 60 s floor.
+  // drawn in software run ~5.5× slower on CI, so 0.74 s × 5.5 × 1.6 = 6.5 s, under the 60 s floor. M1.5d Task 4 adds the
+  // grid's checkbox in Layers: 0.6 s in each of three runs on one worker at about 56 % CPU, still under the floor.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(740 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -4091,16 +5973,32 @@ test('on a test world with no place on the earth the readout gives the tile’s 
     // Polled with the page's errors, so a readout that throws each frame fails here with its error in view.
     await expect
       .poll(async () => ({ errors: [...errors], text: await readout.textContent() }))
-      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ m N \d+ m · \d+ m$/) });
+      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ m N \d+ m · \d+ m MSL$/) });
     const [, e, n] = /^E (\d+) m N (\d+) m/.exec((await readout.textContent())!)!;
     // On the map the fit frames, 2,540 m a side.
     expect([Number(e) >= 0 && Number(e) <= side, Number(n) >= 0 && Number(n) <= side]).toEqual([true, true]);
   }
   // No other form to switch to, so no button.
   await expect(readout).toHaveAttribute('data-grid', 'local');
+  // No UTM frame, so no MGRS grid (E7; M1.5d Task 4): its checkbox is off, says why in its row's caption, which is its
+  // description and its title, keeps the focus, and a press changes nothing.
+  await page.keyboard.press('l');
+  const gridRow = page.getByTestId('layers-panel').locator('[data-row="grid"]');
+  const gridBox = gridRow.getByRole('checkbox', { name: 'Show MGRS grid' });
+  await expect(gridBox).toHaveAttribute('aria-disabled', 'true');
+  const why = (await gridRow.locator('.layer-caption').textContent())!;
+  expect(why).toMatch(/no UTM frame/);
+  await expect(gridBox).toHaveAccessibleDescription(why);
+  await expect(gridBox).toHaveAttribute('title', why);
+  // A real press at the checkbox (forced: Playwright waits for an `aria-disabled` control to turn on, which this one must not).
+  await gridBox.click({ force: true });
+  await expect(gridBox).toBeFocused();
+  await expect(gridBox).not.toBeChecked();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await page.keyboard.press('l');
   // Its title says what the figures are, and claims nothing of the tile: a real one with a frame the view does not read,
   // a southern zone's, reads the same way (Task 6 review M3).
-  await expect(readout).toHaveAttribute('title', /^Meters east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
+  await expect(readout).toHaveAttribute('title', /^Meters east and north of the map’s south-west corner, and elevation above mean sea level \(MSL\), under the pointer · no earth grid is available for this map$/);
   expect(await readout.evaluate((el) => el.tagName)).toBe('SPAN');
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
@@ -4113,11 +6011,11 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
-  const label = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('boundary')}"]`);
+  const label = page.locator(`.label:not([hidden])[data-key="${KEY.boundary}"]`);
   await expect(label).toHaveText('EXERCISE AREA · 10.24 KM');
   await expect(label).toHaveAttribute('data-priority', String(PRIORITY.boundary));
   // Not an identifier, so in Sans, 12 px on a 16 px line, as every map label (design §4.2).
-  const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
+  const selector = `.label:not([hidden])[data-key="${KEY.boundary}"] .l1`;
   // Paused, so the label stands still: on CI's software-drawing runners the font list read empty on two runs of three,
   // with the drones moving (PR #6). Polled, and an empty read logs what the node held. A fallback font never passes.
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -4146,17 +6044,47 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });
 
-test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5)', async ({ page }) => {
+test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, as does a stalled one once it times out, and the next B loads it (design §4.4 F14; Review Focus 1)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
   // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
-  // in software run ~5.5× slower on CI, so 16.9 s × 5.5 × 1.6 = 149 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(16_900 * 5.5 * 1.6))));
+  // in software run ~5.5× slower on CI. M1.5d Task 3 adds the Imagery passes (a held and failed load, a second load of
+  // the four tiles, three settled waits): 17.8, 19.7 and 17.1 s in three runs on one worker on a loaded machine (another
+  // lane's suites alongside). Its fix round adds the stalled file's pass (m-4: a 1.5 s bound, a third load): 20.8, 21.4 and
+  // 20.0 s on one worker at about 90 % CPU from other processes, so 21.4 s × 5.5 × 1.6 = 189 s. M1.5d Task 8's fix round
+  // (review I-1, m-3) adds Zoom out spent on the turned map, a keyboard press, a wheel step in and a step out, and settled
+  // waits: 28.9, 27.8 and 27.1 s on one worker at about 20 % CPU, so 28.9 s × 5.5 × 1.6 = 255 s. PR #10's CI fix (round
+  // 2) waits out an 8 s bound on the stalled file, not 1.5 s: re-timed by the loaded rule this file keeps (two batches of
+  // three runs on one worker while a second browser runs the smoke suite, the QoS watcher on), 40.9, 39.3, 40.4, 40.3,
+  // 35.5 and 39.4 s, so 40.9 s × 5.5 × 1.6 = 360 s, which `onCi` doubles on CI.
+  test.setTimeout(onCi(ciTimeout(40_900)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // The north-east tile fails once (Review Focus 1), held until the test lets it go, so the map is read while the drape loads.
+  let [failNe, neAsked] = [true, false];
+  let releaseNe = () => {};
+  const neHeld = new Promise<void>((resolve) => (releaseNe = resolve));
+  await page.route('**/imagery-ne.jpg', async (route) => {
+    if (!failNe) return route.continue();
+    [failNe, neAsked] = [false, true];
+    await neHeld;
+    await route.fulfill({ status: 404, body: '' });
+  });
+  // The south-west tile stalls while `stallSw` holds (m-4): its request is never answered, and the page gives it up.
+  let [stallSw, swStalled] = [false, false];
+  await page.route('**/imagery-sw.jpg', async (route) => {
+    if (!stallSw) return route.continue();
+    swStalled = true;
+  });
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null);
+  // The notices held from here (`holdNotices`): the drape's failure notice clears itself after 4 s, and both reads of it
+  // below come some steps after it shows, which a slow runner can stretch past 4 s. A shown notice still replaces the one
+  // kept, and the store's count still moves with each one shown.
+  await holdNotices(page);
   const timing = await page.evaluate(() => {
     const fetched = performance.getEntriesByType('resource').filter((r) => r.name.endsWith('/context.u16'));
     return { first: performance.getEntriesByName('skein-first-frame')[0]?.startTime ?? NaN, count: fetched.length, start: fetched[0]?.startTime ?? NaN };
@@ -4184,12 +6112,23 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   // west of the tile, which spans the middle 517 px of the canvas here, in the visible stage beside the list.
   const left = await page.evaluate(() => window.__skeinStage.left);
   await page.mouse.move(stage.x + left + 120, stage.y + stage.height / 2 + 100);
-  await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   // A larger window: the canvas widens (the rail stays 48 px), and the limit follows it.
   await page.setViewportSize({ width: 1920, height: 1080 });
   await expect.poll(() => page.evaluate(() => window.__skeinView.width)).toBe(1872);
   await expect.poll(span).toBe(30680);
   expect(await outside()).toEqual([]);
+  // At the farthest zoom Zoom out is spent. From here on, each change to either zoom button's `aria-disabled` is recorded:
+  // it is written only when it changes (Task 8 review m-3).
+  const zoomOut = page.getByRole('button', { name: 'Zoom out' });
+  await expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __zoomWrites: string[] }).__zoomWrites = seen;
+    new MutationObserver((list) => {
+      for (const m of list) seen.push(`${(m.target as HTMLElement).getAttribute('aria-label')}: ${(m.target as HTMLElement).getAttribute('aria-disabled')}`);
+    }).observe(document.querySelector('.zoom')!, { attributes: true, attributeFilter: ['aria-disabled'], subtree: true });
+  });
   // Turned and tilted by a right-drag: the corners' box grows, so the map zooms in and moves until it fits again.
   const big = (await page.getByTestId('stage').boundingBox())!;
   await page.mouse.move(big.x + big.width / 2, big.y + big.height / 2);
@@ -4200,8 +6139,245 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   await expect.poll(outside).toEqual([]);
   // Turned, its east span is no longer the canvas's side along a grid line: the footprint moved with the view.
   expect(await span()).not.toBe(30680);
+  // Turned, the clamp stops the zoom-out short of the north-up limit, and Zoom out is spent where it stops (Task 8 review
+  // I-1): pressed until the scale stops changing, it reads spent, and one more press, from the keyboard, flies nothing.
+  await framesSettled(page);
+  const scaleNow = () => page.evaluate(() => window.__skeinView.mpp);
+  for (let k = 0; k < 6 && (await zoomOut.getAttribute('aria-disabled')) !== 'true'; k++) {
+    const [was, done] = [await scaleNow(), await page.evaluate(() => window.__skeinFlight.doneAt)];
+    await zoomOut.click();
+    await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done)).toBe(true);
+    await framesSettled(page);
+    if (Math.abs((await scaleNow()) / was - 1) < 1e-6) break;
+  }
+  await expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
+  await zoomOut.focus();
+  const spentAt = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => [window.__skeinFlight.asked, window.__skeinFlight.goal]), 'a spent Zoom out asks no fly').toEqual([null, null]);
+  await framesSettled(page);
+  expect(await page.evaluate(() => window.__skeinFlight.doneAt)).toBe(spentAt);
+  await zoomOut.blur();
+  // From a little short of the turned limit, a step out aims at that limit, not past it into the clamp: the fly's scale is
+  // the pose's farthest (I-1). The turned limit stands at any scale and place: the levels' reaches scale, their centres hold.
+  const turnedLimit = await page.evaluate(() => window.__skeinView.maxMpp);
+  await page.mouse.move(big.x + big.width / 2, big.y + big.height / 2);
+  for (let k = 0; k < 4 && (await scaleNow()) > turnedLimit * 0.99; k++) {
+    await page.mouse.wheel(0, -200);
+    await framesSettled(page);
+  }
+  await expect(zoomOut).not.toHaveAttribute('aria-disabled', 'true');
+  const stepFrom = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await zoomOut.click();
+  await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, stepFrom)).toBe(true);
+  const aimed = await page.evaluate(() => (window.__skeinFlight as unknown as { toMpp: number }).toMpp);
+  expect(Math.abs(aimed / turnedLimit - 1), `aimed at ${aimed}, the turned limit ${turnedLimit}`).toBeLessThan(1e-6);
+  await framesSettled(page);
+  await expect(zoomOut).toHaveAttribute('aria-disabled', 'true');
+  // Through all of it each zoom button's `aria-disabled` was written only when its state changed (m-3): every record flips
+  // its button, none repeats the state it had (Zoom out spent and Zoom in available when the recording began).
+  const writes = await page.evaluate(() => (window as unknown as { __zoomWrites: string[] }).__zoomWrites);
+  const state: Record<string, string> = { 'Zoom out': 'true', 'Zoom in': 'null' };
+  const repeats = writes.filter((w) => {
+    const [name, value] = w.split(': ');
+    const same = state[name] === value;
+    state[name] = value;
+    return same;
+  });
+  expect(repeats, writes.join(', ')).toEqual([]);
+  expect(writes.length, writes.join(', ')).toBeGreaterThan(0);
+  // Imagery (design §4.4 F14; notes §6): fetched on the first switch only.
+  expect(await drapeRequests(page)).toBe(0);
+  await page.keyboard.press('b');
+  // While it loads, its last tile held, the map stays Relief, its contours with it (E6): no drape half drawn or black.
+  await expect.poll(() => neAsked, { timeout: 20_000 }).toBe(true);
+  await framesSettled(page);
+  expect(await page.evaluate(() => [window.__skeinStore.getState().basemap, window.__skeinStore.getState().imagery, window.__skeinSceneStats.imageryOn, window.__skeinSceneStats.contourAlpha > 0])).toEqual(['imagery', null, 0, true]);
+  releaseNe();
+  // The pill (the live region speaks the same words, hidden).
+  await expect(page.getByTestId('toast')).toHaveText('Imagery could not be loaded: the map stays on Relief', { timeout: 20_000 });
+  expect(await page.evaluate(() => [window.__skeinStore.getState().basemap, window.__skeinSceneStats.imageryOn])).toEqual(['relief', 0]);
+  await framesSettled(page);
+  const ground = await stageCrop(page);
+  // A file that stalls (m-4): the load gives it up after the loader's bound, shortened here from `IMAGERY_FETCH_MS` so the
+  // test need not wait it out; the map stays Relief and says so again, and the control leaves "loading…" for the failure.
+  // The bound is each file's, the header's before the stalled tile's: short enough to save the test its 30 s, long enough
+  // that the header, read between frames drawn in software, never meets it first (at 1.5 s, on a runner drawing a frame
+  // about every 1.9 s, the load gave up after 2,005 ms without asking for the tile). The stalled tile asked for is asserted.
+  const STALL_BOUND_MS = 8_000;
+  await page.evaluate((ms) => (window.__skeinImagery.fetchMs = ms), STALL_BOUND_MS);
+  stallSw = true;
+  // Each state the load passes through, as the store sets it, timed in the page from before the press: read after the press
+  // instead, a runner drawing in software can find the stalled file already given up (PR #10's CI read `failed` where the
+  // load had to say `loading`). The state stood at `failed` from the failure above, so only a recorded change counts.
+  type Recorded = { __imageryStates: [string, number][]; __imageryOff: () => void };
+  await page.evaluate(() => {
+    const w = window as unknown as Recorded;
+    w.__imageryStates = [];
+    w.__imageryOff = window.__skeinStore.subscribe((next, prev) => {
+      if (next.imageryState !== prev.imageryState) w.__imageryStates.push([next.imageryState, performance.now()]);
+    });
+  });
+  const seq = await page.evaluate(() => window.__skeinStore.getState().toastSeq);
+  await page.keyboard.press('b');
+  const states = () => page.evaluate(() => (window as unknown as Recorded).__imageryStates.map(([state]) => state));
+  await expect.poll(states, { timeout: 20_000 }).toEqual(['loading', 'failed']);
+  const recorded = await page.evaluate(() => {
+    const w = window as unknown as Recorded;
+    w.__imageryOff();
+    return w.__imageryStates;
+  });
+  // The stalled tile asked for, so the files are fetched in turn and nothing after it was, and given up no sooner than the
+  // bound: its fetch began at or after `loading`.
+  expect([swStalled, recorded[1][1] - recorded[0][1] >= STALL_BOUND_MS], `loading at ${recorded[0][1]} ms, failed at ${recorded[1][1]} ms`).toEqual([true, true]);
+  // Said again: the words shown anew (the count also moves when the last notice's time clears it).
+  expect(
+    await page.evaluate((was) => {
+      const s = window.__skeinStore.getState();
+      return [s.basemap, s.toast, s.toastSeq > was, window.__skeinSceneStats.imageryOn];
+    }, seq),
+  ).toEqual(['relief', 'Imagery could not be loaded: the map stays on Relief', true, 0]);
+  stallSw = false;
+  await page.evaluate((ms) => (window.__skeinImagery.fetchMs = ms), IMAGERY_FETCH_MS);
+  // And the next B loads it.
+  await page.keyboard.press('b');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imagery !== null), { timeout: 20_000 }).toBe(true);
+  await framesSettled(page);
+  expect(
+    await page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      return [s.basemap, s.layers.contours, window.__skeinSceneStats.imageryOn];
+    }),
+  ).toEqual(['imagery', false, 1]);
+  expect(await stageCrop(page)).not.toEqual(ground);
+  const fetched = await drapeRequests(page);
+  await page.keyboard.press('b');
+  await page.keyboard.press('b');
+  expect(await drapeRequests(page)).toBe(fetched);
+  // Each tile decoded as its JPEG stores it, row 0 the north, no orientation option asked of the decoder (m-6): the
+  // south-west texture's first row is its JPEG's first, read again here (after the count above, which this fetch would
+  // change). The shader runs each tile's v from its north edge (`imageryAt`): paused-and-still's readback proves the drape
+  // north up on screen.
+  expect(
+    await page.evaluate(async () => {
+      const drape = window.__skeinStore.getState().imagery as unknown as { tileUrl: string; textures: { image: ImageBitmap }[] };
+      const blob = await (await fetch(new URL('imagery-sw.jpg', drape.tileUrl).href)).blob();
+      const raw = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const row = (b: ImageBitmap, y: number) => {
+        const g = new OffscreenCanvas(b.width, 1).getContext('2d')!;
+        g.drawImage(b, 0, -y);
+        return Array.from(g.getImageData(0, 0, b.width, 1).data.filter((_, i) => i % 4 === 0));
+      };
+      const [first, top, bottom] = [row(drape.textures[0].image, 0), row(raw, 0), row(raw, raw.height - 1)];
+      const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      return [apart(first, top), apart(first, bottom) > 8];
+    }),
+  ).toEqual([0, true]);
   expect(errors).toEqual([]);
 });
+
+test("a drape that takes longer than 100 ms says so: Loading imagery… in the stage's bottom-centre status slot, neutral, announced politely, with the Layers panel closed; gone on the fallback to Relief, the failure's toast as before, none for a load that ends within its 100 ms, each later load waiting its own 100 ms, and gone once the drape draws (Q17; spec §7's 100 ms; Task 12c review M2)", async ({ page }) => {
+  // 4.5, 4.6 and 4.6 s in three runs on one worker at about 64 % CPU (other sessions alongside): a Valley Watch load, three
+  // drape loads, two of them held, and a test clock for the 100 ms. 4.6 s × 5.5 × 1.6 is under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(4_600)));
+  // The south-west tile, held until the test lets it go or answered at once: failed the first two times, answered the third.
+  let [fail, hold, asked] = [true, true, false];
+  let release = () => {};
+  await page.route('**/imagery-sw.jpg', async (route) => {
+    const held = new Promise<void>((resolve) => (release = resolve));
+    asked = true;
+    if (hold) await held;
+    if (fail) await route.fulfill({ status: 404, body: '' });
+    else await route.continue();
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.getByTestId('layers-panel').count(), 'the Layers panel closed').toBe(0);
+  const cue = page.getByTestId('imagery-status');
+  const announce = page.getByTestId('imagery-announce');
+  // The polite region is on the page, empty, before anything loads: one that mounts with its words may never be read.
+  await expect(announce).toHaveText('');
+  expect([await announce.getAttribute('role'), await announce.getAttribute('aria-live')]).toEqual(['status', null]);
+  // The page's timers on a test clock from the press, so the 100 ms is read exactly whatever the machine's load (a busy
+  // main thread would let any shorter wait pass on the wall clock): none at 99 ms, the cue at 100.
+  await page.clock.install();
+  // Paused a minute past the page's own clock as read: the clock runs on from `install` until the pause is applied, and a
+  // slow runner's round trips there outlasted a second ("Cannot fast-forward to the past", the sweep with slow frames). The
+  // jump fires each due timer once, before the press; the 100 ms is then read on the paused clock alone.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('loading');
+  await page.clock.runFor(99);
+  expect([await cue.count(), await announce.textContent()], 'nothing yet, 99 ms on').toEqual([0, '']);
+  await page.clock.runFor(1);
+  await expect(cue).toHaveText('Loading imagery…');
+  await expect(announce).toHaveText('Loading imagery…');
+  await page.clock.resume();
+  // The slot a long seek's status takes, bottom centre of the visible stage, in its neutral pill: the text ink, no hue.
+  expect(await page.locator('.stage-bottom [data-testid="imagery-status"]').count()).toBe(1);
+  const look = await cue.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const root = getComputedStyle(document.documentElement);
+    const r = el.getBoundingClientRect();
+    const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+    const v = (window as unknown as { __skeinStage: { left: number; right: number; bottom: number } }).__skeinStage;
+    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16)).join(', ')})`;
+    return { ink: s.color === rgb(root.getPropertyValue('--text')), centre: Math.abs((r.left + r.right) / 2 - (stage.left + (v.left + v.right) / 2)), bottom: Math.round(stage.top + v.bottom - r.bottom), hidden: el.getAttribute('aria-hidden') };
+  });
+  expect(look.ink, 'the text ink').toBe(true);
+  expect(look.centre, 'centred in the visible stage').toBeLessThanOrEqual(1);
+  expect(look.bottom, '16 px over its foot').toBe(16);
+  expect(look.hidden, 'the pill hidden from assistive technology, which hears the region').toBe('true');
+  // The drape fails: the map stays Relief, the failure's neutral toast says so as before, and the cue goes with the load.
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect(page.getByTestId('toast')).toHaveText('Imagery could not be loaded: the map stays on Relief', { timeout: 20_000 });
+  await expect(cue).toHaveCount(0);
+  await expect(announce).toHaveText('');
+  // Asked again and failed at once, the page's clock still: a load that ends within its 100 ms shows nothing, and its timer
+  // goes with it, so nothing shows once the 100 ms is past either.
+  [fail, hold, asked] = [true, false, false];
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+  await page.keyboard.press('b');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('failed');
+  expect([await cue.count(), await announce.textContent()], 'a load ended within its 100 ms').toEqual([0, '']);
+  await page.clock.runFor(200);
+  expect([await cue.count(), await announce.textContent()], 'its timer gone with it').toEqual([0, '']);
+  // Asked a third time and held: a later load waits its own 100 ms, whatever the loads before it left; then answered, the
+  // cue goes once the drape is drawn.
+  [fail, hold, asked] = [false, true, false];
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('loading');
+  await page.clock.runFor(99);
+  expect([await cue.count(), await announce.textContent()], 'a later load: nothing yet, 99 ms on').toEqual([0, '']);
+  await page.clock.runFor(1);
+  await expect(cue).toHaveText('Loading imagery…');
+  await expect(announce).toHaveText('Loading imagery…');
+  await page.clock.resume();
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.imageryOn), { timeout: 20_000 }).toBe(1);
+  await expect(cue).toHaveCount(0);
+  await expect(announce).toHaveText('');
+});
+
+/** How many of the drape's files the page has fetched: its header and its four tiles (resource timing). */
+function drapeRequests(page: Page): Promise<number> {
+  return page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /\/imagery(-(sw|se|nw|ne)\.jpg|\.json)$/.test(new URL(e.name).pathname)).length);
+}
+
+/** The mean luminance of a 64 × 64 px crop at the visible stage's centre, to 0.1: what the ground there draws. */
+async function stageCrop(page: Page): Promise<number> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const v = await page.evaluate(() => window.__skeinStage);
+  const [x, y] = [stage.x + (v.left + v.right) / 2, stage.y + (v.top + v.bottom) / 2];
+  const { data } = decodePng(await page.screenshot({ clip: { x: x - 32, y: y - 32, width: 64, height: 64 } }));
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  return Math.round((sum / (data.length / 4)) * 10) / 10;
+}
 
 // Rendering on demand (Task 8b, controller ruling CD1): the canvas draws a frame only when what it shows changes, and frame
 // after frame only while something moves (`scene/pace.ts`). `window.__skeinRender.frames` counts the frames it draws.
@@ -4225,9 +6401,9 @@ function frameMs(page: Page): Promise<number> {
 
 /**
  * The frames drawn over a still window, once the canvas has had time to settle: the last span's interpolation and the
- * labels' owed frame at their next 500 ms read (`FIGURE_MS`), a few frames each. The window is 1 s, or four frames where a
- * frame takes longer: on CI a frame drawn in software takes about a second, where a 1 s window would pass a canvas drawing
- * continuously.
+ * labels' owed frames, at most two within their next text read (`FIGURE_MS`: a furniture read, then the figures' refresh),
+ * a few frames each. The window is 1 s, or four frames where a frame takes longer: on CI a frame drawn in software takes
+ * about a second, where a 1 s window would pass a canvas drawing continuously.
  */
 async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Promise<number> {
   await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
@@ -4237,8 +6413,21 @@ async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Pro
 }
 
 /**
+ * Over one still window, waited for as `framesWhileStill` waits: the frames the canvas drew, and the animation frames the
+ * page asked for (`__rafCalls`, which an init script counts).
+ */
+async function stillCounts(page: Page, frame: number, windowMs: number): Promise<{ frames: number; rafs: number }> {
+  const read = () => page.evaluate(() => [window.__skeinRender.frames, (window as unknown as { __rafCalls: number }).__rafCalls]);
+  await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
+  const [frames, rafs] = await read();
+  await page.waitForTimeout(Math.max(windowMs, 4 * frame));
+  const [framesAfter, rafsAfter] = await read();
+  return { frames: framesAfter - frames, rafs: rafsAfter - rafs };
+}
+
+/**
  * The paused-and-still test's window, ms: a redraw at 1 Hz (a label's second ticking) draws at least twice in it, and one at
- * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frame
+ * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frames
  * waited out before it (`framesWhileStill`), the canvas then draws nothing at all.
  */
 const STILL_WINDOW_MS = 2500;
@@ -4275,13 +6464,219 @@ function pixels(png: Buffer): { white: number; mean: number } {
   return { white, mean: sum / ((data.length / 4) * 3) };
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
+/** The readback's samples (`drapeReference`): where, which quadrant, on a seam or not, the color each should be, and the other mappings' green. */
+type DrapeRef = { x: number[]; y: number[]; quad: number[]; seam: number[]; want: number[][]; alt: number[][]; mpp: number; buffer: number[] };
+
+/**
+ * In the page: the samples of the drape on screen, masked, and what each should show, from the JPEGs the drape was decoded
+ * from (M1.5d Task 3 review I-1). Each sample bilinear between texel centres, clamped at its tile's edges, through the
+ * header's tone into Relief's linear mix of `terrainBase` and `terrainLit`, sRGB-encoded once: the shader's path, computed
+ * apart from it. Every mark within 28 px and every element over the stage is masked; inside the visible stage less 80 px, a
+ * px in every 5 × 5 and every px within 3 px of the seams. For each, the green channel the other mappings would draw: the
+ * four tiles, and its own turned north to south.
+ */
+async function drapeReference({ base, lit }: { base: string; lit: string }): Promise<DrapeRef> {
+  const drape = window.__skeinStore.getState().imagery as unknown as {
+    tileUrl: string;
+    header: { origin_e: number; origin_n: number; size_m: number; px: number; tone: { lo: number; hi: number; gamma: number }; tiles: { file: string }[] };
+  };
+  const h = drape.header;
+  const at = new URL('imagery.json', drape.tileUrl).href;
+  // Each tile's luma as its file stores it, row 0 the north, decoded here without the app's decoder; kept for the next pass.
+  const kept = window as unknown as { __skeinDrapeLumas?: Uint8Array[] };
+  kept.__skeinDrapeLumas ??= await Promise.all(
+    h.tiles.map(async (t) => {
+      const bmp = await createImageBitmap(await (await fetch(new URL(t.file, at).href)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const g = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+      const out = new Uint8Array(bmp.width * bmp.height);
+      for (let i = 0; i < out.length; i++) out[i] = d[i * 4];
+      return out;
+    }),
+  );
+  const lumas = kept.__skeinDrapeLumas;
+  const lin = (hex: string) =>
+    [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+  const enc = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255;
+  const [b, l] = [lin(base), lin(lit)];
+  const tone = (v: number) => Math.min(1, Math.max(0, (v - h.tone.lo) / (h.tone.hi - h.tone.lo))) ** h.tone.gamma;
+  const [px, half] = [h.px, h.size_m / 2];
+  // Tile k at (u, v), v northward here, bilinear between texel centres, clamped at its edges.
+  const sample = (k: number, u: number, v: number) => {
+    const L = lumas[k];
+    const sx = Math.min(px - 1, Math.max(0, u * px - 0.5));
+    const sy = Math.min(px - 1, Math.max(0, v * px - 0.5));
+    const [x0, y0] = [Math.floor(sx), Math.floor(sy)];
+    const [x1, y1] = [Math.min(px - 1, x0 + 1), Math.min(px - 1, y0 + 1)];
+    const [fx, fy] = [sx - x0, sy - y0];
+    const row = (y: number) => (px - 1 - y) * px;
+    const s0 = L[row(y0) + x0] * (1 - fx) + L[row(y0) + x1] * fx;
+    const s1 = L[row(y1) + x0] * (1 - fx) + L[row(y1) + x1] * fx;
+    return s0 * (1 - fy) + s1 * fy;
+  };
+  const color = (luma: number) => {
+    const t = tone(luma);
+    return b.map((bb, i) => enc(bb + (l[i] - bb) * t));
+  };
+  const stage = document.querySelector('[data-testid="stage"]')!;
+  const canvas = stage.querySelector('canvas')!;
+  const [cr, sr] = [canvas.getBoundingClientRect(), stage.getBoundingClientRect()];
+  const f = window.__skeinView.footprint;
+  // The canvas's corners on the ground (`footprintInto`): bottom left, bottom right, top right, top left.
+  const [tle, tln, tre, trn, ble, bln] = [f[6], f[7], f[4], f[5], f[0], f[1]];
+  const ground = (x: number, y: number) => {
+    const [a, c] = [(x - cr.left + 0.5) / cr.width, (y - cr.top + 0.5) / cr.height];
+    return [tle + a * (tre - tle) + c * (ble - tle), tln + a * (trn - tln) + c * (bln - tln)];
+  };
+  const m = window.__skeinMarks;
+  const marks = Array.from({ length: m.count }, (_, i) => [sr.left + m.x[i], sr.top + m.y[i]]);
+  const big = sr.width * sr.height * 0.25;
+  const overlays = [...stage.querySelectorAll('*')]
+    .filter((el) => el !== canvas && !el.contains(canvas) && getComputedStyle(el).visibility !== 'hidden')
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0 && r.width * r.height < big);
+  const clear = (x: number, y: number) =>
+    marks.every(([mx, my]) => Math.hypot(mx - x, my - y) > 28) && overlays.every((r) => x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.bottom + 4);
+  const mpp = window.__skeinView.mpp;
+  const out: DrapeRef = { x: [], y: [], quad: [], seam: [], want: [], alt: [], mpp, buffer: [canvas.width, canvas.height, cr.width, cr.height, cr.left, cr.top] };
+  const v = window.__skeinStage;
+  const [x0, x1, y0, y1] = [Math.ceil(sr.left + v.left + 80), Math.floor(sr.left + v.right - 80), Math.ceil(sr.top + v.top + 80), Math.floor(sr.top + v.bottom - 80)];
+  const add = (x: number, y: number, seam: number) => {
+    if (!clear(x + 0.5, y + 0.5)) return;
+    const [e, n] = ground(x, y);
+    const [gx, gy] = [(e - h.origin_e) / half, (n - h.origin_n) / half];
+    if (!(gx >= 0 && gx <= 2 && gy >= 0 && gy <= 2)) return;
+    const [qx, qy] = [Math.min(1, Math.floor(gx)), Math.min(1, Math.floor(gy))];
+    const [q, u, vv] = [qy * 2 + qx, gx - qx, gy - qy];
+    out.x.push(x);
+    out.y.push(y);
+    out.quad.push(q);
+    out.seam.push(seam);
+    out.want.push(color(sample(q, u, vv)));
+    out.alt.push([0, 1, 2, 3].map((k) => color(sample(k, u, vv))[1]).concat(color(sample(q, u, 1 - vv))[1]));
+  };
+  for (let y = y0; y <= y1; y += 5) for (let x = x0; x <= x1; x += 5) add(x, y, 0);
+  // Every px within 3 of the seams, where the tiles meet: e or n at origin + half.
+  const mid = [h.origin_e + half, h.origin_n + half];
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const [e, n] = ground(x, y);
+      if (Math.abs(e - mid[0]) <= 3 * mpp || Math.abs(n - mid[1]) <= 3 * mpp) add(x, y, 1);
+    }
+  return out;
+}
+
+const median = (a: number[]) => {
+  const s = [...a].sort((p, q) => p - q);
+  return s.length === 0 ? NaN : s[Math.floor(s.length / 2)];
+};
+const percentile = (a: number[], p: number) => {
+  const s = [...a].sort((x, y) => x - y);
+  return s.length === 0 ? NaN : s[Math.min(s.length - 1, Math.floor(s.length * p))];
+};
+
+/**
+ * The drape on screen read back against its JPEGs' own bytes (M1.5d Task 3 review I-1), from a flat map north up with the
+ * drape loaded: every toggled layer off, zoomed about the drape's centre, where its four tiles meet, until a px is under 2 m.
+ * Twice: north up, then turned about 39° by a right-drag, not tilted, so the seams cross the GPU's 2 × 2 derivative quads in
+ * every parity and a seam a quad straddles cannot hide between quads (the `fract` atlas seam does, north up). Each quadrant
+ * shows its own tile and no other, rows north (the least error of the five mappings), through the header's tone into
+ * Relief's range: median error at most 1 of 255, p90 at most 3; along the seams, median at most 1 and p99 at most 3. It
+ * leaves the map zoomed, turned and its layers off.
+ */
+async function drapeReadback(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = window.__skeinStore;
+    s.setState({ layers: Object.fromEntries(Object.keys(s.getState().layers).map((k) => [k, false])) as ReturnType<TestStore['getState']>['layers'] });
+  });
+  await framesSettled(page);
+  const centre = await page.evaluate(([e, n]) => {
+    const f = window.__skeinView.footprint;
+    const r = document.querySelector('[data-testid="stage"] canvas')!.getBoundingClientRect();
+    const [tle, tln, tre, trn, ble, bln] = [f[6], f[7], f[4], f[5], f[0], f[1]];
+    const [ax, ay, bx, by] = [tre - tle, trn - tln, ble - tle, bln - tln];
+    const det = ax * by - ay * bx;
+    const [dx, dy] = [e - tle, n - tln];
+    return { x: r.left + ((dx * by - dy * bx) / det) * r.width, y: r.top + ((ax * dy - ay * dx) / det) * r.height };
+  }, [5115, 5115]);
+  await page.mouse.move(centre.x, centre.y);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mpp), FRAME_WAIT).toBeLessThan(2);
+  await framesSettled(page);
+  expect(await page.evaluate(() => [window.__skeinView.mode, Math.abs(window.__skeinView.azimuth) < 1e-9, window.__skeinSceneStats.imageryOn])).toEqual(['map', true, 1]);
+  for (const pass of ['north up', 'turned']) {
+    if (pass === 'turned') {
+      const st = (await page.getByTestId('stage').boundingBox())!;
+      await page.mouse.move(st.x + st.width / 2 + 100, st.y + st.height / 2 + 100);
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.move(st.x + st.width / 2 + 180, st.y + st.height / 2 + 100, { steps: 8 });
+      await page.mouse.up({ button: 'right' });
+      await page.mouse.move(centre.x, centre.y);
+      await framesSettled(page);
+      // Turned, not tilted: the footprint's two levels lie within 0.25 m of each other.
+      const turn = await page.evaluate(() => {
+        const v = window.__skeinView;
+        return { azimuth: v.azimuth, apart: Math.max(...Array.from({ length: 8 }, (_, i) => Math.abs(v.footprint[i] - v.footprint[i + 8]))), mode: v.mode };
+      });
+      expect([Math.abs(turn.azimuth) > 0.05, turn.apart < 0.25, turn.mode], `turned ${((turn.azimuth * 180) / Math.PI).toFixed(1)}°, levels ${turn.apart.toFixed(2)} m apart`).toEqual([true, true, 'map']);
+    }
+    const shot = decodePng(await page.screenshot());
+    const ref = await page.evaluate(drapeReference, { base: COLORS.terrainBase, lit: COLORS.terrainLit });
+    // The drawing buffer is the CSS canvas, px for px, at whole page px.
+    expect([ref.buffer[0], ref.buffer[1], ref.buffer.slice(4).every(Number.isInteger)]).toEqual([ref.buffer[2], ref.buffer[3], true]);
+    const got = ref.x.map((x, i) => {
+      const o = (ref.y[i] * shot.width + x) * 4;
+      return [shot.data[o], shot.data[o + 1], shot.data[o + 2]];
+    });
+    const err = got.map((g, i) => Math.max(...g.map((c, ch) => Math.abs(c - ref.want[i][ch]))));
+    const quads = [0, 1, 2, 3].map((q) => {
+      const idx = ref.quad.flatMap((qq, i) => (qq === q && ref.seam[i] === 0 ? [i] : []));
+      const e = idx.map((i) => err[i]);
+      const altP90 = [0, 1, 2, 3, 4].map((k) => Math.round(percentile(idx.map((i) => Math.abs(got[i][1] - ref.alt[i][k])), 0.9) * 100) / 100);
+      return { n: idx.length, median: median(e), p90: percentile(e, 0.9), altP90 };
+    });
+    const se = ref.seam.flatMap((s, i) => (s === 1 ? [err[i]] : []));
+    const seam = { n: se.length, median: median(se), p90: percentile(se, 0.9), p99: percentile(se, 0.99), over3: se.filter((x) => x > 3).length };
+    console.log(`drape readback, ${pass} (${ref.mpp.toFixed(3)} m per px): ${JSON.stringify({ quads, seam })}`);
+    quads.forEach((r, q) => {
+      expect(r.n, `${pass}: quadrant ${q}'s samples`).toBeGreaterThan(500);
+      // Its own tile, and none other, nor itself turned north to south: the least error of the five.
+      expect(r.altP90.indexOf(Math.min(...r.altP90)), `${pass}: quadrant ${q}'s best match among ${JSON.stringify(r.altP90)}`).toBe(q);
+      expect([r.median <= 1, r.p90 <= 3], `${pass}: quadrant ${q}'s error, median ${r.median.toFixed(2)}, p90 ${r.p90.toFixed(2)}`).toEqual([true, true]);
+    });
+    // No line along a seam: even 1 px of a 7 px band drawn wrong shows in its 99th percentile.
+    expect([seam.n > 500, seam.median <= 1, seam.p99 <= 3], `${pass}: the seams, ${seam.n} px, median ${seam.median.toFixed(2)}, p99 ${seam.p99.toFixed(2)}`).toEqual([true, true, true]);
+  }
+}
+
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', async ({ page }) => {
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
-  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s.
-  test.setTimeout(onCi(ciTimeout(30_600)));
+  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s. M1.5d Task 2's waits before each window are 0.5 s longer (`FIGURE_MS` 1000):
+  // 27.9, 29.1 and 27.9 s in three runs on one worker at about 40 % CPU, so the budget keeps the 30.6 s measured under load.
+  // M1.5d Task 3 adds the drape's load and a sixth window, about 6.4 s of the run: 42.4, 44.5 and 42.6 s in three runs on
+  // one worker on a loaded machine (another lane's suites alongside; a frame took 525 ms, so each window's waits about
+  // 5.6 s), so 44.5 s × 5.5 × 1.6 = 392 s. Its fix round adds the drape's readback (a zoom, a turn, two screenshots read
+  // against the decoded JPEGs, five settled waits): 56.0, 59.6 and 57.1 s on one worker at about 90 % CPU from other
+  // processes, so 59.6 s × 5.5 × 1.6 = 525 s. M1.5d Task 4 adds a seventh window after the readback, the MGRS grid on:
+  // without the readback, 41.1, 40.1 and 40.1 s in three runs on one worker at about 56 % CPU; with it, 59.4, 55.1 and
+  // 53.7 s at about 45 % CPU. The budget keeps the readback's 59.6 s at 90 % CPU and the window's 5.6 s at that load:
+  // 65.2 s, so 65.2 s × 5.5 × 1.6 = 574 s.
+  test.setTimeout(onCi(ciTimeout(65_200)));
   await page.setViewportSize({ width: 1600, height: 900 });
+  // Every animation frame the page asks for, counted (M1.5d Task 10): the stage chrome steps with the canvas's frames and the
+  // pointer, so a still page runs no loop of its own.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __rafCalls: number };
+    const raf = window.requestAnimationFrame.bind(window);
+    w.__rafCalls = 0;
+    window.requestAnimationFrame = (cb) => (w.__rafCalls++, raf(cb));
+  });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
   // The positive control: playing, the counter counts frame after frame.
@@ -4290,7 +6685,12 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
   // Nothing at all once the labels' owed frame is drawn, over a window a 1 Hz redraw would draw in twice (Task 5 review m-7).
-  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused and still').toBe(0);
+  // And no animation frame asked for in it beyond the labels' owed frame and its echo, the pointer off the stage (it has not
+  // moved onto it): the compass, the scale bar, the zoom pair and the cursor readout once ran a loop each, about 120 asks a
+  // second each (M1.5a carry; M1.5d Task 10).
+  const still = await stillCounts(page, frame, STILL_WINDOW_MS);
+  expect(still.frames, 'frames paused and still').toBe(0);
+  expect(still.rafs, 'animation frames asked for, paused and still').toBeLessThanOrEqual(4);
   // A drone selected: its query and its footprint answer twice a second, for the same tick, and draw nothing new.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForFunction(() => window.__skeinStore.getState().droneInfo?.id === 1);
@@ -4309,7 +6709,7 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused in Truth, its untracked ghosts and the count drawn').toBe(0);
   await page.evaluate(() => window.__skeinStore.getState().setLens('picture'));
   await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
-  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its 2 Hz read),
+  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its read at `FIGURE_HZ`),
   // a lost track's square on the map with its label, and the red toast raised through the store and held up past its 8 s.
   // None of them asks for a frame once drawn, and no frame loop writes the store. Valley Watch loses no track with no
   // neighbor (Task 1 review), so the loss is put in the log by hand, at the tick shown, beside the ground station.
@@ -4328,58 +6728,40 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   await expect
     .poll(() => page.evaluate((lost) => Array.from({ length: window.__skeinMarks.count }, (_, i) => i).some((i) => window.__skeinMarks.kind[i] === lost && window.__skeinMarks.a[i] === 999), MARK.lost), FRAME_WAIT)
     .toBe(true);
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('lost')}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
+  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.lost + 999}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the Alerts panel, a lost square and a toast up').toBe(0);
+  // Imagery on (M1.5d Task 3; Review Focus 5), the red toast still held: the drape's arrival and the contours it turns off
+  // draw their frames, then the canvas draws at most the labels' owed frame. No loop runs for the drape.
+  await page.keyboard.press('b');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imagery !== null), FRAME_WAIT).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.evaluate(() => window.__skeinStore.getState().basemap)).toBe('imagery');
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, Imagery on').toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.__skeinSceneStats.imageryOn), 'the drape drawn').toBe(1);
+  // What the drape draws, read back against its JPEGs (Task 3 review I-1): the view is the flat, north-up map here, and
+  // nothing after the readback needs it back (the grid's window and the play below take the view it leaves).
+  await drapeReadback(page);
+  // The MGRS grid on (M1.5d Task 4; Review Focus 5), after the readback, which masks no grid line and leaves every layer
+  // off: its lines and figures draw their frame, then the canvas draws at most the labels' owed frame. No loop runs for the
+  // grid; its figures move with the camera alone.
+  await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.gridSegments), FRAME_WAIT).toBeGreaterThan(0);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the MGRS grid on').toBeLessThanOrEqual(1);
   await release();
   const paused = await framesDrawn(page);
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect.poll(async () => (await framesDrawn(page)) - paused, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
 });
 
-test('a wheel draws until the map settles, then nothing; all the way out, turned and tilted, the ring clamp settles inside the ring (Task 8b; Task 8 review M2)', async ({ page }) => {
-  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, thirteen wheel steps, a
-  // right-drag and three still windows. Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?seed=1&lookahead=0');
-  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
-  await page.evaluate(() => window.__skeinStore.getState().pause());
-  const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
-  const stage = (await page.getByTestId('stage').boundingBox())!;
-  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
-  await page.mouse.move(cx, cy);
-  const mpp = () => page.getByTestId('scale-bar').getAttribute('data-mpp');
-  const [was, before] = [await mpp(), await framesDrawn(page)];
-  await page.mouse.wheel(0, -400);
-  // The wheel draws: the map zooms in, and the scale bar follows the frame drawn.
-  await expect.poll(async () => (await framesDrawn(page)) - before, FRAME_WAIT).toBeGreaterThan(0);
-  await expect.poll(mpp, FRAME_WAIT).not.toBe(was);
-  expect(await framesWhileStill(page, frame), 'frames once the wheel stops').toBeLessThanOrEqual(2);
-  // All the way out, then turned and tilted by a right-drag: the clamp fits the canvas inside the ring in the frames the
-  // moves draw, leaving nothing for a frame that would never come, and then the canvas draws nothing.
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
-  await page.mouse.down({ button: 'right' });
-  await page.mouse.move(cx + 160, cy - 120, { steps: 8 });
-  await page.mouse.up({ button: 'right' });
-  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth)), FRAME_WAIT).toBeGreaterThan(0.1);
-  expect(await framesWhileStill(page, frame), 'frames once the clamp settles').toBeLessThanOrEqual(2);
-  // The ring's outermost samples, ENU m (`ringSquare` of the Valley of Fire tile), against the footprint at both levels.
-  const outside = await page.evaluate(() => {
-    const f = window.__skeinView.footprint;
-    return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
-  });
-  expect(outside).toEqual([]);
-});
-
 test('after a paused seek lands, the labels show its figures within FIGURE_MS and a frame or two (Task 8b)', async ({ page }) => {
-  // About 2.4 s here at its slowest of four (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI, so
-  // 2.4 s × 5.5 × 1.6 = 22 s, under the 60 s floor.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(2_400 * 5.5 * 1.6))));
+  // About 5.9 s here at its slowest of three (5.9 s each, one worker, about 40 % CPU; 2.4 s while the figures' read was
+  // 500 ms: its waits and its quiet tick follow `FIGURE_MS`); frames drawn in software run ~5.5× slower on CI, so
+  // 5.9 s × 5.5 × 1.6 = 52 s, under the 60 s floor.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(5_900 * 5.5 * 1.6))));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const labels = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((e) => [e.dataset.key!, e.textContent!])));
-  /** Seek, paused, and read the labels once the figures are read again: in a frame asked for past the next 500 ms read. */
+  /** Seek, paused, and read the labels once the figures are read again: in a frame asked for past their next read (`FIGURE_MS`). */
   const settledAt = async (tick: number) => {
     await page.evaluate(async (t) => {
       const s = window.__skeinStore.getState();
@@ -4397,10 +6779,11 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   const at200 = await settledAt(200);
   const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);
   expect(key, 'a label that keeps its key and changes its words between the two ticks').toBeDefined();
-  // A whole 500 ms tick after the last read, a frame asked for reads the figures again; the seek back lands within the next
-  // tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving. The landing's
-  // own frame still shows the old words, which pins that premise (Task 8b review M3), where the runner draws that frame
-  // within the tick. Times are taken in the page, from a task just after each frame's work (its labels placed).
+  // A whole figures' tick (`FIGURE_MS`) after the last read, a frame asked for reads the figures again; the seek back lands
+  // within the next tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving
+  // (a furniture read, owed at `QUERY_MS`, may come first and keeps the old words). The landing's own frame still shows the
+  // old words, which pins that premise (Task 8b review M3), where the runner draws that frame within the tick. Times are
+  // taken in the page, from a task just after each frame's work (its labels placed).
   const shown = await page.evaluate(
     async ({ key, want, figureMs }) => {
       const store = window.__skeinStore;
@@ -4460,12 +6843,17 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   }
 });
 
-// Task 8b review C1: a card that opens or closes reads the furniture off the figures' 500 ms tick. Read on two clocks, the
-// label layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed.
-test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', async ({ page }) => {
-  // About 13.9 s here at its slowest of three, on one worker: a Valley Watch load until the ring and two still windows.
-  // Frames drawn in software run ~5.5× slower on CI: 13.9 s × 5.5 × 1.6 = 123 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(13_900 * 5.5 * 1.6))));
+// Task 8b review C1: a card that opens or closes reads the furniture off the figures' tick. Read on two clocks, the label
+// layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed. With two
+// rates (D4) the furniture is read with every figure refresh and every `QUERY_MS` besides: at most two owed frames, then
+// none, which `framesWhileStill` waits out.
+test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 15.1 s here at its slowest of three (14.8–15.1 s, one worker, about 40 % CPU; 13.9 s while the figures' read was
+  // 500 ms): a Valley Watch load until the ring and two still windows, each waited for 0.5 s longer now (`FIGURE_MS`).
+  // Frames drawn in software run ~5.5× slower on CI: 15.1 s × 5.5 × 1.6 = 133 s.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(15_100 * 5.5 * 1.6))));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 50);
@@ -4495,7 +6883,7 @@ test('play, click a drone (the card opens), pause: the canvas settles and draws 
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused after a click while playing').toBeLessThanOrEqual(2);
-  // Paused: another drone selected, then Esc a moment later, within the figures' 500 ms tick: the card closes off it.
+  // Paused: another drone selected, then Esc a moment later, within the figures' tick (`FIGURE_MS`): the card closes off it.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForTimeout(250);
   await page.keyboard.press('Escape');
@@ -4586,6 +6974,52 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
+/** Per card kind: the answers that landed on a card still asking, and how many it showed by the next task. */
+type Landings = Record<'drone' | 'track', { landed: number; shownAtOnce: number }>;
+
+/**
+ * Watch the drone query's answers (`setDroneInfo`, swapped in the store as `holdAlertToast` swaps the toast's): for each
+ * drawable answer that lands while the card still asks, whether the card shows it by the next task. A drone card asks with
+ * no facts at all; a track card asks its custodian, its Filter reading `asking D7…`, and the poller delivers only answers
+ * about that custodian. A card reads its figures once a second (D4) but again at once when its answers change, so
+ * "asking…" ends as the answer lands, paused too, never up to a second later. The function returned stops watching and
+ * gives each kind's landings and how many its card showed at once.
+ */
+async function watchAnswers(page: Page): Promise<() => Promise<Landings>> {
+  type Watch = { __answers: Landings; __skeinSetDroneInfo: (info: { id: number; tick: number } | null) => void };
+  await page.evaluate(() => {
+    const w = window as unknown as Watch;
+    const set = window.__skeinStore.getState().setDroneInfo;
+    w.__skeinSetDroneInfo = set;
+    w.__answers = { drone: { landed: 0, shownAtOnce: 0 }, track: { landed: 0, shownAtOnce: 0 } };
+    const asking = (kind: string | undefined) =>
+      kind === 'drone'
+        ? document.querySelector('[data-testid="panel"] [data-testid="facts"]') === null
+        : (document.querySelector('[data-testid="panel"] [data-fact="Filter"] dd')?.textContent ?? '').startsWith('asking');
+    window.__skeinStore.setState({
+      setDroneInfo: (info) => {
+        const kind = window.__skeinStore.getState().selection?.kind;
+        const wasAsking = kind !== undefined && asking(kind);
+        set(info);
+        const s = window.__skeinStore.getState();
+        const drawable = info !== null && s.curr !== null && info.tick <= s.curr.tick && (kind === 'track' || (s.selection?.kind === 'drone' && s.selection.id === info.id));
+        if (!wasAsking || !drawable || (kind !== 'drone' && kind !== 'track')) return;
+        const tally = w.__answers[kind];
+        tally.landed++;
+        setTimeout(() => {
+          if (!asking(kind)) tally.shownAtOnce++;
+        });
+      },
+    });
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as Watch;
+      window.__skeinStore.setState({ setDroneInfo: w.__skeinSetDroneInfo });
+      return w.__answers;
+    });
+}
+
 test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22); the footprint outlined (F19)", async ({ page }) => {
   // About 20.4 s here at its slowest of three (16.5–20.4 s, one worker, Task 7's fix round 1; 16.1–18.3 s before it, and
   // 9.5–9.9 s before M1.5b Task 6): the load, one seek, then a track's card, two drones' cards, each with a still window of
@@ -4594,7 +7028,23 @@ test("the cards: a track is named by its station number in its label, its card a
   // own (the outline lands with the query the summary waits for): 16.3–17.8 s with them, 16.7–17.5 s without, on a quiet
   // machine, so the budget keeps the 20.4 s measured under load. The final review's I-1 steps (a seek to the tick shown,
   // `3` and `1` on Footprint, a seek to tick 1 and back) took it from 18.8–18.9 s (two runs) to 22.8–23.8 s (three), one worker.
-  test.setTimeout(onCi(ciTimeout(23_800)));
+  // M1.5d Task 2 adds the answers watched as they land (no wait of their own), the drone card's 5 s window at 16× and its
+  // still windows' 0.5 s longer waits: 30.1, 28.8 and 30.0 s in three runs, one worker, about 40 % CPU; 30.1 s × 5.5 × 1.6 =
+  // 265 s. Its fix round adds a held track's card with its custodian's answer and an unheld track's paused seek (about
+  // 2.5 s): 38.1 s estimated, the reviewer's single run under load, so 38.1 s × 5.5 × 1.6 = 336 s. Its own runs, 49.7, 52.3
+  // and 52.7 s, were taken at 100 % CPU while another task's suites ran, before the QoS watcher, a load nobody controlled,
+  // so they set nothing. The budget follows the loaded rule this file keeps (the M1.5d plan's "Timeouts under load";
+  // `docs/perf/m1-5/d-measurements.md`, "Loaded"): the slowest of three runs taken while a second browser runs the smoke
+  // suite, the QoS watcher on, × 5.5 × 1.6 (`ciTimeout`). M1.5d Task 11 timed it so: 39.488, 34.5 and 37.4 s over three runs
+  // on one worker, the processor near 100 %; its quiet runs, 31.5, 31.2 and 30.8 s, are recorded beside them and set
+  // nothing. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI. PR #10's
+  // CI fix (round 2) mounts the drone card again with its clock at 8 s and runs the window for two periods and on until the
+  // position has changed twice (about 16.5 s, from 5 s): re-timed by the same rule, two batches of three runs, 52.6, 48.3,
+  // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s. Its round 3 plays the card's clock by hand and waits
+  // on answers, not a period: 12 answers in about 7 s here (34.4, 35.6 and 33.9 s for the test, quiet). Re-timed by the
+  // same rule, 43.7, 42.9, 63.9, 42.5, 46.3 and 40.7 s (the window 8.2 to 9.3 s in each), so 63.9 s × 5.5 × 1.6 = 562.3 s.
+  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run).
+  test.setTimeout(onCi(ciTimeout(63_900)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -4607,9 +7057,8 @@ test("the cards: a track is named by its station number in its label, its card a
     [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
   );
   expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
-  const labels = page.locator(`.label[data-key^="${keyPrefix('track')}"]:not([hidden])`);
-  await expect.poll(() => labels.count(), poll).toBeGreaterThan(0);
-  for (const text of await labels.allTextContents()) expect(text).toMatch(/^T\d{3,}/);
+  await expect.poll(async () => (await labelKeys(page, 'track')).length, poll).toBeGreaterThan(0);
+  for (const key of await labelKeys(page, 'track')) await expect(page.locator(`.label:not([hidden])[data-key="${key}"]`)).toHaveText(/^T\d{3,}/);
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
   // The drone card: two custodians, handovers apart.
@@ -4619,6 +7068,18 @@ test("the cards: a track is named by its station number in its label, its card a
     for (let i = 0; i < l.length; i += 4) if (l[i + 3] === 0 && !out.includes(l[i])) out.push(l[i]);
     return out.slice(0, 2);
   });
+  // Paused, each answer that lands on a card still asking shows at once, though the card reads its figures once a second
+  // (D4): the custodian's on the card of the track the first drone holds, then the first drone's own, the next drone's
+  // below, and the one after the seek to the tick shown.
+  const answers = await watchAnswers(page);
+  const held = await page.evaluate((d) => {
+    const l = window.__skeinStore.getState().curr!.links;
+    for (let i = 0; i < l.length; i += 4) if (l[i] === d && l[i + 3] === 0) return { origin: l[i + 1], seq: l[i + 2] };
+    return null;
+  }, two[0]);
+  expect(held, `a track D${two[0]} holds`).not.toBeNull();
+  await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), held!);
+  await expect(page.getByTestId('panel').locator('[data-fact="Filter"] dd')).toHaveText(/^NIS (\d+\.\d|—) at D\d+/, poll);
   await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
   // Its footprint outlined (F19): loops drawn once its query lands, none left out of the outline's buffer (L15).
   await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.footprintLoops), poll).toBeGreaterThan(0);
@@ -4659,6 +7120,11 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('.card-head h2')).toBeFocused(poll);
   await expect(card.getByTestId('show-factors')).toBeVisible(poll);
   await expect(card.locator('.card-head h2')).toBeFocused();
+  const landings = await answers();
+  console.log(`cards: answers landing on a card still asking, shown by the next task: ${JSON.stringify(landings)}`);
+  expect([landings.drone.landed >= 3, landings.track.landed >= 1], 'answers that landed on a drone card and on a track card still asking').toEqual([true, true]);
+  expect(landings.drone.shownAtOnce, `of ${landings.drone.landed} answers landing on a drone card still asking, those shown by the next task`).toBe(landings.drone.landed);
+  expect(landings.track.shownAtOnce, `of ${landings.track.landed} answers landing on a track card still asking, those shown by the next task`).toBe(landings.track.landed);
   // Footprint under View as is `aria-disabled`, not disabled, so `3` keeps the focus on it; pressed there, it does nothing.
   const footprint = card.getByTestId('show-footprint');
   const shown = () => page.evaluate(() => window.__skeinStore.getState().showFootprint);
@@ -4679,7 +7145,11 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await playing()).toBe(false);
   // The track card: its summary names its holders; eight facts; the filled action.
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
-  await expect(card.getByTestId('summary')).toHaveText(/^(Held by D\d+|Unheld)/, poll);
+  await expect(card.getByTestId('summary')).toHaveText(/^(Held (since T\+\d\d:\d\d, now )?by D\d+|Unheld)/, poll);
+  // The first track of the picture at T+05:10, held since its confirmation: the summary's tooltip says what that time means
+  // and what restarts it, by the alarms' on-delay (Task 12d fix I2).
+  await expect(card.getByTestId('summary')).toHaveText(/^Held since T\+\d\d:\d\d, now by D\d+/, poll);
+  await expect(card.getByTestId('summary')).toHaveAttribute('title', HELD_SINCE_TITLE);
   await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
   await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
@@ -4722,6 +7192,131 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect.poll(playing, poll).toBe(true);
   await page.keyboard.press(' ');
   await expect.poll(playing, poll).toBe(false);
+  // The drone card's words change once a second at any speed (D4): its query lands twice a second, for the footprint and
+  // the NIS trace, but its position, speed and altitude wait for the card's own clock (`useSampled` at `FIGURE_HZ`), which
+  // reads the answer last landed. The rule is relative: they change only when the card's clock reads, however many answers
+  // land between its reads. How fast answers land is the runner's: about every 0.5 s here, 2 to 3 s on a runner drawing in
+  // software, 5.9 s on PR #10's CI (its third run: a clock at 8 s then read 3 times over 3 answers, nothing to hold back),
+  // so no period fixed in advance is sure to have answers to hold back. The test plays the clock itself: the card is
+  // mounted again with its sampler captured (while it mounts, the page's `setInterval` gives its 1 s sampling interval an
+  // hour and hands the test its handler, exactly one, or the premise fails; then it is put back). Then, at 4× (the run has
+  // 222 s of wall time left there; at 16×, 55 s, which a runner's slow answers could outlast), each time 3 new answers have
+  // landed the clock reads once, three times, and 3 answers more land after its last read: the answers outnumber the reads
+  // by construction (each wait bounded, 60 s, or the premise fails), the position changes at least twice (a moving drone
+  // and a clock that reads), and no figure changes more often than the clock read (a card that read its answer live would
+  // change with each, 12 times or more).
+  const [CLOCK_READS, ANSWERS_PER_READ] = [3, 3];
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(card.locator('[data-fact]')).toHaveCount(0, poll);
+  const captured = await page.evaluate(
+    async ({ d, from }) => {
+      const w = window as unknown as { __cardClock: () => void };
+      const real = window.setInterval;
+      let n = 0;
+      window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+        if (ms !== from) return real(handler, ms, ...args);
+        n++;
+        w.__cardClock = handler as () => void;
+        return real(handler, 3_600_000, ...args);
+      }) as typeof window.setInterval;
+      try {
+        window.__skeinStore.getState().select({ kind: 'drone', id: d });
+        // The card's sampler starts as it mounts, asking…, before its first answer: on until that answer shows.
+        const t0 = performance.now();
+        while (document.querySelector('[data-testid="panel"] [data-fact="Position"] dd') === null && performance.now() - t0 < 60_000) await new Promise((r) => setTimeout(r, 10));
+      } finally {
+        window.setInterval = real;
+      }
+      return n;
+    },
+    { d: two[0], from: 1000 / FIGURE_HZ },
+  );
+  expect(captured, "premise: the card mounted again, its one sampling interval's handler captured").toBe(1);
+  await expect(card.locator('[data-fact="Position"] dd')).toBeVisible(poll);
+  const watched = await page.evaluate(
+    async ({ d, reads, perRead }) => {
+      const store = window.__skeinStore;
+      const clock = (window as unknown as { __cardClock: () => void }).__cardClock;
+      const counts: Record<string, number> = {};
+      const last = new Map<string, string>();
+      const read = () => {
+        for (const el of document.querySelectorAll<HTMLElement>('[data-testid="panel"] [data-fact]')) {
+          const [fact, text] = [el.dataset.fact!, el.querySelector('dd')?.textContent ?? ''];
+          if (last.has(fact) && last.get(fact) !== text) counts[fact] = (counts[fact] ?? 0) + 1;
+          last.set(fact, text);
+        }
+      };
+      read();
+      const observer = new MutationObserver(read);
+      observer.observe(document.querySelector('[data-testid="panel"]')!, { subtree: true, childList: true, characterData: true });
+      // Each answer about the drone for a new tick, as it lands.
+      let answered = store.getState().droneInfo?.tick ?? -1;
+      let answers = 0;
+      const off = store.subscribe((next) => {
+        const info = next.droneInfo;
+        if (info !== null && info.id === d && info.tick !== answered) [answered, answers] = [info.tick, answers + 1];
+      });
+      const s = store.getState();
+      const ended = () => store.getState().curr!.tick >= store.getState().session!.durationTicks;
+      // Until `perRead` more answers have landed, 60 s at most: how long it took, or null.
+      const awaitAnswers = async () => {
+        const [from, began] = [answers, performance.now()];
+        while (answers - from < perRead && performance.now() - began < 60_000 && !ended()) await new Promise((r) => setTimeout(r, 20));
+        return answers - from >= perRead ? Math.round(performance.now() - began) : null;
+      };
+      const t0 = performance.now();
+      s.setRate(40);
+      s.play();
+      const waits: (number | null)[] = [];
+      let clocked = 0;
+      while (clocked < reads) {
+        const waited = await awaitAnswers();
+        waits.push(waited);
+        if (waited === null) break;
+        clock();
+        clocked++;
+      }
+      // Answers after the last read, none of them read: the last read's own render lands meanwhile.
+      if (clocked === reads) waits.push(await awaitAnswers());
+      const elapsed = performance.now() - t0;
+      const stopped = ended();
+      s.pause();
+      observer.disconnect();
+      off();
+      return { elapsed: Math.round(elapsed), answers, counts, clocked, waits, stopped };
+    },
+    { d: two[0], reads: CLOCK_READS, perRead: ANSWERS_PER_READ },
+  );
+  const every = Math.round(watched.elapsed / Math.max(1, watched.answers));
+  console.log(`cards: the drone card's clock read ${watched.clocked} times, each after ${ANSWERS_PER_READ} new answers, then ${ANSWERS_PER_READ} more (waits ${JSON.stringify(watched.waits)} ms); ${watched.answers} answers over ${watched.elapsed} ms at 4×, one every ${every} ms; the facts changed ${JSON.stringify(watched.counts)}`);
+  expect(watched.stopped, 'premise: still playing through the window').toBe(false);
+  expect({ clocked: watched.clocked, waits: watched.waits.length, last: watched.waits.at(-1) !== null }, `premise: each read, and the stretch after the last, had ${ANSWERS_PER_READ} new answers (waits ${JSON.stringify(watched.waits)} ms)`).toEqual({ clocked: CLOCK_READS, waits: CLOCK_READS + 1, last: true });
+  expect(watched.counts.Position ?? 0, 'the position changed twice in the window').toBeGreaterThanOrEqual(2);
+  for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.answers} answers and ${watched.clocked} reads of the card's clock`).toBeLessThanOrEqual(watched.clocked);
+  // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
+  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
+  // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
+  // tick's (its custody history from T+04:05 under a clock at T+00:15).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2598);
+    s.select({ kind: 'track', origin: 1, seq: 22 });
+  });
+  await expect(card.locator('[data-fact="Filter"] dd')).toHaveText('no custodian to ask', poll);
+  const atLanding = await page.evaluate(
+    () =>
+      new Promise<{ summary: string; tick: number; info: boolean }>((resolve) => {
+        const store = window.__skeinStore;
+        const off = store.subscribe((next, prev) => {
+          if (next.seeks === prev.seeks) return;
+          off();
+          setTimeout(() => resolve({ summary: document.querySelector('[data-testid="panel"] [data-testid="summary"]')?.textContent ?? '', tick: store.getState().curr!.tick, info: store.getState().droneInfo !== null }));
+        });
+        void store.getState().seek(150);
+      }),
+  );
+  expect(atLanding, 'the unheld track card a task after the seek landed').toEqual({ summary: expect.stringMatching(/^Not in the operator picture at the time shown/), tick: 150, info: false });
 });
 
 /** The visible stage's inset centre, px in the stage: the point a fly centres. */
@@ -4730,6 +7325,18 @@ async function insetCentreOf(page: Page): Promise<{ x: number; y: number }> {
     const v = window.__skeinStage;
     return { x: (v.left + inset.left + v.right - inset.right) / 2, y: (v.top + inset.top + v.bottom - inset.bottom) / 2 };
   }, FIT_INSET);
+}
+
+/**
+ * How many pixels of the stage, or of `clip` (px in the page), are the control neutral's, within 12 levels a channel: what a
+ * list row's hover draws on the map, a ring (R8) or an area's outline drawn again over itself (E9).
+ */
+async function controlPixels(page: Page, clip?: { x: number; y: number; width: number; height: number }): Promise<number> {
+  const { data } = decodePng(await (clip ? page.screenshot({ clip }) : page.getByTestId('stage').screenshot()));
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(COLORS.control.slice(i, i + 2), 16));
+  let n = 0;
+  for (let o = 0; o < data.length; o += 4) if (Math.abs(data[o] - r) <= 12 && Math.abs(data[o + 1] - g) <= 12 && Math.abs(data[o + 2] - b) <= 12) n++;
+  return n;
 }
 
 /** Drag the map by (dx, dy) from open ground, then let the frames settle before anything reads the marks (H8). */
@@ -4744,7 +7351,8 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the camera-limits test, the two heaviest (`ci.yml`).
+  // Tagged @heavy: on CI it runs on a runner of its own, with the focus audit, the cursor readout, the context ring and
+  // play-click-pause (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
   // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
@@ -4754,8 +7362,18 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
   // drone card's summary under View as, which costs nothing measurable; Task 7's fix round 1 a View-as track card and its
   // return to the operator picture (76.0–77.1 s); the final review's m-2 step in the short window two seeks and a
-  // selection's scroll (79.0–81.2 s, three runs, one worker).
-  test.setTimeout(onCi(ciTimeout(81_200)));
+  // selection's scroll (79.0–81.2 s, three runs, one worker). M1.5d Task 8 zooms by the button to its limit, presses it
+  // once more and fits again (10.0–10.9 s of its own): 114.0, 109.1 and 116.4 s over three runs on one worker with the
+  // machine at 88–100 % CPU from other sessions, so 116.4 s × 5.5 × 1.6 = 1,025 s. M1.5d Task 9 rings a ghost in Truth
+  // (6.2 s), hovers an area row (6.5 s) and, back on the map at the laptop's size, shows and hides the hover chevron (16.7 s:
+  // a switch from 3D and up to six drags): 136.5, 137.8 and 135.1 s over three runs on one worker at 28–45 % CPU; its fix
+  // round, three more on a loaded machine (58–100 % CPU, another worktree's suites running): 169.8, 147.1 and 143.7 s, so
+  // 169.8 s × 5.5 × 1.6 = 1,495 s. M1.5d Task 12f adds Space and Enter on a row, Space in the search and two switches to
+  // View as sampled to their rows (about 2 s): 2.3, 2.2 and 2.2 min over three runs on one worker, within the budget, which
+  // stands. The Task 12e+12f fix round adds Ctrl+Space, a held Space and a keyup on a row, its description, and four seeks
+  // under View as, each from a still scene (about 13 s): 150.5, 151.0 and 150.2 s over three runs on one worker, within the
+  // budget, which stands.
+  test.setTimeout(onCi(ciTimeout(169_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -4822,6 +7440,43 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Escape');
   await page.keyboard.press('f');
   await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  // Zoomed in by the button, pressed from the keyboard, to the camera's closest: the button then says it is spent,
+  // `aria-disabled` (never `disabled`, which would drop the focus: R1), and keeps the focus; one more press flies nothing
+  // and leaves the scale (M1.5b carry). Zoom out stays available. F then fits again for what follows.
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const lastFly = () => page.evaluate(() => window.__skeinFlight.doneAt);
+  await zoomIn.focus();
+  for (let k = 0; k < 8 && (await mpp()) > MIN_MPP * (1 + 1e-6); k++) {
+    await expect(zoomIn, `step ${k}`).not.toHaveAttribute('aria-disabled', 'true');
+    const done = await lastFly();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), poll).toBe(true);
+  }
+  expect(await mpp()).toBeCloseTo(MIN_MPP, 6);
+  await expect(zoomIn).toHaveAttribute('aria-disabled', 'true', poll);
+  await expect(zoomIn).toBeFocused();
+  // Spent and focused from the keyboard, it shows its focus ring whole, in the control accent: only its icon fades (Task 8
+  // review m-2).
+  expect(
+    await zoomIn.evaluate((el) => {
+      const [s, icon, root] = [getComputedStyle(el), getComputedStyle(el.querySelector('svg')!), getComputedStyle(document.documentElement)];
+      const hex = root.getPropertyValue('--control').trim();
+      const control = `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+      return { focusVisible: el.matches(':focus-visible'), opacity: s.opacity, ring: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor === control}`, icon: icon.opacity };
+    }),
+  ).toEqual({ focusVisible: true, opacity: '1', ring: 'solid 2px true', icon: '0.5' });
+  await expect(page.getByRole('button', { name: 'Zoom out' })).not.toHaveAttribute('aria-disabled', 'true');
+  await framesSettled(page);
+  const [spentAt, spentScale] = [await lastFly(), await page.getByTestId('scale-bar').getAttribute('data-mpp')];
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => [window.__skeinFlight.asked, window.__skeinFlight.goal]), 'a spent button asks no fly').toEqual([null, null]);
+  await framesSettled(page);
+  expect([await lastFly(), await page.getByTestId('scale-bar').getAttribute('data-mpp')]).toEqual([spentAt, spentScale]);
+  await expect(zoomIn).toBeFocused();
+  await zoomIn.blur();
+  await page.keyboard.press('f');
+  await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  await expect(zoomIn).not.toHaveAttribute('aria-disabled', 'true', poll);
   // A wheel in the same task as F stops the fly before its first frame (the controls' `start`).
   const before = await page.evaluate(() => window.__skeinFlight.doneAt);
   await page.evaluate(() => {
@@ -4931,6 +7586,10 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(page.getByTestId('list-search')).toBeFocused();
   await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq}`);
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
+  // Space in the search types a space and plays nothing: a text field keeps it (the owner's ruling, 2026-10-09).
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq} `);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
   await page.getByTestId('list-search').fill(key.replace('track:', ''));
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
   await page.keyboard.press('Escape');
@@ -4974,18 +7633,67 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   });
   await expect.poll(groupOf, poll).toBe(startGroup);
   expect(await kept()).toEqual({ focus: moved, hover: own });
-  // Space on a focused row selects it, as an option of a listbox does, and plays nothing; elsewhere it plays and pauses
-  // (review m-1).
+  // Space on a focused row plays and pauses, as everywhere outside a text field (the owner's ruling, 2026-10-09: two of three
+  // cold visitors pressed it with a row focused and the run played on): the focus stays on the row and nothing is selected
+  // (R1). Enter on the row still selects it. Elsewhere Space plays and pauses too.
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  const spaceRow = slot.locator(`.list-row[data-key="${moved}"]`);
+  await expect(spaceRow).toBeFocused();
+  const playingNow = () => page.evaluate(() => window.__skeinStore.getState().playing);
   await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(false);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection), 'Space on the row selects nothing').toBeNull();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none');
+  await expect(spaceRow).toBeFocused();
+  // Its age says what it measures to the keyboard and a screen reader too, as the row's description (Task 12e+12f review m7).
+  await expect(spaceRow).toHaveAccessibleDescription(TRACK_AGE_TITLE);
+  // Ctrl+Space presses nothing either: nothing selected, nothing played (m2: Chromium pressed the row, which selected itself).
+  await page.keyboard.press('Control+ ');
+  expect(await page.evaluate(() => [window.__skeinStore.getState().selection, window.__skeinStore.getState().playing]), 'Ctrl+Space on the row').toEqual([null, false]);
+  // A held Space toggles once (m3: each auto-repeat toggled it): pressed, five repeats, released, then one press to pause.
+  await page.evaluate(() => {
+    const w = window as unknown as { __toggles: number; __togglesOff: () => void };
+    let was = window.__skeinStore.getState().playing;
+    w.__toggles = 0;
+    w.__togglesOff = window.__skeinStore.subscribe(() => {
+      const now = window.__skeinStore.getState().playing;
+      if (now !== was) w.__toggles++;
+      was = now;
+    });
+  });
+  await page.keyboard.down(' ');
+  for (let i = 0; i < 5; i++) await page.keyboard.down(' ');
+  await page.keyboard.up(' ');
+  await expect.poll(playingNow, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(false);
+  const toggles = await page.evaluate(() => {
+    const w = window as unknown as { __toggles: number; __togglesOff: () => void };
+    w.__togglesOff();
+    return w.__toggles;
+  });
+  expect(toggles, 'play toggled by a held Space, then by one press').toBe(2);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection), 'Space held on the row selects nothing').toBeNull();
+  await expect(spaceRow).toBeFocused();
+  // The keyup guard (m1): Space's keyup on a row has its default prevented, so an engine that presses a button from the keyup
+  // alone presses nothing. Chromium presses none once the keydown is prevented, so here only the guard itself shows: a Space
+  // keyup dispatched to the row is cancelled.
+  expect(await spaceRow.evaluate((el) => !el.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true }))), "Space's keyup on the row, cancelled").toBe(true);
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${own.origin}.${own.seq}`, poll);
-  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  expect(await playingNow()).toBe(false);
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press(' ');
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
   await page.keyboard.press(' ');
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(false);
+  // Back to T+05:10, where the lists below are read: each Space pair above played the run for as long as this runner's round
+  // trips took, so the tick they left was the runner's (the sweep with slow frames read a Truth list with no vehicle absent).
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3100, undefined, poll);
   // The Drones list (F23): every drone, grouped as the HUD's fleet words count them (no guard in Valley Watch by T+05:10);
   // a row's click opens its WHY, and the canvas then draws nothing. No name overflows its column (M8).
   await page.keyboard.press('Escape');
@@ -5011,23 +7719,165 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await slot.locator('button.list-row').last().click();
   await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, framedFrom), poll).toBe(true);
   expect(await framesWhileStill(page, frame), 'frames paused, an area framed, its row focused').toBe(0);
+  // Its row hovered, with nothing else ringed, draws its outline again over itself in the control neutral (E9; the M1.5b
+  // carry: an area row rang nothing on the map), in the frame the hover asks; then nothing more.
+  const areaRow = slot.locator('button.list-row').last();
+  const areaIndex = Number((await areaRow.getAttribute('data-key'))!.split(':')[1]);
+  await page.mouse.move(800, 890);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().hover), poll).toBeNull();
+  await framesSettled(page);
+  const [outlineBefore, outlineFrom] = [await controlPixels(page), await framesDrawn(page)];
+  await areaRow.hover(poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().hover), poll).toEqual({ kind: 'area', i: areaIndex });
+  expect(await framesWhileStill(page, frame), 'frames paused, an area row hovered').toBe(0);
+  const outlineFrames = (await framesDrawn(page)) - outlineFrom;
+  expect(outlineFrames, 'the frames an area row hover drew').toBeGreaterThanOrEqual(1);
+  expect(outlineFrames, 'the frames an area row hover drew').toBeLessThanOrEqual(2);
+  const outlineAfter = await controlPixels(page);
+  expect(outlineAfter - outlineBefore, `control-neutral px with the area hovered (${outlineAfter}) and without (${outlineBefore})`).toBeGreaterThan(400);
   // Truth: the evaluator's column.
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   await page.keyboard.press('2');
   await expect.poll(() => slot.locator('.list-row .evaluator').count(), poll).toBeGreaterThan(0);
   await expect(slot.locator('.list-row .evaluator').first()).toHaveText(/^(V\d+|—)$/, poll);
+  // A vehicle not in the picture (Truth's ghost): its row's click flies to the ghost and selects nothing; the row focused
+  // rings the ghost where it stands, in the control neutral (E9; M1.5b m-9); with the focus and the pointer gone, no ring.
+  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
+  const ghostRow = slot.locator('[aria-labelledby="list-group-absent"] .list-row').first();
+  const ghostIndex = Number((await ghostRow.getAttribute('data-key', poll))!.split(':')[1]);
+  const ghostFlown = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await ghostRow.click(poll);
+  await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, ghostFlown), poll).toBe(true);
+  await expect.poll(hoverNow, poll).toEqual({ kind: 'vehicle', v: ghostIndex });
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await framesSettled(page);
+  const ghostAt = (await page.evaluate(
+    ([kind, v]) => {
+      const m = window.__skeinMarks;
+      for (let k = 0; k < m.count; k++) if (m.kind[k] === kind && m.a[k] === v) return { x: m.x[k], y: m.y[k] };
+      return null;
+    },
+    [MARK.ghost, ghostIndex],
+  ))!;
+  const ringBox = { x: stage.x + ghostAt.x - 20, y: stage.y + ghostAt.y - 20, width: 40, height: 40 };
+  const ghostRinged = await controlPixels(page, ringBox);
+  await page.mouse.move(800, 890);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(hoverNow, poll).toBeNull();
+  await framesSettled(page);
+  const ghostBare = await controlPixels(page, ringBox);
+  expect(ghostRinged - ghostBare, `control-neutral px at the ghost, ringed (${ghostRinged}) and not (${ghostBare})`).toBeGreaterThan(20);
   // View as a drone holding a track: its own record (F37, M16). Its Drones list holds itself alone, holding its own track
   // by its own name; its Tracks list, its own tracks, never a T name.
   await page.keyboard.press('1');
   await page.getByRole('button', { name: 'Drones', exact: true }).click();
   await slot.locator('button.list-row', { hasText: /holding T/ }).first().click();
-  await page.keyboard.press('3');
+  // The switch to View as (`3`), sampled on each animation frame until the list shows a row with the drone's answer in the
+  // store, 20 s at most (Task 12f): the list reads its rows from the first frame that holds the answer, a frame or two after
+  // it lands, never from a frame drawn before it (Task 12e saw `Known to D39` stand empty, a read of none yet, until the next
+  // 1 Hz read). Until then it shows no count and no row, nor the operator picture's (Task 12e+12f review m4: with the pending
+  // state taken out, the Drones list showed the station's 50 under View as, the Tracks list its 11 by station number). The
+  // Drones list here; the Tracks list's switch below.
+  type ViewSample = { answered: boolean; count: string; rows: number; numbered: number };
+  const toView = () =>
+    page.evaluate(
+      () =>
+        new Promise<ViewSample[]>((resolve) => {
+          const out: ViewSample[] = [];
+          window.__skeinStore.getState().setLens('view');
+          const t0 = performance.now();
+          const step = () => {
+            const names = [...document.querySelectorAll('[data-testid="list-slot"] .list-row .name')].map((el) => el.textContent ?? '');
+            const s = {
+              answered: window.__skeinStore.getState().viewResult !== null,
+              count: document.querySelector('[data-testid="list-count"]')?.textContent ?? '',
+              rows: document.querySelectorAll('[data-testid="list-slot"] .list-row').length,
+              numbered: names.filter((n) => /^T\d{3}/.test(n)).length,
+            };
+            out.push(s);
+            if ((s.answered && s.rows > 0) || performance.now() - t0 > 20_000) resolve(out);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+  const viewRead = (samples: ViewSample[]) => {
+    const answered = samples.findIndex((s) => s.answered);
+    const shown = samples.findIndex((s) => s.answered && s.rows > 0);
+    return {
+      frames: samples.length,
+      answerToRows: answered < 0 || shown < 0 ? null : shown - answered,
+      read: [...new Set(samples.map((s) => `${s.count}|${s.rows}`))],
+      early: [...new Set(samples.filter((s) => !s.answered).map((s) => `${s.count}|${s.rows}`))].filter((r) => r !== '|0'),
+      most: Math.max(...samples.map((s) => s.rows)),
+      numbered: Math.max(...samples.map((s) => s.numbered)),
+    };
+  };
+  const dronesView = viewRead(await toView());
   await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(1);
   await expect(slot.locator('.list-row .status')).toHaveText(/^holding (D\d+|GS)·#\d+$/, poll);
+  // The Tracks list's switch: back to the operator picture with the Tracks list open, the drone still selected, then View as.
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.keyboard.press('1');
+  await expect(slot.locator('.list-group h3').first()).not.toHaveText(/^Known to/, poll);
+  const tracksView = viewRead(await toView());
+  console.log(`the lists under View as, from the switch: ${JSON.stringify({ drones: dronesView, tracks: tracksView })}`);
+  // No empty read (a count of 0, or a count with no row), nothing at all before the answer, and the rows within a few frames of
+  // the answer, as a landing's; the Drones list never more than the viewed drone's row, the Tracks list no station number.
+  for (const [list, v] of [['Drones', dronesView], ['Tracks', tracksView]] as const) {
+    expect(v.read.filter((r) => r !== '|0' && !/^[1-9]\d*\|[1-9]/.test(r)), `${list}: what the list showed before its rows`).toEqual([]);
+    expect(v.early, `${list}: what the list showed before the answer`).toEqual([]);
+    expect(v.answerToRows !== null && v.answerToRows < 8, `${list}: frames from the answer to the rows, ${v.answerToRows}`).toBe(true);
+  }
+  expect([dronesView.most, tracksView.numbered], 'the Drones list: rows at most; the Tracks list: rows named by a station number').toEqual([1, 0]);
   await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
   expect(await overflow()).toBe(0);
+  // A seek under View as, the Tracks list open (Task 12e+12f review m4): the landing drops the drone's answer with the old tick,
+  // and the rows of the tick landed read within a few frames of the answer for it, as at a switch, never at the list's next
+  // 1 Hz read (with the landing read on the first frame that shows the tick, before the answer, the review saw 4 to 10 frames
+  // and this test up to 12). To T+01:00 and back, twice, each from a still scene, read on every animation frame from the seek,
+  // 20 s at most; each seek sent `offset` ms after the scene settled, so the four fall at four places in that 1 Hz read's
+  // second (one that falls just after the answer cannot tell the two apart).
+  const viewLanding = (to: number, offset: number) =>
+    page.evaluate(
+      ({ to, offset }) =>
+        new Promise<{ answerToRows: number | null; before: string; after: string }>((resolve) => {
+          const keys = () => [...document.querySelectorAll('[data-testid="list-slot"] .list-row')].map((el) => el.getAttribute('data-key')).join(' ');
+          const before = keys();
+          let [frames, answered, changed, t0] = [0, -1, -1, 0];
+          const step = () => {
+            frames++;
+            const s = window.__skeinStore.getState();
+            if (answered < 0 && s.landed === to && s.viewResult?.view.tick === to) answered = frames;
+            if (changed < 0 && keys() !== before) changed = frames;
+            if ((answered >= 0 && changed >= 0) || performance.now() - t0 > 20_000) resolve({ answerToRows: answered < 0 || changed < 0 ? null : changed - answered, before, after: keys() });
+            else requestAnimationFrame(step);
+          };
+          setTimeout(() => {
+            t0 = performance.now();
+            void window.__skeinStore.getState().seek(to);
+            requestAnimationFrame(step);
+          }, offset);
+        }),
+      { to, offset },
+    );
+  const landings: { to: number; answerToRows: number | null; moved: boolean }[] = [];
+  for (const [to, offset] of [
+    [600, 0],
+    [3100, 400],
+    [600, 200],
+    [3100, 600],
+  ]) {
+    await framesSettled(page);
+    const r = await viewLanding(to, offset);
+    landings.push({ to, answerToRows: r.answerToRows, moved: r.before !== r.after });
+  }
+  console.log(`seeks under View as, frames from the answer to the rows: ${JSON.stringify(landings)}`);
+  expect(landings.every((l) => l.moved), 'premise: the rows differ between T+01:00 and T+05:10').toBe(true);
+  expect(landings.filter((l) => l.answerToRows === null || l.answerToRows < 0 || l.answerToRows >= 5), 'frames from the answer to the rows, under 5').toEqual([]);
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   // The drone card names its track as the drone knows it, never by a station number (M16).
   await expect(page.getByTestId('summary')).toHaveText(/^Holding (D\d+|GS)·#\d+ since/, poll);
   // A track of its own opens the drone's own record of it, whose action returns to the operator picture, where an order is
@@ -5144,7 +7994,6 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await kept()).toEqual(ringed);
   // A list that goes takes its ring with it (review N-1): collapsed from the rail with a row focused, and, at the laptop's
   // size, replaced by the card a row's click opens. Each removal draws the frame that clears the ring, then nothing.
-  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
   expect(await hoverNow()).not.toBeNull();
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   await expect(slot).toHaveCount(0);
@@ -5153,6 +8002,73 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  // The hover chevron (E9), back on the map: a row whose held track is in sight shows none; the held track nearest the
+  // list's middle, dragged under the list in steps of at most 380 px, is ringed out of sight there, so its row's hover
+  // puts the chevron on the inset's edge toward it: hidden from assistive technology, unfocusable, the pointer passing
+  // through it, and nothing drawn for it. The pointer off the row hides it.
+  await page.keyboard.press('m');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), poll).toBe(true);
+  await framesSettled(page);
+  const laptop = (await page.getByTestId('stage').boundingBox())!;
+  const listBox = (await slot.boundingBox())!;
+  const visible = await page.evaluate(() => window.__skeinStage);
+  const underList = { x: listBox.x + listBox.width / 2 - laptop.x, y: listBox.y + listBox.height / 2 - laptop.y };
+  const heldKeys = await slot.locator('[aria-labelledby="list-group-held"] .list-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-sel')!));
+  const trackMarks = () =>
+    page.evaluate((kind) => {
+      const m = window.__skeinMarks;
+      const at: Record<string, { x: number; y: number }> = {};
+      for (let k = 0; k < m.count; k++) if (m.kind[k] === kind) at[`track:${m.a[k]}.${m.b[k]}`] = { x: m.x[k], y: m.y[k] };
+      return at;
+    }, MARK.track);
+  const chevron = page.getByTestId('hover-chevron');
+  const twoFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const seen = await trackMarks();
+  const inSightKey = heldKeys.find((key) => {
+    const q = seen[key];
+    return q && q.x > visible.left + FIT_INSET.left + 20 && q.x < visible.right - FIT_INSET.right - 20 && q.y > visible.top + FIT_INSET.top + 20 && q.y < visible.bottom - FIT_INSET.bottom - 20;
+  });
+  expect(inSightKey, 'a held track in sight on the map').toBeDefined();
+  await slot.locator(`.list-row[data-sel="${inSightKey}"]`).hover(poll);
+  await expect.poll(hoverNow, poll).toEqual(expect.objectContaining({ kind: 'track' }));
+  // The chevron steps with the stage chrome, after the canvas frame the hover draws: two animation frames on, it has read
+  // the hover and the marks.
+  await twoFrames();
+  await expect(chevron, 'no hover chevron for a track in sight').toBeHidden();
+  let hidden = '';
+  for (let k = 0; k < 6; k++) {
+    const at = await trackMarks();
+    hidden ||= heldKeys.filter((key) => at[key]).sort((a, b) => Math.hypot(at[a].x - underList.x, at[a].y - underList.y) - Math.hypot(at[b].x - underList.x, at[b].y - underList.y))[0];
+    const q = at[hidden];
+    if (q.x < visible.left - 40 && q.y > visible.top + 40 && q.y < visible.bottom - 40) break;
+    await dragMap(page, Math.max(-380, Math.min(380, underList.x - q.x)), Math.max(-200, Math.min(200, underList.y - q.y)));
+  }
+  expect((await trackMarks())[hidden].x, 'the track stands under the list').toBeLessThan(visible.left - 40);
+  // A drag can end over the list: the pointer leaves it, so nothing is hovered before the row is.
+  await page.mouse.move(laptop.x + laptop.width / 2, 2);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await expect(chevron).toBeHidden(poll);
+  await framesSettled(page);
+  const stillFrom = await framesDrawn(page);
+  await slot.locator(`.list-row[data-sel="${hidden}"]`).hover(poll);
+  await expect(chevron).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  const quiet = await chevron.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    (el as HTMLElement).focus();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { label: el.getAttribute('aria-hidden'), focused: document.activeElement === el, tabIndex: (el as HTMLElement).tabIndex, through: hit !== el && !el.contains(hit), pointer: getComputedStyle(el).pointerEvents, left: r.left, top: r.top, bottom: r.bottom };
+  });
+  expect(quiet).toMatchObject({ label: 'true', focused: false, tabIndex: -1, through: true, pointer: 'none' });
+  // On the inset's left edge, pointing at the list, within the visible stage's height.
+  expect(quiet.left - laptop.x).toBeCloseTo(visible.left + FIT_INSET.left, 0);
+  expect(quiet.top - laptop.y).toBeGreaterThanOrEqual(visible.top + FIT_INSET.top - 0.5);
+  expect(quiet.bottom - laptop.y).toBeLessThanOrEqual(visible.bottom - FIT_INSET.bottom + 0.5);
+  expect(await framesWhileStill(page, frame), 'frames paused, the hover chevron shown').toBe(0);
+  expect((await framesDrawn(page)) - stillFrom, 'the frames the hover drew, the chevron none of them').toBeLessThanOrEqual(2);
+  await page.mouse.move(laptop.x + laptop.width / 2, 2);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await expect(chevron).toBeHidden(poll);
   await rows.first().hover();
   await expect.poll(hoverNow, poll).not.toBeNull();
   await rows.first().click();
@@ -5160,34 +8076,194 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(slot).toHaveCount(0);
   await expect.poll(hoverNow, poll).toBeNull();
   expect(await framesWhileStill(page, frame), 'frames paused, the list gone and its ring cleared').toBe(0);
+  console.log(JSON.stringify({ hoverKinds: { ghostPx: [ghostRinged, ghostBare], areaPx: [outlineAfter, outlineBefore], areaFrames: outlineFrames, chevron: quiet } }));
 });
 
-/** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */
+test("the focus never falls to the page when what holds it changes: content that leaves hands it to its container's heading; a control that becomes unavailable keeps it; a jump keeps it on the mark pressed (WCAG 2.4.3; R1; E12; Review Focus 2)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy with the lists-and-instruments test, where Task 11's balance by CI's measured times keeps it
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 14.8 s here at its slowest of three (13.7, 14.8 and 13.8 s, one worker, CPU at about 40 %): the load, four seeks
+  // and a jump in a paused scene, and two inputs held pending. Task 9's fix round adds View as made unavailable twice under
+  // the focus: 20.2, 27.0 and 30.3 s in three runs on a loaded machine (58–99 % CPU, another worktree's suites running;
+  // once 73.0 s at 100 % in an earlier run, inside this budget too), so 30.3 s × 5.5 × 1.6 = 267 s.
+  test.setTimeout(onCi(ciTimeout(30_300)));
+  const poll = { timeout: 20_000 };
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // Cut Off seed 1 loses T006 at tick 3,299 (last measured 2,999): the alert path needs a loss.
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Its refusals' notices held (`holdNotices`): each clears itself after 4 s, which a slow runner's steps from the press to
+  // the read can outlast; the next refusal's words replace the one kept.
+  await holdNotices(page);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const landing = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a === null || a === document.body) return 'body';
+      if (a.tagName === 'H2') return `h2:${(a.textContent ?? '').trim()}`;
+      return a.dataset.testid ?? (a.dataset.panel ? `rail:${a.dataset.panel}` : (a.getAttribute('aria-label') ?? a.tagName));
+    });
+  const audit: Record<string, string> = {};
+
+  // 1. Layers in Truth: the error lines' checkbox focused, then 1: the Truth group leaves; the Layers heading takes it.
+  await page.keyboard.press('2');
+  await page.keyboard.press('l');
+  await page.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus(poll);
+  await page.keyboard.press('1');
+  await expect.poll(landing, poll).toBe('h2:Layers');
+  audit.layersTruthGroup = await landing();
+
+  // 1b. The lens switch's View as becoming unavailable under the focus (Task 9 review I-1): a drone selected and View as
+  //     focused, Esc closes the card, so no drone is selected; again, then W starts a drawing, during which View as is off.
+  //     Each time it is aria-disabled and keeps the focus, and Enter on it goes to the store, which says why and changes no
+  //     lens.
+  const viewAs = page.getByTestId('lens-view-as');
+  const selectDrone = () =>
+    page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      s.select({ kind: 'drone', id: s.curr!.fleet[0] });
+    });
+  await selectDrone();
+  await expect(viewAs).not.toHaveAttribute('aria-disabled', 'true', poll);
+  await viewAs.focus(poll);
+  const twoFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection), poll).toBeNull();
+  await twoFrames();
+  expect(await landing()).toBe('lens-view-as');
+  await expect(viewAs).toHaveAttribute('aria-disabled', 'true');
+  // Its words fade, never the button, so its focus ring stays whole (the zoom pair's spent look).
+  expect(await viewAs.evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el.querySelector('span')!).opacity])).toEqual(['1', '0.5']);
+  audit.viewAsNoDrone = await landing();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first', poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  await selectDrone();
+  await expect(viewAs).not.toHaveAttribute('aria-disabled', 'true', poll);
+  await viewAs.focus(poll);
+  await page.keyboard.press('w');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().drawing), poll).toBe(true);
+  await twoFrames();
+  expect(await landing()).toBe('lens-view-as');
+  await expect(viewAs).toHaveAttribute('aria-disabled', 'true');
+  audit.viewAsDrawing = await landing();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('View as is off while drawing a watch area: place it or press Esc first', poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().drawing), poll).toBe(false);
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+
+  // 4. Alerts: the loss's Acknowledge focused at 3,400, then a seek to 3,000, before the loss: the row leaves; the heading.
+  //    Before paths 2 and 3, whose inputs branch the timeline: the loss is the run's as the scenario plays it, untouched.
+  await page.evaluate(async () => void (await window.__skeinStore.getState().seek(3400)));
+  await page.keyboard.press('n');
+  await page.locator('[data-testid="alert-row"][data-level="alert"]').first().locator('[data-role="ack"]').focus(poll);
+  await page.evaluate(async () => void (await window.__skeinStore.getState().seek(3000)));
+  await expect.poll(landing, poll).toMatch(/^h2:Alerts/);
+  audit.alertVoided = await landing();
+
+  // 2. The priority button while its order pends (paused, the input waits for the next tick): aria-disabled, the focus kept.
+  //    Pressed again, by Enter and by Space, it sends nothing more: its click returns at once while pending.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1200);
+    const t = window.__skeinStore.getState().curr!.tracks;
+    s.select({ kind: 'track', origin: t[0], seq: t[1] });
+  });
+  await page.getByTestId('high-priority').focus(poll);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('high-priority')).toHaveAttribute('aria-disabled', 'true', poll);
+  expect(await landing()).toBe('high-priority');
+  audit.priorityPending = await landing();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press(' ');
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length), 'one order pending, however often it is pressed').toBe(1);
+  // Paused, its pending words say it applies on play (Task 12d B2).
+  await expect(page.getByTestId('high-priority')).toHaveText('Pending · applies on play');
+  expect(await landing()).toBe('high-priority');
+
+  // 3. Orders: the pending order's Go to focused; back to 600, a track held there selected, and H (a page shortcut, so no
+  //    focus moves): an input before the order's tick branches it away; the Orders heading takes the focus.
+  await page.keyboard.press('o');
+  await page.getByTestId('order-card').first().getByRole('button', { name: /^Go to/ }).focus(poll);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(600);
+    const t = window.__skeinStore.getState().curr!.tracks;
+    s.select({ kind: 'track', origin: t[0], seq: t[1] });
+  });
+  await page.keyboard.press('h');
+  await expect.poll(landing, poll).toMatch(/^h2:Orders/);
+  audit.orderBranched = await landing();
+
+  // 5. The zoom pair at its limit (M1.5d Task 8) is pinned where it is already pressed to spent from the keyboard, the focus
+  //    kept through one more press: "lists and instruments" (Zoom in), and the camera at its limits (each limit).
+
+  // 6. A lane jump: the strip's first mark focused and pressed; the jump lands at its tick, and the focus stays on it (F34).
+  const mark = page.locator('.strip-marks button[data-tick]').first();
+  const tick = await mark.getAttribute('data-tick', poll);
+  await mark.focus(poll);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => String(window.__skeinStore.getState().landed)), poll).toBe(tick);
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.tick ?? null)).toBe(tick);
+  audit.laneJump = await landing();
+
+  console.log(JSON.stringify({ focusAudit: audit }));
+  expect(Object.values(audit)).not.toContain('body');
+});
+
+/** The context ring's side, m: `ringSquare` of Valley of Fire's tile, the span the context-ring test reads all the way out. */
+const RING_SIDE_M = 30_680;
+
+/**
+ * Press a zoom button until the view stands at its limit, each press a fly (F16) waited for to its end. The limits are read
+ * here, not from what the buttons read (`view.maxMpp`; Task 8 review m-3): `MIN_MPP`, and north up the ring's side over
+ * the canvas's longer side, in either camera. There the button is spent (`aria-disabled`, M1.5d Task 8), and short of it
+ * never; a press that leaves the scale where it was short of the limit fails, as a limit the button would not name.
+ */
 async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<void> {
+  const button = page.getByRole('button', { name });
+  const atLimit = () =>
+    page.evaluate(([inward, min, side]) => {
+      const v = window.__skeinView;
+      return inward ? v.mpp <= min * (1 + 1e-6) : v.mpp >= (side / Math.max(v.width, v.height)) * (1 - 1e-6);
+    }, [name === 'Zoom in', MIN_MPP, RING_SIDE_M] as const);
   for (let press = 0; press < 12; press++) {
+    // Two animation frames, so the chrome's step has read the scale the last fly left.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (await atLimit()) {
+      await expect(button, `${name} spent at its limit`).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+      return;
+    }
+    await expect(button, `${name} not spent short of its limit`).not.toHaveAttribute('aria-disabled', 'true');
     const [was, done] = await page.evaluate(() => [window.__skeinView.mpp, window.__skeinFlight.doneAt]);
-    await page.getByRole('button', { name }).click();
+    await button.click();
     await expect
       .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), {
         timeout: 20_000,
       })
       .toBe(true);
-    if (Math.abs((await page.evaluate(() => window.__skeinView.mpp)) / was - 1) < 1e-6) return;
+    const now = await page.evaluate(() => window.__skeinView.mpp);
+    if (Math.abs(now / was - 1) < 1e-6 && !(await atLimit())) throw new Error(`${name} changed nothing at ${now} m per px, short of its limit`);
   }
   throw new Error(`${name} never reached its limit`);
 }
 
-test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the lists-and-instruments test, the two heaviest (`ci.yml`).
+test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', async ({ page }) => {
+  // No longer @heavy (M1.5d Task 11): it runs in shard 3 of the untagged tests, which balances the shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
   // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(58_100)));
+  // M1.5d Task 8 zooms to each limit until its button is spent, with no press at the limit: 58.5, 60.4 and 59.6 s over
+  // three runs on one worker at about 16 % CPU, so 60.4 s × 5.5 × 1.6 = 532 s.
+  test.setTimeout(onCi(ciTimeout(60_400)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  // C-1: at each limit a press is a no-op fly, and the controls' clamp there must ask no frame of its own: paused, the
-  // canvas draws nothing (render on demand). The 3D closest zoom once redrew every frame.
+  // C-1: at each limit the controls' clamp must ask no frame of its own: paused, the canvas draws nothing (render on
+  // demand). The 3D closest zoom once redrew every frame. There the button is spent (M1.5d Task 8), so a press flies nothing.
   await zoomToLimit(page, 'Zoom in');
   expect(await framesWhileStill(page, frame), "frames paused at the map's closest zoom").toBe(0);
   await zoomToLimit(page, 'Zoom out');
@@ -5285,155 +8361,4 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
   await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
-});
-
-test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
-  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
-  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
-  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
-  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
-  // reopened entry's scene first: 27.1–28.2 s in three runs.
-  test.setTimeout(onCi(ciTimeout(28_200)));
-  const poll = { timeout: 20_000 };
-  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
-  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
-  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
-  // cleared at 2,288 (`not measured for 0:25`).
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
-  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  await page.evaluate(async () => {
-    const s = window.__skeinStore.getState();
-    s.pause();
-    await s.seek(2500);
-  });
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
-  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
-  await page.keyboard.press('n');
-  for (const [width, height] of [
-    [1366, 768],
-    [1600, 900],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
-    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
-    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
-    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
-  }
-  await atFiveTen(page, 1366, 768);
-  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
-  await page.keyboard.press('n');
-  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
-  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
-  const rows = page.getByTestId('list-slot').locator('button.list-row');
-  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
-  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
-  expect(first).not.toBe(second);
-  await rows.nth(0).click();
-  const panel = page.getByTestId('panel');
-  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
-  await expect(panel.getByTestId('back')).toHaveText('Tracks');
-  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('ArrowDown');
-  await expect(panel).toHaveAttribute('data-selected', second!, poll);
-  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
-  const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
-  await expect.poll(focusedRow, poll).toBe(second);
-  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
-  // Enter on the row opens its card again; the back control hands the focus back to the row too.
-  await page.keyboard.press('Enter');
-  await expect(panel).toHaveAttribute('data-selected', second!, poll);
-  await panel.getByTestId('back').click();
-  await expect.poll(focusedRow, poll).toBe(second);
-  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
-  // (review I-1); Esc goes back to that control (the controller's focus ruling).
-  const selectKey = (sel: string) =>
-    page.evaluate((k) => {
-      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
-      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
-    }, sel);
-  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-  await zoomIn.focus();
-  await selectKey(first!);
-  await expect(panel).toHaveAttribute('data-selected', first!, poll);
-  await expect.poll(inPanel, poll).toBe(true);
-  await panel.getByTestId('back').click();
-  await expect.poll(focusedRow, poll).toBe(first);
-  await zoomIn.focus();
-  await selectKey(first!);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  await expect.poll(focusedLabel, poll).toBe('Zoom in');
-  // A drone's card steps through the Drones list, never into the tracks (review m-5).
-  const drone = await page.evaluate(() => {
-    const l = window.__skeinStore.getState().curr!.links;
-    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
-    return l[0];
-  });
-  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('Home');
-  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
-  const top = await panel.getAttribute('data-selected');
-  await page.keyboard.press('ArrowDown');
-  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
-  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
-  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
-  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
-  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await selectKey(first!);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.evaluate(() => window.__skeinStore.getState().select(null));
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  await twoFrames();
-  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
-  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
-  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
-  const rename = await page.evaluate(async () => {
-    const st = () => window.__skeinStore.getState();
-    const from = st().curr!.tick;
-    const tracks = st().curr!.tracks;
-    const held = (o: number, q: number) => {
-      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
-      return false;
-    };
-    await st().seek(from + 300);
-    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
-    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
-    await st().seek(from);
-    if (!found) return null;
-    const r = found.kind.TrackRenamed as Renamed;
-    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
-  });
-  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
-  await selectKey(rename!.old);
-  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
-  await zoomIn.focus();
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
-  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
-  await expect(panel).not.toHaveAttribute('data-selected', 'none');
-  await twoFrames();
-  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
-  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
-  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
-  await selectKey(rename!.old);
-  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
-  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
-  const heading = panel.locator('.card-head h2');
-  await heading.focus();
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
-  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
-  await twoFrames();
-  await expect(heading).toBeFocused();
-  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
 });

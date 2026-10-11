@@ -1,7 +1,10 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
-import { useStore } from '../state/store';
-import { FOOTPRINT_OFF, GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
+import { imageryCaption } from '../scene/imagery';
+import { type Basemap, useStore } from '../state/store';
+import type { SessionInfo } from '../transport/types';
+import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
 import { TITLES } from './ListPanel';
+import { utmFrameOf } from './mgrs';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 
 /** A row's checkbox's name: `Show pairing line (custody)`, the row's label in sentence case after Show (an acronym kept). */
@@ -12,10 +15,17 @@ export function showName(label: string): string {
 /**
  * A swatch drawn by the map's own code: a symbol from the atlas's shapes in its ink (`SymbolGlyph`, a track's age in the
  * map's two age inks), a line in its layer's style, dashed as the map dashes it, a dash without its round caps as the map's
- * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash.
+ * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash; a
+ * group badge's words on a label's pill.
  */
 export function SwatchView({ s }: { s: Swatch }) {
   if (s.kind === 'glyph') return <SymbolGlyph cell={s.cell} ink={typeof s.ink === 'number' ? trackInk(s.ink) : s.ink} />;
+  if (s.kind === 'badge')
+    return (
+      <span className="swatch badge" aria-hidden="true">
+        {s.text}
+      </span>
+    );
   if (s.kind === 'line')
     return (
       <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">
@@ -38,16 +48,21 @@ export function SwatchView({ s }: { s: Swatch }) {
   return <span className="swatch wash" style={{ background: `linear-gradient(90deg, ${s.ground} 50%, ${s.washed} 50%)` }} aria-hidden="true" />;
 }
 
+/** Whether the session's terrain has a UTM frame, so an MGRS grid to draw (E7): a synthetic test world has none. */
+const hasGridOf = (session: SessionInfo | null): boolean => session !== null && utmFrameOf(session.terrain.header) !== null;
+
 /**
- * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. The
- * footprint's follows the card's Footprint control (SYNC B7 (2)) by the map's rule (`toggleOff`): under View as, where no
- * footprint is drawn, it is `aria-disabled`, keeps the focus, and a press changes nothing; its row's caption says why on
- * screen, and is its description (`describedBy`), so a keyboard and a screen reader get the reason, not a pointer alone.
+ * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. A toggle
+ * that does nothing (`toggleOff`) is `aria-disabled`, keeps the focus, and a press changes nothing: the footprint's under
+ * View as, where no footprint is drawn, following the card's Footprint control (SYNC B7 (2)); the MGRS grid's on a terrain
+ * with no UTM frame. Its row's caption says why on screen, and is its description (`describedBy`), so a keyboard and a
+ * screen reader get the reason, not a pointer alone.
  */
 function RowToggle({ label, toggle, describedBy }: { label: string; toggle: LayerToggle | 'footprint'; describedBy: string }) {
   const lens = useStore((s) => s.lens);
+  const hasGrid = useStore((s) => hasGridOf(s.session));
   const shown = useStore((s) => (toggle === 'footprint' ? s.showFootprint : s.layers[toggle]));
-  const off = toggleOff(toggle, lens);
+  const off = toggleOff(toggle, lens, hasGrid);
   return (
     <input
       type="checkbox"
@@ -55,20 +70,46 @@ function RowToggle({ label, toggle, describedBy }: { label: string; toggle: Laye
       checked={shown}
       aria-disabled={off || undefined}
       aria-describedby={off ? describedBy : undefined}
-      title={off ? FOOTPRINT_OFF : undefined}
+      title={off ? (toggle === 'grid' ? GRID_OFF : FOOTPRINT_OFF) : undefined}
       onChange={() => {
         const s = useStore.getState();
-        if (toggle !== 'footprint') s.toggleLayer(toggle);
-        else if (!toggleOff(toggle, s.lens)) s.toggleFootprint();
+        if (toggleOff(toggle, s.lens, hasGridOf(s.session))) return;
+        if (toggle === 'footprint') s.toggleFootprint();
+        else s.toggleLayer(toggle);
       }}
     />
+  );
+}
+
+/** The Basemap control's two choices, in its order: the default first. */
+const BASEMAPS: readonly [Basemap, string][] = [
+  ['relief', 'Relief'],
+  ['imagery', 'Imagery'],
+];
+
+/**
+ * The Basemap row's control (design §4.11; `B`): Relief or Imagery, a pair of pressed buttons in the segmented style, where a
+ * toggled row has its checkbox. It shows the basemap asked for (`basemap`), so Imagery stays pressed while its drape loads,
+ * the row's caption saying so; a failed load returns it to Relief. Described by that caption, as a checkbox is by its reason.
+ */
+function BasemapControl({ describedBy }: { describedBy: string }) {
+  const basemap = useStore((s) => s.basemap);
+  return (
+    <div className="segmented basemap-switch" role="group" aria-label="Basemap" aria-describedby={describedBy}>
+      {BASEMAPS.map(([b, name]) => (
+        <button key={b} type="button" aria-pressed={basemap === b} onClick={() => useStore.getState().setBasemap(b)}>
+          {name}
+        </button>
+      ))}
+    </div>
   );
 }
 
 /**
  * The Layers panel (design §4.11, F31), the legend: its head, then the groups the lens shows (`layerGroups`), each under its
  * sticky head, a row each mark the map draws (its swatch, drawn by the map's own code, its 2525 name and a caption), a
- * checkbox where hiding is safe, and the group's foot: Basemap's the data's sources, Picture's the simulation note (OD23).
+ * checkbox where hiding is safe (the Basemap row's Relief or Imagery control in its place), and the group's foot: Basemap's
+ * the data's sources, Picture's the simulation note (OD23).
  * The panel's foot is the glossary, `[data-glossary]`: its fixed examples are legend text, not a track's number, so the
  * page-wide View-as check leaves it out by that selector (the Lenses constraint). The operator's in every lens. The focus
  * never falls to the page (design §10.1): a checkbox a lens takes away (Truth's error lines) hands it to the heading.
@@ -76,6 +117,10 @@ function RowToggle({ label, toggle, describedBy }: { label: string; toggle: Laye
 export function LayersPanel() {
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  // The Basemap row's caption as the drape stands: what Imagery is, what its load is doing, or its date once loaded (E4).
+  const drape = useStore((s) => imageryCaption(s.imagery, s.imageryState));
+  // A terrain with no UTM frame has no grid: the grid's row says so in its caption's place (E7).
+  const hasGrid = useStore((s) => hasGridOf(s.session));
   const groups = layerGroups({ lens, viewDrone });
   const head = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -115,20 +160,27 @@ export function LayersPanel() {
           <section key={g.id} className="list-group layer-group" data-group={g.id} aria-labelledby={`layer-group-${g.id}`}>
             <h3 id={`layer-group-${g.id}`}>{g.title}</h3>
             <ul className="layer-rows">
-              {g.rows.map((r) => (
-                <li key={r.id} className="layer-row" data-row={r.id}>
-                  <SwatchView s={r.swatch} />
-                  <span className="layer-text">
-                    <span className="layer-label">{r.label}</span>
-                    {r.caption && (
-                      <span className="layer-caption" id={`layer-caption-${r.id}`}>
-                        {r.caption}
-                      </span>
+              {g.rows.map((r) => {
+                const caption = r.toggle === 'basemap' ? drape : r.toggle === 'grid' && !hasGrid ? GRID_OFF : r.caption;
+                return (
+                  <li key={r.id} className="layer-row" data-row={r.id}>
+                    <SwatchView s={r.swatch} />
+                    <span className="layer-text">
+                      <span className="layer-label">{r.label}</span>
+                      {caption && (
+                        <span className="layer-caption" id={`layer-caption-${r.id}`}>
+                          {caption}
+                        </span>
+                      )}
+                    </span>
+                    {r.toggle === 'basemap' ? (
+                      <BasemapControl describedBy={`layer-caption-${r.id}`} />
+                    ) : (
+                      r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} describedBy={`layer-caption-${r.id}`} />
                     )}
-                  </span>
-                  {r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} describedBy={`layer-caption-${r.id}`} />}
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
             {g.foot && <p className="layer-foot">{g.foot}</p>}
           </section>

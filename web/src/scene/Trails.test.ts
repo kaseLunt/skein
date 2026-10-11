@@ -321,13 +321,37 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     updateFocus(f, null, c.links);
     expect(split(10)).toEqual([2, 10]);
     // Each segment drawn once, as built: the dotted ones are the first ten the solid layer builds without the split, in
-    // their positions and inks, and the solid one left is its eleventh, then T009's.
+    // their positions, in the stale ink at full value (Q4: the next test), and the solid one left is its eleventh, then
+    // T009's.
     const whole = buffers();
     expect(trailsInto(whole, c, f, rows, [], 10, flat)).toBe(12);
     expect(Array.from(dr.positions.subarray(0, 60))).toEqual(Array.from(whole.positions.subarray(0, 60)));
-    expect(Array.from(dr.colors.subarray(0, 60))).toEqual(Array.from(whole.colors.subarray(0, 60)));
+    expect(Array.from({ length: 20 }, (_, v) => vertex(dr.colors, v))).toEqual(Array.from({ length: 20 }, () => ink(10, 1)));
     expect(Array.from(out.positions.subarray(0, 12))).toEqual(Array.from(whole.positions.subarray(60, 72)));
     expect(Array.from(out.colors.subarray(0, 12))).toEqual(Array.from(whole.colors.subarray(60, 72)));
+  });
+
+  test("the dotted run at the stale ink's full value at every age, no fade: the newest part of a stale trail and the cue for where it was last measured; the solid trail keeps its fade, and a selection's dim still reaches the dots (Q4; rule 6)", () => {
+    const c = frame();
+    const rows = longRows();
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    const out = buffers();
+    const dr = deadReckonedBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, DR_STYLE));
+    // T007 measured at tick 0 (10.4 s at tick 104): all eleven segments dotted, their ends from 0.4 s to 10.4 s old.
+    c.tracks[TRACK.age] = 10.4;
+    expect([trailsInto(out, c, f, rows, [], 10, flat, dr), dr.count]).toEqual([1, 11]);
+    const full = ink(10.4, 1);
+    expect(Array.from({ length: dr.count * 2 }, (_, v) => vertex(dr.colors, v))).toEqual(Array.from({ length: 22 }, () => full));
+    // The solid trail fades as before: T009's one segment, its far end at its sample's age, under full strength.
+    const whole = buffers();
+    trailsInto(whole, c, f, rows, [], 10, flat);
+    expect(vertex(out.colors, 1)).toEqual(vertex(whole.colors, 23));
+    expect(vertex(out.colors, 1)).not.toEqual(ink(0, 1));
+    // Selected elsewhere (T009): T007 dims with the rest, the dots at the stale ink at `DIM`, every one alike.
+    updateFocus(f, { kind: 'track', origin: 3, seq: 2 }, new Float32Array(0));
+    trailsInto(out, c, f, rows, [], 10, flat, dr);
+    expect(new Set(Array.from({ length: dr.count * 2 }, (_, v) => vertex(dr.colors, v).join()))).toEqual(new Set([ink(10.4, DIM).join()]));
   });
 
   test('the dotted layer: 1.5 px dots 3 px apart at the trail weight, opaque in the inks written, drawn with the trails (ruling 4)', () => {

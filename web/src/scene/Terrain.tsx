@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useStore } from '../state/store';
+import { shownBasemap, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { downsampleFactor, meshPosts } from './coords';
 import { frameCache } from './frameCache';
@@ -56,11 +56,16 @@ export function buildTerrainGeometry(session: SessionInfo): THREE.BufferGeometry
  * so the wash follows the same rules as every other layer (nothing after a seek until the drone is
  * asked again). One byte of freshness per search cell of the grid the engine resolved
  * (`session.search`), rewritten only when a new grid arrives (2 Hz), never per frame. The contours show while the Layers
- * panel's toggle is on (`layers.contours`, C13), read in the frame loop: the toggle draws the frame that shows it.
+ * panel's toggle is on (`layers.contours`, C13), read in the frame loop: the toggle draws the frame that shows it. The
+ * Imagery drape (design §4.4 F14) is the store's (`setBasemap` loads it, `setSession` disposes a replaced one): the shader
+ * draws it once the basemap asks for it and its textures are here, never before (`shownBasemap`), and nothing here writes
+ * the store or disposes them.
  */
 export function Terrain({ session }: { session: SessionInfo }) {
   const geometry = useMemo(() => buildTerrainGeometry(session), [session]);
   const material = useMemo(() => terrainMaterial(), []);
+  const basemap = useStore((s) => s.basemap);
+  const imagery = useStore((s) => s.imagery);
   const coverage = useMemo(() => {
     const { cols, rows } = session.search;
     const data = new Uint8Array(cols * rows);
@@ -86,10 +91,24 @@ export function Terrain({ session }: { session: SessionInfo }) {
     invalidate();
     return () => coverage.texture.dispose();
   }, [coverage, material, session, invalidate]);
+  useEffect(() => {
+    const u = material.uniforms;
+    // The drape's four tiles in `QUADS` order, or none: a drape replaced by a new session is disposed, and never sampled.
+    u.uImagery.value = imagery?.textures ?? [null, null, null, null];
+    if (imagery !== null) {
+      const { tone, origin_e, origin_n, size_m } = imagery.header;
+      (u.uTone.value as THREE.Vector3).set(tone.lo, tone.hi, tone.gamma);
+      (u.uImageryOrigin.value as THREE.Vector2).set(origin_e, origin_n);
+      u.uImageryHalf.value = size_m / 2;
+    }
+    u.uImageryOn.value = shownBasemap({ basemap, imagery }) === 'imagery' ? 1 : 0;
+    invalidate();
+  }, [basemap, imagery, material, invalidate]);
 
   useFrame(() => {
     material.uniforms.uContourAlpha.value = useStore.getState().layers.contours ? CONTOUR_ALPHA : 0;
     sceneStats.contourAlpha = material.uniforms.uContourAlpha.value;
+    sceneStats.imageryOn = material.uniforms.uImageryOn.value;
     const ages = frameCache.coverage;
     if (ages === shown.current) return;
     shown.current = ages;

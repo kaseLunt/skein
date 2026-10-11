@@ -1,17 +1,46 @@
 import type { LongTask, Shift } from './measure';
 
+/** A long animation frame, ms: design §7's budget reads "none over 50 ms during 16× playback". */
+export const LONG_FRAME_MS = 50;
+
+/** One `long-animation-frame` entry, ms on the page's clock. */
+export interface Loaf {
+  startTime: number;
+  duration: number;
+}
+
+/**
+ * The long animation frames of a window: of `entries`, those that began in [`from`, `to`), ms on the page's clock (one that
+ * began before it is the window's start, not its own), how many lasted over `overMs` (50 ms itself is not over), and the
+ * longest of them all; null with none.
+ */
+export function loafsDuring(entries: readonly Loaf[], from: number, to: number, overMs = LONG_FRAME_MS): { over: number; worstMs: number | null } {
+  let over = 0;
+  let worstMs: number | null = null;
+  for (const e of entries) {
+    if (!(e.startTime >= from && e.startTime < to)) continue;
+    if (e.duration > overMs) over++;
+    if (worstMs === null || e.duration > worstMs) worstMs = e.duration;
+  }
+  return { over, worstMs };
+}
+
+
 /**
  * What the page records from its first moments for the §8.2 probe, when the URL asks for one
- * (`?probe`): largest contentful paint, layout shifts and long tasks, gathered from the start, when
- * the first frame of the simulation reached the screen, and whether the page was hidden. A browser
- * without an entry type (Safari has no long tasks or LCP) leaves it out of `supported`, and the probe
- * reports that figure as null, never as a perfect score.
+ * (`?probe`): largest contentful paint, layout shifts, long tasks and long animation frames, gathered
+ * from the start, when the first frame of the simulation reached the screen, and whether the page was
+ * hidden. A browser without an entry type (Safari has no long tasks or LCP; only Chromium reports long
+ * animation frames) leaves it out of `supported`, and the probe reports that figure as null, never as
+ * a perfect score.
  */
 export const early = {
   on: false,
   lcp: null as { ms: number; element: string } | null,
   shifts: [] as Shift[],
   longTasks: [] as LongTask[],
+  /** Every `long-animation-frame` entry: an animation frame whose work, render and paint took over 50 ms. */
+  loafs: [] as Loaf[],
   /** The first frame of the simulation on screen, ms on the page's clock. */
   firstFramePaintMs: null as number | null,
   supported: [] as string[],
@@ -29,6 +58,24 @@ export function probeRequested(search: string): string | null {
 export function hiddenMs(now = performance.now()): number {
   const v = early.visibility;
   return v.hiddenMs + (v.hiddenSince === null ? 0 : now - v.hiddenSince);
+}
+
+/** Each observer's flush: the entries the browser has queued and not yet handed over, taken now. */
+const watching: (() => void)[] = [];
+
+/** Take every entry the browser has queued for the observers and not yet handed over: the probe reads a window's entries whole. */
+export function flushEarly(): void {
+  for (const flush of watching) flush();
+}
+
+/**
+ * The long animation frames that began in [`from`, `to`), ms on the page's clock (`loafsDuring`), once the entries the
+ * browser has queued and not yet handed over are taken (`flushEarly`): a window read just after it ends is read whole.
+ * Null where the browser reports none.
+ */
+export function loafWindow(from: number, to: number): { over: number; worstMs: number | null } | null {
+  flushEarly();
+  return early.supported.includes('long-animation-frame') ? loafsDuring(early.loafs, from, to) : null;
 }
 
 /** Start recording, if the URL asks for a probe. Call before the app renders. */
@@ -49,7 +96,12 @@ export function startEarlyObservers(search: string): void {
   });
   const watch = (type: string, cb: (list: PerformanceObserverEntryList) => void) => {
     if (!early.supported.includes(type)) return;
-    new PerformanceObserver(cb).observe({ type, buffered: true });
+    const observer = new PerformanceObserver(cb);
+    observer.observe({ type, buffered: true });
+    watching.push(() => {
+      const entries = observer.takeRecords();
+      if (entries.length > 0) cb({ getEntries: () => entries } as PerformanceObserverEntryList);
+    });
   };
   watch('largest-contentful-paint', (list) => {
     for (const e of list.getEntries() as (PerformanceEntry & { element?: Element | null })[]) {
@@ -64,6 +116,9 @@ export function startEarlyObservers(search: string): void {
   });
   watch('longtask', (list) => {
     for (const e of list.getEntries()) early.longTasks.push({ start: e.startTime, end: e.startTime + e.duration });
+  });
+  watch('long-animation-frame', (list) => {
+    for (const e of list.getEntries()) early.loafs.push({ startTime: e.startTime, duration: e.duration });
   });
 }
 

@@ -566,6 +566,10 @@ back control to the list.
   depth-tests it. Beyond it lies display-only context terrain: a 30.72 km square of 40 m heights at
   half luminance, with no contours, roads or labels, loaded after the first frame. The map never
   shows past it.
+- From M1.5d (design §4.4): two basemaps. Relief, the hillshade and contours, is the default; Imagery
+  is USDA NAIP 2022 as luminance only, its fixed stretch drawn inside Relief's range so every symbol
+  keeps its contrast, contours off by default; `B` switches. An MGRS grid (1 km, 100 m when close) is
+  optional on the map, off by default. Neither reaches the engine.
 - From M2 (M2 spec §9):
   - Drone symbols: silent drones take the darker tone above, with a `LAST 0:42` label and a
     no-contact modifier, and handover is the north-west role modifier (M1.5 design §4.5). A degraded
@@ -618,20 +622,26 @@ From M1.5 (design §4.3, F9, F12, F45):
   show one clock, in Plex Mono.
 - A time chip says `AT HEAD`, `REPLAY · head T+07:40` (a click returns to the head, which the slider
   marks) or, once the playhead and the simulated head both reach the run's end, `RUN COMPLETE`. The
-  clock, the chip and the head mark read one sample, so they never disagree.
+  clock, the chip and the head mark read one sample, so they never disagree. From M1.5d nothing shows
+  the run playing at its end: the play control shows Play and is off, Space does nothing, the rate
+  chip shows paused, and Set high priority is off as Watch area is, each saying why (owner decision
+  OD43).
 - One notice line under the slider holds one text at a time: the jump notice or the branch notice.
   The strip's hover tip takes the same line in turn.
 - Other operator feedback is a neutral notice at the top center of the visible stage, stepped clear
   of the stage furniture.
 - The cursor readout gives the ground under the pointer as MGRS to 10 m, truncated, or as latitude
-  and longitude after a click, with its elevation above sea level: `11S QA 2231 3450 · 612 m`. A
-  tile with no UTM frame reads its own meters, `E 1270 m N 645 m`.
+  and longitude after a click, with its elevation above mean sea level:
+  `11S QA 2231 3450 · 612 m MSL`, the datum the drone card names too. A tile with no UTM frame reads
+  its own meters, `E 1270 m N 645 m`. From M1.5d a grid reference typed into a list's search offers a
+  Go to that centers its square, or frames a square of 1 km or more, and marks nothing on the map.
 - `[`, `]` and a mark on the strip jump to an event: playback pauses, the event's track (or
   drone) is selected, and the drones it names are labelled and pulse once (M1.5 design §5, F34).
 - Three lanes above the slider: Tracks, Custody, Orders. Below 720 px tall they fold into one strip
   (M1.5 design §4.3).
 - The Orders panel shows each input's chips, `SENT` → `AT STATION`, `REFUSED`, `ENDED` (M1.5 design
-  §4.10).
+  §4.10). From M1.5d, while paused, an input the station has not yet applied says it applies on play,
+  on its card and on the priority button (owner decision OD43).
 
 From M2:
 - Intent reaches the drones by anti-entropy (M2 spec §4.2).
@@ -650,12 +660,17 @@ holds:
 - the wordmark and the exercise;
 - the mission clock with its play state, rate and time chip;
 - the custody figure;
-- the fleet and the message rate;
-- the keys.
+- the fleet and the message rate.
 
-M1.5c adds the alerts bell; M2 and M3 fill their reserved slots. The keys list is a modal dialog:
-while it is open, only `?` and Esc act. `KEY_PLAN` (`web/src/ui/keys.ts`) reserves `C` and `X` for
-M2 and `A` and `D` for M3 (M1.5 design §5).
+M1.5c adds the alerts bell; M2 and M3 fill their reserved slots. When the strip lacks room its parts
+give way in one order (M1.5 design §3.2): the exercise name first, then the message rate, then M2a's
+Mesh readout, and below the name's floor the name leaves for the wordmark's tooltip; the bell, `T+`
+and the date-time group never drop. From M1.5d the Keys button stands at the tool rail's foot at
+every width (owner decision OD42). From M1.5d Space plays and pauses on a focused list row or event
+mark too, which select or jump with Enter or a click (owner decision OD44); text fields keep Space
+for typing, and a native control the keyboard reached keeps it as its press (M1.5 design §5). A
+held Space toggles once. The keys list is a modal dialog: while it is open, only `?` and Esc act. `KEY_PLAN`
+(`web/src/ui/keys.ts`) reserves `C` and `X` for M2 and `A` and `D` for M3 (M1.5 design §5).
 
 ## 8. Quality
 
@@ -668,8 +683,9 @@ M2 and `A` and `D` for M3 (M1.5 design §5).
 | Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate). From M1.5c, the display events are restore-invariant: a run restored at a snapshot emits the events a straight run does (`display_events_regenerate_identically_after_a_restore`) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
-| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`) |
-| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture |
+| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`). From M1.5d, the imagery header test (`budgets.test.ts`: one gray component, its size, its checksums) |
+| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture. From M1.5d, the focus audit (`@heavy`: content that leaves under the focus never drops it to the page); the swarm gate (at the five-second test's two ticks every area with three or more drones inside is named at the fit, and every area label reads its Areas list row's figure, on every animation frame, playing, after a seek, under View as and while an area pends) |
+| Readability (Playwright, opt-in) | `READABILITY=1`: the reference scenes, and from M1.5d the Imagery scenes and the MIL-STD-1472H block (reported; one pair gated, the attention words on a label's pill at 6:1) |
 | Accessibility | axe contrast checks on the running app |
 
 Byte-exact comparisons are limited to native/WASM parity and replay. Everything else asserts
@@ -708,6 +724,10 @@ reported, never gated (OD5; M1.5 design §7).
 | Seek to any simulated tick | ≤ 500 ms, with a visible preview ≤ 100 ms. Seeking beyond the simulated horizon is bounded by simulation speed and shows its progress; the time for the look-ahead to cover the run is measured and reported per machine (owner decision, 2026-09-28) |
 | Layout at a laptop's size (from M1.5) | Gated by smoke checks at emulated 1366 × 768 and 1366 × 630 viewports, a 1366 × 768 screen less its taskbar and browser chrome, with a capture of each (M1.5 design §3.2). The laptop's performance is reported only if the owner runs the probe (owner decision OD5) |
 | Fonts; context terrain (from M1.5) | ≤ 250 KB of IBM Plex files committed (111,888 B at M1.5a); ≤ 1.2 MB of context heights (1,179,648 B), loaded after the first frame (M1.5 design §7; `web/src/budgets.test.ts`) |
+| Render frame time in Imagery, p95, desktop (from M1.5d) | ≤ 16.7 ms at 16×, as in Relief. Met at M1.5d: 0.9 ms uncapped, and no frame dropped at the display's 60 Hz (`docs/perf/m1-5/d-desktop-uncapped.json`, `d-desktop.json`) |
+| Long animation frames, desktop (from M1.5d) | None over 50 ms during 16× playback, in Relief and in Imagery. Met at M1.5d: none in either, in both probe runs (`d-measurements.md`) |
+| Imagery (from M1.5d) | ≤ 1.6 MB, fetched only on a switch to Imagery. Met at M1.5d: 1,473,124 B, none fetched at load (`budgets.test.ts`; the probe's `load.transferredBytes.imagery` 0) |
+| Default cold load (from M1.5d) | ≤ 5 MB transferred, the worker's fetches included. Met at M1.5d: 3,689,342 B (`d-desktop.json`) |
 | Scale probe (headless, 200 and 500 drones) | Reported, not gated |
 
 ### 8.3 CI
@@ -731,18 +751,44 @@ claims cite a test or benchmark.
 2. Symbols are screen-space: constant pixel size, dark halo for contrast over any terrain.
    Altitude is a stalk and a number, never perspective shrinkage.
 3. The tactical map is the default operating view; 3D perspective is one keypress away.
-4. Labels never overlap: collision-aware placement prioritized selected > high priority >
-   alerts > others; low priority hides first; displaced labels get leader lines. Tested: zero
-   overlaps in reference scenes.
+4. Labels never overlap: collision-aware placement prioritized selected > high priority > alerts >
+   others; low priority hides first; displaced labels get leader lines. Tested: zero overlaps in
+   reference scenes. From M1.5d an area's label may stand by points along its own outline (each
+   side's middle, then its quarter points) as well as its vertex mean, just inside first, else just
+   outside, never in a neighbor (a place is refused where the box's center or a corner lies inside
+   another area that does not also hold the label's own point), a far place with a leader that meets
+   the outline across; area labels rank by the drones inside, then P1 above P2, between searching
+   drones and held tracks and drones (owner decision OD42). Each area's label reads its name, its
+   priority and the drones inside, `Highway corridor · P2 · 44` (a pending area's `· pending ·` in
+   place of its priority): the Areas list's figure from the same count, changing at the text
+   figures' rate (rule 7), but for a new list of areas (below), and on the same frame as the list's
+   row. Where the lens shows the list no count the label shows none; under View as both count the
+   viewed drone alone (owner decision OD43). A landing is read at once only when the figures were
+   last read a quiet second or more before, else at the next figure tick, so a dragged timeline
+   changes them at most once a second; after a paused seek they can show the previous reading for up
+   to a second while the track labels' names show the landed tick. Under View as they show none only
+   after a switch, until the first figure tick after the viewed drone's answer (but for an area new
+   to the lens, below); within the lens a frame without the answer reads nothing, so the figures
+   last read stand, never zeros, and a drag changes them at most once a second there too. Under View
+   as a new list of areas keeps each area's figure as last read, an area that left with the viewed
+   drone's answer and came back included, and an area new to the lens (the drone's own watch area
+   when its answer first lands) is given its own figure at once, kept until the figure tick; in the
+   operator's lenses a new list (an area drawn or applied) reads every figure at once, off the
+   figure clock.
 5. Detail follows zoom: aggregated badges ("6 searching") when zoomed out, individuals zoomed in.
 6. Focus and context: selection highlights related entities and dims others to ~40%.
 7. One type family, IBM Plex: Sans, with Mono for identifiers, clocks and coordinates; tabular
    figures; ≥12 px; WCAG AA contrast. Text uses only characters the Plex files draw, and symbols
    such as ▶, ▲ and ✓ are icons, not text. Changing values update at a limited rate so they do not
-   jitter.
+   jitter: text figures once a second, the clock four times a second; the views that move geometry
+   or keep labels clear refresh twice a second. A name is not a figure: the first frame that shows a
+   seek's landing names every track by the landed tick's station number, while its figures wait for
+   their tick.
 8. Motion means something: entities move because they move; the only other animation is a brief
-   pulse on a state change or alert, and an operator-requested camera move, or one that brings a
-   new selection into sight, of at most 400 ms.
+   pulse on a state change, an alert, or what an event jump reveals (the drones it names, the alert
+   row or order card it opens), and an operator-requested camera move, or one that brings a new
+   selection into sight, of at most 400 ms: the fly and the switch between the map and 3D either
+   way (`moveMs`, held by value in `flight.test.ts`).
 9. Video-safe: lines ≥ 1.5 px, no hairlines.
 
 Validation: automated contrast, overlap and symbol-size checks, from M1.5 the slot maps for every
@@ -766,7 +812,8 @@ contact); the `readability-auditor` agent (§11).
 | Web dev | `vite`, `typescript`, `vitest`, `@playwright/test`, `@axe-core/playwright`, `eslint` | Build and test |
 | Terrain tool | Python, `rasterio`, `numpy` | Tile preparation; not shipped |
 
-Data: USGS 3DEP elevation and US Census TIGER/Line roads (public domain). Type: IBM Plex Sans and
+Data: USGS 3DEP elevation, US Census TIGER/Line roads and USDA NAIP 2022 imagery (public domain;
+the imagery from M1.5d, display only). Type: IBM Plex Sans and
 Plex Mono, self-hosted font files under the SIL Open Font License, no package (owner decision OD11,
 2026-09-29; M1.5 design §4.2). Adding a dependency beyond this list requires owner approval.
 

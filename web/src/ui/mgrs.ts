@@ -127,12 +127,14 @@ export function localText(e: number, n: number): string {
 }
 
 /**
- * The cursor readout's words (F12): the ground and its elevation above sea level, or a dash off the map. With no UTM frame
- * (`frame` null) the ground reads in the tile's own metres (`localText`), whatever the format asks. Past the lettered
- * grid (the ring of a tile near its range's edge) the reference is a dash and the elevation still reads, `— · 612 m`,
- * unlike the bare dash off the map; latitude and longitude still read there (Task 7 review M5).
+ * The cursor readout's words (F12): the ground and its elevation above mean sea level, or a dash off the map. The
+ * elevation names its datum, `612 m MSL`, as the drone card's does (`861 m MSL`, `cardText.ts`), so the readout and the
+ * card read the same height the same way (M1.5a carry). With no UTM frame (`frame` null) the ground reads in the tile's
+ * own metres (`localText`), whatever the format asks. Past the lettered grid (the ring of a tile near its range's edge) the
+ * reference is a dash and the elevation still reads, `— · 612 m MSL`, unlike the bare dash off the map; latitude and
+ * longitude still read there (Task 7 review M5).
  */
 export function readoutText(e: number, n: number, heightM: number, frame: UtmFrame | null, format: CoordFormat): string {
   if (Number.isNaN(heightM)) return '—';
-  return `${frame ? gridText(e, n, frame, format) : localText(e, n)} · ${Math.round(heightM)} m`;
+  return `${frame ? gridText(e, n, frame, format) : localText(e, n)} · ${Math.round(heightM)} m MSL`;
 }

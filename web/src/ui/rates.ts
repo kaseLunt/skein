@@ -5,14 +5,26 @@
  */
 
 /**
- * How often changing figures refresh, Hz: spec §9 rule 7 allows at most 2 Hz in labels and 4 Hz in
- * the HUD, and every figure but the mission clock (4 Hz) keeps to 2 Hz: the labels' text, the HUD's
- * counts and message rate, the panels' figures, the drone queries behind them and the timeline's
- * simulated band.
+ * How often a text figure refreshes, Hz: once a second, the human-factors limit for alphanumerics read reliably
+ * (MIL-HDBK-761A, through the FAA's HFDS §8.5.1.3) and spec §9 rule 7's limited rate (D4). The labels' figures, the strip's
+ * counts and message rate, the cards' figures, the Alerts and Orders readings, the Truth count.
  */
-export const FIGURE_HZ = 2;
+export const FIGURE_HZ = 1;
 /** The same cadence as an interval, ms. */
 export const FIGURE_MS = 1000 / FIGURE_HZ;
+/**
+ * How often the view asks the worker and reads the stage's furniture, Hz (D4): the drone and View-as queries (the footprint,
+ * the View-as coverage wash, the NIS trace), the label layer's and the off-screen chevron's furniture reads (labels clear a
+ * notice within half a second), and the timeline's simulated band. Geometry and clearance, not words.
+ */
+export const QUERY_HZ = 2;
+/** The same cadence as an interval, ms. */
+export const QUERY_MS = 1000 / QUERY_HZ;
+/**
+ * How often a list's rows are read, Hz: a list re-sorts at most once a second (design §4.8). Its own constant beside
+ * `FIGURE_HZ`, which it equals: a list keeps its pace whatever the figures do.
+ */
+export const LIST_HZ = 1;
 /**
  * The mission clock updates four times a second, the HUD's limit (spec §9 rule 7): the one clock the
  * HUD, the timeline and a seek's status show (`clock`), and the timeline's event buttons.

@@ -1,13 +1,14 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import type { Camera } from 'three';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
 import { requestFrame } from '../scene/demand';
 import { heightAt } from '../scene/coords';
-import { groundAt, screenOf } from '../scene/groundPick';
+import { groundAt, pickGround, screenOf } from '../scene/groundPick';
 import { LINE_PX } from '../scene/lineWidths';
 import { useStore } from '../state/store';
 import { watchAreaInput } from '../transport/inputs';
-import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
+import type { SessionInfo, SimEvent, TerrainHeader, Vec2 } from '../transport/types';
 import { nameProblem } from './glyphs';
 import { type Pending, appliedAreas, drawnVertex, placeable } from './intent';
 import { stageBounds } from './layout';
@@ -30,6 +31,17 @@ const POPOVER_H_PX = 48;
  * wheel still zooms, so the operator can move the map while drawing.
  */
 export const drawClicks: { add: ((x: number, y: number) => void) | null; x: number; y: number } = { add: null, x: NaN, y: NaN };
+
+/**
+ * Where a click at stage pixel (x, y) puts a vertex: on the first ground the pixel's ray meets (`groundAt`, through the
+ * tile's ground, `pickGround`, its near-horizon limit aside), on the map, tilted or in 3D, steep ground included (Task
+ * 8a); kept on the tile (a click beyond its edge lands on the edge) and to the centimetre, so the engine echoes the vertex
+ * exactly (`drawnVertex`). Null where the pixel shows no ground, or there is no ray to follow: never a NaN vertex.
+ */
+export function vertexAt(camera: Camera, x: number, y: number, width: number, height: number, header: TerrainHeader, heights: Uint16Array): Vec2 | null {
+  const p = groundAt(camera, x, y, width, height, pickGround(header, heights, null));
+  return p && drawnVertex(p, header);
+}
 
 /**
  * Draw a priority watch area (spec §7.5). `W`, or Draw on the tool rail (`ToolRail`), switches to the
@@ -56,7 +68,6 @@ function Drawing({ session }: { session: SessionInfo }) {
   const popover = useRef<HTMLFormElement>(null);
   const shape = useRef({ points, closed });
   const { header, heights } = session.terrain;
-  const ground = (e: number, n: number) => heightAt(header, heights, e, n);
 
   useEffect(() => {
     shape.current = { points, closed };
@@ -77,10 +88,8 @@ function Drawing({ session }: { session: SessionInfo }) {
           return;
         }
       }
-      // Kept on the tile (a click beyond its edge lands on the edge) and to the centimetre, so the
-      // engine echoes the vertex exactly (`drawnVertex`).
-      const p = groundAt(view.camera, x, y, view.width, view.height, ground);
-      if (p) setPoints([...points, drawnVertex(p, header)]);
+      const v = vertexAt(view.camera, x, y, view.width, view.height, header, heights);
+      if (v) setPoints([...points, v]);
     };
     return () => {
       drawClicks.add = null;

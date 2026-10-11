@@ -34,10 +34,10 @@ import {
 export const TRAIL_STYLE: WideLineStyle = { color: MASK_INK, widthPx: LINE_PX.trail, opacity: 1, renderOrder: 5, depthTest: false, vertexColors: true };
 
 /**
- * The dead-reckoning tail (2525D amplifier AI; ruling 4): a stale track's trail since its last measurement, dotted, in the
- * inks the solid trail mixes (its stale ink, faded and dimmed as the rest). Drawn with the trails, at their weight: dots as
- * long as the line is wide (1.5 px; a dash drops its round caps), 3 px apart, so it reads as dotted, never as a dashed
- * (planned) line.
+ * The dead-reckoning tail (2525D amplifier AI; ruling 4): a stale track's trail since its last measurement, dotted, in its
+ * stale ink at full opacity, never faded for age (Q4), and dimmed by a selection as the rest. Drawn with the trails, at
+ * their weight: dots as long as the line is wide (1.5 px; a dash drops its round caps), 3 px apart, so it reads as dotted,
+ * never as a dashed (planned) line.
  */
 export const DR_STYLE: WideLineStyle = {
   color: MASK_INK,
@@ -186,8 +186,9 @@ export function indexTrails(r: TrailRows, layer: TrailLayer | null): void {
  *
  * With `dr`, a stale track's dead-reckoned segments move to the dotted layer (2525D amplifier AI; ruling 4): those since its
  * last measurement (`deadReckonedCount`), the tick its age counts back to from the display tick (frame and age are the newer
- * engine frame's, whole ticks). Stale by the one rule (`isStale`), held or not; a fresh track's coasting stays solid. View as
- * draws neither layer. Returns the solid segments written; allocates nothing.
+ * engine frame's, whole ticks), in the stale ink at the focus's opacity alone, never the age's (Q4). Stale by the one rule
+ * (`isStale`), held or not; a fresh track's coasting stays solid. View as draws neither layer. Returns the solid segments
+ * written; allocates nothing.
  */
 export function trailsInto(
   out: TrailBuffers,
@@ -234,12 +235,18 @@ export function trailsInto(
       colors[v * 3 + 2] = mixes.rgb[at * 3 + 2];
     }
     // The dead-reckoning tail (2525D AI; ruling 4): a stale track's segments since its last measurement move to the dotted
-    // layer, in the inks just mixed; the rest close up behind them, so each segment draws once, solid or dotted.
+    // layer; the rest close up behind them, so each segment draws once, solid or dotted. The dots take the stale ink at full
+    // opacity, with no fade for age (Q4): the newest part of a stale trail, and the only cue for where the track was last
+    // measured. At full value the stale ink reads 3.16:1 on lit terrain (design §4.1), past the 3:1 a line needs. A
+    // selection's dim still reaches it (rule 6).
     if (dr !== null && isStale(age)) {
       const d = deadReckonedCount(spans, from, k - from, c.tick - Math.round(age * hz));
-      for (let j = 0; j < d * 6; j++) {
-        dr.positions[dr.count * 6 + j] = positions[from * 6 + j];
-        dr.colors[dr.count * 6 + j] = colors[from * 6 + j];
+      dimInto(mix.copy(ink), related);
+      for (let j = 0; j < d * 6; j++) dr.positions[dr.count * 6 + j] = positions[from * 6 + j];
+      for (let v = dr.count * 2; v < (dr.count + d) * 2; v++) {
+        dr.colors[v * 3] = mix.r;
+        dr.colors[v * 3 + 1] = mix.g;
+        dr.colors[v * 3 + 2] = mix.b;
       }
       dr.count += d;
       positions.copyWithin(from * 6, (from + d) * 6, k * 6);

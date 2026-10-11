@@ -28,6 +28,32 @@ test('one card per input, newest first: SENT until the station applies it, then 
   expect(inProgress(cards)).toBe(1);
 });
 
+test("while paused an order the station has not applied says it applies on play, in its muted words beside SENT; playing, nothing more; never one ahead, nor one at the station (Task 12d B2)", () => {
+  const orders = [order(1, watch, 100, 101), order(2, high(true), 200, null)];
+  const events = [confirmed, applied(101, watch)];
+  const past = (paused: boolean, tick = 300) => orderCards(orders, events, tick, 10, false, paused).map((c) => [c.state, c.past]);
+  expect(past(true)).toEqual([
+    ['sent', 'applies on play'],
+    ['at-station', 'sent T+00:10'],
+  ]);
+  expect(past(false)).toEqual([
+    ['sent', ''],
+    ['at-station', 'sent T+00:10'],
+  ]);
+  // After a seek back to 100 the area waits again and applies on play; the high priority, sent later, is ahead: no words.
+  expect(past(true, 100)).toEqual([
+    ['sent', ''],
+    ['sent', 'applies on play'],
+  ]);
+  // The panel's reading takes the store's play state; the words stand beside the chip, read after it.
+  const s = { orders, events, landed: 300, session: { tickHz: 10 } as SessionInfo, lens: 'picture' as const, playing: false };
+  expect([ordersNow(s).cards[0].past, ordersNow({ ...s, playing: true }).cards[0].past]).toEqual(['applies on play', '']);
+  expect(renderToStaticMarkup(createElement(OrderCardView, { c: ordersNow(s).cards[0] }))).toContain('>SENT</span><span class="past muted">applies on play</span>');
+  // A pause or a play asks the reading again at once.
+  const base: SkeinState = { ...useStore.getState(), playing: true };
+  expect([rereads({ ...base, playing: false }, base), rereads(base, base)]).toEqual([true, false]);
+});
+
 test("a refusal keeps its card with M1d's words; an order sent after the tick shown is ahead and not in progress", () => {
   // The engine's reason, as the store keeps it; the card words it (`refusalText`).
   const cards = orderCards([order(1, watch, 100, null, 'the run ends at tick 12000; an input for tick 12001 would never be applied'), order(2, high(true), 900, 901)], [confirmed], 300, 10);
@@ -190,7 +216,7 @@ test('under View as a card names no station number on screen, its Go to\'s name 
 
 test("the panel's reading: the store's orders at the landed tick, in the lens's names, and the count in progress; nothing without orders", () => {
   const session = { tickHz: 10 } as SessionInfo;
-  const s = { orders: [order(1, watch, 100, 101), order(2, high(true), 200, null)], events: [confirmed, applied(101, watch)], landed: 300, session, lens: 'picture' as const };
+  const s = { orders: [order(1, watch, 100, 101), order(2, high(true), 200, null)], events: [confirmed, applied(101, watch)], landed: 300, session, lens: 'picture' as const, playing: true };
   const now = ordersNow(s);
   expect([now.cards.map((c) => [c.title, c.state]), now.count]).toEqual([
     [
@@ -223,7 +249,7 @@ test('the reading is asked again at once for a new record, a pending input appli
   // The frame that applies an input clears its pending entry, and the map's outline turns solid: the card says AT STATION in
   // the same commit (Task 9 review m-3). `pending` changes only on a send, a schedule, an apply or a branch.
   expect(rereads({ ...base, pending: [] }, base)).toBe(true);
-  // A frame: the landed tick, the frame and its events move; the reading waits for its 2 Hz read.
+  // A frame: the landed tick, the frame and its events move; the reading waits for its next read, at the figures' 1 Hz.
   const frame = { tick: 101 } as Frame;
   const moved: SkeinState = { ...base, landed: 101, curr: frame, landedFrame: frame, events: [confirmed] };
   expect(rereads(moved, base)).toBe(false);
@@ -243,8 +269,8 @@ test('the shared reading reads every FIGURE_MS, and at once for a new record, a 
   onTestFinished(() => interval.mockRestore());
   const off = subscribeOrders(() => {});
   onTestFinished(off);
-  // Its period: the figures' rate, 2 Hz.
-  expect([interval.mock.calls.length, interval.mock.calls[0][1], FIGURE_MS]).toEqual([1, FIGURE_MS, 500]);
+  // Its period: the figures' rate, 1 Hz.
+  expect([interval.mock.calls.length, interval.mock.calls[0][1], FIGURE_MS]).toEqual([1, FIGURE_MS, 1000]);
   const states = () => readOrders().cards.map((c) => c.state);
   expect(states()).toEqual(['sent', 'sent']);
   // A frame alone (the landed tick reaches the area's apply tick): the reading waits for its next read, FIGURE_MS on.

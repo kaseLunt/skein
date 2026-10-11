@@ -1,12 +1,12 @@
 import { ellipseInto } from '../scene/ellipse';
 import { trackCell } from '../scene/symbolGeometry';
-import { custodyClass, isStale, needsMark } from '../scene/trackState';
+import { custodiansPastSlots, custodyClass, isStale, needsMark } from '../scene/trackState';
 import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
 import { alertLog, custodyOpenAt } from './alerts';
 import type { Fact } from './Card';
-import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary } from './cardText';
+import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary, trackSummaryTitle } from './cardText';
 import { type CoordFormat, type UtmFrame, gridText, localText, utmFrameOf } from './mgrs';
 import { NIS_95, nisTitle } from './nis';
 import { type HistoryLine, identityHistory, trackHistory } from './trackHistory';
@@ -47,6 +47,8 @@ export interface TrackCard {
   /** How fresh its figures are, under the eyebrow; null when there is no record to date. */
   fresh: string | null;
   summary: string | null;
+  /** The summary's tooltip: what its time means and what restarts it, while it carries one (`trackSummaryTitle`); else null. */
+  summaryTitle: string | null;
   facts: Fact[];
   /** The covariance the 2σ glyph draws, m², and its 1σ semi-axes, m. */
   covariance: { cee: number; cen: number; cnn: number; major: number; minor: number } | null;
@@ -75,12 +77,14 @@ function uncertainty(cee: number, cen: number, cnn: number): { text: string; maj
 
 /** A card with no record of the track to show: its name, and why there is nothing more. */
 function absent(source: TrackCard['source'], name: string, fresh: string | null, summary: string | null): TrackCard {
-  return { source, found: false, name, glyph: null, chips: [], fresh, summary, facts: [], covariance: null, history: null, identity: null, high: false, highLine: null };
+  return { source, found: false, name, glyph: null, chips: [], fresh, summary, summaryTitle: null, facts: [], covariance: null, history: null, identity: null, high: false, highLine: null };
 }
 
 /** What the Custodians fact's value means, where a figure alone would not say. */
 const CUSTODY_TITLE = 'Drones holding it in custody, against the slots the drones give it (two when high priority or in a priority-2 area)';
 const HANDING_TITLE = 'No custodian yet: the drone handing it over watches until the next custodian reports (make-before-break)';
+const OVERLAP_TITLE =
+  "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
 
 /**
  * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):
@@ -116,7 +120,7 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     { label: 'Speed', value: motionText(t.speed, t.heading) },
     // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows. Warned
     // by the one custody rule: unheld or short, never a track only a handover reaches (`custodyClass`).
-    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
+    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : custodiansPastSlots(t.holding, t.slots) > 0 ? OVERLAP_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
     { label: 'Uncertainty', value: u.text },
     { label: 'Last measured', value: agoFact(t.age) },
     { label: 'From GS', value: fromGsText(gs, t) },
@@ -126,6 +130,8 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     { label: 'Origin', value: originText(id) },
   ];
   if (s.lens === 'truth') facts.push({ label: 'Evaluator', value: (s.curr && vehicleHeldBy(s.curr.vehicles, id.origin, id.seq)) ?? 'no vehicle' });
+  // Since when it has been held without a break, as of the tick shown, by the alarms' on-delay (Task 12d fix I2).
+  const since = heldSince(s.events, t.number, tick, session.tickHz);
   return {
     source: 'station',
     found: true,
@@ -135,7 +141,8 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, t.number > 0 && custodyOpenAt(alertLog(s.events, session.tickHz), t.number, tick)) }), age: t.age },
     chips,
     fresh: `measured ${agoFact(t.age)}`,
-    summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),
+    summary: trackSummary({ ...t, handover: t.handing }, since, session.tickHz),
+    summaryTitle: trackSummaryTitle(t.holders, since),
     facts,
     covariance: { cee: t.cee, cen: t.cen, cnn: t.cnn, major: u.major, minor: u.minor },
     history: trackHistory(s.events, t.number, 6, tick),
@@ -174,6 +181,7 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
     chips: high ? [{ text: 'HIGH', tone: 'neutral' }] : [],
     fresh: `measured ${agoFact(age)}`,
     summary: `In D${view.id}'s record, ${claimed.length > 0 ? `claimed by ${named(claimed).replace(/, (?=D\d+$)/, ' and ')}` : 'unclaimed'}. ${motion}`,
+    summaryTitle: null,
     facts: [
       positionFact(e, n, frame, s.coordFormat),
       { label: 'Speed', value: motionText(speed, heading) },

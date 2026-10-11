@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { type Imagery, type ImageryHeader, imageryLoader } from '../scene/imagery';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
@@ -9,7 +10,8 @@ import { LAYER_DEFAULTS } from '../ui/layers';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
+import { sameHover } from './selection';
+import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, imageryLoading, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -62,6 +64,19 @@ describe('followRenames', () => {
     const id = t(5, 5);
     expect(followRenames(events, id, 0, 300)).toBe(id);
   });
+});
+
+test('hovers compare by kind and identity, the new kinds included, so a pointer resting on a row asks no frame (E9)', () => {
+  expect(sameHover({ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 2 })).toBe(true);
+  expect(sameHover({ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 3 })).toBe(false);
+  expect(sameHover({ kind: 'area', i: 0 }, { kind: 'vehicle', v: 0 })).toBe(false);
+  expect(sameHover({ kind: 'drone', id: 7 }, { kind: 'drone', id: 7 })).toBe(true);
+  expect(sameHover({ kind: 'area', i: 1 }, null)).toBe(false);
+  // A selection's kinds as `sameSelection` compares them; an area never equals a ghost of the same number, nor another area.
+  expect(sameHover({ kind: 'track', origin: 1, seq: 2 }, { kind: 'track', origin: 1, seq: 2 })).toBe(true);
+  expect(sameHover({ kind: 'track', origin: 1, seq: 2 }, { kind: 'track', origin: 1, seq: 3 })).toBe(false);
+  expect(sameHover({ kind: 'area', i: 1 }, { kind: 'area', i: 2 })).toBe(false);
+  expect(sameHover({ kind: 'vehicle', v: 1 }, { kind: 'drone', id: 1 })).toBe(false);
 });
 
 describe('the store', () => {
@@ -757,6 +772,19 @@ test('the list slot opens on Tracks; a new panel or a new session clears its sea
   expect(useStore.getState().hover).toBe(hover);
   s.setHover({ kind: 'drone', id: 2 });
   expect(useStore.getState().hover).toEqual({ kind: 'drone', id: 2 });
+  // The new kinds too (E9): the same ghost or area again, a new object from the list's next read, keeps the hover; another
+  // ghost or area changes it, so the ring moves (one frame each).
+  for (const [same, other] of [
+    [{ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 3 }],
+    [{ kind: 'area', i: 1 }, { kind: 'area', i: 0 }],
+  ] as const) {
+    s.setHover({ ...same });
+    const held = useStore.getState().hover;
+    s.setHover({ ...same });
+    expect(useStore.getState().hover).toBe(held);
+    s.setHover({ ...other });
+    expect(useStore.getState().hover).toEqual(other);
+  }
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
 });
@@ -1204,4 +1232,139 @@ test('a URL epoch refused is a fact of the session, kept for the DTG’s tooltip
   expect([useStore.getState().epochMs, useStore.getState().epochIgnored]).toEqual([1_790_000_000_000, true]);
   useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
   expect(useStore.getState().epochIgnored).toBe(false);
+});
+
+describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () => {
+  const tile = { cols: 1024, rows: 1024, cell_m: 10 } as SessionInfo['terrain']['header'];
+  const session = (url = 'http://h/tiles/v/tile.json') => ({ ...fakeSession(), terrain: { url, header: tile } }) as SessionInfo;
+  const drape = (tileUrl: string) => ({ tileUrl, header: {} as ImageryHeader, textures: [] });
+  let resolve: (r: Awaited<ReturnType<typeof imageryLoader.load>>) => void = () => {};
+  const load = vi.fn(() => new Promise<Awaited<ReturnType<typeof imageryLoader.load>>>((r) => (resolve = r)));
+  const real = imageryLoader.load;
+  beforeEach(() => {
+    load.mockClear();
+    imageryLoader.load = load;
+    useStore.setState({ session: session(), basemap: 'relief', imagery: null, imageryState: 'idle', contourMemory: { relief: true, imagery: false }, layers: LAYER_DEFAULTS, toast: null });
+  });
+  afterEach(() => void (imageryLoader.load = real));
+
+  test('the first switch loads once, shows Imagery when the drape lands, and a second press while it loads fetches nothing more', async () => {
+    useStore.getState().setBasemap('imagery');
+    useStore.getState().setBasemap('relief');
+    useStore.getState().setBasemap('imagery');
+    expect([load.mock.calls.length, useStore.getState().imageryState]).toEqual([1, 'loading']);
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(useStore.getState().imagery).not.toBeNull());
+    expect([useStore.getState().basemap, useStore.getState().imageryState]).toEqual(['imagery', 'idle']);
+    useStore.getState().setBasemap('relief');
+    useStore.getState().setBasemap('imagery');
+    expect(load.mock.calls.length).toBe(1);
+  });
+
+  test('a failure returns to Relief, says why once, and the next switch tries again', async () => {
+    useStore.getState().setBasemap('imagery');
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(useStore.getState().imageryState).toBe('failed'));
+    expect([useStore.getState().basemap, useStore.getState().toast]).toEqual(['relief', 'Imagery could not be loaded: the map stays on Relief']);
+    useStore.getState().setBasemap('imagery');
+    expect([load.mock.calls.length, useStore.getState().imageryState]).toEqual([2, 'loading']);
+    resolve({ problem: 'none', why: 'this terrain has no imagery' });
+    await vi.waitFor(() => expect(useStore.getState().toast).toBe('This terrain has no imagery: the map stays on Relief'));
+  });
+
+  test("a drape that lands after a new session is dropped: the old tile's imagery never shows on the new one", async () => {
+    useStore.getState().setBasemap('imagery');
+    useStore.setState({ session: session('http://h/tiles/other/tile.json'), basemap: 'relief', imageryState: 'idle' });
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await new Promise((r) => setTimeout(r, 0));
+    expect([useStore.getState().imagery, useStore.getState().basemap]).toEqual([null, 'relief']);
+  });
+
+  test("contours follow the basemap shown: Relief's until the drape lands, then off; each basemap remembers the last choice (E6)", async () => {
+    const s = () => useStore.getState();
+    s().setBasemap('imagery');
+    // Still Relief on the map while the drape loads: its contours stay.
+    expect([s().basemap, s().layers.contours]).toEqual(['imagery', true]);
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(s().imagery).not.toBeNull());
+    expect(s().layers.contours).toBe(false);
+    s().toggleLayer('contours');
+    s().setBasemap('relief');
+    expect(s().layers.contours).toBe(true);
+    s().toggleLayer('contours');
+    s().setBasemap('imagery');
+    expect(s().layers.contours).toBe(true);
+    s().setBasemap('relief');
+    expect(s().layers.contours).toBe(false);
+  });
+
+  test('no switch without a session', () => {
+    useStore.setState({ session: null });
+    useStore.getState().setBasemap('imagery');
+    expect([useStore.getState().basemap, load.mock.calls.length]).toEqual(['relief', 0]);
+  });
+
+  test('Relief chosen again while the drape loads stays Relief when it lands, its contours on, the drape kept for the next switch (m-2)', async () => {
+    const s = () => useStore.getState();
+    s().setBasemap('imagery');
+    s().setBasemap('relief');
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(s().imagery).not.toBeNull());
+    expect([s().basemap, s().layers.contours, s().imageryState]).toEqual(['relief', true, 'idle']);
+    // The next switch shows it at once, fetching nothing.
+    s().setBasemap('imagery');
+    expect([s().basemap, s().layers.contours, load.mock.calls.length]).toEqual(['imagery', false, 1]);
+  });
+
+  // The final review (m-5): B, then B again while the drape loaded, left `Loading imagery…` up on Relief until the fetch
+  // ended, up to 30 s a file on a stalled host, and a failure then said the map stays on Relief, which the operator chose.
+  test("the drape's load speaks only while Imagery is the chosen basemap: its loading cue, and its failure's toast; a load Relief was chosen again during ends in the background, saying nothing, the Basemap caption alone telling (the final review's m-5)", async () => {
+    const s = () => useStore.getState();
+    // The cue's condition: a load running, Imagery chosen.
+    const cue = (basemap: SkeinState['basemap'], imageryState: SkeinState['imageryState']) => imageryLoading({ basemap, imageryState });
+    expect([cue('imagery', 'loading'), cue('relief', 'loading'), cue('imagery', 'idle'), cue('imagery', 'failed'), cue('relief', 'idle')]).toEqual([true, false, false, false, false]);
+    // B: the cue's load. B again while it loads: Relief, the load still running, the cue gone; B once more: back.
+    s().setBasemap('imagery');
+    expect([s().imageryState, imageryLoading(s())]).toEqual(['loading', true]);
+    s().setBasemap('relief');
+    expect([s().imageryState, imageryLoading(s())]).toEqual(['loading', false]);
+    s().setBasemap('imagery');
+    expect([imageryLoading(s()), load.mock.calls.length]).toEqual([true, 1]);
+    // Relief chosen again, and the load fails: no toast; the map stays on Relief, the caption says it could not be loaded.
+    s().setBasemap('relief');
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(s().imageryState).toBe('failed'));
+    expect([s().basemap, s().toast, imageryLoading(s())]).toEqual(['relief', null, false]);
+    // The next B tries again, and its failure, Imagery chosen, says so.
+    s().setBasemap('imagery');
+    expect([load.mock.calls.length, imageryLoading(s())]).toEqual([2, true]);
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(s().toast).toBe('Imagery could not be loaded: the map stays on Relief'));
+    expect(s().basemap).toBe('relief');
+  });
+
+  test("the stage's loading cue reads that condition, and no bare test of the load drives it (the final review's m-5)", () => {
+    const chrome = readFileSync(new URL('../ui/StageChrome.tsx', import.meta.url), 'utf8');
+    const start = chrome.indexOf('function ImageryStatus()');
+    const cue = chrome.slice(start, chrome.indexOf('\n}\n', start));
+    expect([start >= 0, cue.includes('useStore(imageryLoading)'), /imageryState\s*===\s*'loading'/.test(chrome)]).toEqual([true, true, false]);
+  });
+
+  test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed, its decoded bitmaps closed (m-5)", () => {
+    const dispose = vi.fn();
+    const close = vi.fn();
+    const kept = { tileUrl: 'http://h/tiles/v/tile.json', header: {} as ImageryHeader, textures: [{ dispose, image: { close } }, { dispose, image: { close } }] as unknown as Imagery['textures'] };
+    useStore.setState({ basemap: 'imagery', imagery: kept, imageryState: 'failed', contourMemory: { relief: false, imagery: true }, layers: { ...LAYER_DEFAULTS, contours: false } });
+    const transport = { setRate: () => {} } as unknown as SimTransport;
+    const now = () => {
+      const s = useStore.getState();
+      return [s.basemap, s.imagery, s.imageryState, s.contourMemory, s.layers.contours];
+    };
+    useStore.getState().setSession(transport, session());
+    expect(now()).toEqual(['relief', kept, 'idle', { relief: true, imagery: false }, true]);
+    expect([dispose.mock.calls.length, close.mock.calls.length]).toEqual([0, 0]);
+    useStore.getState().setSession(transport, session('http://h/tiles/other/tile.json'));
+    expect(now()).toEqual(['relief', null, 'idle', { relief: true, imagery: false }, true]);
+    expect([dispose.mock.calls.length, close.mock.calls.length]).toEqual([2, 2]);
+  });
 });

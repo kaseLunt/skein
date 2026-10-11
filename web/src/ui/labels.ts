@@ -32,10 +32,13 @@ export const PRIORITY = {
   search: 2,
   ghost: 1,
   /**
-   * The exercise boundary's label: the lowest, so it hides first (design §4.4 F15). Below a label the selection dims too:
-   * the label layer takes 2 off those (a dimmed search label's stands at 0), and the boundary's is never dimmed.
+   * The exercise boundary's label: below every label but the grid's, so it hides first among them (design §4.4 F15). Below
+   * a label the selection dims too: the label layer takes 2 off those (a dimmed search label's stands at 0), and the
+   * boundary's is never dimmed.
    */
   boundary: -2,
+  /** The MGRS grid's figures (D3): below the boundary's label, so they hide first, never dimmed. */
+  grid: -3,
 } as const;
 
 /**
@@ -51,6 +54,24 @@ export interface LabelText {
   priority: number;
   /** Line 1 is an identifier, set in Plex Mono (design §4.2, F8): a drone, track, ghost or the station. */
   mono?: boolean;
+  /**
+   * Words a screen reader hears straight after line 1, never shown (`visually-hidden`): an area label's figure in words,
+   * ` drones inside`, so `Highway corridor · P2 · 44` is heard as `… 44 drones inside` (OD43).
+   */
+  heard?: string;
+}
+
+/**
+ * A mission area's map label (OD43): its name and priority as the stage gives them (`areaLabel`: `Highway corridor · P2`,
+ * `Junction west · pending`), then the drones inside it, `inside`, the figure the Areas list shows as `44 inside`, from the
+ * same count (`dronesInside`): `Highway corridor · P2 · 44`, `Junction watch · P1 · 0`. A pending area reads the same, its
+ * figure as its pending row in the Areas list shows it, at its own rank. Heard in words: `44 drones inside`. With none yet
+ * (null: under View as, before the frame holds the viewed drone's answer, Task 12e), its name and priority alone.
+ */
+export function areaLabelText(text: string, inside: number | null, pending: boolean): LabelText {
+  const priority = pending ? PRIORITY.areaPending : PRIORITY.area;
+  if (inside === null) return { line1: text, line2: '', tone: 'plain', priority };
+  return { line1: `${text} · ${inside}`, line2: '', tone: 'plain', priority, heard: inside === 1 ? ' drone inside' : ' drones inside' };
 }
 
 /** A time since, `0:12` or `12:05`: whole seconds, minutes unbounded, so it changes at most once a second (rule 7). */
@@ -105,9 +126,19 @@ export function lostLabel(number: number, measuredTick: number, hz: number): Lab
   return { line1: numberName(number), mono: true, line2: `LOST · LAST MEASURED ${formatClock(measuredTick, hz)}`, tone: 'plain', priority: PRIORITY.alert };
 }
 
-/** A drone's altitude figure (spec §7.2) in the lists and the cards: its height above the ground under it, to the nearest 10 m. */
+/**
+ * An MGRS grid line's label (design §4.4 F16; D3): its figure, `22` or `223` (`gridFigure`), a coordinate, so in Plex Mono,
+ * at the grid's priority, the lowest. Map structure: the label layer never dims it.
+ */
+export const gridLabelText = (figure: string): LabelText => ({ line1: figure, line2: '', tone: 'plain', priority: PRIORITY.grid, mono: true });
+
+/**
+ * A drone's altitude figure (spec §7.2) in the lists: its height above the ground under it, to the nearest 10 m, its datum
+ * named, `250 m AGL`, as every height the frame shows names one (the map's `250 M AGL`, the card's `249 m AGL · 861 m MSL`,
+ * the readout's `612 m MSL`; Task 8 review m-6).
+ */
 export function altitudeText(aglM: number): string {
-  return `${Math.max(0, Math.round(aglM / 10) * 10)} m`;
+  return `${Math.max(0, Math.round(aglM / 10) * 10)} m AGL`;
 }
 
 /**

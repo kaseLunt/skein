@@ -8,7 +8,7 @@ import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, pressesSpace, shortcutFor, shortcuts, typing } from './keys';
+import { KEY_PLAN, keyupPrevented, pressesSpace, routeKey, shortcutFor, shortcuts, typing } from './keys';
 import { openPanel, togglePanel } from './ToolRail';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
@@ -191,6 +191,21 @@ describe('every key means one thing (design §5, F36)', () => {
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
+  test('B is bound once, to Relief or Imagery, which it switches through the store; the plan no longer reserves it (design §4.4 F14, §5; M1.5d Task 3)', () => {
+    expect(shortcuts().filter((k) => k.key === 'b').map((k) => k.label)).toEqual(['Relief or Imagery']);
+    expect('b' in KEY_PLAN).toBe(false);
+    const setBasemap = vi.fn();
+    const real = useStore.getState().setBasemap;
+    useStore.setState({ setBasemap, basemap: 'relief' });
+    onTestFinished(() => useStore.setState({ setBasemap: real, basemap: 'relief' }));
+    shortcutFor('B', false)!.run();
+    useStore.setState({ basemap: 'imagery' });
+    shortcutFor('b', false)!.run();
+    expect(setBasemap.mock.calls).toEqual([['imagery'], ['relief']]);
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('b', true)).toBeUndefined();
+  });
+
   test('N is bound once, to the Alerts panel, and the plan no longer reserves it (design §5; M1.5c Task 7)', () => {
     expect(shortcuts().filter((k) => k.key === 'n').map((k) => k.label)).toEqual(['The Alerts panel']);
     expect('n' in KEY_PLAN).toBe(false);
@@ -214,9 +229,9 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(shortcutFor('o', true)).toBeUndefined();
   });
 
-  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: b, c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
+  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
     expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
-    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'b', 'c', 'd', 'x']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'c', 'd', 'x']);
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
     onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
     shortcutFor('L', false)!.run();
@@ -286,16 +301,19 @@ describe('every key means one thing (design §5, F36)', () => {
     expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
   });
 
-  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
-    // No DOM here: an element stood in for, which matches a selector list by its own selector.
-    class El extends EventTarget {
-      constructor(readonly self: string) {
-        super();
-      }
-      matches(selector: string): boolean {
-        return selector.split(/,\s*/).includes(this.self);
-      }
+  /** No DOM here: an element stood in for, which matches a selector list by any of its own selectors. */
+  class El extends EventTarget {
+    readonly selves: string[];
+    constructor(...selves: string[]) {
+      super();
+      this.selves = selves;
     }
+    matches(selector: string): boolean {
+      return selector.split(/,\s*/).some((s) => this.selves.includes(s));
+    }
+  }
+
+  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
     vi.stubGlobal('HTMLElement', El);
     onTestFinished(() => {
       vi.unstubAllGlobals();
@@ -305,5 +323,88 @@ describe('every key means one thing (design §5, F36)', () => {
     // A button the mouse clicked, the slider, the page: Space plays and pauses.
     expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
+  });
+
+  // Two of three cold visitors pressed Space with a list row focused, and the row took it (it selected itself) while the run
+  // played on. The owner's ruling (2026-10-09): outside text fields Space plays and pauses everywhere, list rows included.
+  test("Space plays and pauses on a roving control, however the focus came there: a list's row (an option of its listbox) and a mark of the event strip (a toolbar's button), each still pressed by Enter or a click (the owner's ruling, 2026-10-09)", () => {
+    vi.stubGlobal('HTMLElement', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    // A row is a button with the option role; a strip mark, a button in the Events toolbar. Reached by the arrows or a click.
+    const row = new El('button', '[role="option"]');
+    const mark = new El('button', '[role="toolbar"] button');
+    expect([pressesSpace(row, true), pressesSpace(row, false), pressesSpace(mark, true), pressesSpace(mark, false)]).toEqual([false, false, false, false]);
+    // A button of its own, the keyboard's: Space still presses it (kept as before the ruling).
+    expect(pressesSpace(new El('button'), true)).toBe(true);
+  });
+
+  /** No DOM here: `El` stands in for every element, and none is a text field (`typing`). */
+  const stubElements = () => {
+    vi.stubGlobal('HTMLElement', El);
+    for (const name of ['HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement']) vi.stubGlobal(name, class {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+  };
+  /** A keydown as `routeKey` reads it: Space unless `key`, on `target`, with the modifiers and repeat given. */
+  const down = (target: EventTarget | null, mods: Partial<Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'repeat'>> = {}, key = ' ') => ({
+    key,
+    target,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    ...mods,
+  });
+  const routed = (r: ReturnType<typeof routeKey>) => (r === null || r === 'swallow' ? r : r.label);
+
+  // The review of Tasks 12e and 12f (m2): the modifier check returned before the play key's `preventDefault`, so Ctrl+Space on a
+  // focused row pressed it, and it selected itself (measured in Chromium), against "nothing selected by Space".
+  test('Ctrl, Alt or Meta with Space on a roving control presses nothing and plays nothing; Shift+Space plays there as Space does; elsewhere a modified key is left alone (the owner\'s ruling, 2026-10-09; Task 12e+12f review m2)', () => {
+    stubElements();
+    const row = new El('button', '[role="option"]');
+    const mark = new El('button', '[role="toolbar"] button');
+    for (const target of [row, mark]) {
+      expect([routed(routeKey(down(target, { ctrlKey: true }), true, false)), routed(routeKey(down(target, { altKey: true }), false, false)), routed(routeKey(down(target, { metaKey: true }), true, false))]).toEqual(['swallow', 'swallow', 'swallow']);
+      expect(routed(routeKey(down(target, { shiftKey: true }), true, false))).toBe('Play or pause');
+      expect(routed(routeKey(down(target), false, false))).toBe('Play or pause');
+    }
+    // A plain button the keyboard reached keeps its own Ctrl+Space; the page leaves a modified key alone, Space or not.
+    expect([routed(routeKey(down(new El('button'), { ctrlKey: true }), true, false)), routed(routeKey(down(new El('body'), { ctrlKey: true }), true, false)), routed(routeKey(down(row, { ctrlKey: true }, 'm'), true, false))]).toEqual([null, null, null]);
+    // Unmodified, the shortcuts route as before: a key, a control's own Space, nothing while the keys list is open.
+    expect([routed(routeKey(down(new El('body'), {}, 'm'), false, false)), routed(routeKey(down(new El('button')), true, false)), routed(routeKey(down(new El('body')), false, true))]).toEqual(['Tactical map', null, null]);
+  });
+
+  // m3: ten keydowns of one held Space toggled play ten times on a focused row (and on the page and the map before it).
+  test("a held Space toggles once: its auto-repeat is swallowed wherever the play key acts, the page, a row and a mark; a control's own Space and a text field's are left alone (Task 12e+12f review m3)", () => {
+    stubElements();
+    const row = new El('button', '[role="option"]');
+    const mark = new El('button', '[role="toolbar"] button');
+    const page = new El('body');
+    for (const target of [row, mark, page]) {
+      expect(routed(routeKey(down(target), true, false))).toBe('Play or pause');
+      expect(routed(routeKey(down(target, { repeat: true }), true, false))).toBe('swallow');
+    }
+    expect([routed(routeKey(down(new El('button'), { repeat: true }), true, false)), routed(routeKey(down(page, { repeat: true }), true, true))]).toEqual([null, null]);
+    // Another key's repeat steps on as before (`]` held steps through the events).
+    expect(routed(routeKey(down(page, { repeat: true }, ']'), true, false))).toBe('Next event');
+  });
+
+  // m1: a row and a strip mark have no Space of their own; the play key's prevented keydown keeps Chromium from pressing them,
+  // but an engine that presses a button on keyup regardless (Gecko may) would still select the row.
+  test("Space's keyup has its default prevented on a roving control, and wherever its keydown went to the play key, so no engine presses the control on keyup; a control's own Space keeps its keyup (Task 12e+12f review m1)", () => {
+    stubElements();
+    const up = (target: EventTarget | null, key = ' ') => ({ key, target });
+    const row = new El('button', '[role="option"]');
+    const mark = new El('button', '[role="toolbar"] button');
+    const button = new El('button');
+    expect([keyupPrevented(up(row), false), keyupPrevented(up(mark), false), keyupPrevented(up(row), true)]).toEqual([true, true, true]);
+    // A clicked button whose Space went to the play key; a button the keyboard reached, whose own press it is.
+    expect([keyupPrevented(up(button), true), keyupPrevented(up(button), false), keyupPrevented(up(new El('body')), false)]).toEqual([true, false, false]);
+    // Another key's keyup is never touched.
+    expect([keyupPrevented(up(row, 'Enter'), true), keyupPrevented(up(row, 'Enter'), false)]).toEqual([false, false]);
   });
 });

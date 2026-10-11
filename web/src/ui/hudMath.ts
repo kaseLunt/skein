@@ -215,7 +215,7 @@ export interface MessageSample {
   messages: number;
 }
 
-/** Samples kept for the message rate: 200 at 2 Hz is 100 s of wall time, beyond its 10 s window at 1×. */
+/** Samples kept for the message rate: 200 at the figures' 1 Hz is 200 s of wall time, beyond its 10 s window at 1×. */
 export const MAX_MESSAGE_SAMPLES = 200;
 
 /** The message rate's samples, and the count of starts and seeks they follow (`recordMessages`). */

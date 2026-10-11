@@ -3,7 +3,7 @@ import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { cardInSlot } from './layout';
 import { isListPanel } from './lists';
-import { stepEvent, stepRate } from './Timeline';
+import { stepEvent, stepRate, togglePlay } from './Timeline';
 import { togglePanel } from './ToolRail';
 import { toggleHighPriority } from './TrackPanel';
 
@@ -34,10 +34,11 @@ export function shortcuts(): Shortcut[] {
     { key: 'n', label: 'The Alerts panel', run: () => togglePanel('alerts') },
     { key: 'o', label: 'The Orders panel', run: () => togglePanel('orders') },
     { key: 'l', label: 'The Layers panel: the legend', run: () => togglePanel('layers') },
+    { key: 'b', label: 'Relief or Imagery', run: () => s.setBasemap(s.basemap === 'relief' ? 'imagery' : 'relief') },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
-    { key: ' ', label: 'Play or pause', run: () => (s.playing ? s.pause() : s.play()) },
+    { key: ' ', label: 'Play or pause', run: () => togglePlay() },
     { key: '[', label: 'Previous event', run: () => stepEvent(-1) },
     { key: ']', label: 'Next event', run: () => stepEvent(1) },
     { key: ',', label: 'Slower', run: () => stepRate(-1) },
@@ -50,7 +51,6 @@ export function shortcuts(): Shortcut[] {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  b: 'M1.5d: Relief or Imagery',
   c: 'M2: the Comms layer',
   x: 'M2: exercise control',
   a: 'M3: answer a decision',
@@ -109,30 +109,80 @@ const PRESSED_BY_SPACE =
   'button, [role="button"], summary, a[href], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="image"]';
 
 /**
+ * The roving controls, one tab stop each whose arrows move along them: a list's rows (the options of its listbox) and the
+ * event strip's marks (the buttons of its toolbar). Space is never theirs (the owner's ruling, 2026-10-09).
+ */
+const ROVING = '[role="option"], [role="toolbar"] button';
+
+/**
  * Whether Space belongs to the focused control rather than to play and pause (Task 6 review m-2): a button, a summary, a
- * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions and the rail's
- * buttons. A control the mouse clicked keeps the focus, and there Space still plays and pauses, as on the map and the
- * page. (Chromium's `:focus-visible` cannot tell the two apart here: a key pressed on a clicked button makes it match.) A
- * list row handles its own Space (it selects, Task 4 review m-1) and stops it before this. The timeline's slider and the
- * laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
+ * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions, the rail's
+ * buttons and the Layers panel's checkboxes, whose one key it is. A control the mouse clicked keeps the focus, and there
+ * Space still plays and pauses, as on the map and the page. (Chromium's `:focus-visible` cannot tell the two apart here: a
+ * key pressed on a clicked button makes it match.) Outside text fields Space plays and pauses everywhere else, the roving
+ * controls included however the focus came there (`ROVING`; the owner's ruling, 2026-10-09: two of three cold visitors
+ * pressed it with a row focused, and the row took it): a row selects, and a mark jumps, by Enter or a click. The timeline's
+ * slider and the laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
  */
 export function pressesSpace(target: EventTarget | null, byKey: boolean): boolean {
-  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE);
+  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE) && !roving(target);
+}
+
+/** Whether `target` is a roving control (`ROVING`): a list's row or a mark of the event strip. */
+function roving(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.matches(ROVING);
+}
+
+/** A keydown as `routeKey` reads it. */
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'repeat'>;
+
+/**
+ * What the page does with keydown `e`, the focus brought by a key or not (`byKey`), the keys list open or not: the shortcut to
+ * run, its default prevented; `'swallow'`, its default prevented and nothing run; or null, left to the focused element. A text
+ * field keeps every key (`typing`); a control the keyboard reached keeps Space, its press (`pressesSpace`); Ctrl, Alt or Meta
+ * leave a key to the browser. Space never presses a roving control (the owner's ruling, 2026-10-09: "nothing selected by
+ * Space"), modified or not (Task 12e+12f review m2: Ctrl+Space selected a row), and a held Space toggles play once, its
+ * auto-repeat swallowed wherever it plays (m3: each repeat toggled it). Shift+Space plays as Space does. Pure but for the store
+ * the shortcuts read.
+ */
+export function routeKey(e: KeyPress, byKey: boolean, keysOpen: boolean): Shortcut | 'swallow' | null {
+  if (typing(e.target)) return null;
+  const space = e.key === ' ';
+  const modified = e.ctrlKey || e.metaKey || e.altKey;
+  if (space && !modified && pressesSpace(e.target, byKey)) return null;
+  const hit = modified ? undefined : shortcutFor(e.key, keysOpen);
+  if (hit && !(space && e.repeat)) return hit;
+  return space && (hit !== undefined || roving(e.target)) ? 'swallow' : null;
+}
+
+/**
+ * Whether keyup `e` has its default prevented: Space on a roving control, and Space whose keydown the page took (`taken`:
+ * played, paused or swallowed). Chromium presses a button on neither a prevented keydown nor a prevented keyup; an engine that
+ * presses it from the keyup whatever became of the keydown would still select a row or jump from a mark, but not from a
+ * prevented keyup (Task 12e+12f review m1). Pure.
+ */
+export function keyupPrevented(e: Pick<KeyboardEvent, 'key' | 'target'>, taken: boolean): boolean {
+  return e.key === ' ' && (taken || roving(e.target));
 }
 
 /** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */
 const focusFrom = { key: false, byKey: false };
 
-/** Route key presses on the page to the operator view's shortcuts. */
+/** Route key presses on the page to the operator view's shortcuts (`routeKey`), and guard Space's keyup (`keyupPrevented`). */
 export function useShortcuts(): void {
   useEffect(() => {
+    // Whether the page took the latest Space's keydown, so its keyup presses nothing either.
+    let spaceTaken = false;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-      if (e.key === ' ' && pressesSpace(e.target, focusFrom.byKey)) return;
-      const hit = shortcutFor(e.key, useStore.getState().keysOpen);
-      if (!hit) return;
+      const route = routeKey(e, focusFrom.byKey, useStore.getState().keysOpen);
+      if (e.key === ' ') spaceTaken = route !== null;
+      if (route === null) return;
       e.preventDefault();
-      hit.run();
+      if (route !== 'swallow') route.run();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keyupPrevented(e, spaceTaken)) e.preventDefault();
+      if (e.key === ' ') spaceTaken = false;
     };
     // Captured before any element's own handler (a list's arrows stop theirs), so every key and press is seen.
     const keyed = () => (focusFrom.key = true);
@@ -142,8 +192,10 @@ export function useShortcuts(): void {
     window.addEventListener('pointerdown', pointed, true);
     window.addEventListener('focusin', focused, true);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp, true);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('keydown', keyed, true);
       window.removeEventListener('pointerdown', pointed, true);
       window.removeEventListener('focusin', focused, true);

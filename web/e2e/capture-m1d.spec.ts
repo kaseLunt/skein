@@ -2,10 +2,11 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { PRIORITY } from '../src/ui/labels';
 import { laneBox, stripHeightPx } from '../src/ui/timelineMath';
+import { labelKeys } from './frame';
 import { holdNotices } from './notices';
+import { clipOf, union } from './png';
 
 /*
  * Screenshots of what M1d changes on screen, for the controller and reviewers (opt-in):
@@ -82,8 +83,10 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   // A seek starts the message rate afresh: paused, it says what it waits for (C7).
   await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
   await shot(page, 'rate-after-seek');
-  // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's.
-  const label = page.locator(`.label:not([hidden])[data-key^="${KEY.track / KEY_SPAN}"][data-priority="${PRIORITY.held}"]`).first();
+  // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's. Found by its
+  // key's span and its priority (`labelKeys`), never by a key prefix, which other kinds' keys can share (Task 4 review m-4).
+  await expect.poll(async () => (await labelKeys(page, 'track', PRIORITY.held)).length).toBeGreaterThan(0);
+  const label = page.locator(`.label:not([hidden])[data-key="${(await labelKeys(page, 'track', PRIORITY.held))[0]}"]`);
   const box = (await label.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^track:/);
@@ -97,7 +100,8 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
-  await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
+  // The timeline band's own box, wherever the layout puts it: fixed figures would take in the banner or the stage.
+  await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: union(await clipOf(page, '.timeline'), await clipOf(page, '[data-testid="jump-notice"]')) });
   await release();
   await page.keyboard.press('?');
   await expect(page.getByTestId('marks-legend')).toBeVisible();
@@ -222,7 +226,9 @@ test('@capture close-out: the jump notice and the hover tip take turns in their 
   await holdNotices(page);
   await page.keyboard.press('[');
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to /);
-  const line = { x: 0, y: 800, width: 1600, height: 100 };
+  // The timeline band's own box, holding the notice's line, wherever the layout puts it: fixed figures would take in the
+  // banner or the stage (Task 12a's finding).
+  const line = union(await clipOf(page, '.timeline'), await clipOf(page, '[data-testid="jump-notice"]'));
   await page.screenshot({ path: join(OUT, 'close-out-jump-notice.png'), clip: line });
   // Along the strip under the notice's words until a mark's tip shows: in the Tracks lane, where confirmations draw (M1.5c
   // Task 10's lanes; the strip's middle is now the Custody lane, which holds only handoffs).
@@ -234,7 +240,8 @@ test('@capture close-out: the jump notice and the hover tip take turns in their 
     if (await page.getByRole('tooltip').isVisible()) break;
   }
   await expect(page.getByRole('tooltip')).toBeVisible();
-  await page.screenshot({ path: join(OUT, 'close-out-jump-notice-tip.png'), clip: line });
+  // The tip within the band, or past it: the clip holds both, as `capture.spec.ts`' timeline tip does.
+  await page.screenshot({ path: join(OUT, 'close-out-jump-notice-tip.png'), clip: union(await clipOf(page, '.timeline'), await clipOf(page, '.strip-tip')) });
 });
 
 test('@capture close-out: Truth with a drone selected, the context dimmed and every name legible over the lines (D3b)', async ({ page }) => {

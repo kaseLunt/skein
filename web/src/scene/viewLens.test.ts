@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { alertLog } from '../ui/alerts';
+import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
 import { MARK, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { SymbolWriter } from './symbolWriter';
@@ -484,7 +485,11 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     const viewDrone = lens === 'view' ? 2 : null;
     const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
     const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame(), acks: new Map<string, number>() };
-    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
+    // The Areas rows come from the area figures' one owner (Task 12d fix I1): the areas the stage draws in the lens, from the
+    // store's sources as `Areas` publishes them, with the drones of this display frame inside each.
+    const figures = newAreaFigures();
+    stepAreaFigures(figures, true, stageAreas(listSession.scenario.areas, areaSources(s)), `${c.lens}:${c.viewDrone}`, null, 0, c.fleet, c.fleetCount);
+    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c, figures));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
 
@@ -499,7 +504,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // its own in the log included: the engine logs a guard from the world's kinematics, and the drone's query holds none
     // (review I-1). The scenario's areas and its own copy of the operator's, with itself inside.
     expect(rowsOf(tracks)).toEqual([['Known to D2', ['D2·#7 claimed by D9 0 s', 'D5·#1 claimed by D2 0 s']]]);
-    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m']]]);
+    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m AGL']]]);
     expect(drones.count).toBe(1);
     expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
   });
@@ -509,7 +514,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // The station's numbers, its fleet picture, its log's guards, its log's watch area and the operator's pending one.
     expect(text).toMatch(/\bT\d{3}/);
     expect(text).toMatch(/"name":"D3"/);
-    expect(text).toMatch(/"status":"guard 0 s ago · /);
+    expect(text).toMatch(/"status":"guard 0:00 · /);
     expect(text).toMatch(/777 station log/);
     expect(text).toMatch(/778 pending/);
     // The log's drop of 778.1 at tick 94, unacknowledged: a lost row in Needs attention, 6 ticks on (M1.5c Task 6).
@@ -726,7 +731,7 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
     for (const lens of ['picture', 'truth'] as const) {
       const c = card(lens);
       expect([c.source, c.name]).toEqual(['station', 'T777']);
-      expect(c.summary).toMatch(/^Held by D3 since T\+00:09, 1 of its 123456\.75 slots\. /);
+      expect(c.summary).toMatch(/^Held since T\+00:09, now by D3, 1 of its 123456\.75 slots\. /);
       expect(c.facts.find((f) => f.label === 'Filter')?.value).toBe('NIS 98765.3 at D3 · 95 % bound 5.99');
       expect(c.identity).toEqual([{ tick: 93, text: 'T778 merged in' }]);
     }

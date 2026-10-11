@@ -2,14 +2,18 @@ import { type Page, expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GHOST_UNTRACKED, MARK } from '../src/scene/marks';
-import { COLORS } from '../src/scene/palette';
-import { LINK, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
-import { type Rgb, contrast, luminance, parseHex } from '../src/ui/contrast';
+import { lensTagGrounds, mapGrounds } from '../src/mapGrounds';
+import { LINE_PX } from '../src/scene/lineWidths';
+import { GHOST_UNTRACKED, MARK, TRACK_HELD } from '../src/scene/marks';
+import { COLORS, HALO_ALPHA } from '../src/scene/palette';
+import { BOX_PX, EXTENTS, archPoints } from '../src/scene/symbolGeometry';
+import { ACTIVITY_CODE, LINK, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
+import { type Rgb, contrast, luminance, over, parseHex } from '../src/ui/contrast';
+import { REFERENCE_DISPLAYS, capHeightPx, charHeightPx, luvDifference, pitchMm, visualAngleArcmin, yuvDifference } from '../src/ui/hfe';
 import { unheldTracks } from '../src/ui/hudMath';
-import { KEY } from '../src/ui/labelKeys';
+import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
-import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
+import { CLOCK_HZ, FIGURE_HZ, FIGURE_MS } from '../src/ui/rates';
 import { bannerCovered, framesSettled, labelsOutside, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
@@ -34,6 +38,11 @@ import { decodePng } from './png';
  *   design §4.2), with the font bytes a session fetches from a cold cache (design §7).
  * - A card's density (M1.5b Task 12; notes §9 items 4 and 9): at least three facts per 100 px of its facts grid, its
  *   labels clear, and no symbol under a yielding instrument drawn at full opacity (CD2).
+ * - The Imagery scenes (M1.5d Task 5; notes §9 item 7): three ticks × three viewports × three camera setups over the
+ *   drape with the MGRS grid on, gated as the reference scenes are, and every isolated drone's edge read off the canvas
+ *   (`symbolSides`, the untracked ghost's reader generalized).
+ * - MIL-STD-1472H, measured (M1.5c's carry): a conformance table in results.json (`mil1472h`), reported; one pair gated, the
+ *   attention words on a label's pill at 6:1 (Q21 item 4).
  * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
  * display's frame rate) go to web/captures/readability/, which git ignores.
  */
@@ -65,8 +74,8 @@ const ZOOM_3X_WHEEL = -2150;
  * docs/perf/m2a/unheld-scan.json).
  */
 const ONE_UNHELD_TICK = 2600;
-/** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
-const SETTLE_MS = 900;
+/** After a seek or a camera change: the camera's transition, then the labels' next text tick (`FIGURE_MS`). */
+const SETTLE_MS = FIGURE_MS + 400;
 /** The sweep's step, ticks. */
 const SWEEP_STEP = 100;
 /** The side of the crop about a drone, px. */
@@ -92,6 +101,12 @@ interface Store {
     setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
     select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
+    /** The basemap asked for (design §4.4 F14): Imagery loads the drape on the first switch. */
+    setBasemap(b: 'relief' | 'imagery'): void;
+    /** The drape, once loaded; null before and on a terrain with none. */
+    imagery: object | null;
+    layers: Record<string, boolean>;
+    toggleLayer(id: string): void;
   };
 }
 interface Marks {
@@ -102,6 +117,8 @@ interface Marks {
   y: Float32Array;
   visible: Uint8Array;
   state: Uint8Array;
+  /** The atlas cell drawn, which indexes `EXTENTS`. */
+  cell: Uint8Array;
 }
 type Win = {
   __skeinStore: Store;
@@ -109,6 +126,8 @@ type Win = {
   __skeinLabelSwitches: { cover: boolean };
   /** The visible stage, px from the stage's top left (design §3.1). */
   __skeinStage: { left: number; top: number; right: number; bottom: number };
+  /** What the scene drew last: 1 while the terrain draws the drape; the MGRS grid's segments (M1.5d Tasks 3 and 4). */
+  __skeinSceneStats: { imageryOn: number; gridSegments: number };
 };
 
 interface Scene {
@@ -451,7 +470,10 @@ test("@readability a jump's named drones at the far tier: their forced labels an
     // Simulated to T+05:10, so the handoff is in the log; then the far tier, where only the jump's naming labels a drone.
     await seek(page, 3100);
     const release = await holdNotices(page);
-    await page.getByRole('button', { name: 'Zoom out' }).click();
+    // A step out, or none at 1366 × 630, whose fit stands at the farthest zoom (D5): there the button is spent
+    // (`aria-disabled`, M1.5d Task 8), and a press would fly nothing. Elsewhere a click with Playwright's checks.
+    const zoomOut = page.getByRole('button', { name: 'Zoom out' });
+    if ((await zoomOut.getAttribute('aria-disabled')) !== 'true') await zoomOut.click();
     await expect.poll(() => mpp(page), { timeout: 20_000 }).toBeGreaterThan(16);
     // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,012 (the jumps smoke test's premise).
     await seek(page, 969);
@@ -491,6 +513,27 @@ async function untrackedFacts(page: Page) {
   );
 }
 
+/**
+ * One axis a symbol's sides are read along: its direction on the stage (y down), and how far from the anchor, px, the
+ * middle of the band inside the stroke (null where none is reported), the stroke's center line, the middle of the halo
+ * outside it and the ground past the halo.
+ */
+interface SideAxis {
+  dir: [number, number];
+  band: number | null;
+  stroke: number;
+  halo: number;
+  ground: number;
+}
+
+/** What `symbolSides` reads: the visible marks of `kind`, those whose state carries `bit` when one is given, drawn in `ink`. */
+interface SideSpec {
+  kind: number;
+  bit: number | null;
+  ink: string;
+  axes: SideAxis[];
+}
+
 /** How far from an untracked ghost's anchor its parts reach along each axis, px (design §4.5; `symbolGeometry`'s quatrefoil). */
 const GHOST_READ = {
   /** The middle of the band inside the stroke, which the halo and the 30 % fill cover: lobe reach 9 − stroke 1.25 − 1. */
@@ -502,52 +545,99 @@ const GHOST_READ = {
   /** The ground beyond the halo (it ends at 12.25). */
   ground: 16,
 };
-/** A ghost read for its sides stands this far from any other mark and inside the visible stage, px. */
-const GHOST_CLEAR_PX = 32;
+/** The untracked ghost (design §4.5): its four axes, each at `GHOST_READ`'s distances, the band inside reported too. */
+const GHOST_SIDES: SideSpec = {
+  kind: MARK.ghost,
+  bit: GHOST_UNTRACKED,
+  ink: COLORS.truth,
+  axes: ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]).map((dir) => ({ dir, ...GHOST_READ })),
+};
+
+/** The friend-air arch as `symbolGeometry` draws it, about its cell's center. */
+const ARCH = archPoints();
+/** The arch's stroke straight up from the anchor, its arc's top: the arc's center 1.5 px above the anchor, radius 7, so 8.5 px. */
+const ARCH_UP_PX = BOX_PX / 2 - Math.min(...ARCH.map(([, y]) => y));
+/** The arch's stroke to either side of the anchor, a leg: the legs stand at C ∓ 7, so 7 px. */
+const ARCH_SIDE_PX = Math.max(...ARCH.map(([x]) => x)) - BOX_PX / 2;
+/**
+ * One axis of a drone's arch whose stroke's center line stands `stroke` px from the anchor: the halo's middle one stroke-half
+ * and one halo-half further (8.5 + 1 + 1 = 10.5 up, 7 + 1 + 1 = 9 to a side), and the ground a halo's width past the halo's
+ * outer edge, to the next whole pixel (⌈8.5 + 1 + 2 + 2⌉ = 14 up, ⌈7 + 1 + 2 + 2⌉ = 12 to a side). No band: a drone is backed.
+ */
+const archAxis = (dir: [number, number], stroke: number): SideAxis => ({
+  dir,
+  band: null,
+  stroke,
+  halo: stroke + LINE_PX.symbolStroke / 2 + LINE_PX.symbolHalo / 2,
+  ground: Math.ceil(stroke + LINE_PX.symbolStroke / 2 + 2 * LINE_PX.symbolHalo),
+});
+/** A drone (friend air, its arch open at the base, so no downward axis): up, left and right. */
+const DRONE_SIDES: SideSpec = {
+  kind: MARK.drone,
+  bit: null,
+  ink: COLORS.friendly,
+  axes: [archAxis([0, -1], ARCH_UP_PX), archAxis([-1, 0], ARCH_SIDE_PX), archAxis([1, 0], ARCH_SIDE_PX)],
+};
+
+/** A mark read for its sides stands this far from any other mark and inside the visible stage, px. */
+const SIDES_CLEAR_PX = 32;
 /** Most ghosts read over the Truth pass: enough grounds, a bounded cost. */
 const MAX_GHOSTS_READ = 40;
 
+/** One axis read off the canvas: the mark's id (`marks.a`), the axis, and the stroke against each part beyond it. */
+interface SideReading {
+  id: number;
+  dir: [number, number];
+  outer: number;
+  band: number | null;
+  ground: number;
+  offInk: boolean;
+}
+
 /**
- * The untracked ghosts' two sides as drawn, read off the canvas (Task 3's adjudication: in-shader mixes are linear,
- * framebuffer blends 8-bit sRGB, so the pixels are the measure): along each axis from each isolated untracked ghost, the
- * stroke against the halo outside it (its boundary against its surroundings, gated at 3:1 by the contrast-scope ruling),
- * against the band inside it (the 30 % fill over the halo: reported, not gated), and against the ground past the halo
- * (reported). An axis whose readings meet a label, a piece of the furniture or the visible stage's edge is left out.
+ * A symbol's sides as drawn, read off the canvas (Task 3's adjudication: in-shader mixes are linear, framebuffer blends
+ * 8-bit sRGB, so the pixels are the measure): along each of `spec`'s axes from each isolated mark it names, the stroke
+ * against the halo outside it (its boundary against its surroundings, gated at 3:1 by the contrast-scope ruling), against
+ * the band inside it where the spec reports one (an untracked ghost's 30 % fill over the halo: reported, not gated), and
+ * against the ground past the halo (reported). An isolated mark stands inside the visible stage and `SIDES_CLEAR_PX` from
+ * every other; an axis whose readings meet a label, a piece of the furniture or the visible stage's edge is left out. At
+ * most `limit` marks, in mark order. The marks are in stage coordinates, so each pixel is read at `stage + mark`.
  */
-async function ghostSides(page: Page, limit: number) {
+async function symbolSides(page: Page, spec: SideSpec, limit: number): Promise<{ marks: number; readings: SideReading[] }> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  const ghosts = await page.evaluate(
-    ({ kind, bit, clear, reach }) => {
+  const found = await page.evaluate(
+    ({ kind, bit, clear, axes }) => {
       const [m, v] = [(window as unknown as Win).__skeinMarks, (window as unknown as Win).__skeinStage];
       const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
       const boxes = [...document.querySelectorAll<HTMLElement>('.label:not([hidden]), [data-chrome]')]
         .map((e) => e.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0)
         .map((r) => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
-      const out: { x: number; y: number; vehicle: number; axes: [number, number][] }[] = [];
+      const out: { x: number; y: number; id: number; axes: number[] }[] = [];
       for (let i = 0; i < m.count; i++) {
-        if (m.kind[i] !== kind || (m.state[i] & bit) === 0 || !m.visible[i]) continue;
+        if (m.kind[i] !== kind || (bit !== null && (m.state[i] & bit) === 0) || !m.visible[i]) continue;
         const [x, y] = [m.x[i], m.y[i]];
         if (x < v.left + clear || x > v.right - clear || y < v.top + clear || y > v.bottom - clear) continue;
         let near = false;
         for (let j = 0; j < m.count && !near; j++) near = j !== i && m.visible[j] === 1 && Math.hypot(m.x[j] - x, m.y[j] - y) < clear;
         if (near) continue;
-        const axes = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]).filter(([ux, uy]) => {
+        const clearAxes = axes.flatMap(({ dir: [ux, uy], ground: reach }, k) => {
           // The reach of the readings along this axis, a pixel either side.
           const [x0, x1] = [Math.min(x, x + ux * reach) - 1, Math.max(x, x + ux * reach) + 1];
           const [y0, y1] = [Math.min(y, y + uy * reach) - 1, Math.max(y, y + uy * reach) + 1];
-          return !boxes.some((b) => x0 < b.r && x1 > b.l && y0 < b.b && y1 > b.t);
+          return boxes.some((b) => x0 < b.r && x1 > b.l && y0 < b.b && y1 > b.t) ? [] : [k];
         });
-        out.push({ x, y, vehicle: m.a[i], axes });
+        out.push({ x, y, id: m.a[i], axes: clearAxes });
       }
       return out;
     },
-    { kind: MARK.ghost, bit: GHOST_UNTRACKED, clear: GHOST_CLEAR_PX, reach: GHOST_READ.ground },
+    { kind: spec.kind, bit: spec.bit, clear: SIDES_CLEAR_PX, axes: spec.axes },
   );
-  const readings: { vehicle: number; outer: number; band: number; ground: number; offInk: boolean }[] = [];
-  const read = ghosts.filter((g) => g.axes.length > 0).slice(0, limit);
+  const readings: SideReading[] = [];
+  const read = found.filter((g) => g.axes.length > 0).slice(0, limit);
+  const R = Math.ceil(Math.max(...spec.axes.map((a) => a.ground))) + 2;
+  const ink = luminance(parseHex(spec.ink));
   for (const g of read) {
-    const R = Math.ceil(GHOST_READ.ground) + 2;
     const [ox, oy] = [Math.floor(stage.x + g.x) - R, Math.floor(stage.y + g.y) - R];
     const img = decodePng(await page.screenshot({ clip: { x: ox, y: oy, width: 2 * R + 1, height: 2 * R + 1 } }));
     // The pixel holding the point `r` px from the anchor along (ux, uy): its whole width lies inside the part it reads.
@@ -555,19 +645,22 @@ async function ghostSides(page: Page, limit: number) {
       const i = ((Math.floor(stage.y + g.y + uy * r) - oy) * img.width + (Math.floor(stage.x + g.x + ux * r) - ox)) * 4;
       return { r: img.data[i] / 255, g: img.data[i + 1] / 255, b: img.data[i + 2] / 255 };
     };
-    for (const [ux, uy] of g.axes) {
-      const stroke = at(ux, uy, GHOST_READ.stroke);
+    for (const k of g.axes) {
+      const { dir, band, stroke: s, halo, ground } = spec.axes[k];
+      const [ux, uy] = dir;
+      const stroke = at(ux, uy, s);
       readings.push({
-        vehicle: g.vehicle,
-        outer: contrast(stroke, at(ux, uy, GHOST_READ.halo)),
-        band: contrast(stroke, at(ux, uy, GHOST_READ.band)),
-        ground: contrast(stroke, at(ux, uy, GHOST_READ.ground)),
-        // Whether the stroke failed to read as the truth ink itself: then the readings are of something else.
-        offInk: Math.abs(luminance(stroke) - luminance(parseHex(COLORS.truth))) > 0.02,
+        id: g.id,
+        dir,
+        outer: contrast(stroke, at(ux, uy, halo)),
+        band: band === null ? null : contrast(stroke, at(ux, uy, band)),
+        ground: contrast(stroke, at(ux, uy, ground)),
+        // Whether the stroke failed to read as the mark's ink itself: then the readings are of something else.
+        offInk: Math.abs(luminance(stroke) - ink) > 0.02,
       });
     }
   }
-  return { ghosts: read.length, readings };
+  return { marks: read.length, readings };
 }
 
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {
@@ -598,7 +691,7 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
     let maxUntracked = 0;
     let maxCounted = 0;
     const barWidths = new Set<number>();
-    const sides: Awaited<ReturnType<typeof ghostSides>>['readings'] = [];
+    const sides: SideReading[] = [];
     let ghostsRead = 0;
     for (let t = SWEEP_STEP; t <= duration; t += SWEEP_STEP) {
       await seek(page, t);
@@ -617,8 +710,8 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
       maxCounted = Math.max(maxCounted, u.counted);
       barWidths.add(u.bar);
       if (u.untracked > 0 && ghostsRead < MAX_GHOSTS_READ) {
-        const read = await ghostSides(page, MAX_GHOSTS_READ - ghostsRead);
-        ghostsRead += read.ghosts;
+        const read = await symbolSides(page, GHOST_SIDES, MAX_GHOSTS_READ - ghostsRead);
+        ghostsRead += read.marks;
         sides.push(...read.readings);
       }
     }
@@ -644,12 +737,12 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
         barWidths: [...barWidths],
         ghostSides: {
           ghosts: ghostsRead,
-          vehicles: new Set(sides.map((r) => r.vehicle)).size,
+          vehicles: new Set(sides.map((r) => r.id)).size,
           axes: sides.length,
           offInk: sides.filter((r) => r.offInk).length,
           // The stroke against the halo outside it (gated), the band inside it and the ground past the halo (reported).
           outer: range(sides.filter((r) => !r.offInk).map((r) => r.outer)),
-          band: range(sides.filter((r) => !r.offInk).map((r) => r.band)),
+          band: range(sides.filter((r) => !r.offInk).flatMap((r) => (r.band === null ? [] : [r.band]))),
           ground: range(sides.filter((r) => !r.offInk).map((r) => r.ground)),
         },
       }),
@@ -816,8 +909,8 @@ test('@readability changing figures update at a limited rate', async ({ page, he
   for (const t of tiers) {
     expect(t.byKind.clocks.changed, `${t.tier}: the clocks changed`).toBeGreaterThan(0);
     expect(t.byKind.labels.changed + t.byKind.badges.changed, `${t.tier}: a label or badge changed`).toBeGreaterThan(0);
-    // Spec §9 rule 7: the clocks at most 4 Hz; every other HUD figure, label and badge at most 2 Hz
-    // (over the window, with one change of slack).
+    // Spec §9 rule 7 (D4): the clocks at most 4 Hz; every other HUD figure, label and badge at most
+    // FIGURE_HZ, once a second (over the window, with one change of slack).
     for (const [k, n] of Object.entries(t.counts)) {
       expect(n, `${t.tier} ${k}`).toBeLessThanOrEqual(k.startsWith('clock:') ? limits.clocks : limits.others);
     }
@@ -975,4 +1068,519 @@ test('@readability the slot maps as drawn: each live condition changes its sprit
     expect(s.inside, s.name).toBeGreaterThan(8);
     expect(s.outside, s.name).toBe(0);
   }
+});
+
+/** The Imagery scenes (notes §9 item 7): the ticks and viewports that bound the reference set, the grid on in each. */
+const IMAGERY_TICKS = [600, 3100, 6000];
+const IMAGERY_VIEWPORTS = [
+  { width: 1366, height: 630 },
+  { width: 1366, height: 768 },
+  { width: 1600, height: 900 },
+];
+/**
+ * Floors against a collapse of the grid's figures (Task 12c review I1): a figure whose place is taken stands at its pair's
+ * other edge rather than hide. Centred on its own line (Q18), a figure where the two axes meet at the fit (a line nearest a
+ * corner of the tile, which runs through the other axis's row) can hide in every scene, so these guard against collapse,
+ * not against every figure. The least each viewport shows over its nine scenes, two under its lowest measured run since
+ * the frames before the seek move placement; and the least any fit scene (`map`) shows.
+ */
+const GRID_COLLAPSE_TOTAL: Readonly<Record<string, number>> = { '1366x630': 76, '1366x768': 81, '1600x900': 84 };
+const GRID_COLLAPSE_AT_FIT = 13;
+/**
+ * Each Imagery test's budget, ms: its slowest loaded run × 1.6 (the Timeouts constraint). Loaded, the QoS fix on (the headless
+ * browser freed of Windows' efficiency-core throttling), while another worktree's full suites ran (44–99 % CPU): three runs
+ * of the three took 48.3–88.9 s a test, so 88.9 s × 1.6 = 143 s (M1.5d Task 5 fix round). Before: the first session's loaded
+ * runs, taken before the QoS fix, 44.8–48.6 s and about 70 s each (× 1.6 = 112 s). Quiet, QoS fix on; for Task 11's re-time:
+ * 42.5–44.9 s a test in three runs.
+ */
+const IMAGERY_TIMEOUT_MS = 143_000;
+/** Drones read for their sides in each Imagery map scene. */
+const IMAGERY_SIDES_LIMIT = 8;
+
+/** An Imagery scene: a reference scene's figures, the drape and the grid as drawn, and every drone's edge read. */
+interface ImageryScene extends Scene {
+  /** 1 while the terrain draws the drape (`sceneStats.imageryOn`): the scene's basemap. */
+  imageryOn: number;
+  /** The MGRS grid's segments drawn, and its figures shown (labels keyed in `KEY.grid`'s span). */
+  gridSegments: number;
+  gridFigures: number;
+  /** Grid figures shown that rank with or above another label shown (`data-priority`): the solver places them last (D3). */
+  gridOutranking: number;
+  /** Each drone axis read: the stroke against the halo outside it (gated at 3:1). */
+  sides: number[];
+  sideReadings: SideReading[];
+}
+
+/**
+ * The drawn basemap and grid: the scene stats; the grid's figures shown, by their key's exact span (never a prefix); and
+ * how many of them rank with or above any other label shown, by the priority the solver placed each by (`data-priority`).
+ */
+async function drawnLayers(page: Page): Promise<{ imageryOn: number; gridSegments: number; gridFigures: number; gridOutranking: number }> {
+  return page.evaluate(
+    ({ start, span }) => {
+      const stats = (window as unknown as Win).__skeinSceneStats;
+      const shown = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((el) => ({ key: Number(el.dataset.key), priority: Number(el.dataset.priority) }));
+      const grid = shown.filter(({ key }) => key >= start && key < start + span).map((l) => l.priority);
+      const others = shown.filter(({ key }) => !(key >= start && key < start + span)).map((l) => l.priority);
+      const least = Math.min(...others);
+      return { imageryOn: stats.imageryOn, gridSegments: stats.gridSegments, gridFigures: grid.length, gridOutranking: grid.filter((p) => p >= least).length };
+    },
+    { start: KEY.grid, span: KEY_SPAN },
+  );
+}
+
+/** Imagery asked for and the MGRS grid on, as an operator turns them on (`B` and the Layers row), then the drape loaded. */
+async function imageryAndGrid(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.setBasemap('imagery');
+    if (!s.layers.grid) s.toggleLayer('grid');
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinStore.getState().imagery !== null), { timeout: 20_000 }).toBe(true);
+}
+
+async function imageryScenes(page: Page, vp: { width: number; height: number }): Promise<ImageryScene[]> {
+  const scenes: ImageryScene[] = [];
+  for (const tick of IMAGERY_TICKS) {
+    await open(page, vp.width, vp.height);
+    await imageryAndGrid(page);
+    await seek(page, tick);
+    const framed = await mpp(page);
+    for (const mode of MODES) {
+      if (mode === 'map-3x') {
+        const stage = (await page.getByTestId('stage').boundingBox())!;
+        await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+        await page.mouse.wheel(0, ZOOM_3X_WHEEL);
+      } else if (mode === '3d') {
+        await page.keyboard.press('p');
+      }
+      await page.waitForTimeout(SETTLE_MS);
+      await page.screenshot({ path: join(OUT, `imagery-${tick}-${vp.width}x${vp.height}-${mode}.png`) });
+      const facts = await labelFacts(page);
+      const scale = await mpp(page);
+      const friendly = mode === '3d' ? null : await friendlyPixels(page);
+      const sideReadings = mode === '3d' ? [] : (await symbolSides(page, DRONE_SIDES, IMAGERY_SIDES_LIMIT)).readings;
+      scenes.push({
+        tick,
+        viewport: `${vp.width}x${vp.height}`,
+        mode,
+        mpp: scale,
+        zoom: mode === 'map-3x' ? framed / scale : null,
+        ...facts,
+        friendlyPx: friendly?.pick?.px ?? null,
+        friendlyDrone: friendly?.pick?.drone ?? null,
+        friendlyCovered: friendly?.covered ?? [],
+        ...(await drawnLayers(page)),
+        sides: sideReadings.map((r) => r.outer),
+        sideReadings,
+      });
+    }
+  }
+  return scenes;
+}
+
+for (const vp of IMAGERY_VIEWPORTS) {
+  test(`@readability Imagery and the grid at ${vp.width} × ${vp.height}: labels clear, symbols visible, every drone's edge read off the canvas (notes §9 item 7; design §4.4 F14; D3)`, async ({ page }) => {
+    // Nine scenes, three page loads (`IMAGERY_TIMEOUT_MS` gives its timing).
+    test.setTimeout(IMAGERY_TIMEOUT_MS);
+    const scenes = await imageryScenes(page, vp);
+    const map = scenes.filter((s) => s.mode !== '3d');
+    const range = (xs: number[]) => (xs.length ? [Math.min(...xs), Math.max(...xs)].map((x) => Math.round(x * 100) / 100) : null);
+    const readings = map.flatMap((s) => s.sideReadings);
+    // The axes whose stroke read as the friendly ink: an axis whose stroke did not is a reading of something else
+    // (`symbolSides`), so it is left out of the gate and the ranges and counted, as the Truth pass does (Task 5 review I-2).
+    const onInk = readings.filter((r) => !r.offInk);
+    const allSides = onInk.map((r) => r.outer);
+    const summary = {
+      scenes: scenes.length,
+      overlaps: scenes.reduce((a, s) => a + s.overlaps, 0),
+      closePairs: scenes.reduce((a, s) => a + s.closePairs, 0),
+      hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
+      outsideOrUnder: scenes.reduce((a, s) => a + s.outside + s.underChrome, 0),
+      smallestFontPx: Math.min(...scenes.map((s) => s.minFontPx)),
+      fewestFriendlyPx: Math.min(...map.map((s) => s.friendlyPx ?? Infinity)),
+      sidesRead: allSides.length,
+      leastSide: Math.min(...allSides),
+      // Reported: the drones read, the axes whose stroke did not read as the friendly ink, each part's range by axis, and
+      // the grid's figures shown over the nine scenes.
+      dronesRead: new Set(map.flatMap((s) => s.sideReadings.map((r) => `${sceneName(s)} D${r.id}`))).size,
+      sidesOffInk: readings.filter((r) => r.offInk).length,
+      outerUp: range(onInk.filter((r) => r.dir[1] < 0).map((r) => r.outer)),
+      outerSide: range(onInk.filter((r) => r.dir[0] !== 0).map((r) => r.outer)),
+      ground: range(onInk.map((r) => r.ground)),
+      gridFigures: scenes.reduce((a, s) => a + s.gridFigures, 0),
+      gridOutranking: scenes.reduce((a, s) => a + s.gridOutranking, 0),
+    };
+    record({ [`imagery-${vp.width}x${vp.height}`]: { summary, scenes, measuredAt: new Date().toISOString() } });
+    console.log(JSON.stringify({ imagery: vp, summary }));
+    expect(scenes).toHaveLength(IMAGERY_TICKS.length * MODES.length);
+    // The scenes are of Imagery and the grid: the drape drawn in each, the grid's lines on every map and its figures shown.
+    expect(scenes.filter((s) => s.imageryOn !== 1).map(sceneName), 'scenes not drawn over the drape').toEqual([]);
+    expect(map.filter((s) => s.gridSegments === 0).map(sceneName), 'map scenes without the grid drawn').toEqual([]);
+    // The grid's coverage has not collapsed: over the nine scenes, and in each fit scene.
+    const least = GRID_COLLAPSE_TOTAL[`${vp.width}x${vp.height}`];
+    const collapsed = [
+      ...(summary.gridFigures < least ? [`${summary.gridFigures} over the nine scenes, under ${least}`] : []),
+      ...scenes.filter((s) => s.mode === 'map' && s.gridFigures < GRID_COLLAPSE_AT_FIT).map((s) => `${sceneName(s)}: ${s.gridFigures}, under ${GRID_COLLAPSE_AT_FIT}`),
+    ];
+    expect(collapsed, `grid figures by scene: ${scenes.map((s) => `${sceneName(s)} ${s.gridFigures}`).join(', ')}`).toEqual([]);
+    // The grid's figures give way first (D3; Review Focus 3): the solver places them after every other label, so none
+    // displaces one. These scenes hold no alert beside a figure for `hiddenHigh` to count, so the rank is read itself.
+    expect(scenes.filter((s) => s.gridOutranking > 0).map((s) => `${sceneName(s)}: ${s.gridOutranking}`), 'grid figures ranked with or above another label').toEqual([]);
+    expect(scenes.filter((s) => s.overlaps + s.closePairs + s.hiddenHigh > 0).map(sceneName)).toEqual([]);
+    expect(scenes.filter((s) => s.outside + s.underChrome > 0).map((s) => `${sceneName(s)}: ${s.offStage.join('; ')}`)).toEqual([]);
+    expect(summary.smallestFontPx).toBeGreaterThanOrEqual(12);
+    expect(map.filter((s) => s.friendlyPx === null || s.friendlyPx < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
+    expect(summary.sidesRead).toBeGreaterThan(0);
+    // Every axis read is of the drone's own stroke: one read as another ink means the reader met something else there.
+    expect(summary.sidesOffInk, 'axes whose stroke did not read as the friendly ink').toBe(0);
+    // The contrast-scope ruling: each drone's stroke 3:1 against the halo just outside it, over the drape. Its first run, a
+    // report (M1.5d Task 5): 344 axes over the 27 scenes, the least 5.74:1.
+    expect(summary.leastSide).toBeGreaterThanOrEqual(3);
+  });
+}
+
+/*
+ * MIL-STD-1472H, measured (M1.5c's carry): a conformance table, reported in results.json (`mil1472h`) and the study note,
+ * saying where Skein falls short. Each figure is a measure against the limit it cites, reported; one pair alone is gated, the
+ * attention words on a label's pill at §5.2.2.7's 6:1 (Q21 item 4; M1.5d Task 12c).
+ */
+
+/** The individual-display reading distance the table assumes (1472H §5.2.2.11.2), mm. */
+const VIEW_MM = 700;
+/** The type sizes the view sets (app.css): its least, its body and its headings. */
+const TYPE_SIZES = [
+  { px: 12, role: 'the least: labels, captions, list asides, the lens tag' },
+  { px: 13, role: 'the body: card facts, buttons, the DTG' },
+  { px: 15, role: 'card headings and the strip clock' },
+];
+/** The coded symbol inks: each one's hue or luminance is a code an operator reads (spec §9 rule 1). */
+const CODED_INKS = ['friendly', 'trackFresh', 'trackStale', 'attention', 'alert', 'truth', 'intent', 'selection'] as const;
+/** MIL-STD-2525D's light friend, M7's lighter-friendly candidate (the 1472H gap's way out): measured beside the inks. */
+const LIGHT_FRIEND_2525D = '#80e0ff';
+/** Where the §8.2 probe's desktop figures are: Task 11's `d-desktop.json` once written, else M1.5c's `c-desktop.json`. */
+const PERF = fileURLToPath(new URL('../../docs/perf/m1-5/', import.meta.url));
+/** The stylesheet whose `:root` holds the text tokens. */
+const STYLESHEET = fileURLToPath(new URL('../src/ui/app.css', import.meta.url));
+/**
+ * The block's budget, ms: its slowest of three loaded runs × 1.6 (the Timeouts constraint). The first session's, taken before
+ * the QoS fix (the headless browser freed of Windows' efficiency-core throttling), so generous: 24.2, 24.5 and 66.0 s, the
+ * last at 91 % CPU, so 66.0 s × 1.6 = 106 s. Loaded again with the QoS fix on, while another worktree's full suites ran
+ * (44–99 % CPU): 41.6, 31.3 and 52.5 s (× 1.6 = 84 s), under it (M1.5d Task 5 fix round). Quiet, QoS fix on; for Task 11's
+ * re-time: 22.3, 22.4 and 22.4 s in three runs (M1.5d Task 5).
+ */
+const MIL1472H_TIMEOUT_MS = 106_000;
+
+/** `xs`' least, median and most, to `places` decimal places; null when empty. */
+function spread(xs: number[], places = 2): { n: number; least: number; median: number; most: number } | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const r = (x: number) => Math.round(x * 10 ** places) / 10 ** places;
+  return { n: s.length, least: r(s[0]), median: r(s[Math.floor(s.length / 2)]), most: r(s[s.length - 1]) };
+}
+
+/** `xs`' median. */
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+/**
+ * The pixel at the anchor of each drone and track inside the visible stage by half a cell (`BOX_PX / 2`), read off one
+ * screenshot: what a held symbol's fill shows against a hollow one's backing. `clean` where no other mark's ink box
+ * (`EXTENTS`, its halo included) and no label or piece of the furniture is over the anchor's pixel: only those measure it.
+ */
+async function symbolCentres(page: Page): Promise<{ kind: number; id: number; state: number; clean: boolean; luminance: number }[]> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const found = await page.evaluate(
+    ({ kinds, clear, ext }) => {
+      const [m, v] = [(window as unknown as Win).__skeinMarks, (window as unknown as Win).__skeinStage];
+      const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      const boxes = [...document.querySelectorAll<HTMLElement>('.label:not([hidden]), [data-chrome]')]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
+      // One box a mark, in mark order (a hidden mark's is empty: NaN meets nothing).
+      for (let j = 0; j < m.count; j++) {
+        const e = m.cell[j] * 4;
+        boxes.push(m.visible[j] ? { l: m.x[j] + ext[e], t: m.y[j] + ext[e + 1], r: m.x[j] + ext[e + 2], b: m.y[j] + ext[e + 3] } : { l: NaN, t: NaN, r: NaN, b: NaN });
+      }
+      const out: { kind: number; id: number; state: number; clean: boolean; x: number; y: number }[] = [];
+      for (let i = 0; i < m.count; i++) {
+        if (!kinds.includes(m.kind[i]) || !m.visible[i]) continue;
+        const [x, y] = [m.x[i], m.y[i]];
+        if (x < v.left + clear || x > v.right - clear || y < v.top + clear || y > v.bottom - clear) continue;
+        // Every box but its own (the label boxes first, then the marks' in mark order) clear of the anchor's pixel.
+        const own = boxes.length - m.count + i;
+        const clean = !boxes.some((b, k) => k !== own && x - 1 < b.r && x + 1 > b.l && y - 1 < b.b && y + 1 > b.t);
+        out.push({ kind: m.kind[i], id: m.a[i], state: m.state[i], clean, x, y });
+      }
+      return out;
+    },
+    { kinds: [MARK.drone, MARK.track] as number[], clear: BOX_PX / 2, ext: Array.from(EXTENTS) },
+  );
+  const img = decodePng(await page.screenshot());
+  return found.map(({ kind, id, state, clean, x, y }) => {
+    const i = (Math.floor(stage.y + y) * img.width + Math.floor(stage.x + x)) * 4;
+    return { kind, id, state, clean, luminance: luminance({ r: img.data[i] / 255, g: img.data[i + 1] / 255, b: img.data[i + 2] / 255 }) };
+  });
+}
+
+/** Held against hollow: each class's anchor luminance, and the contrast between their medians and over every pair. */
+function heldAgainstHollow(held: number[], hollow: number[]) {
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return {
+    held: spread(held, 4),
+    hollow: spread(hollow, 4),
+    medianContrast: held.length && hollow.length ? Math.round(ratio(median(held), median(hollow)) * 100) / 100 : null,
+    pairContrast: spread(held.flatMap((a) => hollow.map((b) => ratio(a, b)))),
+  };
+}
+
+test('@readability MIL-STD-1472H, measured (reported, the attention words on a pill gated at 6:1; M1.5c carry)', async ({ page }) => {
+  // Two page loads at 1600 × 900, Relief then Imagery, each seeking to T+05:10 and to the one-unheld tick
+  // (`MIL1472H_TIMEOUT_MS` gives its timing).
+  test.setTimeout(MIL1472H_TIMEOUT_MS);
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+
+  // A character's visual angle (§5.17.18.2), its height two ways: as §3.2.28 measures one, the capitals' top to the
+  // descenders' foot (`arcmin`); and at its cap height (`capArcmin`), what the map's labels subtend, Plex Mono capitals and
+  // digits with no descender (Task 5 review m-1). Each with both verdicts.
+  const visualAngle = {
+    section: '§5.17.18.2; §3.2.28',
+    limit: 'a character "shall subtend not less than 2.9 milliradians (10 minutes) … and should subtend not less than 4.5 milliradians (15 minutes)"',
+    measures: { arcmin: "§3.2.28's character: the capitals' top to the descenders' foot", capArcmin: "a capital's height: what an all-capital label subtends" },
+    distanceMm: VIEW_MM,
+    sizes: TYPE_SIZES.map(({ px, role }) => ({
+      fontPx: px,
+      role,
+      charHeightPx: r2(charHeightPx(px)),
+      capHeightPx: r2(capHeightPx(px)),
+      displays: REFERENCE_DISPLAYS.map((d) => {
+        const arcmin = visualAngleArcmin(charHeightPx(px), pitchMm(d), VIEW_MM);
+        const capArcmin = visualAngleArcmin(capHeightPx(px), pitchMm(d), VIEW_MM);
+        return {
+          display: d.name,
+          pitchMm: Math.round(pitchMm(d) * 1e4) / 1e4,
+          arcmin: r2(arcmin),
+          mrad: r2((arcmin / 60) * (Math.PI / 180) * 1000),
+          shall: arcmin >= 10,
+          should: arcmin >= 15,
+          capArcmin: r2(capArcmin),
+          capShall: capArcmin >= 10,
+          capShould: capArcmin >= 15,
+        };
+      }),
+    })),
+  };
+
+  // The text and ground pairs `readability.test.ts`'s contrast checks inventory, on the committed tokens (app.css's
+  // `:root`; the build minifies them, so they are read as written).
+  const root = /:root\s*{([^}]*)}/.exec(readFileSync(STYLESHEET, 'utf8'))![1];
+  const tokens = Object.fromEntries([...root.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+  const pillMatch = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(tokens.pill)!;
+  const pill = { c: { r: +pillMatch[1] / 255, g: +pillMatch[2] / 255, b: +pillMatch[3] / 255 }, a: +pillMatch[4] };
+  const t = (name: string) => parseHex(tokens[name]);
+  const verdict = (ratio: number) => (ratio >= 10 ? 'preferred' : ratio >= 6 ? 'conforms' : 'short');
+  type TextPair = { ink: string; ground: string; ratio: number; verdict: string; least?: { ratio: number; over: string; verdict: string } };
+  /** Words in `a` on the ground `b`. */
+  const solid = (ink: string, ground: string, a: Rgb, b: Rgb): TextPair => {
+    const ratio = contrast(a, b);
+    return { ink, ground, ratio: r2(ratio), verdict: verdict(ratio) };
+  };
+  /**
+   * Words on a pill over each of `grounds` (`words` gives them on the pill they stand on): `ratio` over the lit terrain, the
+   * brightest terrain, and beside it `least`, over the hardest of the grounds and naming it. A line the map draws under the
+   * pill is a harder ground than the lit terrain itself (Task 5 review I-1).
+   */
+  const onPill = (ink: string, ground: string, grounds: Record<string, Rgb>, words: (pill: Rgb) => Rgb): TextPair => {
+    const ratios = Object.entries(grounds).map(([name, g]) => {
+      const behind = over(pill.c, pill.a, g);
+      return [name, contrast(words(behind), behind)] as const;
+    });
+    const atLit = ratios.find(([name]) => name === 'lit')![1];
+    const [hardest, least] = ratios.reduce((m, p) => (p[1] < m[1] ? p : m));
+    return { ink, ground, ratio: r2(atLit), verdict: verdict(atLit), least: { ratio: r2(least), over: hardest, verdict: verdict(least) } };
+  };
+  const textPairs: TextPair[] = [
+    ...['text', 'muted', 'friendly', 'attention', 'intent', 'truth'].flatMap((ink) => [solid(`--${ink}`, '--panel', t(ink), t('panel')), solid(`--${ink}`, '--bg', t(ink), t('bg'))]),
+    ...['text', 'muted', 'control'].map((ink) => solid(`--${ink}`, '--panel-raised (chips, notices)', t(ink), t('panel-raised'))),
+    solid('--bg', '--attention (the falling custody figure)', t('bg'), t('attention')),
+    solid('--bg', '--intent (the filled button)', t('bg'), t('intent')),
+    solid('--bg', '--text (the filled button, hovered)', t('bg'), t('text')),
+    solid('--banner-ink', '--banner (the classification marking)', t('banner-ink'), t('banner')),
+    // The label inks `readability.test.ts` inventories, over its grounds (`mapGrounds`). No word on the map is in the alert
+    // ink, which marks icons only (Task 5 review m-3).
+    ...['text', 'attention', 'intent', 'truth', 'selection'].map((ink) => onPill(`--${ink}`, 'a label pill over lit terrain', mapGrounds(), () => t(ink))),
+    onPill('--text at --label-dim-words', 'a label pill over lit terrain (a dimmed label)', mapGrounds(), (behind) => over(t('text'), Number(tokens['label-dim-words']), behind)),
+    // The lens tag over the grounds its own test reads (`lensTagGrounds`).
+    ...['muted', 'truth', 'friendly'].map((ink) => onPill(`--${ink}`, 'the lens tag pill over lit terrain', lensTagGrounds(), () => t(ink))),
+  ];
+  const textContrast = {
+    section: '§5.2.2.7',
+    limit: 'character-to-background contrast "shall be 6:1 or greater (10:1 or greater is preferred)"',
+    grounds: { labelPill: Object.keys(mapGrounds()), lensTag: Object.keys(lensTagGrounds()) },
+    pairs: textPairs,
+  };
+
+  // Color differences: each coded ink against lit terrain and the halo (§5.17.25.16.1), every pair of them (§5.17.25.16.2).
+  // The halo as drawn, its ink at HALO_ALPHA over the lit terrain (`againstHalo`, Task 5 review m-5), beside its ink at full
+  // strength (`againstHaloInk`).
+  const drawnHalo = over(parseHex(COLORS.background), HALO_ALPHA, parseHex(COLORS.terrainLit));
+  const yuv = {
+    section: '§5.17.25.16.1',
+    limit: 'ΔE(Yu′v′) ≥ 100 between a symbol and its ground (Ymax 1)',
+    halo: `the background ink at HALO_ALPHA ${HALO_ALPHA} over lit terrain, as drawn`,
+    inks: [...CODED_INKS.map((name) => ({ name, hex: COLORS[name] as string })), { name: "2525D's light friend (M7's lighter-friendly decision)", hex: LIGHT_FRIEND_2525D }].map(({ name, hex }) => {
+      const [lit, halo, haloInk] = [yuvDifference(hex, COLORS.terrainLit), yuvDifference(hex, drawnHalo), yuvDifference(hex, COLORS.background)];
+      return { ink: name, hex, againstLit: Math.round(lit * 10) / 10, againstHalo: Math.round(halo * 10) / 10, againstHaloInk: Math.round(haloInk * 10) / 10, conforms: lit >= 100 && halo >= 100 };
+    }),
+  };
+  const luvPairs = CODED_INKS.flatMap((a, i) => CODED_INKS.slice(i + 1).map((b) => ({ pair: `${a} · ${b}`, deltaE: Math.round(luvDifference(COLORS[a], COLORS[b]) * 10) / 10 })));
+  const least = luvPairs.reduce((m, p) => (p.deltaE < m.deltaE ? p : m));
+  const luv = {
+    section: '§5.17.25.16.2',
+    limit: 'CIE 1976 ΔE L*u*v* ≥ 20 between coded colors (D65 white)',
+    least,
+    conforms: least.deltaE >= 20,
+    pairs: luvPairs,
+    // The neutrals are no codes: the control accent and the muted ink beside the truth gray, for the record.
+    neutrals: [['truth', 'control'], ['truth', 'boundary'], ['control', 'boundary']].map(([a, b]) => ({ pair: `${a} · ${b}`, deltaE: Math.round(luvDifference(COLORS[a as 'truth'], COLORS[b as 'truth']) * 10) / 10 })),
+  };
+
+  // Held against hollow (M1.5c's contrast-scope ruling), the two brightness levels of §5.17.26.2 (Task 5 review m-4): a held
+  // symbol's 35 % fill against a hollow one's backing, at each symbol's anchor, on Relief and over the drape at 1600 × 900.
+  // Drones at T+05:10; tracks at the one-unheld tick, since every operator track is held at T+05:10 (OD26). Only the anchors
+  // no other mark, label or furniture covers are read, so the samples are thin (`held.n`, `hollow.n`). The drones' sides on
+  // each basemap beside them, the axes read as the friendly ink.
+  /** Held against hollow over `marks`: the clean anchors' luminances, how many of each class stood in the stage, a verdict. */
+  const compare = (marks: Awaited<ReturnType<typeof symbolCentres>>, held: (state: number) => boolean, hollow: (state: number) => boolean) => {
+    const measured = heldAgainstHollow(
+      marks.filter((c) => c.clean && held(c.state)).map((c) => c.luminance),
+      marks.filter((c) => c.clean && hollow(c.state)).map((c) => c.luminance),
+    );
+    return {
+      inStage: { held: marks.filter((c) => held(c.state)).length, hollow: marks.filter((c) => hollow(c.state)).length },
+      ...measured,
+      verdict: measured.medianContrast === null ? null : measured.medianContrast >= 2 ? 'conforms' : 'short',
+    };
+  };
+  type Basemap = { drones: { tick: number } & ReturnType<typeof compare>; tracks: { tick: number } & ReturnType<typeof compare>; droneSides: { axes: number; offInk: number; outer: ReturnType<typeof spread> } };
+  const heldHollow: { section: string; limit: string; relief?: Basemap; imagery?: Basemap } = {
+    section: '§5.17.26.2',
+    limit: '"No more than two levels of brightness shall be used, and each level shall be separated from the nearest other level by not less than a 2:1 ratio"',
+  };
+  const holding = (code: number) => code === ACTIVITY_CODE.Custody || code === ACTIVITY_CODE.Handover;
+  const searching = (code: number) => code === ACTIVITY_CODE.Search || code === ACTIVITY_CODE.Patrol;
+  for (const basemap of ['relief', 'imagery'] as const) {
+    await open(page, 1600, 900);
+    // The drape as the Imagery scenes load it, the grid then off: the basemap alone differs from Relief's pass.
+    if (basemap === 'imagery') {
+      await imageryAndGrid(page);
+      await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().toggleLayer('grid'));
+    }
+    await seek(page, 3100);
+    await page.waitForTimeout(SETTLE_MS);
+    const drones = (await symbolCentres(page)).filter((c) => c.kind === MARK.drone);
+    const sides = (await symbolSides(page, DRONE_SIDES, 16)).readings;
+    await seek(page, ONE_UNHELD_TICK);
+    await page.waitForTimeout(SETTLE_MS);
+    const tracks = (await symbolCentres(page)).filter((c) => c.kind === MARK.track);
+    heldHollow[basemap] = {
+      drones: { tick: 3100, ...compare(drones, holding, searching) },
+      tracks: { tick: ONE_UNHELD_TICK, ...compare(tracks, (s) => (s & TRACK_HELD) !== 0, (s) => (s & TRACK_HELD) === 0) },
+      droneSides: { axes: sides.length, offInk: sides.filter((s) => s.offInk).length, outer: spread(sides.filter((s) => !s.offInk).map((s) => s.outer)) },
+    };
+  }
+
+  // Table V (§5.1.2.1.6.4), against the §8.2 probe's desktop figures: each row's worst sample of those that answer it.
+  const perfFile = ['d-desktop.json', 'c-desktop.json'].find((f) => existsSync(join(PERF, f)))!;
+  type Summary = { max: number };
+  const probe = JSON.parse(readFileSync(join(PERF, perfFile), 'utf8')) as {
+    buildCommit: string;
+    interaction: Record<string, Summary & { visible?: Summary; landed?: Summary }>;
+    seeks: { simulated: boolean; ms: number }[];
+  };
+  const io = probe.interaction;
+  type Figure = [string, number | null | undefined];
+  const asked: { row: string; limitS: number; figures: Figure[] }[] = [
+    { row: 'key response', limitS: 0.1, figures: [['a key press to the high-priority button’s words (command)', io.command?.max], ['a lens key to the lens tag’s words (lens)', io.lens?.max]] },
+    { row: 'pointing', limitS: 0.2, figures: [['a press on a drone to its card (select)', io.select?.max], ['a pointer onto a list row to its ring on the map (listHover)', io.listHover?.max]] },
+    { row: 'local update', limitS: 0.5, figures: [['a list row clicked to its card (cardOpen)', io.cardOpen?.max], ['a scrub to its first frame (scrub visible)', io.scrub?.visible?.max]] },
+    {
+      row: 'host update',
+      limitS: 2.0,
+      figures: [['a scrub landed (scrub landed)', io.scrub?.landed?.max], ['a seek within the simulated run landed (seeks)', Math.max(...probe.seeks.filter((s) => s.simulated).map((s) => s.ms))], ['a jump landed (jump landed)', io.jump?.landed?.max]],
+    },
+    { row: 'error feedback', limitS: 0.2, figures: [['an input refused to its message: the probe times none', null]] },
+  ];
+  const rows = asked.map((r) => ({ ...r, figures: r.figures.map(([name, ms]): [string, number | null] => [name, ms === undefined || ms === null || !Number.isFinite(ms) ? null : r2(ms)]) }));
+  const tableV = {
+    section: '§5.1.2.1.6.4, Table V ("command and control systems")',
+    source: `docs/perf/m1-5/${perfFile} (probe at ${probe.buildCommit}; the desktop)`,
+    rows: rows.map((r) => {
+      const measured = r.figures.map(([, ms]) => ms).filter((ms): ms is number => ms !== null);
+      const worst = measured.length ? Math.max(...measured) : null;
+      return { ...r, worstMs: worst, margin: worst === null ? null : Math.round((r.limitS * 1000) / worst), conforms: worst === null ? null : worst <= r.limitS * 1000 };
+    }),
+    gaps: [
+      { section: '§5.1.2.1.6.8.2', limit: 'for delays exceeding 10 seconds, a countdown display', state: 'a far seek past the simulated run shows progress, not time left', routed: 'M3 (OD41 D6)' },
+      { section: '§5.2.2.7 c', limit: 'a contrast control', state: 'no basemap brightness or contrast control', routed: 'M7 (OD41 D9)' },
+    ],
+  };
+
+  // Figure rates against the once-a-second guidance (FAA HFDS §8.5.1.3, after MIL-HDBK-761A), from the rate test's file.
+  const ratesFile = join(OUT, 'rates.json');
+  const rates = existsSync(ratesFile)
+    ? (() => {
+        const r = JSON.parse(readFileSync(ratesFile, 'utf8')) as { limits: { windowMs: number; others: number }; tiers: { tier: string; byKind: Record<string, { changed: number; most: number }> }[]; measuredAt: string };
+        const most = Math.max(...r.tiers.flatMap((tier) => ['figures', 'labels', 'badges'].map((k) => tier.byKind[k]?.most ?? 0)));
+        return { source: 'web/captures/readability/rates.json', measuredAt: r.measuredAt, windowMs: r.limits.windowMs, mostAllowed: r.limits.others, mostChanges: most, conforms: most <= r.limits.others, tiers: r.tiers.map((tier) => ({ tier: tier.tier, byKind: tier.byKind })) };
+      })()
+    : { source: 'web/captures/readability/rates.json', missing: 'run the rate test first' };
+  const figureRates = { section: 'FAA HFDS §8.5.1.3 (after MIL-HDBK-761A)', limit: 'text figures change at most once a second (FIGURE_HZ; the clocks at CLOCK_HZ)', ...rates };
+
+  const mil1472h = { measuredAt: new Date().toISOString(), visualAngle, textContrast, yuv, luv, heldHollow, redundantCues: ['the custody link', "the label's line 2", 'the list group'], tableV, figureRates };
+  record({ mil1472h });
+  /** A held-against-hollow reading: the median contrast, the clean anchors read of those in the stage, the verdict. */
+  const sample = (c: ReturnType<typeof compare>) => `${c.medianContrast}:1, ${c.held?.n ?? 0} held / ${c.hollow?.n ?? 0} hollow read of ${c.inStage.held} / ${c.inStage.hollow}, ${c.verdict}`;
+  console.log(
+    JSON.stringify({
+      visualAngle: visualAngle.sizes.map((s) => `${s.fontPx} px: ${s.displays.map((d) => `${d.arcmin}′ (cap ${d.capArcmin}′)`).join(' / ')}`),
+      textShort: textContrast.pairs.filter((p) => p.verdict === 'short').map((p) => `${p.ink} on ${p.ground} ${p.ratio}:1`),
+      textShortOverAGround: textContrast.pairs.filter((p) => p.least?.verdict === 'short').map((p) => `${p.ink} on ${p.ground}: least ${p.least!.ratio}:1 over ${p.least!.over}`),
+      yuv: yuv.inks.map((i) => `${i.ink} ${i.againstLit}/${i.againstHalo}`),
+      luvLeast: least,
+      heldHollow: (['relief', 'imagery'] as const).map((b) => heldHollow[b] && `${b}: drones ${sample(heldHollow[b].drones)}; tracks ${sample(heldHollow[b].tracks)}`),
+      tableV: tableV.rows.map((r) => `${r.row} ${r.worstMs} ms of ${r.limitS * 1000}`),
+      figureRates: 'mostChanges' in rates ? `${rates.mostChanges} of ${rates.mostAllowed}` : rates.missing,
+    }),
+  );
+  // Reported, never gated on a measured value but the one pair at the end: no other figure here must meet a limit. The
+  // block's structure is checked (Task 5 review m-2): every group and row recorded, every number finite, every figure
+  // present, so a regression that measures nothing (no anchor read clean, no axis read, no probe figure) fails here rather
+  // than printing nulls into the study note's table.
+  expect(Object.keys(mil1472h), 'the groups recorded').toEqual(['measuredAt', 'visualAngle', 'textContrast', 'yuv', 'luv', 'heldHollow', 'redundantCues', 'tableV', 'figureRates']);
+  expect(Object.keys(heldHollow), 'held against hollow on both basemaps').toEqual(['section', 'limit', 'relief', 'imagery']);
+  expect(
+    [visualAngle.sizes.length, ...visualAngle.sizes.map((s) => s.displays.length), yuv.inks.length, luv.pairs.length, tableV.rows.length],
+    'the rows recorded',
+  ).toEqual([TYPE_SIZES.length, ...TYPE_SIZES.map(() => REFERENCE_DISPLAYS.length), CODED_INKS.length + 1, (CODED_INKS.length * (CODED_INKS.length - 1)) / 2, asked.length]);
+  expect(textContrast.pairs.filter((p) => p.ground.includes('pill') && p.least === undefined).map((p) => p.ink), 'pill pairs without their least').toEqual([]);
+  /** Every null and every number not finite under `v`, by its path. */
+  const unmeasured: string[] = [];
+  const walk = (v: unknown, path: string): void => {
+    if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) unmeasured.push(`${path}: ${v}`);
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
+    else if (typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+  };
+  // Table V's rows hold null for a figure the probe file lacks, and its error-feedback row is null by design (the probe times
+  // none): each measured row needs its worst figure.
+  walk(Object.fromEntries(Object.entries(mil1472h).filter(([group]) => group !== 'tableV')), 'mil1472h');
+  for (const r of tableV.rows) if (r.row !== 'error feedback') walk({ worstMs: r.worstMs, margin: r.margin, conforms: r.conforms }, `mil1472h.tableV.${r.row}`);
+  // The drones' sides are read as the friendly ink, as the Imagery scenes' are: an axis read as another ink is of something else.
+  for (const b of ['relief', 'imagery'] as const) if (heldHollow[b] && heldHollow[b].droneSides.offInk !== 0) unmeasured.push(`mil1472h.heldHollow.${b}.droneSides.offInk: ${heldHollow[b].droneSides.offInk}`);
+  expect(unmeasured, 'figures the block did not measure').toEqual([]);
+  // One pair gated (Q21 item 4; M1.5d Task 12c), after the table is written: the attention words on a label's pill reach
+  // §5.2.2.7's 6:1 over every ground the block reads, the fresh track's ellipse outline the hardest, under 6:1 on a pill
+  // of 0.85. The dimmed label stays under it, governed by D3's 4.5:1; every other figure here stays reported.
+  const attentionOnPill = textContrast.pairs.find((p) => p.ink === '--attention' && p.ground === 'a label pill over lit terrain')!;
+  expect(attentionOnPill.least!.ratio, `the attention words on a label's pill over ${attentionOnPill.least!.over}`).toBeGreaterThanOrEqual(6);
 });

@@ -91,6 +91,11 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // Every input sent and what became of it (M1.5c Task 9; C12): the Orders panel and the rail's badge read it; the map draws
   // pending geometry from `pending`, which `sendInput` changes with it.
   'orders',
+  // The drape's load (M1.5d Task 3; E5): the Layers panel's Basemap row reads it for its words; the terrain draws from
+  // `basemap` and `imagery`, which the load changes with it when the drape lands or fails.
+  'imageryState',
+  // Each basemap's last contours choice (M1.5d Task 3; E6): read by the store alone, which changes `layers`, drawn, with it.
+  'contourMemory',
 ]);
 
 /**

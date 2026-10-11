@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { contrast, parseHex } from '../ui/contrast';
-import { areaStyle } from './Areas';
-import { centroid, drapedLoop } from './areaLines';
+import { areaAnchor, areaHoverStyle, areaStyle, outlineStyle } from './Areas';
+import { alongOutline, centroid, drapedLoop } from './areaLines';
 import { COLORS } from './palette';
 
 /** The pieces of a draped loop as [start, end] points in three.js coordinates. */
@@ -121,6 +121,25 @@ describe('areaStyle', () => {
       for (const k of ['r', 'g'] as const) expect(c[k]).toBeCloseTo(ground[k] + (intent[k] - ground[k]) * t, 2);
     }
   });
+
+  test("a hovered area's outline is drawn again over its own, in the hover ring's control neutral at a weight-2 width, brighter on the ground than either weight; dashed while pending (E9)", () => {
+    const [hover, pending] = [areaHoverStyle(), areaHoverStyle(true)];
+    expect([hover.color, hover.widthPx, hover.opacity, hover.depthTest, hover.dash]).toEqual([COLORS.control, areaStyle(2).widthPx, 1, true, undefined]);
+    expect(pending.dash).toEqual(areaStyle(1, true).dash);
+    // Over the areas' own outlines, under the error lines and the trails.
+    expect(hover.renderOrder).toBeGreaterThan(areaStyle(2).renderOrder);
+    expect(hover.renderOrder).toBeLessThan(4);
+    const ground = parseHex(COLORS.terrainLit);
+    for (const weight of [1, 2]) expect(contrast(parseHex(hover.color), ground)).toBeGreaterThan(contrast(parseHex(areaStyle(weight).color), ground));
+  });
+
+  test("the style an area draws in follows its state: hovered, a pending area's line is dashed, so a hover never makes it look applied, and an applied or scenario area's solid; unhovered, its own outline (E9; Task 9 review m-1)", () => {
+    const shown = (state: 'pending' | 'applied' | 'scenario', priority = 2) => ({ area: { name: 'A', priority, polygon: [] }, state });
+    expect(outlineStyle(shown('pending'), true)).toEqual(areaHoverStyle(true));
+    expect(outlineStyle(shown('pending'), true).dash).toEqual(areaStyle(2, true).dash);
+    for (const state of ['applied', 'scenario'] as const) expect([state, outlineStyle(shown(state), true)]).toEqual([state, areaHoverStyle()]);
+    for (const state of ['pending', 'applied', 'scenario'] as const) for (const priority of [1, 2]) expect(outlineStyle(shown(state, priority))).toEqual(areaStyle(priority, state === 'pending'));
+  });
 });
 
 describe('centroid', () => {
@@ -132,5 +151,36 @@ describe('centroid', () => {
         { e: 0, n: 600 },
       ]),
     ).toEqual({ e: 100, n: 200 });
+  });
+});
+
+describe('the points along an outline its label may stand by (OD42 1)', () => {
+  const triangle = [
+    { e: 0, n: 0 },
+    { e: 400, n: 0 },
+    { e: 0, n: 800 },
+  ];
+
+  test("every side's middle, side by side, then every side's quarters; no corner; a side of no length offers none", () => {
+    expect(alongOutline(triangle)).toEqual([
+      { e: 200, n: 0, edge: 0 },
+      { e: 200, n: 400, edge: 1 },
+      { e: 0, n: 400, edge: 2 },
+      { e: 100, n: 0, edge: 0 },
+      { e: 300, n: 200, edge: 1 },
+      { e: 0, n: 600, edge: 2 },
+      { e: 300, n: 0, edge: 0 },
+      { e: 100, n: 600, edge: 1 },
+      { e: 0, n: 200, edge: 2 },
+    ]);
+    expect(alongOutline([triangle[0], triangle[0], triangle[1]]).map((p) => p.edge)).toEqual([1, 2, 1, 2, 1, 2]);
+  });
+
+  test("the stage publishes them on the ground in three.js axes, after its corners, with each one's side; the label first at the vertex mean", () => {
+    const a = areaAnchor('Spur · P1', triangle, 2, false, (e, n) => e + n);
+    expect([a.e, a.n, a.u, a.weight, a.pending]).toEqual([400 / 3, 800 / 3, 400, 2, false]);
+    expect(Array.from(a.corners)).toEqual([0, 0, -0, 400, 400, -0, 0, 800, -800]);
+    expect(Array.from(a.along.slice(0, 8))).toEqual([200, 200, -0, 0, 200, 600, -400, 1]);
+    expect(a.along.length).toBe(9 * 4);
   });
 });

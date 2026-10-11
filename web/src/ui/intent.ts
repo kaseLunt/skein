@@ -134,6 +134,15 @@ export function priorityButton(s: { sent: boolean; sampled: { high: boolean }; l
   return s.liveHigh ? 'clear' : 'set';
 }
 
+/**
+ * The high-priority button's words for its state (`priorityButton`): the offer, or a pending order's. Paused, nothing reaches
+ * the station until play, so a pending order says it applies on play (Task 12d B2); playing, it waits for the next tick.
+ */
+export function priorityWords(button: 'pending' | 'set' | 'clear', playing: boolean): string {
+  if (button === 'pending') return playing ? 'Pending…' : 'Pending · applies on play';
+  return button === 'clear' ? 'Clear high priority' : 'Set high priority';
+}
+
 /** What a refused input was, for the notice: `Watch area refused: …`. */
 export function inputName(input: OperatorInput): string {
   if ('AddWatchArea' in input) return 'Watch area';

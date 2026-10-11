@@ -22,13 +22,21 @@ The committed Valley of Fire ring came from that command on 2026-09-30, one requ
 https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage with
 bbox=706950.0,4019140.0,737670.0,4049860.0 (EPSG:32611) at 768 × 768: context.u16, 1,179,648 B,
 SHA-256 2cec6a7c0fb3ad99d086bd3d6a6807893321051ae6b7c94e649ca4aa03cdb0be (test_build_tile.py checks it against context.json).
+
+Writes a tile's display-only imagery, imagery.json and four gray JPEGs beside tile.json (M1.5 design §4.4 F14, notes §6):
+USDA NAIP 2022 at 2.5 m from the USGS NAIP image service, Rec. 709 luma only, the JPEG quality searched for about 1.5 MB:
+
+    python tools/terrain/build_tile.py --imagery scenarios/tiles/valley-of-fire/tile.json
 """
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -50,6 +58,17 @@ SNAP_M = 1.0
 USER_AGENT = "skein-terrain-pipeline/0.1"
 CONTEXT_CELL_M = 40.0
 CONTEXT_SIZE = 768  # 30.72 km of 40 m cells: three tiles wide (M1.5 design §4.4, TR6)
+# The service's address and its API's parameter names are data, as DEM_URL's and ROADS_URL's are (OD41, D10).
+NAIP_URL = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer"
+# Program year 2022's source rasters (Category 1), never the service's overviews (Category 2).
+NAIP_WHERE = "Year = 2022 AND Category = 1"
+IMAGERY_PX = 2048
+IMAGERY_M_PER_PX = 2.5  # 2048 px over a quadrant's 5,120 m (M1.5 design §4.4 F14)
+IMAGERY_TARGET_B = 1_500_000  # "about 1.5 MB" for the four tiles (OD12)
+IMAGERY_LIMIT_B = 1_600_000  # design §7's ceiling
+IMAGERY_GAMMA = 1.5
+TONE_PERCENTILES = (0.5, 99.5)  # the mosaic's middle 99 %, which the shader stretches over Relief's range (E1)
+QUADS = (("sw", 0, 0), ("se", 1, 0), ("nw", 0, 1), ("ne", 1, 1))
 
 
 def utm_epsg(lat: float, lon: float) -> tuple[int, int]:
@@ -391,6 +410,188 @@ def build_context(tile_json: Path) -> dict:
     return {"bytes": len(blob), "min_m": round(float(heights.min()), 1), "max_m": round(float(heights.max()), 1), "sha256": digest}
 
 
+def imagery_frames(tile: dict) -> list[dict]:
+    """The drape's four quadrants over the tile's pixel frame (5 m before sample (0, 0)), south-west first, in its UTM zone."""
+    prov = tile["provenance"]
+    half_e, half_n = tile["cols"] * tile["cell_m"] / 2.0, tile["rows"] * tile["cell_m"] / 2.0
+    x0, y0 = prov["origin_easting"] - tile["cell_m"] / 2.0, prov["origin_northing"] - tile["cell_m"] / 2.0
+    return [{"quad": q, "qx": qx, "qy": qy, "epsg": prov["epsg"],
+             "x0": x0 + qx * half_e, "y0": y0 + qy * half_n, "x1": x0 + (qx + 1) * half_e, "y1": y0 + (qy + 1) * half_n}
+            for q, qx, qy in QUADS]
+
+
+def naip_params(frame: dict) -> dict:
+    """The exportImage request for one quadrant: every parameter pinned, the three visible bands, 8 bits."""
+    return {
+        "bbox": f"{frame['x0']},{frame['y0']},{frame['x1']},{frame['y1']}",
+        "bboxSR": frame["epsg"],
+        "imageSR": frame["epsg"],
+        "size": f"{IMAGERY_PX},{IMAGERY_PX}",
+        "format": "tiff",
+        "pixelType": "U8",
+        "bandIds": "0,1,2",
+        "interpolation": "RSP_BilinearInterpolation",
+        "mosaicRule": json.dumps({"where": NAIP_WHERE}, separators=(",", ":")),
+        "f": "image",
+    }
+
+
+def scene_params(tile: dict) -> dict:
+    """The catalog query naming the scenes under the whole drape (E4)."""
+    f = imagery_frames(tile)
+    return {
+        "where": NAIP_WHERE,
+        "geometry": f"{f[0]['x0']},{f[0]['y0']},{f[3]['x1']},{f[3]['y1']}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": f[0]["epsg"],
+        "spatialRel": "esriSpatialRelIntersects",
+        "outFields": "Name,acquisition_date,agency,resolution_value",
+        "returnGeometry": "false",
+        "orderByFields": "Name",
+        "f": "json",
+    }
+
+
+def fetch_retry(url: str, params: dict, tries: int = 4, wait_s: float = 5.0) -> bytes:
+    """`fetch`, tried again with a growing wait after a server error (5xx) or a dropped or timed-out connection; a client
+    error (4xx) raises at once. The last failure raises."""
+    for attempt in range(tries):
+        try:
+            return fetch(url, params)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == tries - 1:
+                raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.IncompleteRead):
+            # HTTPError is a URLError, so it never reaches here: only transport failures do.
+            if attempt == tries - 1:
+                raise
+        time.sleep(wait_s * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def scene_query(tile: dict) -> list[dict]:
+    """The NAIP scenes under the drape: name, acquisition day (UTC), agency and resolution."""
+    import datetime
+
+    doc = json.loads(fetch_retry(NAIP_URL + "/query", scene_params(tile)))
+    if "error" in doc:
+        raise RuntimeError(f"NAIP catalog: {doc['error']}")
+    day = lambda ms: datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc).date().isoformat()
+    return [{"name": a["Name"], "acquired": day(a["acquisition_date"]), "agency": a["agency"], "resolution_m": a["resolution_value"]}
+            for a in (feature["attributes"] for feature in doc.get("features", []))]
+
+
+def fetch_rgb(frame: dict) -> np.ndarray:
+    """One quadrant's three bands, uint8, shape (3, IMAGERY_PX, IMAGERY_PX), row 0 at the north (an image's order).
+
+    Refuses an export with missing pixels, as fetch_dem refuses nodata: pixels its nodata value, mask or alpha marks
+    empty, or black fill (0, 0, 0) where the scenes do not reach. Either would pull the tone's `lo` toward 0.
+    """
+    from rasterio.io import MemoryFile
+
+    data = fetch_retry(NAIP_URL + "/exportImage", naip_params(frame))
+    if data[:1] == b"{":
+        raise RuntimeError(f"NAIP returned an error for the {frame['quad']} quadrant: {data[:300]!r}")
+    with MemoryFile(data) as mem, mem.open() as ds:
+        rgb = ds.read()
+        empty = ds.dataset_mask() == 0
+    if rgb.shape != (3, IMAGERY_PX, IMAGERY_PX) or rgb.dtype != np.uint8:
+        raise RuntimeError(f"expected 3 × {IMAGERY_PX}² bytes for the {frame['quad']} quadrant, got {rgb.shape} {rgb.dtype}")
+    missing = int(np.count_nonzero(empty | (rgb == 0).all(axis=0)))
+    if missing:
+        raise RuntimeError(f"NAIP left {missing} pixels of the {frame['quad']} quadrant empty (nodata, masked or black fill); "
+                           "choose a tile fully inside the 2022 scenes")
+    return rgb
+
+
+def luma(rgb: np.ndarray) -> np.ndarray:
+    """Rec. 709 luma of 8-bit R, G, B, rounded to a byte: the imagery as luminance only (spec §9 rule 1)."""
+    r, g, b = (rgb[i].astype(np.float64) for i in range(3))
+    return np.clip(np.round(0.2126 * r + 0.7152 * g + 0.0722 * b), 0, 255).astype(np.uint8)
+
+
+def tone_of(grays: list[np.ndarray]) -> dict:
+    """The stretch the shader applies (E1): the mosaic's 0.5th and 99.5th luma percentiles, and the gamma."""
+    lo, hi = np.percentile(np.concatenate([g.ravel() for g in grays]), TONE_PERCENTILES)
+    return {"lo": float(lo), "hi": float(hi), "gamma": IMAGERY_GAMMA}
+
+
+def encode_jpeg(gray: np.ndarray, quality: int) -> bytes:
+    """One single-band JPEG at `quality`, through GDAL's JPEG driver (rasterio writes it by copy on close)."""
+    from rasterio.errors import NotGeoreferencedWarning
+    from rasterio.io import MemoryFile
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with MemoryFile() as mem:
+            with mem.open(driver="JPEG", width=gray.shape[1], height=gray.shape[0], count=1, dtype="uint8", QUALITY=str(quality)) as dst:
+                dst.write(gray, 1)
+            return mem.read()
+
+
+def pick_quality(grays: list[np.ndarray], target: int, encode=encode_jpeg) -> tuple[int, list[bytes]]:
+    """The highest JPEG quality from 95 down whose tiles total at most `target` bytes, and the tiles at it (E3)."""
+    for quality in range(95, 29, -1):
+        blobs = [encode(g, quality) for g in grays]
+        if sum(len(b) for b in blobs) <= target:
+            return quality, blobs
+    raise RuntimeError(f"no JPEG quality from 95 to 30 fits {target} bytes")
+
+
+def jpeg_frame(blob: bytes) -> dict | None:
+    """A JPEG's frame header (SOF0 to SOF2): its component count and size; None when it has none or is no JPEG."""
+    if blob[:2] != b"\xff\xd8":  # the start-of-image marker
+        return None
+    i = 2
+    while i + 9 < len(blob) and blob[i] == 0xFF:
+        marker, length = blob[i + 1], int.from_bytes(blob[i + 2:i + 4], "big")
+        if 0xC0 <= marker <= 0xC2:
+            return {"components": blob[i + 9], "width": int.from_bytes(blob[i + 7:i + 9], "big"), "height": int.from_bytes(blob[i + 5:i + 7], "big")}
+        i += 2 + length
+    return None
+
+
+def build_imagery(tile_json: Path) -> dict:
+    """Write imagery.json and four gray JPEGs beside tile.json: display-only imagery the engine never reads (E2).
+
+    imagery.json records the scenes, the request's every parameter, the day, the tone, the quality and each tile's
+    SHA-256, so the committed files can be traced to their request and checked against it, as context.json is (CD3).
+    """
+    import datetime
+    import hashlib
+
+    tile = json.loads(tile_json.read_text(encoding="utf-8"))
+    frames = imagery_frames(tile)
+    scenes = scene_query(tile)
+    grays = [luma(fetch_rgb(f)) for f in frames]
+    tone = tone_of(grays)
+    quality, blobs = pick_quality(grays, IMAGERY_TARGET_B)
+    if sum(len(b) for b in blobs) > IMAGERY_LIMIT_B:
+        raise RuntimeError("the imagery passes design §7's 1.6 MB")
+    tiles = []
+    for f, blob in zip(frames, blobs):
+        name = f"imagery-{f['quad']}.jpg"
+        (tile_json.parent / name).write_bytes(blob)
+        tiles.append({"quad": f["quad"], "file": name, "qx": f["qx"], "qy": f["qy"], "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()})
+    side = tile["cols"] * tile["cell_m"]
+    header = {
+        "format": "skein-imagery-v1", "px": IMAGERY_PX, "m_per_px": IMAGERY_M_PER_PX,
+        "origin_e": -tile["cell_m"] / 2.0, "origin_n": -tile["cell_m"] / 2.0, "size_m": float(side),
+        "tone": tone, "quality": quality, "tiles": tiles,
+        "provenance": {
+            "imagery": "USDA NAIP 2022 via the USGS NAIP image service, Rec. 709 luma at 2.5 m (public domain)",
+            "epsg": tile["provenance"]["epsg"],
+            "scenes": [s["name"] for s in scenes],
+            "acquired": sorted({s["acquired"] for s in scenes}),
+            "source": {"url": NAIP_URL + "/exportImage", "params": [naip_params(f) for f in frames],
+                       "fetched": datetime.datetime.now(datetime.timezone.utc).date().isoformat()},
+        },
+    }
+    # LF on any platform: committed as generated.
+    (tile_json.parent / "imagery.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return {"quality": quality, "bytes": sum(t["bytes"] for t in tiles), "tone": tone, "scenes": len(scenes)}
+
+
 def build(tile_id: str, name: str, lat: float, lon: float, out_dir: Path) -> dict:
     frame = tile_frame(lat, lon)
     heights = fetch_dem(frame)
@@ -459,7 +660,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--reference-points", type=Path, metavar="TILE_JSON",
                         help="write GDAL's latitude and longitude of points over the tile's context ring to --out (a JSON file)")
     parser.add_argument("--context", type=Path, metavar="TILE_JSON", help="write the display-only context ring beside TILE_JSON")
+    parser.add_argument("--imagery", type=Path, metavar="TILE_JSON", help="write the display-only imagery beside TILE_JSON")
     args = parser.parse_args(argv)
+    if args.imagery:
+        print(json.dumps(build_imagery(args.imagery)), flush=True)
+        return 0
     if args.context:
         print(json.dumps(build_context(args.context)), flush=True)
         return 0

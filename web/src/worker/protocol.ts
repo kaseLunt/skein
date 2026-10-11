@@ -7,6 +7,7 @@ export type ToWorker =
   | { type: 'input'; input: OperatorInput; requestId: number }
   | { type: 'seek'; tick: number; requestId: number }
   | { type: 'rate'; ticksPerSecond: number }
+  /** A question answered from the engine (`drone`, `view`, `digest`), the timeline (`memory`) or the worker itself (`resources`). */
   | { type: 'query'; kind: QueryKind; id: number; requestId: number }
   /** The page was hidden or shown again: the look-ahead waits while it is hidden. */
   | { type: 'hidden'; hidden: boolean };

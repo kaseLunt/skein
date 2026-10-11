@@ -6,7 +6,7 @@ import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { jumpTo } from './jump';
 import { FRAME, useViewport } from './layout';
-import { FIGURE_HZ } from './rates';
+import { QUERY_HZ } from './rates';
 import {
   LANES,
   LANE_NAMES,
@@ -127,8 +127,8 @@ const Marks = memo(function Marks({ duration, lanes }: { duration: number; lanes
  * beyond it nothing is known yet. Sampled at 2 Hz.
  */
 function Simulated({ duration }: { duration: number }) {
-  // The simulated band follows the horizon at the figures' rate (spec §9 rule 7).
-  const horizon = useSampled(() => useStore.getState().horizon, FIGURE_HZ);
+  // The simulated band follows the horizon at the queries' rate, `QUERY_HZ` (D4): geometry, not words (spec §9 rule 7).
+  const horizon = useSampled(() => useStore.getState().horizon, QUERY_HZ);
   const f = Math.min(1, horizon / duration);
   const style = { '--simulated': f.toFixed(4) } as CSSProperties;
   return <div className="simulated" data-testid="simulated" data-horizon={horizon} style={style} />;
@@ -148,7 +148,8 @@ const STEP: Readonly<Record<string, (i: number, n: number) => number>> = {
  * The marks for the keyboard and the screen reader (F34; WCAG 2.1.1, 4.1.2): a toolbar, `Events`, of one button per marked
  * tick, each named for its event (`markName`, `Handover T039, D12 to D40, T+04:12`) in the lens's names, placed over its
  * mark. One tab stop (a roving tab index): the strip is entered on the mark at or before the time shown, and the arrows,
- * Home and End move along it; Enter or Space jumps there (`jumpTo`), and the focus stays on the mark pressed: what the jump
+ * Home and End move along it; Enter jumps there (`jumpTo`), and Space plays and pauses, as everywhere outside a text field
+ * (`pressesSpace`; the owner's ruling, 2026-10-09). The focus stays on the mark pressed: what the jump
  * lands on, a loss's entry or an area's order card included, is shown and marked, never focused, so the arrows go on along
  * the strip (the controller's ruling on Task 10 review I-2). Invisible but
  * for the focus ring, which rings the tick's first mark in its lane (`laneBox`), and transparent to the pointer, whose

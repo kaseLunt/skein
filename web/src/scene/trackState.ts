@@ -46,6 +46,17 @@ export function custodyClass(h: Holders, slots: number): CustodyClass {
 }
 
 /**
+ * How many custodians hold a track past its `slots`: 0 at or under them. The frame's links say who holds it, never why:
+ * drones each holding their own track of one vehicle, which the station's picture joins into this one (`custody_holders`
+ * in `frame.rs` links each drone's own track to the nearest operator track); two drones that claimed one slot in the same
+ * round, until each hears the other; or a handover not yet settled. Its custody is met (`custodyClassOf`); the card counts
+ * its slots met and the custodians past them, `1 of 1 · +1 holding`, never `2 of 1`, and names no cause (M1.5d Task 12a).
+ */
+export function custodiansPastSlots(custodians: number, slots: number): number {
+  return custodians > slots ? custodians - slots : 0;
+}
+
+/**
  * Whether a track's symbol carries the attention mark (design §4.5, F44): at once while unheld, as in M1; while stale; and
  * while its custody entry is open (`shortOpen`: short of its slots for 10 s, the alert derivation's on-delay).
  */

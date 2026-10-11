@@ -1,5 +1,6 @@
 import { custodyClass } from '../scene/trackState';
 import type { DecisionRecord, SimEvent, TrackId, Vec2 } from '../transport/types';
+import { ON_DELAY_S } from './alerts';
 import { formatClock } from './format';
 import { reasonText } from './reasonText';
 
@@ -46,9 +47,11 @@ export function droneSummary(r: DecisionRecord, hz: number, forecastS: number, n
 }
 
 /**
- * The track card's summary: its custodians and since when, short of its slots, the drones handing it over, then its last
- * measurement and motion. A track only a handover reaches is held by the drone handing over, as the one holder rule has it
- * (`holders.ts`): never unheld (Task 4 review n-2).
+ * The track card's summary: since when the track has been held without a break (`since`, `heldSince`) and by whom now, short
+ * of its slots, the drones handing it over, then its last measurement and motion: `Held since T+00:00, now by D1 and D49.`
+ * (Task 12d B1: the time is the track's custody, never each custodian's); with no time known, `Held by D11 and D39.` A track
+ * only a handover reaches is held by the drone handing over, as the one holder rule has it (`holders.ts`): never unheld (Task
+ * 4 review n-2).
  */
 export function trackSummary(t: { holders: number[]; handover?: number[]; slots: number; age: number; speed: number; heading: number }, since: number | null, hz: number): string {
   const measured = measuredText(t.age, t.speed, t.heading);
@@ -58,11 +61,20 @@ export function trackSummary(t: { holders: number[]; handover?: number[]; slots:
     // Make-before-break (spec §7.2): no custodian yet, but the drone handing over watches until the next one reports.
     return `Held by ${and(handing)}, handing over: ${handing.length === 1 ? 'it watches' : 'they watch'} until a new custodian reports. ${measured}`;
   }
-  const when = since === null ? '' : ` since ${formatClock(since, hz)}`;
+  // The time is the track's (`heldSince`), so it leads and the custodians follow as they are now: never read as each one's.
+  const held = since === null ? `Held by ${and(t.holders)}` : `Held since ${formatClock(since, hz)}, now by ${and(t.holders)}`;
   // Short of its slots by the one custody rule (`custodyClass`): custodians only, a drone handing over never counts.
   const short = custodyClass({ custody: t.holders, handover: handing }, t.slots) === 'short' ? `, ${t.holders.length} of its ${t.slots} slots` : '';
   const over = handing.length === 0 ? '' : `; ${and(handing)} handing over`;
-  return `Held by ${and(t.holders)}${when}${short}${over}. ${measured}`;
+  return `${held}${short}${over}. ${measured}`;
+}
+
+/** What the summary's time means and what restarts it, by the alarms' on-delay (`heldSince`; Task 12d fix I2). */
+export const HELD_SINCE_TITLE = `Held since: the track's unbroken custody; a gap under ${ON_DELAY_S} s, which raises no alert, does not restart it`;
+
+/** The track card summary's tooltip: while it says since when the track has been held (`trackSummary`), what that means. */
+export function trackSummaryTitle(holders: readonly number[], since: number | null): string | null {
+  return since !== null && holders.length > 0 ? HELD_SINCE_TITLE : null;
 }
 
 /** A record's last measurement and motion: `Last measured 0.4 s ago, moving NE at 8 m/s.`, or `…, stationary.` */
@@ -71,16 +83,37 @@ export function measuredText(age: number, speed: number, heading: number): strin
   return `Last measured ${(Math.floor(age * 10) / 10).toFixed(1)} s ago, ${moving}.`;
 }
 
-/** Since when the custodians have held number `number`: the earliest of each one's latest win on it up to `upTo`; null if one has none. */
-export function heldSince(events: SimEvent[], number: number, holders: number[], upTo: number): number | null {
+/**
+ * Since when track number `number` has been held without a break, as of `upTo` (Task 12d B1), at `hz` ticks a second: the
+ * tick its custody last came back from none held after a gap that raised the alarm, by the engine's custody transitions for
+ * the number (`CustodyShort` with none held, then `CustodyShort` or `CustodyMet`: unheld by the one holder rule, a drone
+ * handing over holding it), else the tick it was confirmed; null while it is unheld, or when the log never confirmed the
+ * number. A break is the alarms' one rule (F25's on-delay, `ON_DELAY_S`; Task 12d fix I2): a gap that ends before the alarm's
+ * onset raises no alert and does not restart the time. The track's custody, never a holder's: a drone that joins later, or
+ * one a handoff brought back with no win logged for the number, does not move it.
+ */
+export function heldSince(events: SimEvent[], number: number, upTo: number, hz: number): number | null {
+  // The alarms' on-delay in ticks, as `arise` counts it from the tick the condition began.
+  const onDelay = Math.round(ON_DELAY_S * hz);
   let since: number | null = null;
-  for (const d of holders) {
-    let won = -1;
-    for (const e of events) if (e.tick <= upTo && 'Custody' in e.kind && e.kind.Custody.number === number && e.kind.Custody.drone === d) won = e.tick;
-    if (won < 0) return null;
-    since = since === null ? won : Math.min(since, won);
+  // The tick its custody last broke (none held), −1 while held.
+  let broke = -1;
+  for (const e of events) {
+    if (e.tick > upTo) break;
+    const k = e.kind;
+    if ('TrackConfirmed' in k && k.TrackConfirmed.number === number) [since, broke] = [e.tick, -1];
+    // None held: its custody broke (a track that enters the picture unheld says so in its first tick too).
+    else if ('CustodyShort' in k && k.CustodyShort.number === number && k.CustodyShort.held === 0) broke = broke < 0 ? e.tick : broke;
+    // Held again, short of its slots or met: its custody came back. Unheld still on the alarm's onset tick, `ON_DELAY_S` on
+    // (an alarm's span is half-open, so one back on that tick never held there: `clear`), the gap raised the alert, and the
+    // time restarts here; a shorter gap, which raises none, does not break it. Nor does custody that never was: a track that
+    // entered the picture unheld is held from here.
+    else if (broke >= 0 && (('CustodyShort' in k && k.CustodyShort.number === number) || ('CustodyMet' in k && k.CustodyMet.number === number))) {
+      if (e.tick - broke > onDelay || broke === since) since = e.tick;
+      broke = -1;
+    }
   }
-  return since;
+  return broke >= 0 ? null : since;
 }
 
 /** Distance and grid bearing from the ground station: `570 m · 045° grid`, `4.2 km · 270° grid`. */

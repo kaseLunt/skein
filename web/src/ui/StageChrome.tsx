@@ -1,14 +1,18 @@
+import { addAfterEffect } from '@react-three/fiber';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { probeRequested } from '../probe/observe';
 import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
+import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
-import { SETTLE_AT, useStore } from '../state/store';
+import { SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
+import { zoomAvailable } from './furniture';
+import { HoverChevron, hoverChevron } from './HoverChevron';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
 import { notInPictureText } from './labels';
 
@@ -20,6 +24,18 @@ const NORTH_RADIUS_PX = 6;
 
 function formatMeters(m: number): string {
   return m >= 1000 ? `${m / 1000} km` : `${m} m`;
+}
+
+/** Mark a zoom button spent (`aria-disabled`, so it keeps the focus: R1), or available again. */
+function spend(button: HTMLButtonElement, spent: boolean): void {
+  if (spent) button.setAttribute('aria-disabled', 'true');
+  else button.removeAttribute('aria-disabled');
+}
+
+/** A zoom button's press (F16): a step of `ZOOM_STEP`, flown; on a spent button, nothing (M1.5b carry). */
+function zoom(factor: number): void {
+  const can = zoomAvailable(view.mpp, MIN_MPP, view.maxMpp);
+  if (factor > 1 ? can.in : can.out) flyTo({ kind: 'zoom', factor });
 }
 
 /**
@@ -51,6 +67,47 @@ function SettleStatus() {
   );
 }
 
+/** A drape still loading after this long, ms, says so (spec §7: a visible response within 100 ms of an action). */
+const IMAGERY_CUE_MS = 100;
+/** The words of the drape's loading cue: neutral, as a long seek's status. */
+const LOADING_IMAGERY = 'Loading imagery…';
+
+/**
+ * The drape's loading cue (Q17): `Loading imagery…` in the long seek's status slot, bottom centre of the visible stage, in
+ * its neutral pill, while the Imagery load (`imageryState` `loading`), Imagery chosen (`imageryLoading`), has taken longer
+ * than `IMAGERY_CUE_MS`; on a slow link `B` otherwise seems to do nothing, the map staying on Relief until the drape lands.
+ * Gone the moment the load ends, drawn or failed (the failure keeps its neutral toast, top centre), and the moment Relief is
+ * chosen again, the load running on unseen (the final review's m-5). Whatever panel the list slot shows. Heard politely,
+ * from a live region always on the page and empty but while the cue shows, as the seek's target is; the pill is hidden
+ * from assistive technology.
+ */
+function ImageryStatus() {
+  const loading = useStore(imageryLoading);
+  // Set by the timer alone, and read only while loading: a load that ends sooner never shows it.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const t = setTimeout(() => setLate(true), IMAGERY_CUE_MS);
+    return () => {
+      clearTimeout(t);
+      setLate(false);
+    };
+  }, [loading]);
+  const shown = loading && late;
+  return (
+    <>
+      <span className="visually-hidden" role="status" data-testid="imagery-announce">
+        {shown ? LOADING_IMAGERY : ''}
+      </span>
+      {shown && (
+        <div className="settle-status" data-testid="imagery-status" aria-hidden="true" data-chrome>
+          {LOADING_IMAGERY}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
  * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
@@ -60,15 +117,20 @@ function SettleStatus() {
  *   (M1.5c). The two
  *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
- * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns
- *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
- *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
- *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
- * - bottom centre, a long seek's status, with the probe's pill above it;
+ * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown; at its limit a button is
+ *   spent, `aria-disabled` so the focus stays, and its press does nothing: `zoomAvailable`), then a compass that turns
+ *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM after each frame the
+ *   canvas draws (`chromeFrame`), never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each
+ *   one's ground (the pill, the compass's ring) and the bar's line fade to 40 % while a symbol stands under it (`data-over`,
+ *   which the label layer writes), and its words, the N and the distance, keep their ink at 4.5:1 or better (main §9 rule
+ *   7; OD42 2); the zoom buttons never fade;
+ * - bottom centre, a long seek's status, with the probe's pill above it, and in the same slot and pill the drape's loading
+ *   cue (`ImageryStatus`, Q17);
  * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
  *   notice (`AlertToast`, design §4.9);
  * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
- *   F16).
+ *   F16); toward what a list row hovers out of sight, the hover chevron, which does nothing (`HoverChevron`, E9), stepped
+ *   here with the compass and the scale bar.
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -81,12 +143,15 @@ export function StageChrome() {
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
+  const zoomIn = useRef<HTMLButtonElement>(null);
+  const zoomOut = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    let frame = 0;
-    const shown = { azimuth: NaN, mpp: NaN, mode: '' };
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    const shown = { azimuth: NaN, mpp: NaN, mode: '', in: true, out: true, zoomMpp: NaN, maxMpp: NaN };
+    // The chrome's step, after each frame the canvas draws (r3f's after-frame effect): a camera move, a resize, a new visible
+    // stage or a hover each draw one, and the step reads what that frame left; a still canvas runs nothing (render on
+    // demand, Task 8b; M1.5a's carry, M1.5d Task 10). Each part writes the DOM only when what it shows has changed.
+    const chromeFrame = () => {
       // Nothing to show until the camera rig has framed the stage.
       if (!view.camera) return;
       if (view.azimuth !== shown.azimuth && north.current) {
@@ -104,9 +169,20 @@ export function StageChrome() {
         shown.mpp = view.mpp;
         shown.mode = view.mode;
       }
+      // Each zoom button says when it can go no further: read when the scale or its limit moves, written when that changes
+      // (the DOM, never React state).
+      if ((view.mpp !== shown.zoomMpp || view.maxMpp !== shown.maxMpp) && zoomIn.current && zoomOut.current) {
+        const can = zoomAvailable(view.mpp, MIN_MPP, view.maxMpp);
+        if (can.in !== shown.in) spend(zoomIn.current, !can.in);
+        if (can.out !== shown.out) spend(zoomOut.current, !can.out);
+        Object.assign(shown, { in: can.in, out: can.out, zoomMpp: view.mpp, maxMpp: view.maxMpp });
+      }
+      // The hover chevron follows the marks the canvas last placed (E9).
+      hoverChevron.step?.();
     };
-    tick();
-    return () => cancelAnimationFrame(frame);
+    // Once now, for a frame the canvas drew before this mounted.
+    chromeFrame();
+    return addAfterEffect(chromeFrame);
   }, []);
 
   return (
@@ -142,10 +218,10 @@ export function StageChrome() {
       </div>
       <div className="instruments">
         <div className="zoom" role="group" aria-label="Zoom" data-chrome>
-          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => flyTo({ kind: 'zoom', factor: ZOOM_STEP })}>
+          <button ref={zoomIn} type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(ZOOM_STEP)}>
             <ZoomInIcon />
           </button>
-          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => flyTo({ kind: 'zoom', factor: 1 / ZOOM_STEP })}>
+          <button ref={zoomOut} type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1 / ZOOM_STEP)}>
             <ZoomOutIcon />
           </button>
         </div>
@@ -166,10 +242,12 @@ export function StageChrome() {
           </Suspense>
         )}
         <SettleStatus />
+        <ImageryStatus />
       </div>
       <AlertToast />
       <Toast />
       <OffscreenChevron />
+      <HoverChevron />
     </div>
   );
 }

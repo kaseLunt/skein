@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect } from 'react';
-import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
+import { NOTICE_MS, RATES, runEnded, timelineTick, useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
 import { CursorReadout } from './CursorReadout';
 import { EventStrip, useLanes } from './EventStrip';
@@ -27,6 +27,21 @@ export function stepEvent(direction: 1 | -1): void {
     return;
   }
   void jumpTo(to);
+}
+
+/** Why the play control is off at the run's end (Task 12d B3): nothing is left to play. */
+export const RUN_COMPLETE_TITLE = 'The run is complete: seek back to play it again';
+
+/**
+ * Play or pause, as the play control and Space do. At the run's last tick nothing is left to play: the control shows the run
+ * ended and does nothing, nor does Space (Task 12d B3). The rate is kept there, so a seek back plays on if it was playing
+ * (the worker's guard).
+ */
+export function togglePlay(): void {
+  const s = useStore.getState();
+  if (runEnded(s)) return;
+  if (s.playing) s.pause();
+  else s.play();
 }
 
 /** Change the playback rate one step up or down, between 1× and 16×. */
@@ -67,20 +82,25 @@ interface Sampled {
 }
 
 /**
- * The timeline band (spec §7.5; design §4.3): play and pause, previous and next event (`[`, `]`), the event strip over
+ * The timeline band (spec §7.5; design §4.3): play and pause (at the run's end Play, off, and why: `togglePlay`), previous
+ * and next event (`[`, `]`), the event strip over
  * the scrubber (seek), the notice line under it, the clock, and the rates from 1× to 16× (`,`, `.`), folded into one
  * menu below 1500 px, and at its right the cursor readout (`CursorReadout`). The clock and the slider show the HUD's one
  * clock (`useClockTick`), and the event buttons are sampled at the same rate. A drag of the slider seeks, and the clock
  * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
  * until the seek lands. The slider reads out as that time (C15). A jump keeps the focus on the button pressed (F34): what
  * it lands on, a loss's entry or an area's order card included, is shown and marked, never focused, so the next Enter
- * presses the same button and Space still plays (the controller's ruling on Task 10 review I-2). An event button with no
+ * presses the same button, and Space plays after a click (reached by the keyboard, the button takes Space as its own
+ * press: `pressesSpace`) (the controller's ruling on Task 10 review I-2). An event button with no
  * event to go to is `aria-disabled`, not disabled, so a jump to the last event never drops the focus to the page. Pressed
  * so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
   const playing = useStore((s) => s.playing);
+  // At the run's last tick the play control shows the run ended: Play, off (`aria-disabled`, so a focus on it stays: R1),
+  // and why (Task 12d B3).
+  const ended = useStore(runEnded);
   const rate = useStore((s) => s.rate);
   const compact = useCompact();
   // The event strip's lanes (F32, C10): its height, `--lanes-h`, places the slider, the head's mark and the notice line.
@@ -101,15 +121,16 @@ export function Timeline() {
     shallowEqual,
   );
   if (!session) return null;
-  const { play, pause, setRate, seek } = useStore.getState();
+  const { setRate, seek } = useStore.getState();
+  const shownPlaying = playing && !ended;
   // The thumb's width and the strip's height, and the played part of the track up to the thumb's centre, for the CSS.
   const f = Math.min(1, tick / session.durationTicks);
   const scrub = { '--thumb': `${THUMB_PX}px`, '--lanes-h': `${stripHeightPx(lanes)}px` } as CSSProperties;
   const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
     <footer className="timeline" data-testid="timeline">
-      <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
-        {playing ? <PauseIcon /> : <PlayIcon />}
+      <button type="button" onClick={togglePlay} aria-label={shownPlaying ? 'Pause' : 'Play'} aria-disabled={ended || undefined} title={ended ? RUN_COMPLETE_TITLE : 'Play or pause (Space)'}>
+        {shownPlaying ? <PauseIcon /> : <PlayIcon />}
       </button>
       <button type="button" onClick={() => t.hasPrev && stepEvent(-1)} aria-disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
         <PrevIcon />

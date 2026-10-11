@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { inflateSync } from 'node:zlib';
 
 /** An 8-bit RGBA image. */
@@ -89,4 +89,24 @@ export async function magnify(page: Page, png: Buffer, scale: number): Promise<B
     { data: png.toString('base64'), k: scale },
   );
   return Buffer.from(big, 'base64');
+}
+
+/** A screenshot's clip, px from the page's top-left. */
+export type Clip = { x: number; y: number; width: number; height: number };
+
+/**
+ * The box `selector`'s element draws, as a screenshot's clip: a crop of the strip or the timeline follows the element's box
+ * wherever the layout puts it, under the banners or not, never fixed figures. The capture specs share it, as they share
+ * `magnify`.
+ */
+export async function clipOf(page: Page, selector: string): Promise<Clip> {
+  const box = await page.locator(selector).boundingBox();
+  expect(box, `${selector} on the page`).not.toBeNull();
+  return box!;
+}
+
+/** The smallest clip holding both. */
+export function union(a: Clip, b: Clip): Clip {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 }

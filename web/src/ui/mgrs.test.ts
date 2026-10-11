@@ -37,9 +37,9 @@ describe('grid references (design §4.3 F12, TR2; build notes §5)', () => {
   test('the readout past the lettered grid: a dash for the reference, the elevation still read, and latitude and longitude still given (Task 7 review M5)', () => {
     // A tile whose east edge stands 1 m short of 900,000 m: its ring runs past the last column.
     const east = { ...FRAME, origin_easting: 900_000 - 10_230 - 1 };
-    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'mgrs')).toBe('— · 612 m');
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'mgrs')).toBe('— · 612 m MSL');
     // Near 900,000 m in zone 11, the zone's east side: about 112.5° W.
-    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'latlon')).toMatch(/^36\.\d{5}° N 112\.\d{5}° W · 612 m$/);
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'latlon')).toMatch(/^36\.\d{5}° N 112\.\d{5}° W · 612 m MSL$/);
     // Off the map, the dash alone.
     expect(readoutText(10_230 + 5_000, 5115, Number.NaN, east, 'mgrs')).toBe('—');
   });
@@ -57,10 +57,14 @@ describe('grid references (design §4.3 F12, TR2; build notes §5)', () => {
 
   test('the readout adds the elevation; latitude and longitude read to 1 m; off the map, a dash; all in Plex Mono', () => {
     const [mgrs, latlon] = [readoutText(5115, 5115, 612.4, FRAME, 'mgrs'), readoutText(5115, 5115, 612.4, FRAME, 'latlon')];
-    expect(mgrs).toBe('11S QA 2231 3450 · 612 m');
-    expect(latlon).toMatch(/^36\.\d{5}° N 114\.\d{5}° W · 612 m$/);
+    expect(mgrs).toBe('11S QA 2231 3450 · 612 m MSL');
+    expect(latlon).toMatch(/^36\.\d{5}° N 114\.\d{5}° W · 612 m MSL$/);
     expect(readoutText(0, 0, Number.NaN, FRAME, 'mgrs')).toBe('—');
     for (const text of [mgrs, latlon, '—']) expect(outsideFace(text, 'mono'), text).toEqual([]);
+  });
+
+  test('the readout names its datum, as the card does (`861 m MSL`): elevation above mean sea level (M1.5a carry)', () => {
+    expect(readoutText(5115, 5115, 612.4, FRAME, 'mgrs')).toBe('11S QA 2231 3450 · 612 m MSL');
   });
 });
 
@@ -115,7 +119,7 @@ describe('a tile with no place on the earth (pre-flight H4)', () => {
   test('its readout gives the ground in metres east and north of the south-west corner, with the elevation, in Plex Mono', () => {
     const local = readoutText(1270.9, 645.2, 612.4, null, 'mgrs');
     // In metres, each figure with its unit, so it cannot be read as a grid reference cut short (Task 6 review M7).
-    expect(local).toBe('E 1270 m N 645 m · 612 m');
+    expect(local).toBe('E 1270 m N 645 m · 612 m MSL');
     // No grid reference to switch to: the format asks for none.
     expect(readoutText(1270.9, 645.2, 612.4, null, 'latlon')).toBe(local);
     expect(readoutText(1270.9, 645.2, Number.NaN, null, 'mgrs')).toBe('—');

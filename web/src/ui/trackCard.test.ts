@@ -5,7 +5,8 @@ import { trackCell } from '../scene/symbolGeometry';
 import type { Lens } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneInfo, SimEvent, TerrainHeader } from '../transport/types';
-import { alertLog } from './alerts';
+import { ON_DELAY_S, alertLog } from './alerts';
+import { HELD_SINCE_TITLE } from './cardText';
 import { trackModel } from './lists';
 import { type TrackCard, trackCard } from './trackCard';
 import { numberIndex } from './trackNames';
@@ -55,7 +56,11 @@ function picture(): Frame {
   };
 }
 
-/** The log: T021 confirmed, held by D4, handed to D7, then T044 merged into it; T010 confirmed, won by D11. */
+/**
+ * The log: T021 confirmed, held by D4, handed to D7, then T044 merged into it; T010 confirmed, won by D11. After the tick
+ * the cards show (3000), T021 unheld long enough to raise the alarm, then held again (Task 12d fix m1): a card reads the log
+ * only up to the tick shown, so none of it reaches a card at 3000.
+ */
 const log: SimEvent[] = [
   { tick: 100, kind: { TrackConfirmed: { track: { origin: 2, seq: 1 }, number: 21 } } },
   { tick: 150, kind: { TrackConfirmed: { track: { origin: 2, seq: 4 }, number: 10 } } },
@@ -63,6 +68,8 @@ const log: SimEvent[] = [
   { tick: 2500, kind: { Custody: { drone: 11, track: { origin: 2, seq: 4 }, from: null, number: 10 } } },
   { tick: 2900, kind: { Custody: { drone: 7, track: { origin: 2, seq: 1 }, from: 4, number: 21 } } },
   { tick: 2950, kind: { TrackRenamed: { old: { origin: 9, seq: 9 }, new: { origin: 2, seq: 1 }, number: 21, retired: 44 } } },
+  { tick: 3100, kind: { CustodyShort: { track: { origin: 2, seq: 1 }, number: 21, held: 0, slots: 2 } } },
+  { tick: 3100 + ON_DELAY_S * 10 + 1, kind: { CustodyMet: { track: { origin: 2, seq: 1 }, number: 21 } } },
 ];
 
 /** A drone's query as the selection's poller holds it: its id and the NIS of its latest measurement. */
@@ -86,7 +93,11 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(chips(c)).toEqual(['neutral HIGH', 'attention SHORT 1 OF 2']);
     expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: true, mark: false }), age: 1.2 });
     expect(c.fresh).toBe('measured 1.2 s ago');
-    expect(c.summary).toBe('Held by D7 since T+04:50, 1 of its 2 slots; D4 handing over. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    // Held since it was confirmed (T+00:10), never unheld by the tick shown: the track's custody, through D4's handoff to D7
+    // at T+04:50; its break at T+05:10, after the tick, is not read (Task 12d fix m1). The tooltip says what the time means.
+    expect(c.summary).toBe('Held since T+00:10, now by D7, 1 of its 2 slots; D4 handing over. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    expect(c.summaryTitle).toBe(`Held since: the track's unbroken custody; a gap under ${ON_DELAY_S} s, which raises no alert, does not restart it`);
+    expect(HELD_SINCE_TITLE).toBe("Held since: the track's unbroken custody; a gap under 10 s, which raises no alert, does not restart it");
     expect(facts(c)).toEqual([
       ['Position', 'E 400 m N 400 m', false],
       ['Speed', '5 m/s · 037° grid', false],
@@ -129,6 +140,8 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(chips(one)).toEqual([]);
     expect(facts(one).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1', false]);
     expect(one.summary).toBe('Held by D9. Last measured 1.2 s ago, moving S at 2 m/s.');
+    // No time in the summary (the log never confirmed T022 here), so no tooltip for one; nor while unheld.
+    expect([one.summaryTitle, card(2, 3).summaryTitle]).toEqual([null, null]);
     const unheld = card(2, 3);
     expect(chips(unheld)).toEqual(['attention UNHELD']);
     expect(facts(unheld).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '0 of 1', true]);
@@ -165,10 +178,31 @@ describe('the track card (design §4.7, F20, F38)', () => {
     const cache = newFrameCache();
     cache.tracks.set(f.tracks);
     Object.assign(cache, { trackCount: f.tracks.length / TRACK_STRIDE, links: f.links });
-    // Its own log, with no `CustodyShort` in it, so no entry opens (M1.5c Task 6).
+    // Its own log, with no `CustodyShort` of T010 in it, so no entry opens for it (M1.5c Task 6).
     const rows = trackModel(cache, 3000, 10, numberIndex(log), 'picture', null, 5, { log: alertLog(log, 10), acks: new Map() }).groups.flatMap((g) => g.rows.map((r) => [g.title, r.name, r.status, r.icon]));
     expect(rows.find(([, name]) => name === 'T010')).toEqual(['Held', 'T010', 'handing over · D11', { cell: c.glyph!.cell, ink: 1.25 }]);
     expect(heldInto(new Uint8Array(5), f.tracks, 5, f.links)[3]).toBe(1);
+  });
+
+  test('more custodians than slots reads met, its slots and how many more hold it, names no handover the log does not show, and the summary names every one (M1.5d Task 12a review I1)', () => {
+    // T008 (27, 1) of one slot, as Valley Watch seed 1 has it at tick 4,000: D11 and D39, each holding its own track of
+    // the vehicle, both by custody links, and no handoff into it in the log.
+    const s = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: { ...picture(), tracks: new Float32Array(track(27, 1, 8)), links: new Float32Array([11, 27, 1, 0, 39, 27, 1, 0]) }, events: [], coordFormat: 'mgrs' as const, info: null };
+    const c = trackCard({ origin: 27, seq: 1 }, s, session);
+    expect(chips(c)).toEqual([]);
+    expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · +1 holding', false]);
+    // Both causes the links cannot tell apart, and no duration: the custody can stay so for minutes (T008: 05:31 to 09:30).
+    expect(c.facts.find((f) => f.label === 'Custodians')!.title).toBe(
+      "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.",
+    );
+    expect(c.summary).toBe('Held by D11 and D39. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    expect(c.history).toEqual([]);
+    // Three of one slot: two more, and the summary names all three.
+    const three = trackCard({ origin: 27, seq: 1 }, { ...s, curr: { ...s.curr, links: new Float32Array([11, 27, 1, 0, 39, 27, 1, 0, 23, 27, 1, 0]) } }, session);
+    expect(facts(three).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · +2 holding', false]);
+    expect(three.summary).toBe('Held by D11, D39 and D23. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    // One custodian of one slot keeps the plain count and its own title.
+    expect(card(2, 2).facts.find((f) => f.label === 'Custodians')!.title).toMatch(/^Drones holding it in custody/);
   });
 
   test('in Truth alone, the evaluator fact: the vehicle it holds, or none', () => {

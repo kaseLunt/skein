@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, badgeText, droneLabel, ghostLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
+import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneLabel, ghostLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -28,12 +28,12 @@ describe('label tiers (spec §9 rule 5)', () => {
 });
 
 describe('the altitude figure (spec §7.2)', () => {
-  test('is the height above ground to the nearest 10 m, never below the ground', () => {
-    expect(altitudeText(184.9)).toBe('180 m');
-    expect(altitudeText(185)).toBe('190 m');
-    expect(altitudeText(1004)).toBe('1000 m');
-    expect(altitudeText(3)).toBe('0 m');
-    expect(altitudeText(-6)).toBe('0 m');
+  test('is the height above ground to the nearest 10 m, never below the ground, its datum named as every height is (Task 8 review m-6)', () => {
+    expect(altitudeText(184.9)).toBe('180 m AGL');
+    expect(altitudeText(185)).toBe('190 m AGL');
+    expect(altitudeText(1004)).toBe('1000 m AGL');
+    expect(altitudeText(3)).toBe('0 m AGL');
+    expect(altitudeText(-6)).toBe('0 m AGL');
   });
 
   test('on the map it is an amplifier: the same figure in upper case with its datum (2525D field X; C14)', () => {
@@ -83,8 +83,9 @@ describe('badges', () => {
   });
 });
 
-test("the exercise boundary's label ranks below every other, so it hides first (F15)", () => {
-  for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+test("the exercise boundary's label ranks below every other but the MGRS grid's figures, so it hides first among them (F15; D3)", () => {
+  for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary' && kind !== 'grid') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+  expect(PRIORITY.grid).toBeLessThan(PRIORITY.boundary);
 });
 
 describe('map amplifiers in upper case, one age format (2525D §5.3.6; C14)', () => {
@@ -113,6 +114,22 @@ test('an untracked ghost reads V8 · NOT IN PICTURE, just below a selected or HI
   expect(PRIORITY.high > PRIORITY.untracked && PRIORITY.untracked > PRIORITY.alert).toBe(true);
   // No other label stands at its priority, so the layer can count the placed untracked labels by it (`writeLabels`).
   expect(Object.entries(PRIORITY).filter(([, p]) => p === PRIORITY.untracked).map(([k]) => k)).toEqual(['untracked']);
+});
+
+test("an area's label: its name, its priority and the drones inside, the Areas list's `44 inside`, heard in words; a pending area's the same with pending for its priority (OD43)", () => {
+  expect(areaLabelText('Highway corridor · P2', 44, false)).toEqual({ line1: 'Highway corridor · P2 · 44', line2: '', tone: 'plain', priority: PRIORITY.area, heard: ' drones inside' });
+  // None inside reads 0, never a blank; one drone is one drone.
+  expect(areaLabelText('Junction watch · P1', 0, false)).toEqual({ line1: 'Junction watch · P1 · 0', line2: '', tone: 'plain', priority: PRIORITY.area, heard: ' drones inside' });
+  expect(areaLabelText('North road · P2', 1, false).heard).toBe(' drone inside');
+  // A pending area: the figure as the Areas list shows it on its pending row, its own rank.
+  expect(areaLabelText('Junction west · pending', 3, true)).toEqual({ line1: 'Junction west · pending · 3', line2: '', tone: 'plain', priority: PRIORITY.areaPending, heard: ' drones inside' });
+  // What a screen reader hears: the words, then the unseen ones after them.
+  const heard = (t: { line1: string; heard?: string }) => `${t.line1}${t.heard ?? ''}`;
+  expect([heard(areaLabelText('Highway corridor · P2', 44, false)), heard(areaLabelText('North road · P2', 1, false))]).toEqual(['Highway corridor · P2 · 44 drones inside', 'North road · P2 · 1 drone inside']);
+  // None yet (Task 12e: under View as, before the frame holds the viewed drone's answer): its name and priority alone, heard
+  // as they read, never a 0 the frame does not hold.
+  expect(areaLabelText('Highway corridor · P2', null, false)).toEqual({ line1: 'Highway corridor · P2', line2: '', tone: 'plain', priority: PRIORITY.area });
+  expect(areaLabelText('Junction west · pending', null, true)).toEqual({ line1: 'Junction west · pending', line2: '', tone: 'plain', priority: PRIORITY.areaPending });
 });
 
 test("the lens bar's count of untracked vehicles out of sight: `2 not in picture`, and nothing at none (design §4.5)", () => {

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
+import { GRID_STYLE } from '../scene/grid';
+import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
@@ -15,6 +17,7 @@ import { LEADER_S, TRACK_STYLES } from '../scene/Tracks';
 import { ERROR_LINE_STYLE } from '../scene/TruthLens';
 import type { Lens } from '../state/store';
 import { LOST_MARK_S, ON_DELAY_S } from './alerts';
+import { badgeText } from './labels';
 import type { LayerToggle } from './layerToggles';
 import { coverageLegend } from './LensSwitch';
 import { NIS_95 } from './nis';
@@ -31,22 +34,27 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
 
 /**
  * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age), a line in its layer's style, the
- * context ring's ground in the color its shader gives the lit ground, or the View-as wash: the lit ground beside the same
- * ground washed as its shader washes the freshest cell.
+ * context ring's ground in the color its shader gives the lit ground, the View-as wash: the lit ground beside the same
+ * ground washed as its shader washes the freshest cell, or a group badge: words on a label's pill, as the label layer
+ * draws them (`.swatch.badge` takes `.label`'s pill and type).
  */
 export type Swatch =
   | { kind: 'glyph'; cell: number; ink: 'friendly' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
   | { kind: 'ground'; color: string }
-  | { kind: 'wash'; ground: string; washed: string };
+  | { kind: 'wash'; ground: string; washed: string }
+  | { kind: 'badge'; text: string };
 
 export interface LayerRow {
   id: string;
   label: string;
   caption?: string;
   swatch: Swatch;
-  /** What the row's checkbox hides, by the row's own id; null where hiding is not safe (C13). */
-  toggle: LayerToggle | 'footprint' | null;
+  /**
+   * What the row's checkbox hides, by the row's own id; null where hiding is not safe (C13). `'basemap'` is no checkbox: the
+   * Basemap row's Relief or Imagery control, the store's `basemap` (`setBasemap`).
+   */
+  toggle: LayerToggle | 'footprint' | 'basemap' | null;
 }
 
 export interface LayerGroup {
@@ -61,12 +69,20 @@ export interface LayersContext {
   viewDrone: number | null;
 }
 
-/** The data's sources (design §4.11); M1.5d adds the imagery's. */
-export const SOURCES = 'Elevation USGS 3DEP · Roads US Census TIGER/Line';
+/** The data's sources: design §4.11's line. */
+export const SOURCES = 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line';
 /** The documented deviation from 2525D's simulation frames (OD23; the decision number stays here, off the screen). */
 export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
 /** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
 export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
+/** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
+export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
+/**
+ * What an area label says, its figure last (OD43): the drones inside the area now, the count the Areas list shows in the same
+ * lens; the first area row's caption. It names no figure, which under the P1 row would read as a claim about the P1 area
+ * (Task 12d fix m5).
+ */
+export const AREA_LABEL_CAPTION = "each area's label: its name, its priority and the drones inside it now, as the Areas list counts them";
 
 /** A color as three.js holds it (linear light, as the shaders mix) shown as the screen shows it: `#rrggbb` in sRGB. */
 const shown = (c: THREE.Color) => `#${c.getHexString()}`;
@@ -82,10 +98,11 @@ const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on:
 
 /**
  * Whether a row's toggle does nothing in `lens`: the footprint's, where the lens draws no footprint (`drawsFootprint`, the
- * map's own rule), as the card's Footprint control is off there (SYNC B7 (2)). Every other toggle acts in every lens.
+ * map's own rule), as the card's Footprint control is off there (SYNC B7 (2)); the MGRS grid's on a terrain with no UTM
+ * frame (`hasGrid` false: `utmFrameOf` gives none), which has no grid to draw (E7). Every other toggle acts in every lens.
  */
-export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens): boolean {
-  return toggle === 'footprint' && !drawsFootprint(lens);
+export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid = true): boolean {
+  return (toggle === 'footprint' && !drawsFootprint(lens)) || (toggle === 'grid' && !hasGrid);
 }
 
 /**
@@ -102,9 +119,13 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       title: 'Basemap',
       foot: SOURCES,
       rows: [
-        { id: 'contours', label: 'Contours', caption: 'every 50 m', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
+        // The ground either basemap draws reaches lit Relief at its brightest: the drape's tone tops out there (E1).
+        { id: 'basemap', label: 'Relief or Imagery (B)', caption: IMAGERY_CAPTION, swatch: { kind: 'ground', color: COLORS.terrainLit }, toggle: 'basemap' },
+        { id: 'contours', label: 'Contours', caption: 'every 50 m; on in Relief, off in Imagery at first', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: line(ROAD_STYLE), toggle: 'roads' },
         { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', color: ringGround() }, toggle: 'context' },
+        // Off by default (D3); the panel shows `GRID_OFF` in its caption's place on a terrain with no UTM frame.
+        { id: 'grid', label: 'MGRS grid', caption: 'on the map; 1 km, 100 m when close', swatch: line(GRID_STYLE), toggle: 'grid' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: line(BOUNDARY_STYLE), toggle: null },
       ],
     },
@@ -115,9 +136,23 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         { id: 'drone', label: 'Drone: friend air', caption: 'filled holding custody · hollow searching · a center dot idle', swatch: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' }, toggle: null },
         { id: 'handover', label: 'Handing over', caption: 'the north-west badge', swatch: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' }, toggle: null },
+        // What a group badge counts (cold visitor #3; Task 12a item 7): the drones the label layer gives no label, inside one
+        // `BADGE_BUCKET_PX` square of the screen, by task as `badgeText` writes them, shown from `BADGE_MIN` (labels.ts). The
+        // head is a badge in the map's own words and the caption names every task word, so each form a badge takes reads
+        // here (Task 12c review I2). The words name the square and the least, never the constants' figures (`layers.test.ts`
+        // pins the least the words spell out).
+        {
+          id: 'badge',
+          // No-break spaces hold the badge on one line, as the map draws it, so the head wraps after its colon.
+          label: `Group badge: ${badgeText(2, 4).replaceAll(' ', ' ')}`,
+          caption: "the drones without a label of their own inside one square of the screen, counted by task, CUSTODY, SEARCHING or IDLE, and shown from three: its figures regroup as the camera moves, and do not sum to the strip's counts",
+          swatch: { kind: 'badge', text: 'N' },
+          toggle: null,
+        },
         { id: 'track', label: 'Track: unknown ground vehicle', caption: `filled when held (custody); ${named}, as ${lensName(own)(EXAMPLE, 39)}`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 }, toggle: null },
         { id: 'stale', label: 'Stale track', caption: `not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S }, toggle: null },
-        { id: 'attention', label: 'Needs attention', caption: `unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
+        // The mark, by design §4's own term (Q16); the Tracks list's "Needs attention" group is the set, and keeps its name.
+        { id: 'attention', label: 'Attention mark', caption: `unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
         { id: 'high', label: 'High priority', caption: 'the outer frame', swatch: { kind: 'glyph', cell: trackCell({ held: true, high: true, mark: false }), ink: 0 }, toggle: null },
         { id: 'ellipse', label: 'Area of uncertainty (2σ)', swatch: line(TRACK_STYLES.outline, COLORS.trackFresh), toggle: null },
         { id: 'leader', label: `Speed leader (${LEADER_S} s)`, swatch: line(TRACK_STYLES.leader, COLORS.trackFresh), toggle: null },
@@ -125,7 +160,8 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'trails', label: 'Trail: the last 60 s', swatch: line(TRAIL_STYLE, COLORS.trackFresh), toggle: 'trails' },
         // Part of the trail: the trail's checkbox hides it with the rest (C13 lists trails as safe to hide; review m-1).
         { id: 'deadReckoned', label: 'Dead-reckoned since the last measurement', caption: 'dotted; shown with the trail', swatch: line(DR_STYLE, COLORS.trackStale), toggle: null },
-        { id: 'areaP1', label: 'Watch area P1 (high)', swatch: line(areaStyle(2)), toggle: null },
+        // What an area label's figure counts (OD43), in the Areas list's own words (`areaModel`'s `44 inside`).
+        { id: 'areaP1', label: 'Watch area P1 (high)', caption: AREA_LABEL_CAPTION, swatch: line(areaStyle(2)), toggle: null },
         { id: 'areaP2', label: 'Watch area P2 (normal)', swatch: line(areaStyle(1)), toggle: null },
         { id: 'orders', label: 'Order in progress', caption: 'dashed until at the station', swatch: line(areaStyle(1, true)), toggle: null },
         {
@@ -175,4 +211,5 @@ export const GLOSSARY: readonly [string, string][] = [
   ['301405Z SEP 26', 'Date-time group in Zulu (UTC): the 30th, 14:05, September 2026'],
   ['SIDC', 'The 2525D code each symbol carries: its identity, symbol set and status'],
   ['MGRS', 'Military Grid Reference System: 11S QA 2231 3450 is to 10 m'],
+  ['22 · 223', 'MGRS grid figures: kilometers (two digits) or hundreds of meters (three) east or north within the 100 km square QA'],
 ];

@@ -1,4 +1,5 @@
 import { holdersOf } from '../scene/holders';
+import { custodiansPastSlots } from '../scene/trackState';
 import { type Frame, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 
 /** The selected track as the track card shows it, read from the latest engine frame. */
@@ -37,7 +38,7 @@ const NONE: TrackSnapshot = { found: false, number: 0, e: 0, n: 0, speed: 0, hea
  * shortfall shows. The slots are the frame's (`TRACK.slots`): the drones' own rule on the ground
  * station's intent and estimate, so a track in a priority-2 area has two whether or not the operator
  * set it HIGH. A drone handing over still watches (make-before-break) but no longer counts. Called
- * at 2 Hz by the card, never per frame.
+ * by the card once a second (`FIGURE_HZ`) and when what it shows changes, never per frame.
  */
 export function trackSnapshot(frame: Frame | null, origin: number, seq: number): TrackSnapshot {
   if (!frame) return NONE;
@@ -84,10 +85,18 @@ export function trackHigh(frame: Frame | null, origin: number, seq: number): boo
 
 /**
  * The card's Custodians fact: how many custodians hold the track against its slots, `1 of 2`. A track only a handover
- * reaches is held by the drone handing over, as the list says it (`handing over · D40`), never `0 of 1` (Task 4 review n-2).
+ * reaches is held by the drone handing over, as the list says it (`handing over · D40`), never `0 of 1` (Task 4 review n-2);
+ * a track more custodians hold than it has slots reads its slots met and how many more hold it, `1 of 1 · +1 holding`,
+ * never `2 of 1` (M1.5d Task 12a).
  */
 export function custodyText(t: Pick<TrackSnapshot, 'holding' | 'slots' | 'handing'>): string {
-  return t.holding === 0 && t.handing.length > 0 ? `handing over · ${t.handing.map((d) => `D${d}`).join(' ')}` : `${t.holding} of ${t.slots}`;
+  const named = (drones: number[]) => drones.map((d) => `D${d}`).join(' ');
+  if (t.holding === 0 && t.handing.length > 0) return `handing over · ${named(t.handing)}`;
+  // The slots met and the custodians past them, by count: the links say who holds it, never why (`custodiansPastSlots`), so
+  // the fact names no cause, and the summary names the drones.
+  const past = custodiansPastSlots(t.holding, t.slots);
+  if (past > 0) return `${t.slots} of ${t.slots} · +${past} holding`;
+  return `${t.holding} of ${t.slots}`;
 }
 
 /** The vehicle the evaluator counts track (origin, seq) as holding in `vehicles` (Truth's layer), `V4`, or null. */

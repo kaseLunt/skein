@@ -69,6 +69,8 @@ export const DIM = 0.4;
 export const DIM_LABEL_TEXT = 0.65;
 /** Contour lines blend into the terrain at this weight. */
 export const CONTOUR_ALPHA = 0.22;
+/** The MGRS grid's ink over lit terrain: 1.67:1, above the contours and below the roads (D3; `readability.test.ts`). */
+export const GRID_ALPHA = 0.45;
 /** The context ring beyond the exercise area is drawn at this share of the tile's luminance, same shade (design §4.4 F13): half. */
 export const CONTEXT_LUMINANCE = 0.5;
 /** Symbol halos are the background at this opacity. */

@@ -25,17 +25,17 @@ const reading = {
 };
 
 /** What the reading follows live (`rereads`). */
-type Followed = Pick<SkeinState, 'orders' | 'pending' | 'seeks' | 'lens'>;
+type Followed = Pick<SkeinState, 'orders' | 'pending' | 'seeks' | 'lens' | 'playing'>;
 
 /**
  * Whether a store change asks the orders' reading again at once (`useOrders`): the record changed; an input was sent,
  * scheduled, applied or discarded (`pending`: the frame that applies one clears it as the map's outline turns solid, so the
- * card says AT STATION in the same commit, Task 9 review m-3); a seek landed; or the lens switched. Never a frame alone
- * (`landed`, `curr`, `events`), which would read it at the frame rate while playing: `pending` changes on none (`stillPending`
- * keeps its array when nothing applies). Pure.
+ * card says AT STATION in the same commit, Task 9 review m-3); a seek landed; the lens switched; or play or pause (a card
+ * still SENT applies on play while paused, Task 12d B2). Never a frame alone (`landed`, `curr`, `events`), which would read
+ * it at the frame rate while playing: `pending` changes on none (`stillPending` keeps its array when nothing applies). Pure.
  */
 export function rereads(s: Followed, p: Followed): boolean {
-  return s.orders !== p.orders || s.pending !== p.pending || s.seeks !== p.seeks || s.lens !== p.lens;
+  return s.orders !== p.orders || s.pending !== p.pending || s.seeks !== p.seeks || s.lens !== p.lens || s.playing !== p.playing;
 }
 
 function sampleOrders(): void {
@@ -151,10 +151,13 @@ export function OrdersPanel() {
         <h2 ref={head} tabIndex={-1}>
           {TITLES.orders}
         </h2>
-        {/* What the rail's badge counts: the orders sent and not yet at the station. */}
-        <span title="In progress">
-          <span data-testid="orders-count">{count}</span>
-          <span className="visually-hidden"> in progress</span>
+        {/*
+          What the rail's badge counts, the orders sent and not yet at the station, named in sight as the Alerts panel's head
+          names its count (Q13): `1 in progress`, and with none, `0 in progress`. A bare figure read as the count of the cards
+          below it, `0` beside an order AT STATION (Task 12e; the third cold visitor).
+        */}
+        <span data-testid="orders-head-count">
+          <span data-testid="orders-count">{count}</span> in progress
         </span>
       </div>
       <div ref={body} className="list-body" onFocus={onFocus} onBlur={onBlur} onKeyDown={(e) => moveFocusIn(e.currentTarget, GO_TO, e)}>

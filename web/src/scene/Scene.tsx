@@ -1,6 +1,7 @@
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { cursorFrame } from '../ui/CursorReadout';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, alertTarget, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
@@ -9,11 +10,12 @@ import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
 import { ContextTerrain } from './ContextTerrain';
-import { loadContext } from './contextRing';
+import { loadContextTracked } from './contextRing';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
+import { MgrsGrid } from './MgrsGrid';
 import { pointer } from './pointer';
 import { RenderPacer } from './RenderPacer';
 import { Roads } from './Roads';
@@ -72,7 +74,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
   const [clicks] = useState(() => new ClickTracker());
   // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame), beside the tile the
   // worker read (its header's URL as the worker resolved it: Task 8 review M3). The store is watched only until then
-  // (pre-flight L8).
+  // (pre-flight L8). Where the load stands is recorded for the §8.2 probe's cold load (`contextLoad`).
   useEffect(() => {
     let live = true;
     let off = () => {};
@@ -80,7 +82,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       off();
       requestAnimationFrame(() =>
         setTimeout(() =>
-          loadContext(session.terrain.url, session.terrain.header)
+          loadContextTracked(session.terrain.url, session.terrain.header)
             .then((c) => live && useStore.getState().setContext(c))
             .catch((e: unknown) => console.warn(`context terrain not loaded: ${e instanceof Error ? e.message : String(e)}`)),
         ),
@@ -118,10 +120,12 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
     clicks.move(x, y);
-    // For the cursor readout: over the map only where the canvas itself has the pointer.
+    // For the cursor readout: over the map only where the canvas itself has the pointer. A move over a still map draws no
+    // frame, so the readout is stepped here (`cursorFrame`), as it is after each frame the canvas draws.
     pointer.x = x;
     pointer.y = y;
     pointer.on = e.target instanceof HTMLCanvasElement;
+    cursorFrame();
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const drawing = useStore.getState().drawing;
     if (drawing) {
@@ -139,7 +143,9 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
+        // Off the stage: the readout reads a dash at once.
         pointer.on = false;
+        cursorFrame();
       }}
       onPointerCancel={() => clicks.cancel()}
     >
@@ -160,6 +166,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <RenderPacer />
         <ContextTerrain session={session} />
         <Terrain session={session} />
+        {/* The MGRS grid, off by default: over the terrain and the context ring, under the roads and the boundary (D3). */}
+        <MgrsGrid session={session} />
         <Roads session={session} />
         <Areas session={session} />
         <Boundary session={session} />

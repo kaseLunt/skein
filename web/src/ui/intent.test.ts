@@ -10,6 +10,7 @@ import {
   pendingForTrack,
   placeable,
   priorityButton,
+  priorityWords,
   quantised,
   sameInput,
   shownAreas,
@@ -199,8 +200,8 @@ describe('operator intent in the view (spec §7.5)', () => {
       if (label === 'set') expect(clickSetsHigh(liveHigh), `${when}: offers Set`).toBe(true);
       if (label === 'clear') expect(clickSetsHigh(liveHigh), `${when}: offers Clear`).toBe(false);
     };
-    // Playing: the press at 0 ms; the station applies it at 150 ms, before any 2 Hz sample has landed
-    // since the press; the next sample at 500 ms.
+    // Playing: the press at 0 ms; the station applies it at 150 ms, before any sample at the figures' 1 Hz
+    // has landed since the press; the next sample at 1,000 ms.
     const moments = [
       { when: 'before the press', sent: false, liveHigh: false, sampledHigh: false, label: 'set' },
       { when: 'pressed', sent: true, liveHigh: false, sampledHigh: false, label: 'pending' },
@@ -220,6 +221,11 @@ describe('operator intent in the view (spec §7.5)', () => {
         for (const high of [false, true]) offers(priorityButton({ sent, sampled: { high }, liveHigh }), liveHigh, `${sent} ${liveHigh} ${high}`);
       }
     }
+  });
+
+  test("the button's words: a pending order, while paused, says it applies on play, and while playing waits as before; at the run's end the offer stands, the button off (Task 12d B2, B3)", () => {
+    expect([priorityWords('pending', false), priorityWords('pending', true)]).toEqual(['Pending · applies on play', 'Pending…']);
+    expect([priorityWords('set', false), priorityWords('set', true), priorityWords('clear', false), priorityWords('clear', true)]).toEqual(['Set high priority', 'Set high priority', 'Clear high priority', 'Clear high priority']);
   });
 
   test('the latest event at or before a tick: what the stage has reached of the log', () => {

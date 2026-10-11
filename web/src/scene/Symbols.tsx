@@ -12,8 +12,8 @@ import {
   VEHICLE_STRIDE,
   droneState,
 } from '../transport/frame';
-import { sameSelection } from '../state/selection';
-import { type Lens, type Selection, useStore } from '../state/store';
+import { sameHover } from '../state/selection';
+import { type Hover, type Lens, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
@@ -39,7 +39,7 @@ export const SYMBOL_RENDER_ORDER = 20;
 /**
  * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true vehicle (one each, tracked or
  * not), the ground station, a foot and a frame for every drone, every track, the lost marks (at most `MAX_LOST_MARKS`),
- * the selected symbol drawn again with its ring, a list row's hover ring (R8), and the pulse of each drone a jump names (R13).
+ * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), and the pulse of each drone a jump names (R13).
  */
 export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
@@ -126,10 +126,21 @@ export interface Anchor {
 }
 
 /**
- * Where `sel` stands in display frame `c`, written into `out` in three.js coordinates (a track lifted by `LIFT_M`, as its
- * symbol is): its row, the fleet entry's or the track's, or −1 when `c` holds it not. Allocates nothing.
+ * Where `sel` stands in display frame `c`, written into `out` in three.js coordinates (a track or a ghost lifted by
+ * `LIFT_M`, as its symbol is): its row, the fleet entry's, the track's or the vehicle's, or −1 when `c` holds it not. A
+ * vehicle is held only by Truth's display frame (`vehicleCount` is 0 in the other lenses), so a ghost's hover rings nothing
+ * elsewhere (E9). An area is no symbol: −1 (its outline brightens instead, `Areas`). Allocates nothing.
  */
-function anchorOf(c: FrameCache, sel: Selection, out: Anchor): number {
+function anchorOf(c: FrameCache, sel: Hover, out: Anchor): number {
+  if (sel.kind === 'area') return -1;
+  if (sel.kind === 'vehicle') {
+    if (sel.v < 0 || sel.v >= c.vehicleCount) return -1;
+    const o = sel.v * VEHICLE_STRIDE;
+    out.x = c.vehicles[o + VEHICLE.e];
+    out.y = c.vehicles[o + VEHICLE.u] + LIFT_M;
+    out.z = -c.vehicles[o + VEHICLE.n];
+    return sel.v;
+  }
   if (sel.kind === 'drone') {
     const at = findFleet(c.fleet, c.fleetCount, sel.id);
     if (at < 0) return -1;
@@ -162,7 +173,7 @@ export function drawsStationAlerts(lens: Lens): boolean {
  * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
  * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
  * fleet, the lost marks, the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
- * symbol again with its ring, the ring of what a list row hovers (`hover`, R8), and last the
+ * symbol again with its ring, the ring of what a list row hovers (`hover`, R8: an entity, or a ghost in Truth, E9), and last the
  * pulse of each drone a jump names (`named`, F34, R13) that the frame holds: a friendly ring at `phase` of its pulse
  * (0 at its start, 1 and over once it ends, when none is drawn), growing from the symbol's box by `PULSE_GROWTH` as it
  * fades out. With a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6), the ground station
@@ -179,7 +190,7 @@ export function writeSymbols(
   s: SymbolScratch,
   station: Anchor,
   f: Focus,
-  hover: Selection | null = null,
+  hover: Hover | null = null,
   named: readonly number[] = NONE,
   phase = 1,
   alerts: AlertMarks | null = null,
@@ -293,8 +304,8 @@ export function writeSymbols(
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   }
   // A list row's hover (R8): the entity's ring in the focus ring's neutral, never the selection's white, and none over
-  // the selection's own ring.
-  const hovered = hover !== null && !(selection && sameSelection(hover, selection)) && anchorOf(c, hover, at) >= 0;
+  // the selection's own ring; a vehicle not in the picture's at its ghost, in Truth alone, where the ghost is drawn (E9).
+  const hovered = hover !== null && !(selection && sameHover(hover, selection)) && anchorOf(c, hover, at) >= 0;
   if (hovered) w.put(at.x, at.y, at.z, CELL.selection, s.control, 1, 0);
   // A jump's pulse (R13): once, over everything, in the friendly blue; unrecorded, so it is neither picked nor labeled.
   if (phase >= 1) return;

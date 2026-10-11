@@ -7,20 +7,24 @@ import { buildTerrainGeometry } from './Terrain';
 import { LIFT_M, boundarySegments } from './boundaryLines';
 import { MAP_HEIGHT_M, MAP_MAX_TILT, TOP_DOWN, fitPose, frameStage, newPose, placeMap, stageCameras } from './cameraMath';
 import {
+  type ContextLoadState,
   type ContextTerrain,
   MAX_RING_VERTICES,
   SKIRT_M,
   boundaryGround,
   clampToRing,
+  contextLoad,
   contextNormals,
   contextProblem,
   footprintInto,
   groundHeight,
   loadContext,
+  loadContextTracked,
   ringClamp,
   ringGeometry,
   ringLattice,
   ringMaxMpp,
+  ringSlack,
   ringSquare,
 } from './contextRing';
 import { heightAt } from './coords';
@@ -293,6 +297,31 @@ describe('the context ring (design §4.4 TR6, F13)', () => {
     expect(out).toEqual({ scale: 1, de: 0, dn: -500 });
   });
 
+  test("how far the map can zoom out before the clamp stops it: north up, the ring's side over the canvas's longer side; turned or tilted, less; once the clamp has fitted it, nothing (Task 8 review I-1)", () => {
+    const [w, h] = [1552, 744];
+    const most = ringMaxMpp(RING, w, h);
+    const fp = new Float64Array(16);
+    /** The farthest zoom-out of `ortho`'s pose, m per px: its scale times the slack its footprint at 300 and 1,500 m leaves. */
+    const farthest = (ortho: THREE.OrthographicCamera) => {
+      ortho.updateMatrixWorld();
+      footprintInto(ortho, 300, fp, 0);
+      footprintInto(ortho, 1500, fp, 8);
+      return (1 / ortho.zoom) * ringSlack(fp, RING);
+    };
+    // North up and untilted, at any scale: the north-up limit, `ringMaxMpp`, so nothing moves there.
+    for (const mpp of [2, 10, most]) expect(Math.abs(farthest(mapCamera(5115, 5115, 800, TOP_DOWN, 0, mpp, w, h)) / most - 1), `${mpp} m per px`).toBeLessThan(1e-9);
+    // Turned 0.6 rad, the corners' box grows: less. Tilted 30° as well, the two levels part: less again.
+    const turned = farthest(mapCamera(5115, 5115, 800, TOP_DOWN, 0.6, 10, w, h));
+    const tilted = farthest(mapCamera(5115, 5115, 800, MAP_MAX_TILT, 0.6, 10, w, h));
+    expect([turned < most * 0.95, tilted < turned], JSON.stringify({ most, turned, tilted })).toEqual([true, true]);
+    // At its farthest, turned and tilted, the clamp zooms in until the canvas fits: there no slack is left, so Zoom out is
+    // spent where the clamp stops it, and the pose's farthest is its own scale.
+    const ortho = mapCamera(5115, 5115, 800, MAP_MAX_TILT, 0.6, most, w, h);
+    clampToRing(ortho, new THREE.Vector3(5115, 800, -5115), RING, 300, 1500, fp, { scale: 0, de: 0, dn: 0 });
+    expect(Math.abs(ringSlack(fp, RING) - 1)).toBeLessThan(1e-8);
+    expect(Math.abs(farthest(ortho) / tilted - 1)).toBeLessThan(1e-6);
+  });
+
   test('one clamp fits a tilted, turned map at both levels: each level zooms about its own centre (Task 8 review M2)', () => {
     // At the farthest zoom-out, turned 0.6 rad and tilted 30°, well east of the centre, over ground from 300 to 1,500 m:
     // on a tilted map the two levels' centres stand 693 m apart, so zooming in moves their corners about different points.
@@ -391,5 +420,37 @@ describe('loading the ring (design §4.4 TR6: beside the tile, which never names
     expect(warn).not.toHaveBeenCalled();
     expect(await loadContext('http://x/tiles/valley/tile.json', TILE, server({ 'context.json': { ...header, cell_m: 30 }, 'context.u16': bytes }))).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^context terrain refused: cells of 30 m/));
+  });
+
+  test("where the load stands, for the probe's cold load: under way from the call until its last fetch lands, then landed, none or failed; a later load owns the record, so a stale one's end never writes it (Task 10 review m-4)", async () => {
+    const at = { state: 'idle' as ContextLoadState, seq: 0 };
+    // The heights held back until released: the load is under way, though resource timing would list nothing yet.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = server({ 'context.json': header, 'context.u16': bytes });
+    const pending = loadContextTracked('http://x/tiles/valley/tile.json', TILE, async (url) => (url.endsWith('.u16') ? (await held, slow(url)) : slow(url)), at);
+    expect(at.state).toBe('loading');
+    await Promise.resolve();
+    expect(at.state).toBe('loading');
+    release();
+    expect((await pending)?.heights.length).toBe(768 * 768);
+    expect(at.state).toBe('loaded');
+    // A tile with none, and a fetch that throws.
+    expect(await loadContextTracked('http://x/tiles/ridges/tile.json', TILE, server({}), at)).toBeNull();
+    expect(at.state).toBe('none');
+    await expect(loadContextTracked('http://x/tiles/valley/tile.json', TILE, async () => Promise.reject(new Error('offline')), at)).rejects.toThrow('offline');
+    expect(at.state).toBe('failed');
+    // A new session's load begun while an old one is under way: the old one's end leaves the new one's record alone.
+    let releaseOld = () => {};
+    const oldHeld = new Promise<void>((resolve) => (releaseOld = resolve));
+    const old = loadContextTracked('http://x/tiles/valley/tile.json', TILE, async (url) => (await oldHeld, slow(url)), at);
+    const fresh = loadContextTracked('http://x/tiles/ridges/tile.json', TILE, server({}), at);
+    expect(await fresh).toBeNull();
+    expect(at.state).toBe('none');
+    releaseOld();
+    await old;
+    expect(at.state).toBe('none');
+    // The app's own record starts idle, before any load.
+    expect(contextLoad.state).toBe('idle');
   });
 });

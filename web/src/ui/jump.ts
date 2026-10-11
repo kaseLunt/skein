@@ -18,7 +18,8 @@ let jumps = 0;
  * A jump to a loss shows its entry in the Alerts panel (`focusAlert`, `take: false`) and frames its last measured position;
  * one to an area input opens the Orders panel (`openPanel`, which never collapses it), shows its order's card
  * (`revealOrder`) and frames the area (C16). Each entry or card is brought into view and marked, and the focus stays on the
- * mark or button pressed, so Space still plays and the strip's arrows still move (F34; the controller's ruling on Task 10
+ * mark or button pressed, so Space still plays (on a mark; an event button the keyboard reached takes Space as its own
+ * press: `pressesSpace`) and the strip's arrows still move (F34; the controller's ruling on Task 10
  * review I-2). All of it once the seek lands, in the operator's lenses alone, and never over a selection the operator made
  * while the jump settled (Task 10 review I-1).
  *
