@@ -252,10 +252,13 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
       { cell: droneCell('search', true), ink: 'friendly-silent' },
       { cell: droneCell('search', true), ink: 'friendly-silent' },
     ]);
-    expect(out.rows.slice(2).map((r) => [r.go, r.flyNote, r.aside, r.select])).toEqual([
-      [null, NO_POSITION, '', { kind: 'drone', id: 4 }],
-      [null, NO_POSITION, '', { kind: 'drone', id: 5 }],
+    // A roster row rings nothing (no symbol, nor a place for the chevron to point to: Task 9 review m-3); a silent row rings
+    // the symbol the station holds, as any drone row does.
+    expect(out.rows.slice(2).map((r) => [r.go, r.flyNote, r.aside, r.select, r.hover])).toEqual([
+      [null, NO_POSITION, '', { kind: 'drone', id: 4 }, undefined],
+      [null, NO_POSITION, '', { kind: 'drone', id: 5 }, undefined],
     ]);
+    expect(out.rows.slice(0, 2).map((r) => r.hover)).toEqual([{ kind: 'drone', id: 2 }, { kind: 'drone', id: 3 }]);
     expect(out.rows.slice(0, 2).every((r) => r.go !== null)).toBe(true);
     expect([m.count, m.note]).toEqual([5, null]);
   });

@@ -90,6 +90,18 @@ export function footprintCenter(a: FootprintAnswer, terrain: { header: TerrainHe
 }
 
 /**
+ * Whether the footprint drawn (`drawn`, for session `drawnFor`; undefined before the first) already shows answer `info` in
+ * `session`, so nothing is rebuilt and no frame is asked for: an answer again for the same drone and tick (`sameAnswer`), as
+ * the paused pollers give, of the same kind. An answer of the other kind for the same drone and tick is no repeat: a drone
+ * silenced at the tick its live answer was for (both pollers answering at one engine tick) gives the station's record,
+ * which stands elsewhere (`footprintCenter`), and its live footprint must go at once (D12). Pure.
+ */
+export function footprintCurrent(info: FootprintAnswer | null, drawn: FootprintAnswer | null | undefined, drawnFor: SessionInfo | null, session: SessionInfo): boolean {
+  const sameKind = !info || !drawn || isStationRecord(info) === isStationRecord(drawn);
+  return sameAnswer(info, drawn) && sameKind && drawnFor === session;
+}
+
+/**
  * The selected drone's sensor footprint (spec §7.2; design §4.6 F19), in two honest layers. The grid cells its sensor
  * could observe a vehicle in now, with terrain line of sight (`footprint` from the drone query, 2 Hz), filled in the
  * selection's white at 8 % (`FOOTPRINT_FILL_ALPHA`) and outlined at 60 % (`FOOTPRINT_OUTLINE_ALPHA`): marching squares
@@ -135,14 +147,13 @@ export function Footprint({ session }: { session: SessionInfo }) {
 
   // Rebuilt when a query lands (2 Hz) or the footprint is hidden, never per frame, and drawn at once: the canvas renders
   // on demand (Task 8b). An answer again for the same drone and tick, as the paused poller's are, shows what is drawn, so
-  // nothing is rebuilt and no frame is asked for (`sameAnswer`). The cells and their outline are built only for another cell
-  // set (`outlineDue`): a hovering drone's new answers move nothing but the ring. Everything is uploaded before the frame
+  // nothing is rebuilt and no frame is asked for (`footprintCurrent`). The cells and their outline are built only for another
+  // cell set (`outlineDue`): a hovering drone's new answers move nothing but the ring. Everything is uploaded before the frame
   // is asked for, so that frame draws it. An answer of the other kind for the same drone and tick (a drone that falls silent
   // at the tick its live answer was asked for) is no repeat: the station's record stands elsewhere (`footprintCenter`).
   useEffect(() => {
     const mesh = cells.current;
-    const sameKind = !info || !res.drawn || isStationRecord(info) === isStationRecord(res.drawn);
-    if (!mesh || (sameAnswer(info, res.drawn) && sameKind && res.drawnFor === session)) return;
+    if (!mesh || footprintCurrent(info, res.drawn, res.drawnFor, session)) return;
     res.drawn = info;
     res.drawnFor = session;
     const { header, heights } = session.terrain;

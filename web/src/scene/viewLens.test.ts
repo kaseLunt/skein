@@ -25,14 +25,14 @@ import {
   TRAIL_STRIDE,
   VEHICLE_STRIDE,
 } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, StationDroneInfo, TerrainHeader } from '../transport/types';
+import type { DroneInfo, DroneViewResult, MissionArea, SessionInfo, SimEvent, StationDroneInfo, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import { type ListModel, droneModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
 import { rowActivity, rowGroup, rowSilent } from './contact';
-import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, isStationRecord } from './Footprint';
+import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
 import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
@@ -714,6 +714,30 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
       const drawn = answer('picture', silentCurr(), live, station)!;
       expect([drawn === station, isStationRecord(drawn), footprintCenter(drawn, stationSession.terrain).e]).toEqual([true, true, station.picture_pos.e]);
       expect(JSON.stringify(stationCard(station, { coordFormat: 'mgrs' }, stationSession))).not.toMatch(/123456|65432|98765|777/);
+    });
+
+    test("the station's answer for a later tick than the frame shown is not drawn (`answersFor`): a seek's preview never shows a later tick's cells (Task 9 review I-1)", () => {
+      // The station poller answers for the engine's tick, past a seek's preview; the frame at 100 may draw none from 101.
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      expect(answer('picture', silentCurr(), live, { ...station, tick: 101 })).toBeNull();
+      // Its positive control: the frame reaches the tick, and draws it.
+      expect(answer('picture', { ...silentCurr(), tick: 101 }, live, { ...station, tick: 101 })?.footprint).toEqual([41, 42]);
+    });
+
+    test('an answer of the other kind for the same drone and tick rebuilds the footprint: a drone silenced at the tick its live answer was for loses its live footprint at once (D12; Task 9 review m-1)', () => {
+      const [one, two] = [{ ...session } as unknown as SessionInfo, { ...session } as unknown as SessionInfo];
+      const station = { ...silentFixture, id: 2, tick: 100 };
+      // Both pollers answered at tick 100: the same drone and tick, of the other kind each way.
+      expect([footprintCurrent(station, live, one, one), footprintCurrent(live, station, one, one)]).toEqual([false, false]);
+      // The paused pollers' repeats, of the same kind, rebuild nothing (`sameAnswer`), as before.
+      expect([footprintCurrent({ ...station }, station, one, one), footprintCurrent({ ...live }, live, one, one), footprintCurrent(null, null, one, one)]).toEqual([true, true, true]);
+      // Another tick, another drone, another session, and the first draw each rebuild.
+      expect([
+        footprintCurrent({ ...station, tick: 101 }, station, one, one),
+        footprintCurrent({ ...live, id: 3 }, live, one, one),
+        footprintCurrent(station, station, one, two),
+        footprintCurrent(null, undefined, null, one),
+      ]).toEqual([false, false, false, false]);
     });
 
     test('a hidden footprint is drawn for no drone, silent or heard: the showFootprint gate stands', () => {

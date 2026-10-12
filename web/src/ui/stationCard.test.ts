@@ -23,6 +23,15 @@ describe("a silent drone's card is the station's record, frozen (M2 §9, D12, U8
     expect(card.facts.find((f) => f.label === 'Last report')!.value).toBe('T+05:18 · 0:42 ago');
   });
 
+  test("its position, altitude and speed are its last report's: where it said it was, never where the station holds it now (`picture_pos`), its height over the ground beneath it (Task 9 review m-2)", () => {
+    // The fixture tells the two places apart: reported at (4000, 3800), held by the station at (4020, 3785).
+    expect([silent.pos, silent.picture_pos]).toEqual([{ e: 4000, n: 3800, u: 950 }, { e: 4020, n: 3785, u: 950 }]);
+    // A tile rising 1 m a 10 m column eastward: the ground is 871 m under its report (E 4000), 873 m under `picture_pos`.
+    const heights = new Uint16Array(1024 * 1024).map((_, i) => (i % 1024) * 10);
+    const card = stationCard(silent, { coordFormat: 'mgrs' }, { ...session, terrain: { ...session.terrain, heights } });
+    expect(card.facts.slice(0, 3).map((f) => `${f.label}: ${f.value}`)).toEqual(['Position: E 4000 m N 3800 m', 'Altitude: 79 m AGL · 950 m MSL', 'Speed: 5 m/s · 127° grid']);
+  });
+
   test("a heard drone's RADIO section says when it last heard the station; its last report is M1.5b's own sixth fact, not repeated", () => {
     expect(radioFacts(heard, 10).map((f) => `${f.label}: ${f.value}`)).toEqual(['Heard GS: T+05:59']);
   });
