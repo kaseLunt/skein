@@ -50,6 +50,15 @@ export function commsTag(lens: Lens, comms: boolean, cut: number): string {
 }
 
 /**
+ * Whether the lens bar shows the Comms layer's words (`commsTag`) in `_lens`: whenever the layer is on, whatever the lens.
+ * In Picture and under View as, where the layer draws nothing, they are the only cue that it is on (the design-lead's
+ * ruling, M2a Task 11).
+ */
+export function commsWordsShown(_lens: Lens, comms: boolean): boolean {
+  return comms;
+}
+
+/**
  * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
  * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
  * as takes the selected drone, and is unavailable without one or while a watch area is drawn: `aria-disabled`, never

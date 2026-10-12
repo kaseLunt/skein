@@ -1010,6 +1010,12 @@ describe('the true links stay in Truth (M2 §10, D1)', () => {
     expect(show('picture', null, null, undefined, undefined, true).c.radioLinks.length).toBe(0);
     expect(show('view', result, undefined, undefined, undefined, true).c.radioLinks.length).toBe(0);
   });
+
+  test("Truth holds the newer frame's rows, never interpolated: the older frame's are another link's (review nit)", () => {
+    // Ticks 99 and 100 carry different rows: drone 1 to 2 two-way at 99, one-way at 100.
+    const byTick = (f: Frame): Frame => ({ ...f, radioLinks: new Float32Array([1, 2, S[0], S[1], f.tick === 100 ? 1 : 3]) });
+    expect([...show('truth', null, null, undefined, byTick, true).c.radioLinks]).toEqual([1, 2, S[0], S[1], 1]);
+  });
 });
 
 describe('the coverage wash (spec §7.3)', () => {

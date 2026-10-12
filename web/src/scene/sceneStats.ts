@@ -16,8 +16,10 @@
  * drape, else 0 (M1.5d Task 3, the Basemap control); `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
  * 3D or not yet built (M1.5d Task 4), only those in view (culled to the canvas's ground: M1.5d Task 10), and `gridStep`,
  * their step, 100 or 1000 m, 0 while none is drawn; `commsSegments`, Truth's true links, what the Comms layer's three sets
- * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid), 0 while it is off or outside Truth. The
- * trails' are `trailSegments` and `drSegments`.
+ * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid), 0 while it is off or outside Truth;
+ * `outlineSegments`, the out-of-contact groups' outlines, what both their sets drew (`GroupOutlines`), 0 in Truth while the
+ * Comms layer is on (the design-lead's ruling (c), M2a Task 11) and under View as. The trails' are `trailSegments` and
+ * `drSegments`.
  */
 export const sceneStats = {
   trailSegments: 0,
@@ -37,4 +39,5 @@ export const sceneStats = {
   gridSegments: 0,
   gridStep: 0,
   commsSegments: 0,
+  outlineSegments: 0,
 };

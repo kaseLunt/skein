@@ -7,6 +7,7 @@ import { type FrameCache, MAX_DRONES, frameCache } from './frameCache';
 import { OUTLINE_PAD_PX, type OutlineCounts, type OutlineScratch, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { LINE_PX } from './lineWidths';
 import { COLORS, DIM } from './palette';
+import { sceneStats } from './sceneStats';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Most outline segments drawn per set: every group's hull and rounded corners. */
@@ -49,8 +50,9 @@ export function shownOutlinesInto(
  * positions, `OUTLINE_PAD_PX` out on screen, at their mean height; a one-drone group is a ring. With a selection, a group
  * none of whose drones relates to it is drawn at `DIM` with the rest (spec §9 rule 6; `outlinesInto`). Under View as no
  * row is silent, so none is drawn; in Truth with the Comms layer on, none either (`shownOutlinesInto`, read from the store
- * in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label layer's. Reads the
- * display frame in place; requests no frame, sets no timer and writes no store value. Allocates nothing per frame.
+ * in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label layer's. What both
+ * sets drew is `sceneStats.outlineSegments`. Reads the display frame in place; requests no frame, sets no timer and writes
+ * no store value. Allocates nothing per frame.
  */
 export function GroupOutlines() {
   const res = useMemo(
@@ -78,6 +80,7 @@ export function GroupOutlines() {
     uploadWideLines(res.dim, n.dim);
     showWideLines(res.full, n.full, state.size.width, state.size.height);
     showWideLines(res.dim, n.dim, state.size.width, state.size.height);
+    sceneStats.outlineSegments = res.full.geometry.instanceCount + res.dim.geometry.instanceCount;
   });
 
   return (

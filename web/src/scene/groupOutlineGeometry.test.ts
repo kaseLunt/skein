@@ -6,6 +6,7 @@ import { MAX_GROUPS, collectGroups } from './contact';
 import { newFocus, updateFocus } from './focus';
 import { newFrameCache } from './frameCache';
 import { convexHull, labeledGroup, newOutlineScratch, outlinesInto, roundedOutlineInto } from './groupOutlineGeometry';
+import { sceneStats } from './sceneStats';
 
 /** A cache whose fleet rows are (id, e, n, age) and contact rows (id, silent, group). */
 function cache(rows: [number, number, number, number, 0 | 1, number][]) {
@@ -139,5 +140,16 @@ describe('out-of-contact groups (M2 §9, U4)', () => {
   test("the outline layer frees both its line sets when it unmounts (M1.5c Task 12's review: a remount leaked a layer's buffers)", () => {
     const layer = readFileSync(new URL('./GroupOutlines.tsx', import.meta.url), 'utf8');
     expect(layer).toMatch(/useEffect\(\s*\(\)\s*=>\s*\(\)\s*=>\s*\{\s*disposeWideLines\(res\.full\);\s*disposeWideLines\(res\.dim\);\s*\},\s*\[res\],?\s*\);/);
+  });
+
+  test("the outline layer's frame loop hands the gate the store's own layers, and reports what both its sets drew as `outlineSegments` (M2a Task 11: the design-lead's ruling (c); review M-1)", () => {
+    // Comments aside: a name in a comment proves nothing of the code.
+    const layer = readFileSync(new URL('./GroupOutlines.tsx', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    expect(layer).toMatch(/const layers = useStore\.getState\(\)\.layers;\s*const n = shownOutlinesInto\([^;]*, layers\);/);
+    expect(layer).toMatch(/sceneStats\.outlineSegments = res\.full\.geometry\.instanceCount \+ res\.dim\.geometry\.instanceCount;/);
+    // The field the browser tests read (`window.__skeinSceneStats`), beside the Comms layer's.
+    expect(Object.keys(sceneStats)).toEqual(expect.arrayContaining(['commsSegments', 'outlineSegments']));
   });
 });

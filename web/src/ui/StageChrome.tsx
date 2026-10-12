@@ -8,7 +8,7 @@ import { ZOOM_STEP } from '../scene/flight';
 import { cutCount } from '../scene/radioLinks';
 import { type Lens, SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
-import { LensSwitch, commsTag, coverageLegend, lensTag } from './LensSwitch';
+import { LensSwitch, commsTag, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
@@ -237,7 +237,7 @@ export function StageChrome() {
             <span data-untracked-count data-testid="untracked-count" />
           </span>
         )}
-        {comms && <CommsCount lens={lens} />}
+        {commsWordsShown(lens, comms) && <CommsCount lens={lens} />}
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>

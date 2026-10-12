@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { COVERAGE_FADE_S, COVERAGE_FRESH_S } from '../scene/terrainMaterial';
-import { commsTag, coverageLegend, lensTag } from './LensSwitch';
+import { commsTag, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
 
 describe('the lens chrome says what the stage shows', () => {
   test('the lens tag names the lens, and the viewed drone', () => {
@@ -26,5 +27,17 @@ describe('the lens chrome says what the stage shows', () => {
       'COMMS · true links in Truth only',
       '',
     ]);
+  });
+
+  test("the Comms words show whenever the layer is on, in every lens: in Picture and View as they are the only cue it is on; the lens bar mounts them by that rule alone (M2a Task 11 review M-5)", () => {
+    const lenses = ['picture', 'truth', 'view'] as const;
+    expect(lenses.map((lens) => commsWordsShown(lens, true))).toEqual([true, true, true]);
+    expect(lenses.map((lens) => commsWordsShown(lens, false))).toEqual([false, false, false]);
+    // The lens bar's one mount of the words, by the rule (comments aside).
+    const chrome = readFileSync(new URL('./StageChrome.tsx', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    expect(chrome.match(/<CommsCount\b[^>]*\/>/g)).toEqual(['<CommsCount lens={lens} />']);
+    expect(chrome).toContain('{commsWordsShown(lens, comms) && <CommsCount lens={lens} />}');
   });
 });
