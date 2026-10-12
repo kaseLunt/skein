@@ -854,18 +854,22 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(drawn('view')).toEqual([[3, 0, droneCell('custody')]]);
   });
 
-  test("the out-of-contact groups follow the lens the frame was filled for (M2a Task 7): the station's silent D2 and D3, one group, are gathered and anchored in Picture and Truth; none on a View-as frame, filled into the same buffers, and gathered again on the way back", () => {
-    // D2 silent too, in D3's group, which both now take from D2, their lowest id.
-    const twoOut = (f: Frame): Frame => {
+  test("the out-of-contact groups follow the lens the frame was filled for (M2a Task 7): the station's silent D1, D2 and D3, one group, are gathered and anchored in Picture and Truth; none on a View-as frame, filled into the same buffers, and gathered again on the way back", () => {
+    // D1 and D2 silent too, in D3's group, which all three now take from D1, their lowest id: labeled 1, three drones, so a
+    // label read as the size (or the size as the label) reads wrong. A silent row's slot is blanked, as the engine blanks it.
+    const threeOut = (f: Frame): Frame => {
       const contact = f.contact.slice();
-      contact[CONTACT_STRIDE + CONTACT.contact] = 1;
-      contact[CONTACT_STRIDE + CONTACT.group] = 2;
-      contact[2 * CONTACT_STRIDE + CONTACT.group] = 2;
+      for (const row of [0, 1, 2]) {
+        contact[row * CONTACT_STRIDE + CONTACT.contact] = 1;
+        contact[row * CONTACT_STRIDE + CONTACT.group] = 1;
+      }
+      contact[CONTACT.heldOrigin] = -1;
+      contact[CONTACT.heldSeq] = -1;
       return { ...f, contact };
     };
     const c = newFrameCache();
     const groupsOf = (lens: Lens) => {
-      displayFrame(c, newFocus(), viewLayers(), { prev: twoOut(poisoned(99)), curr: twoOut(poisoned(100)), selection: null, lens, viewResult: result }, 0.5, session);
+      displayFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), selection: null, lens, viewResult: result }, 0.5, session);
       c.lens = lens;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
@@ -876,9 +880,9 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       const n = outlinesInto(new Float32Array(6 * 64), new Float32Array(6 * 64), { full: 0, dim: 0 }, c, newFocus(), 16, newOutlineScratch(8));
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], rows: [...c.rowGroupIndex.subarray(0, c.fleetCount)], anchors, outlined: n.full + n.dim > 0 };
     };
-    // The positive control: one group of two, labeled 2, its newest heartbeat the lesser of its rows' ages (D2's sentinel),
+    // The positive control: one group of three, labeled 1, its newest heartbeat the least of its rows' ages (D2's sentinel),
     // anchored and outlined.
-    const operator = { groups: 1, labels: [2], rows: [-1, 0, 0], anchors: [[2, 2, S[1]]], outlined: true };
+    const operator = { groups: 1, labels: [1], rows: [0, 0, 0], anchors: [[1, 3, S[1]]], outlined: true };
     expect(groupsOf('picture')).toEqual(operator);
     expect(groupsOf('truth')).toEqual(operator);
     // The View-as frame holds one heard row: no group, no outline drawn, no `n OUT` anchor.

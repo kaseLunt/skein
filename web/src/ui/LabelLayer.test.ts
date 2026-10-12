@@ -732,31 +732,38 @@ describe('a silent drone (M2 §9, OD22)', () => {
 });
 
 describe("an out-of-contact group's label (M2 §9, U4)", () => {
-  /** A display frame of D2 and D3 silent in the group labeled 2, and D9 heard: the groups the label layer dims by. */
+  /**
+   * A display frame of two groups, D2 and D3 silent in the group labeled 2 (index 0) and D5, D6 and D7 in the group labeled 5
+   * (index 1), and D9 heard: the groups the label layer dims by. Group 5's label is neither its size nor its index.
+   */
   function groupsFrame() {
     const c = newFrameCache();
     [
       [2, 1, 2],
       [3, 1, 2],
+      [5, 1, 5],
+      [6, 1, 5],
+      [7, 1, 5],
       [9, 0, 0],
     ].forEach(([id, silent, group], i) => {
       c.fleet.set([id, 100 * i, 0, 300, 61], i * FLEET_STRIDE);
       c.contact.set([id, silent, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
     });
-    c.fleetCount = c.contactCount = 3;
+    c.fleetCount = c.contactCount = 6;
     collectGroups(c);
     return c;
   }
-  /** The group's anchor as `writeSymbols` marks it: its label in `a`, its size in `b`, its newest heartbeat in `value`. */
-  const anchor = (x: number, y: number): Mark => ({ kind: MARK.group, a: 2, b: 2, x, y, cell: cellOf('group-anchor'), value: 61.4 });
+  /** Group 5's anchor as `writeSymbols` marks it: its label in `a`, its size in `b`, its newest heartbeat in `value`. */
+  const anchor = (x: number, y: number): Mark => ({ kind: MARK.group, a: 5, b: 3, x, y, cell: cellOf('group-anchor'), value: 61.4 });
 
-  test('`2 OUT` over `LAST 1:01` at the alert priority at every tier, keyed by its group; its anchor is no obstacle, and a click on it selects nothing', () => {
+  test('`3 OUT` over `LAST 1:01` at the alert priority at every tier, keyed by its group\'s label; its anchor is no obstacle, and a click on it selects nothing', () => {
     const groups = groupsFrame();
+    expect([groups.groups, ...groups.groupLabel.subarray(0, 2), ...groups.groupSize.subarray(0, 2)]).toEqual([2, 2, 5, 2, 3]);
     for (const tier of ['far', 'mid', 'near'] as const) {
       const st = newLabelState(measure);
       collectLabels(st, scene([anchor(400, 200)]), tier, newFocus(), 0, 800, 600, undefined, '', undefined, null, groups);
       placeLabels(st, 800, 600);
-      expect(labelsOf(st, 'group'), tier).toEqual([{ key: KEY.group + 2, text: { line1: '2 OUT', mono: false, line2: 'LAST 1:01', tone: 'attention', priority: PRIORITY.alert } }]);
+      expect(labelsOf(st, 'group'), tier).toEqual([{ key: KEY.group + 5, text: { line1: '3 OUT', mono: false, line2: 'LAST 1:01', tone: 'attention', priority: PRIORITY.alert } }]);
       expect([st.b.obstacles, st.b.priority[0], st.dim[0]], tier).toEqual([0, PRIORITY.alert, 0]);
       // Placed, and naming nothing to select or to open (`labelTarget`, `alertTarget`).
       expect(st.b.slot[0], tier).toBeGreaterThanOrEqual(0);
@@ -766,7 +773,7 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
     expect(countsHidden(PRIORITY.alert)).toBe(true);
   });
 
-  test("dimmed while the selection relates to none of its drones (the outlines' rule, `groupRelated`); full while it selects one", () => {
+  test("dimmed while the selection relates to none of its drones (the outlines' rule, `groupRelated`, on its own group found by label); full while it selects one", () => {
     const groups = groupsFrame();
     const dimOf = (selection: Selection | null) => {
       const st = newLabelState(measure);
@@ -776,7 +783,9 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
       return [st.dim[0], st.b.priority[0], st.base[0]];
     };
     expect(dimOf(null)).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
-    expect(dimOf({ kind: 'drone', id: 3 })).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
+    // D6 is one of group 5's drones: full. D3 is the other group's: group 5's label dims, as the other group's would not.
+    expect(dimOf({ kind: 'drone', id: 6 })).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
+    expect(dimOf({ kind: 'drone', id: 3 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
     // A heard drone or a track relates to none of them: dimmed two below, still an alert when left out (`countsHidden`).
     expect(dimOf({ kind: 'drone', id: 9 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
     expect(dimOf({ kind: 'track', origin: 1, seq: 1 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);

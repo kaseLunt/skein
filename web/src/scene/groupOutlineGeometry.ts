@@ -83,11 +83,14 @@ function put(out: Float32Array, k: number, y: number, e0: number, n0: number, e1
 /**
  * The hull `hull[0..h)` of (xs, ys) grown by `pad` m with rounded corners, as segments in three.js coordinates at height `y`
  * (six floats each), written into `out` from segment `at`; returns the segments written. One point gives a ring, two a
- * stadium. Allocates nothing.
+ * stadium. A hull collapsed to one point (drones at one place, as a launch radius of 0 puts them) is ringed as one drone
+ * is: its sides would have no length and its corners no turn. Allocates nothing.
  */
 export function roundedOutlineInto(out: Float32Array, at: number, xs: Float64Array, ys: Float64Array, hull: Int32Array, h: number, pad: number, y: number): number {
   let k = at;
-  if (h === 1) {
+  let collapsed = true;
+  for (let i = 1; i < h && collapsed; i++) collapsed = xs[hull[i]] === xs[hull[0]] && ys[hull[i]] === ys[hull[0]];
+  if (collapsed) {
     const e = xs[hull[0]];
     const n = ys[hull[0]];
     const steps = 4 * ARC_STEPS;

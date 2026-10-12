@@ -11,7 +11,10 @@ import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, w
 /** Most outline segments drawn per set: every group's hull and rounded corners. */
 const MAX_OUTLINE_SEGMENTS = 4096;
 
-/** An out-of-contact group's outline (U4): solid, in the neutral link ink, over the links and under the stalks and symbols. */
+/**
+ * An out-of-contact group's outline (U4): solid, in the neutral link ink, at the footprint's draw order (7): over the error
+ * lines (4) and the trails (5), under the stalks (8), the custody links (9), the tracks (10–12) and the symbols (20).
+ */
 export const OUTLINE_STYLE: WideLineStyle = { color: COLORS.link, widthPx: LINE_PX.groupOutline, opacity: 0.9, renderOrder: 7, depthTest: false };
 
 /**

@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { Selection } from '../state/store';
 import { FLEET_STRIDE } from '../transport/frame';
-import { collectGroups } from './contact';
+import { MAX_GROUPS, collectGroups } from './contact';
 import { newFocus, updateFocus } from './focus';
 import { newFrameCache } from './frameCache';
 import { convexHull, labeledGroup, newOutlineScratch, outlinesInto, roundedOutlineInto } from './groupOutlineGeometry';
@@ -108,5 +109,35 @@ describe('out-of-contact groups (M2 §9, U4)', () => {
     // No groups (as under View as): nothing written.
     c.groups = 0;
     expect(draw(null)).toEqual({ full: 0, dim: 0 });
+  });
+
+  test('two or three drones at one point (a launch radius of 0) are ringed as one drone is: a collapsed hull draws the ring, never zero-length sides', () => {
+    for (const n of [2, 3]) {
+      const xs = new Float64Array(n).fill(50);
+      const ys = new Float64Array(n).fill(50);
+      const hull = new Int32Array(n);
+      const h = convexHull(xs, ys, n, hull);
+      const seg = new Float32Array(6 * 64);
+      const k = roundedOutlineInto(seg, 0, xs, ys, hull, h, 20, 300);
+      expect(k, `${n} at one point`).toBe(16);
+      for (let s = 0; s < k; s++) {
+        for (const [x, y] of [[seg[s * 6], -seg[s * 6 + 2]], [seg[s * 6 + 3], -seg[s * 6 + 5]]]) expect(Math.abs(Math.hypot(x - 50, y - 50) - 20), `${n} at one point`).toBeLessThanOrEqual(2 ** -17);
+      }
+    }
+  });
+
+  test('at most MAX_GROUPS groups are gathered: a further group is in none, so neither outlined nor anchored', () => {
+    // MAX_GROUPS + 1 silent drones, each alone in a group of its own, 100 m apart.
+    const c = cache(Array.from({ length: MAX_GROUPS + 1 }, (_, i): [number, number, number, number, 0 | 1, number] => [i + 1, 100 * i, 0, 30, 1, i + 1]));
+    collectGroups(c);
+    expect([c.groups, c.groupLabel[MAX_GROUPS - 1], c.rowGroupIndex[MAX_GROUPS - 1], c.rowGroupIndex[MAX_GROUPS]]).toEqual([MAX_GROUPS, MAX_GROUPS, MAX_GROUPS - 1, -1]);
+    const ring = 16;
+    const n = outlinesInto(new Float32Array(6 * ring * (MAX_GROUPS + 1)), new Float32Array(6), { full: 0, dim: 0 }, c, newFocus(), 20, newOutlineScratch(8));
+    expect(n).toEqual({ full: ring * MAX_GROUPS, dim: 0 });
+  });
+
+  test("the outline layer frees both its line sets when it unmounts (M1.5c Task 12's review: a remount leaked a layer's buffers)", () => {
+    const layer = readFileSync(new URL('./GroupOutlines.tsx', import.meta.url), 'utf8');
+    expect(layer).toMatch(/useEffect\(\s*\(\)\s*=>\s*\(\)\s*=>\s*\{\s*disposeWideLines\(res\.full\);\s*disposeWideLines\(res\.dim\);\s*\},\s*\[res\],?\s*\);/);
   });
 });

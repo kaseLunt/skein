@@ -440,13 +440,14 @@ describe('writeSymbols', () => {
   });
 
   test("each labeled group's anchor: a mark that draws nothing, the outline's pad above its northmost drone at the view's scale, carrying its label, size and newest heartbeat; none for a one-drone group; never picked (U4)", () => {
-    // Drone 1 heard; drones 2 and 3 silent in group 2 (heard 42 s and 40 s ago), 3 the northmost; drone 4 silent alone.
+    // Drone 1 heard; drones 5 and 7 silent in group 5 (heard 42 s and 40 s ago), 7 the northmost; drone 8 silent alone. The
+    // group's label (5) is not its size (2), so a mark that swapped them would read wrong.
     const c = newFrameCache();
     const rows: [number, number, number, number, number, number][] = [
       [1, 0, 0, CONTACT_CODE.heard, 0, 1],
-      [2, 100, 0, CONTACT_CODE.silent, 2, 42],
-      [3, 200, 50, CONTACT_CODE.silent, 2, 40],
-      [4, -200, 100, CONTACT_CODE.silent, 4, 30],
+      [5, 100, 0, CONTACT_CODE.silent, 5, 42],
+      [7, 200, 50, CONTACT_CODE.silent, 5, 40],
+      [8, -200, 100, CONTACT_CODE.silent, 8, 30],
     ];
     c.fleetCount = c.contactCount = rows.length;
     rows.forEach(([id, e, n, contact, group, age], i) => {
@@ -455,7 +456,7 @@ describe('writeSymbols', () => {
     });
     collectGroups(c);
     const s = newSymbolScratch();
-    // 2 m per CSS px: the pad is 32 m. Straight down on 1 m per px, north up the screen, so 32 px above drone 3.
+    // 2 m per CSS px: the pad is 32 m. Straight down on 1 m per px, north up the screen, so 32 px above drone 7.
     s.mpp = 2;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
@@ -463,7 +464,7 @@ describe('writeSymbols', () => {
     // The station and four drones drawn; one anchor more among the marks, with no instance of its own.
     expect([w.finish(), marks.count, count(MARK.group)]).toEqual([5, 6, 1]);
     const g = markOf(MARK.group);
-    expect([marks.a[g], marks.b[g], marks.value[g], marks.cell[g], marks.state[g], marks.num[g]]).toEqual([2, 2, 40, cellOf('group-anchor'), 0, 0]);
+    expect([marks.a[g], marks.b[g], marks.value[g], marks.cell[g], marks.state[g], marks.num[g]]).toEqual([5, 2, 40, cellOf('group-anchor'), 0, 0]);
     expect([marks.x[g], marks.y[g], marks.visible[g]]).toEqual([600, 300 - 50 - 2 * 16, 1]);
     // After the fleet, before the lost marks: the last drone's mark is just before it.
     expect(marks.kind[g - 1]).toBe(MARK.drone);
