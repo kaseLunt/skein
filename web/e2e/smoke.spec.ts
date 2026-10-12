@@ -2488,7 +2488,7 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
   await expect.poll(dotted, poll).toBe(dots);
 });
 
-test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
+test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', { tag: '@heavy' }, async ({ page }) => {
   // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
   // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. With a seek on to T+09:40
   // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
@@ -5075,7 +5075,7 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
-test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
@@ -6653,7 +6653,7 @@ async function drapeReadback(page: Page): Promise<void> {
   }
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', async ({ page }) => {
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', { tag: '@heavy' }, async ({ page }) => {
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
