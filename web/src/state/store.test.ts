@@ -42,7 +42,7 @@ const watchInput = () => watchAreaInput('Junction west', triangle, 1);
 /** A frame at `tick`; `horizon` is the worker's, where its timeline has simulated to (the tick by default). */
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false, horizon = tick): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, contact: none, radioLinks: none, mesh: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
 }
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({

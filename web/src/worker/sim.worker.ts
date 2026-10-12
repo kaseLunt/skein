@@ -1,5 +1,5 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
-import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport/decode';
+import { decodeDroneInfo, decodeDroneView, decodeStationDrone, decodeViewConfig } from '../transport/decode';
 import { type Frame, TRAIL_STRIDE, strideMismatches, trailDue } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo, WorkerResource } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
@@ -68,6 +68,9 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
+    contact: s.contact(),
+    radioLinks: s.radioLinks(),
+    mesh: s.mesh(),
     ...(trailData ? { trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
     events,
     stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
@@ -79,6 +82,9 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     frame.fleet.buffer,
     frame.tracks.buffer,
     frame.links.buffer,
+    frame.contact.buffer,
+    frame.radioLinks.buffer,
+    frame.mesh.buffer,
     ...(trailData ? [trailData.buffer] : []),
   ] as ArrayBuffer[];
   post({ type: 'frame', frame }, buffers);
@@ -305,6 +311,9 @@ function query(msg: Extract<ToWorker, { type: 'query' }>): void {
     } else if (msg.kind === 'drone') {
       const json = s.droneInfoJson(msg.id);
       result = json ? decodeDroneInfo(JSON.parse(json)) : null;
+    } else if (msg.kind === 'station') {
+      const json = s.stationDroneJson(msg.id);
+      result = json ? decodeStationDrone(JSON.parse(json)) : null;
     } else {
       const json = s.droneViewJson(msg.id);
       const view: DroneViewResult | null = json

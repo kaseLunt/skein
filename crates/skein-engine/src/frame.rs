@@ -18,7 +18,9 @@ use skein_autonomy::custody::track_priority;
 /// The trail layer's samples per track and their period in ticks, from the ground station's ledger: part of this
 /// module's contract with `web/src/transport/frame.ts`, which the web fixtures check (`trail-layer.json`).
 pub use skein_autonomy::ledger::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES};
-use skein_autonomy::station::Contact;
+/// The station's contact states, which CONTACT's `contact` column codes (`contact_code`): part of this module's contract,
+/// which the web fixtures check (`frame-codes.json`).
+pub use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
 use skein_model::msg::{Held, NodeId, TrackId};
 use skein_model::radio::RadioParams;

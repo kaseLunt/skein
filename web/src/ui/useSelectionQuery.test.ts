@@ -166,6 +166,9 @@ describe('QueryPoller', () => {
       fleet: none,
       tracks: none,
       links: none,
+      contact: none,
+      radioLinks: none,
+      mesh: none,
       events: [],
       stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false, at: 0, horizon: tick },
     });

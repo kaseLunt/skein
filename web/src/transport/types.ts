@@ -274,6 +274,35 @@ export interface DroneView {
   intent: MissionIntent;
 }
 
+/** Mirrors `skein_model::msg::Held`: the slot a drone reports holding or handing over, and its own estimate of the track. */
+export interface Held {
+  slot: SlotId;
+  pos: Vec2;
+  handover: boolean;
+}
+
+/** Mirrors `skein_engine::query::StationDroneInfo`: what the station last heard from a drone (M2 §9, D12). Picture. */
+export interface StationDroneInfo {
+  id: number;
+  /** The tick it answers for (`answersFor`); `reported_tick`, its last heartbeat's sent tick, from which `last 0:42` runs. */
+  tick: number;
+  reported_tick: number;
+  contact: 'Heard' | 'Silent';
+  group: number | null;
+  /** As reported, not dead-reckoned. */
+  pos: Vec3;
+  vel: Vec3;
+  /** Where the station draws it: `pos` dead-reckoned for at most the contact time, then held. */
+  picture_pos: Vec3;
+  activity: Activity;
+  held: Held | null;
+  /** The operator track `held` matches, while heard; null while silent. */
+  held_track: TrackId | null;
+  heard_station: number | null;
+  /** The cells its sensor could observe from `picture_pos`. */
+  footprint: number[];
+}
+
 /** A drone's view and its coverage grid: seconds since each cell was observed (65535: never). */
 export interface DroneViewResult {
   view: DroneView;
@@ -363,6 +392,8 @@ export interface QueryResults {
    * scenario, the tile and the roads load in the worker), as its resource timing lists them (`id` is ignored).
    */
   resources: WorkerResource[];
+  /** What the station last heard from drone `id` (`WasmSim.stationDroneJson`); null for a drone it has never heard. */
+  station: StationDroneInfo | null;
 }
 
 export type QueryKind = keyof QueryResults;

@@ -14,10 +14,11 @@ import {
   decodeEvents,
   decodeInput,
   decodeReason,
+  decodeStationDrone,
   decodeViewConfig,
 } from './decode';
 import { FRESH_S } from '../scene/trackState';
-import { ACTIVITY_CODE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
+import { ACTIVITY_CODE, CONTACT_CODE, HELD_KIND, LINK_KIND, RADIO_FLAG, STRIDES, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
 
@@ -54,6 +55,10 @@ const trailLayer = (raw: unknown) => {
   return { period_ticks: count('period_ticks'), samples: count('samples'), stride: count('stride') };
 };
 
+/** The frame's code tables by name, numbers as written: the app decodes no such file, it codes with the tables below. */
+const frameCodes = (raw: unknown) =>
+  Object.fromEntries(Object.entries(raw as Record<string, Record<string, unknown>>).map(([k, t]) => [k, Object.fromEntries(Object.entries(t).map(([n, v]) => [n, Number(v)]))]));
+
 /** Every fixture file and the decoder the app runs over it. */
 const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'activities.json': each(decodeActivity),
@@ -62,8 +67,10 @@ const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'drone-info.json': decodeDroneInfo,
   'drone-view.json': decodeDroneView,
   'events.json': decodeEvents,
+  'frame-codes.json': frameCodes,
   'inputs.json': each(decodeInput),
   'reasons.json': each(decodeReason),
+  'station-drone.json': each(decodeStationDrone),
   'trail-layer.json': trailLayer,
   'view-config.json': decodeViewConfig,
 };
@@ -193,5 +200,27 @@ describe('the engine contract', () => {
     expect(kinds.find((k) => 'CustodyShort' in k)).toEqual({ CustodyShort: { track: { origin: 12, seq: 3 }, number: 39, held: 1, slots: 2 } });
     expect(kinds.flatMap((k) => ('TrackDropped' in k ? [k.TrackDropped.neighbor] : []))).toEqual([null, { number: 39, distance_m: 40 }]);
     expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(FRESH_S);
+  });
+});
+
+describe('the M2a frame layers (M2a Task 12)', () => {
+  test("the web app's code tables are the engine's: contact, both held kinds, the radio flags", () => {
+    expect(fixture('frame-codes.json')).toStrictEqual({
+      contact: { ...CONTACT_CODE },
+      held_kind: { ...HELD_KIND },
+      link_kind: { ...LINK_KIND },
+      radio_flags: { ab_up: RADIO_FLAG.abUp, ba_up: RADIO_FLAG.baUp, weak: RADIO_FLAG.weak, cut: RADIO_FLAG.cut },
+    });
+  });
+
+  test("the station's card decodes with its 13 keys, a silent drone's slot by its report alone", () => {
+    const [silent, heard] = (fixture('station-drone.json') as unknown[]).map((v) => decodeStationDrone(v));
+    expect(Object.keys(silent).sort()).toEqual(['activity', 'contact', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'reported_tick', 'tick', 'vel']);
+    expect([silent.contact, silent.group, silent.held_track, silent.held?.slot.track]).toEqual(['Silent', 36, null, { origin: 12, seq: 3 }]);
+    expect([heard.contact, heard.group, heard.held_track, heard.held?.handover]).toEqual(['Heard', null, { origin: 12, seq: 3 }, true]);
+  });
+
+  test('the strides the engine reports include the three layers', () => {
+    expect([STRIDES.contact, STRIDES.radioLink, STRIDES.mesh]).toEqual([7, 5, 5]);
   });
 });

@@ -162,7 +162,7 @@ function row(n: number, age: number, slots = 1): number[] {
 /** The engine frame at `tick` of track `rows` and custody `links` (drone, origin, seq, kind; kind 0 a custodian). */
 function frameOf(tick: number, rows: number[][], links: number[]): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
 }
 
 const header = { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader;

@@ -16,8 +16,8 @@ import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
 const { WasmSim } = require('../../crates/skein-wasm/pkg-node/skein_wasm.js');
 
-/** Floats per RADIO_LINK row: `skein_engine::frame::RADIO_LINK_STRIDE` (not yet in `frameStrides()`). */
-const RADIO_LINK_STRIDE = 5;
+/** Floats per row of the drone and RADIO_LINK layers, as the engine reports them (`frameStrides()`). */
+const { drone: DRONE_STRIDE, radioLink: RADIO_LINK_STRIDE } = JSON.parse(WasmSim.frameStrides());
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -49,8 +49,6 @@ function inside(p, poly) {
   }
   return c;
 }
-const DRONE_STRIDE = JSON.parse(WasmSim.frameStrides()).drone;
-
 console.log(`${sc.name}, seed ${seed}: MESH as heard/fleet, groups out, longest silence (s), station antenna (m)`);
 let last = '';
 while (sim.tick() < sim.durationTicks()) {

@@ -140,6 +140,9 @@ function poisoned(tick: number, ticksStepped = 1): Frame {
     tracks: new Float32Array([777, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], S[2], 1, S[0], S[0], 778, 1, ...Array<number>(12).fill(S[1])]),
     // The station resolves drone 2's custody to its track 777.1.
     links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1]),
+    contact: new Float32Array(0),
+    radioLinks: new Float32Array(0),
+    mesh: new Float32Array(0),
     // A true vehicle, held by 777.1 under the evaluator's rule.
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 777, 1]),
     // The station's trails of its tracks 777.1 and 778.1, by their numbers 777 and 778, every sample a sentinel.

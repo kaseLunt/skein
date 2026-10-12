@@ -1,0 +1,21 @@
+{
+  "contact": {
+    "heard": 0,
+    "silent": 1
+  },
+  "held_kind": {
+    "custody": 1,
+    "handover": 2,
+    "none": 0
+  },
+  "link_kind": {
+    "custody": 0,
+    "handover": 1
+  },
+  "radio_flags": {
+    "ab_up": 1,
+    "ba_up": 2,
+    "cut": 8,
+    "weak": 4
+  }
+}

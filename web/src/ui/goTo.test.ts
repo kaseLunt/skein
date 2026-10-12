@@ -15,7 +15,7 @@ function frameWith(rows: { origin: number; seq: number; number: number }[]): Fra
     tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
   });
   const none = new Float32Array(0);
-  return { tick: 400, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 400 } };
+  return { tick: 400, drones: none, vehicles: none, fleet: none, tracks, links: none, contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 400 } };
 }
 
 beforeEach(() => useStore.setState({ curr: frameWith([{ origin: 12, seq: 3, number: 39 }]), selection: null, lens: 'picture', toast: null }));

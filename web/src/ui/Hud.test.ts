@@ -16,7 +16,7 @@ function unheldFrame(): Frame {
     tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
   });
   const none = new Float32Array(0);
-  return { tick: 3100, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3100 } };
+  return { tick: 3100, drones: none, vehicles: none, fleet: none, tracks, links: none, contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3100 } };
 }
 
 describe('a click on the short custody figure', () => {

@@ -15,6 +15,7 @@ import type {
   SimEvent,
   SimEventKind,
   SlotId,
+  StationDroneInfo,
   TrackId,
   Vec2,
   Vec3,
@@ -280,6 +281,31 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
     claims: arr(o.claims, `${p}.claims`, claim),
     intent_version: num(o.intent_version, `${p}.intent_version`),
     intent: missionIntent(o.intent, `${p}.intent`),
+  };
+}
+
+/** What the station last heard from a drone (`WasmSim.stationDroneJson`): the station card. */
+export function decodeStationDrone(v: unknown, p = 'station'): StationDroneInfo {
+  const o = obj(v, p);
+  const contact = str(o.contact, `${p}.contact`);
+  if (contact !== 'Heard' && contact !== 'Silent') fail(`${p}.contact`, '"Heard" or "Silent"', contact);
+  return {
+    id: num(o.id, `${p}.id`),
+    tick: num(o.tick, `${p}.tick`),
+    reported_tick: num(o.reported_tick, `${p}.reported_tick`),
+    contact,
+    group: opt(o.group, `${p}.group`, num),
+    pos: vec3(o.pos, `${p}.pos`),
+    vel: vec3(o.vel, `${p}.vel`),
+    picture_pos: vec3(o.picture_pos, `${p}.picture_pos`),
+    activity: decodeActivity(o.activity, `${p}.activity`),
+    held: opt(o.held, `${p}.held`, (x, q) => {
+      const h = obj(x, q);
+      return { slot: slotId(h.slot, `${q}.slot`), pos: vec2(h.pos, `${q}.pos`), handover: bool(h.handover, `${q}.handover`) };
+    }),
+    held_track: opt(o.held_track, `${p}.held_track`, trackId),
+    heard_station: opt(o.heard_station, `${p}.heard_station`, num),
+    footprint: arr(o.footprint, `${p}.footprint`, num),
   };
 }
 
