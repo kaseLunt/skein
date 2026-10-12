@@ -6,6 +6,9 @@
 // - a chattering staleness: Valley Watch, seed 2, T013's events from tick 3,880 to 4,619, Custody events aside (stale four
 //   times, each within 30 s of the measurement before: one entry annunciated four times until staleness took custody's
 //   on-delay, now three voided spells and an entry; Task 6 re-review m-1, Task 14's ruling);
+// - a custody entry real events open and clear (M2a Task 5, the controller's ruling): Valley Watch, seed 3, T005's events
+//   from its confirmation at tick 1,334 to 2,414, unheld at the station from 1,968 until held again at 2,414, Custody events
+//   aside;
 // - a patrol world: Test Ridges, seed 1, the whole log;
 // - a lost track (M1.5c Task 8; Task 1 review's case): Cut Off, seed 1, T006's events from tick 2,900 to its drop at
 //   3,299 (last measured at 2,999), Custody events kept, so its entry names its last custodian;
@@ -58,6 +61,8 @@ const custody = { scenario: 'scenarios/valley-watch.json', seed: 1, from: 2450, 
 const custodyEvents = excerpt(custody);
 const reopens = { scenario: 'scenarios/valley-watch.json', seed: 2, from: 3880, to: 4619, numbers: [13] };
 const reopensEvents = excerpt(reopens);
+const heldAgain = { scenario: 'scenarios/valley-watch.json', seed: 3, from: 1334, to: 2414, numbers: [5] };
+const heldAgainEvents = excerpt(heldAgain);
 const patrol = { scenario: 'scenarios/test-ridges.json', seed: 1 };
 const patrolEvents = events(patrol.scenario, patrol.seed);
 const lost = { scenario: 'scenarios/cut-off.json', seed: 1, from: 2900, to: 3299, numbers: [6], custody: true };
@@ -85,6 +90,7 @@ const text = [
   `  "generator": "node tools/fixtures/alert-logs.mjs",`,
   `  "custody": ${block(custody, custodyEvents)},`,
   `  "reopens": ${block(reopens, reopensEvents)},`,
+  `  "heldAgain": ${block(heldAgain, heldAgainEvents)},`,
   `  "patrol": ${block(patrol, patrolEvents)},`,
   `  "lost": ${block(lost, lostEvents)},`,
   `  "duplicates": [${duplicateCases.map((x, i) => block(x, duplicateLogs[i])).join(', ')}]`,
@@ -103,8 +109,8 @@ if (process.argv.includes('--check')) {
     console.error(`${OUT} is out of date: run node tools/fixtures/alert-logs.mjs`);
     process.exit(1);
   }
-  console.log(`${OUT}: up to date (${custodyEvents.length} + ${reopensEvents.length} + ${patrolEvents.length} + ${lostEvents.length} + ${duplicateEvents.length} events)`);
+  console.log(`${OUT}: up to date (${custodyEvents.length} + ${reopensEvents.length} + ${heldAgainEvents.length} + ${patrolEvents.length} + ${lostEvents.length} + ${duplicateEvents.length} events)`);
 } else {
   writeFileSync(OUT, text);
-  console.log(`wrote ${OUT} (${custodyEvents.length} + ${reopensEvents.length} + ${patrolEvents.length} + ${lostEvents.length} + ${duplicateEvents.length} events)`);
+  console.log(`wrote ${OUT} (${custodyEvents.length} + ${reopensEvents.length} + ${heldAgainEvents.length} + ${patrolEvents.length} + ${lostEvents.length} + ${duplicateEvents.length} events)`);
 }

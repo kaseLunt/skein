@@ -3,16 +3,15 @@
 //!
 //! Each layer is drawn by one lens. The Picture layers (fleet, contact, mesh, the operator tracks
 //! and their trails) are the ground station's knowledge; the Truth layers (drones, vehicles, radio
-//! links) are world truth, for the Truth lens only (M2 spec §9, D1). The custody-link layer still
-//! reads the drones' own records (M1c departure 5); M2 §9 draws Picture's custody links from the
-//! heartbeats instead, which the contact layer's held columns carry. `frameStrides()` lists every
-//! layer.
+//! links) are world truth, for the Truth lens only (M2 spec §9, D1). The custody-link layer is the
+//! station's (`Sim::custody_holders`): the drones it hears whose last heartbeat's slot matched an
+//! operator track, as the contact layer's held columns carry them (M2 §9; M1c departure 5
+//! retired). `frameStrides()` lists every layer.
 
 use crate::DT;
 use crate::links::LinkCache;
 use crate::sim::Sim;
 use crate::vehicles;
-use skein_autonomy::Duty;
 use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 /// The trail layer's samples per track and their period in ticks, from the ground station's ledger: part of this
@@ -90,12 +89,15 @@ pub const MESH_STRIDE: usize = 5;
 /// to the station's intent and estimate, and its station number (M1.5 notes §2.3; exact in f32).
 /// `u` is the terrain height under the track.
 pub const TRACK_STRIDE: usize = 14;
-/// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
-/// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
-/// (make-before-break), so both links show during a handoff.
+/// `drone, origin, seq, kind` — custody links (spec §7.2), the station's (`Sim::custody_holders`):
+/// each drone it hears whose last heartbeat held a slot, and the operator track that slot matched,
+/// in drone order. `kind` is 0 for custody and 1 while handing over (make-before-break), as the
+/// heartbeat reported it, so both links show during a handoff once both drones have reported it.
 pub const LINK_STRIDE: usize = 4;
-/// A custodian's own track links to the operator track nearest the custodian's estimate within
-/// this distance, m; identity breaks only exact ties, since identities can collide across nodes.
+/// A held track links to the operator track nearest its position within this distance, m: a
+/// heartbeat's held slot at the position it reported (`Sim::picture_held_track`), a custody win's
+/// track at the drone's own estimate. Identity breaks only exact ties, since identities can collide
+/// across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
 /// `number, e0, n0, …, e59, n59` — each operator track's last 60 s from the ground station's
 /// ledger (M1.5 notes §2.3), in the track layer's order: samples newest first, the newest at
@@ -194,7 +196,7 @@ impl Sim {
             let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
             // Station knowledge: the intent it broadcasts and its own estimate, through the drones'
             // own slot rule. A drone whose estimate or intent version differs from the station's
-            // can count differently (plan departure 5; identities converge in M2).
+            // can count differently (identities converge in M2).
             let (_, slots) = track_priority(intent, &self.mission().areas, custody, t.id, p);
             out.extend_from_slice(&[
                 t.id.origin as f32,
@@ -256,21 +258,14 @@ impl Sim {
             .map(|(id, _)| id)
     }
 
-    /// Each drone's custody link (spec §7.2): the drone, the operator track its own held track links to
-    /// (`operator_track_for`), and whether it is handing that track over. One rule for the LINK layer and the custody
-    /// transition events (M1.5c's C2), so the map and the alert queue agree on every tick. Drone state (M1c departure 5)
-    /// until the M2a UI part moves this one function to the station's heard fleet.
+    /// The custody holders the station knows (M2 spec §9; M1c departure 5 retired): each drone it hears whose last
+    /// heartbeat's slot it matched to an operator track (`picture_held_track`), the entries CONTACT's held columns are
+    /// written from, ascending by drone. One function feeds the LINK layer and the custody events (C2), so the map, the
+    /// HUD, the lists and the alerts agree on every tick, and a silent drone is linked to nothing.
     pub(crate) fn custody_holders(&self) -> impl Iterator<Item = (NodeId, TrackId, bool)> + '_ {
-        self.drones().iter().filter_map(move |d| {
-            let b = d.brain.custody()?;
-            let (slot, handover) = match b.duty() {
-                Duty::Custody { slot, .. } => (slot, false),
-                Duty::Handover { slot, .. } => (slot, true),
-                Duty::Search { .. } => return None,
-            };
-            let own = b.perception().track(slot.track)?;
-            self.operator_track_for(own.id, own.est.pos())
-                .map(|id| (d.id, id, handover))
+        self.station_fleet().iter().filter_map(move |(&id, e)| {
+            let track = self.picture_held_track(e)?;
+            Some((id, track, e.held?.handover))
         })
     }
 
@@ -1325,12 +1320,19 @@ mod tests {
             assert_eq!(links.len() % LINK_STRIDE, 0);
             let picture = s.operator_picture();
             for l in links.chunks(LINK_STRIDE) {
-                let drone = s.drone(l[0] as u32).expect("links name drones");
-                let brain = drone.brain.custody().unwrap();
-                let own = brain
-                    .perception()
-                    .track(brain.slot().expect("a link names a custodian").track)
-                    .expect("a custodian has its slot's track");
+                // A link is the station's (M2 §9; departure 5 retired): the drone's last heartbeat held a slot, and the
+                // linked operator track lies within `LINK_MATCH_M` of the position that slot reported.
+                let drone = l[0] as NodeId;
+                let e = &s.station_fleet()[&drone];
+                let held = e
+                    .held
+                    .expect("a link names a drone whose last heartbeat held a slot");
+                assert_eq!(
+                    l[3] == 1.0,
+                    held.handover,
+                    "tick {}: drone {drone}'s link kind is its heartbeat's",
+                    s.tick()
+                );
                 let id = TrackId {
                     origin: l[1] as u32,
                     seq: l[2] as u32,
@@ -1339,16 +1341,12 @@ mod tests {
                     .iter()
                     .find(|t| t.id == id)
                     .unwrap_or_else(|| panic!("{id:?} is an operator track"));
-                // The link's operator track lies within `LINK_MATCH_M` of the custodian's own
-                // estimate, whatever identity each node gives it. Nearness is not truth: a
-                // neighbouring vehicle's track can still be the nearest (`custody_quality`).
-                let gap = (op.est.pos() - own.est.pos()).norm();
+                // Nearness is not truth: a neighbouring vehicle's track can still be the nearest (`custody_quality`).
+                let gap = (op.est.pos() - held.pos).norm();
                 assert!(
                     gap <= LINK_MATCH_M,
-                    "tick {}: drone {} links to {id:?}, {gap:.0} m from its own estimate of {:?}",
-                    s.tick(),
-                    drone.id,
-                    own.id
+                    "tick {}: drone {drone} links to {id:?}, {gap:.0} m from the slot its last heartbeat reported",
+                    s.tick()
                 );
                 handovers += usize::from(l[3] == 1.0);
                 seen_links += 1;

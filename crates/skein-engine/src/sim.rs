@@ -1429,7 +1429,7 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::evaluator::Churn;
-    use crate::frame::{LINK_STRIDE, TRACK_STRIDE};
+    use crate::frame::{CONTACT_STRIDE, LINK_STRIDE, TRACK_STRIDE};
     use crate::scenario::{Fleet, FleetSpec, LinkCut, MastSpec};
     use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
@@ -4451,5 +4451,130 @@ mod tests {
             lifts.iter().sum::<usize>() as u64,
             s.metrics().clearance_interventions
         );
+    }
+
+    #[test]
+    fn the_custody_links_are_the_stations_and_match_contacts_held_columns_on_every_tick() {
+        let cut = LinkCut {
+            nodes: vec![5, 6],
+            from_s: 20.0,
+            to_s: 50.0,
+        };
+        let mut sim = Sim::new(Arc::new(radio_crossing_bundle(vec![cut])), 1);
+        let (mut links, mut contact) = (Vec::new(), Vec::new());
+        let mut silent_holder_seen = false;
+        for _ in 0..700 {
+            sim.step();
+            sim.write_custody_links(&mut links);
+            sim.write_contact(&mut contact);
+            // The rows CONTACT's held columns give (M2 §14: links only where contact is 0): heard, matched, kind 1 a handover.
+            let expected: Vec<f32> = contact
+                .chunks(CONTACT_STRIDE)
+                .filter(|r| r[1] == 0.0 && r[3] >= 0.0 && r[5] != 0.0)
+                .flat_map(|r| [r[0], r[3], r[4], if r[5] == 2.0 { 1.0 } else { 0.0 }])
+                .collect();
+            assert_eq!(links, expected, "tick {}", sim.tick());
+            // The silent-links check (Review Focus 1): a silent drone whose last heartbeat held a slot is linked to nothing.
+            // The premise after the loop makes this radio world silence such a custodian, so the check can fail.
+            for (id, e) in sim.station_fleet() {
+                if e.held.is_some() && e.contact(sim.tick(), sim.contact_ticks()) == Contact::Silent
+                {
+                    silent_holder_seen = true;
+                    assert!(
+                        !links.chunks(LINK_STRIDE).any(|l| l[0] == *id as f32),
+                        "tick {}, drone {id}",
+                        sim.tick()
+                    );
+                }
+            }
+        }
+        assert!(silent_holder_seen, "the cut world silences a custodian");
+    }
+
+    #[test]
+    fn a_cut_custodians_track_goes_short_at_the_station_within_the_contact_time() {
+        // Task 4's cut world: drones 5 and 6 cut off from 20 s to 50 s, silent at the station a contact time later. A track
+        // a cut drone holds as the cut begins (tick 200) loses its link when the station stops hearing that drone, so it goes
+        // short by the drone's `ContactLost` plus the contact time and a margin, unless drones the station hears hold all its
+        // slots by then. Tracks are followed by station number, which survives a rename.
+        let cut = LinkCut {
+            nodes: vec![5, 6],
+            from_s: 20.0,
+            to_s: 50.0,
+        };
+        let mut sim = Sim::new(Arc::new(radio_crossing_bundle(vec![cut])), 1);
+        // Per tick (index = tick): each holder by `custody_holders` as (drone, number, handover, heard), and each number's
+        // slots (the TRACK layer's).
+        type Holders = Vec<(NodeId, u32, bool, bool)>;
+        let (mut holders, mut slots): (Vec<Holders>, Vec<BTreeMap<u32, u32>>) =
+            (vec![Vec::new()], vec![BTreeMap::new()]);
+        let (mut log, mut tracks) = (Vec::new(), Vec::new());
+        for _ in 0..500 {
+            sim.step();
+            let (now, contact) = (sim.tick(), sim.contact_ticks());
+            let ledger = sim.state.station.ledger();
+            let heard = |d: NodeId| {
+                sim.station_fleet()
+                    .get(&d)
+                    .is_some_and(|e| e.contact(now, contact) == Contact::Heard)
+            };
+            holders.push(
+                sim.custody_holders()
+                    .map(|(d, id, handover)| {
+                        let number = ledger.number(id).expect("a linked track is numbered");
+                        (d, number, handover, heard(d))
+                    })
+                    .collect(),
+            );
+            sim.write_operator_tracks(&mut tracks);
+            slots.push(
+                tracks
+                    .chunks(TRACK_STRIDE)
+                    .map(|r| (r[13] as u32, r[12] as u32))
+                    .collect(),
+            );
+            log.extend(sim.drain_events());
+        }
+        let cut_held: Vec<(NodeId, u32)> = holders[200]
+            .iter()
+            .filter(|h| [5, 6].contains(&h.0))
+            .map(|h| (h.0, h.1))
+            .collect();
+        assert!(
+            !cut_held.is_empty(),
+            "a cut drone holds a slot at tick 200: {:?}",
+            holders[200]
+        );
+        let window = sim.contact_ticks() + 10;
+        let mut shorts = 0;
+        for (drone, number) in cut_held {
+            let lost = log
+                .iter()
+                .find_map(|e| match e.kind {
+                    EventKind::ContactLost { drone: d, .. } if d == drone && e.tick > 200 => {
+                        Some(e.tick)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("drone {drone} falls silent at the station"));
+            let by = lost + window;
+            let short = log.iter().any(|e| {
+                (lost..=by).contains(&e.tick)
+                    && matches!(e.kind, EventKind::CustodyShort { number: n, .. } if n == number)
+            });
+            // Drones the station hears holding the track in custody at `by`, against its slots then.
+            let at = by as usize;
+            let custodians = (holders[at].iter())
+                .filter(|h| h.1 == number && !h.2 && h.3)
+                .count() as u32;
+            let covered = slots[at].get(&number).is_some_and(|&s| custodians >= s);
+            assert!(
+                short || covered,
+                "T{number:03}, held by drone {drone} at tick 200: no CustodyShort from its ContactLost at {lost} to \
+                 {by}, and drones the station hears hold {custodians} of its slots then"
+            );
+            shorts += usize::from(short);
+        }
+        assert!(shorts > 0, "a cut custodian's track goes short");
     }
 }

@@ -690,8 +690,8 @@ impl Exporter {
                 high: intent.is_high(tr.id),
             });
         }
-        // Whatever `Sim::custody_holders` returns, the one function behind the LINK layer: the drones'
-        // own duties until the plan's Task 5, the station's custody links (M2 §9) from it on.
+        // `Sim::custody_holders`, the one function behind the LINK layer: the station's custody links
+        // (M2 §9), each drone it hears whose last heartbeat's slot matched an operator track.
         let links = (sim.custody_holders())
             .map(|(drone, id, handover)| Link {
                 drone,
@@ -742,6 +742,7 @@ mod tests {
     use crate::scenario::{LinkCut, ScenarioBundle};
     use crate::testworld::radio_crossing_bundle;
     use core::f64::consts::{FRAC_PI_2, PI};
+    use skein_autonomy::station::Contact;
     use skein_model::geom::{Vec2, Vec3};
     use skein_model::msg::{Held, SlotId};
     use skein_model::view::Activity;
@@ -1113,6 +1114,65 @@ mod tests {
             renames_off_cadence > 0 && handovers > 0 && links > 0,
             "the world no longer exercises the export: {renames_off_cadence} renames off the cadence, \
              {handovers} handovers, {links} links"
+        );
+    }
+
+    #[test]
+    fn the_exported_links_are_the_stations_where_the_drones_own_duties_differ() {
+        // Task 4's cut world (drones 5 and 6 cut off from 20 s to 50 s), to tick 300: the station hears no drone in the
+        // first second, hears a custody change up to a heartbeat late, and stops hearing the cut drones a contact time
+        // after the cut begins (ticks 245 and 246), while they keep their duties. On every tick the export's links are the
+        // station's (`custody_holders`); the premises make the drones' own duties (M1c departure 5's links) differ from
+        // them on some ticks, a silent custodian's among them, so a mutant taking the export's links from the drones'
+        // duties fails here.
+        let b = Arc::new(radio_crossing_bundle(vec![LinkCut {
+            nodes: vec![5, 6],
+            from_s: 20.0,
+            to_s: 50.0,
+        }]));
+        let mut sim = Sim::new(Arc::clone(&b), 1);
+        let ticks = 300;
+        let mut ex = Exporter::new(&run(1, ticks)).unwrap();
+        let (mut differ, mut silent_duty) = (0, 0);
+        for _ in 0..ticks {
+            sim.step();
+            let t = sim.tick();
+            let r = ex.observe(&sim).unwrap().unwrap();
+            let written: Vec<(NodeId, Ident, bool)> = (r.links.iter())
+                .map(|l| (l.drone, l.track, l.kind == SlotKind::Handover))
+                .collect();
+            let station: Vec<(NodeId, Ident, bool)> = (sim.custody_holders())
+                .map(|(d, id, handover)| (d, ident(id), handover))
+                .collect();
+            assert_eq!(written, station, "tick {t}");
+            // The mutant's links: each custodian's own duty, its own track matched to the operator picture.
+            let duties: Vec<(NodeId, Ident, bool)> = (sim.drones().iter())
+                .filter_map(|d| {
+                    let c = d.brain.custody()?;
+                    let (slot, handover) = match c.duty() {
+                        Duty::Custody { slot, .. } => (slot, false),
+                        Duty::Handover { slot, .. } => (slot, true),
+                        Duty::Search { .. } => return None,
+                    };
+                    let own = c.perception().track(slot.track)?;
+                    let id = sim.operator_track_for(own.id, own.est.pos())?;
+                    Some((d.id, ident(id), handover))
+                })
+                .collect();
+            differ += usize::from(duties != station);
+            let (now, contact) = (t, sim.contact_ticks());
+            silent_duty += (duties.iter())
+                .filter(|(d, ..)| {
+                    sim.station_fleet()
+                        .get(d)
+                        .is_none_or(|e| e.contact(now, contact) == Contact::Silent)
+                })
+                .count();
+        }
+        assert!(
+            differ > 0 && silent_duty > 0,
+            "the drones' duties never differ from the station's links: {differ} ticks differ, \
+             {silent_duty} duty-ticks of drones the station does not hear"
         );
     }
 }

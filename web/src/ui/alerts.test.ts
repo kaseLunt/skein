@@ -322,33 +322,36 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
 });
 
 /** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (`--check` says whether they are current). */
-const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'patrol', { events: SimEvent[] }>;
+const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'heldAgain' | 'patrol', { events: SimEvent[] }>;
 
 /*
  * A custody world's real log, for contrast (Task 1 review n-3): Valley Watch, seed 1, its events for T008, T009 and T010
  * from 2,450 to 3,315 (Custody events aside), as the engine logs them. Custodians take a track as it is confirmed, so it
- * never enters unheld, and a later spell short of custody lasts a few ticks: T010's, the one-unheld scene's (2,596 to
- * 2,605), and T009's and T008's before the merge at 3,315. Over the whole run, all 29 of its spells end inside the
- * on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before staleness took the on-delay too.
+ * enters unheld for a tick at most (T010 at 2,450, until the station hears its custodian's heartbeat), and a later spell
+ * short of custody lasts a few ticks: T010's, beside the one-unheld scene (2,603 to 2,606) and from 3,148 to 3,153, and
+ * T008's and T009's before the merge at 3,315. Over the whole run, all 117 of its spells under the station's links end
+ * inside the on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before staleness took the on-delay
+ * too.
  */
 const CUSTODY: SimEvent[] = LOGS.custody.events;
 
 describe("a custody world's real log: the on-delay keeps a track unheld or stale only briefly from opening an entry (Task 1 review n-3; Task 14 ruling)", () => {
   test('no spell opens an entry: each short of custody or stale is over inside 10 s, and the queue holds nothing on any tick', () => {
     const log = alertLog(CUSTODY, 10);
-    // Four spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
+    // Five spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
     // it was measured, T010 begins a spell of its own: a voided one is nothing to reopen.
     expect(log.episodes.map((e) => [e.key, e.void])).toEqual([
+      ['custody:10:2450', true],
       ['stale:10:2545', true],
-      ['custody:10:2596', true],
+      ['custody:10:2603', true],
       ['stale:10:2701', true],
-      ['custody:9:3306', true],
-      ['custody:8:3307', true],
-      ['custody:8:3313', true],
+      ['custody:10:3148', true],
+      ['custody:8:3306', true],
+      ['custody:9:3310', true],
     ]);
     for (let tick = 2450; tick <= 3400; tick++) expect([8, 9, 10].some((n) => custodyOpenAt(log, n, tick)), `tick ${tick}`).toBe(false);
-    // At the one-unheld scene's tick (2,600) T010 is unheld 0.4 s and stale 5.5 s: the queue names nothing, there or on any
-    // tick from 2,450 to 3,400.
+    // Beside the one-unheld scene, from 2,603 to 2,606, T010 is unheld and stale (5.8 s at 2,603): the queue names nothing,
+    // there or on any tick from 2,450 to 3,400.
     for (let tick = 2450; tick <= 3400; tick++) {
       const v = at(CUSTODY, tick);
       expect([v.active.length, v.earlier.length, v.count], `tick ${tick}`).toEqual([0, 0, 0]);
@@ -360,8 +363,8 @@ describe("a custody world's real log: the on-delay keeps a track unheld or stale
  * A chattering staleness, from the real log (re-review m-1): Valley Watch, seed 2, T013's events from 3,880 to 4,619
  * (Custody events aside). It goes stale at 3,982, 4,139, 4,303 and 4,463, each within 30 s of the measurement before. Before
  * staleness took the on-delay, that was one entry annunciated four times; now the first three spells (5.8, 6.6 and 6.2 s)
- * are over inside it, and only the fourth, stale until 4,619, opens. One of its custody spells, from 4,514, outlasts the
- * on-delay too.
+ * are over inside it, and only the fourth, stale until 4,619, opens. Its custody spells under the station's links never
+ * open: the last, from 4,519 to 4,619, lasts exactly the on-delay, the boundary on a real log.
  */
 const REOPENS: SimEvent[] = LOGS.reopens.events;
 
@@ -407,15 +410,43 @@ describe("a chattering staleness, from the real log: spells inside the on-delay 
     expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:13:4463@4563', 1, 'active', true, 1]);
   });
 
-  test('the custody spell from 4,514 outlasts the on-delay: an entry from 4,614, cleared at 4,619; the shorter ones never open', () => {
+  test('every custody spell is void, the last at exactly the on-delay: one cleared on its onset tick never opens', () => {
     const custody = (tick: number) => at(REOPENS, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated]);
-    expect([custody(4613), custody(4614), custody(4619)]).toEqual([[], [['custody:13:4514', 'active', 4614]], [['custody:13:4514', 'cleared', 4614]]]);
-    expect(alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'custody').map((e) => [e.key, e.void])).toEqual([
+    expect([custody(4519), custody(4618), custody(4619)]).toEqual([[], [], []]);
+    const episodes = alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'custody');
+    expect(episodes.map((e) => [e.key, e.void])).toEqual([
       ['custody:13:3880', true],
-      ['custody:13:4033', true],
-      ['custody:13:4190', true],
-      ['custody:13:4354', true],
-      ['custody:13:4514', false],
+      ['custody:13:4037', true],
+      ['custody:13:4199', true],
+      ['custody:13:4359', true],
+      ['custody:13:4519', true],
+    ]);
+    // 100 ticks, the on-delay exactly: its onset is the tick it clears, and a span is half-open, [on, off).
+    const last = episodes[episodes.length - 1];
+    expect([last.onset, last.spans]).toEqual([4619, [[4519, 4619]]]);
+  });
+});
+
+/*
+ * A custody entry real events open and clear (M2a Task 5, the controller's ruling): Valley Watch, seed 3, T005's events from
+ * its confirmation at 1,334 to 2,414 (Custody events aside). Unheld at the station from 1,968, it holds past the on-delay, so
+ * its entry annunciates at 2,068, and it is held again at 2,414, the tick a merge retires T007 into it and it is measured
+ * again. Its one stale spell, from 2,348, is over inside the on-delay.
+ */
+const HELD_AGAIN: SimEvent[] = LOGS.heldAgain.events;
+
+describe('a custody entry from the real log: a spell that outlasts the on-delay opens 10 s on and clears when held again (M2a Task 5)', () => {
+  test('the spell from 1,968 opens at 2,068 and is cleared at 2,414; the shorter stale spell never opens', () => {
+    const custody = (tick: number) => at(HELD_AGAIN, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated]);
+    expect([custody(2067), custody(2068), custody(2413), custody(2414)]).toEqual([
+      [],
+      [['custody:5:1968', 'active', 2068]],
+      [['custody:5:1968', 'active', 2068]],
+      [['custody:5:1968', 'cleared', 2068]],
+    ]);
+    expect(alertLog(HELD_AGAIN, 10).episodes.map((e) => [e.key, e.void, e.onset, e.spans])).toEqual([
+      ['custody:5:1968', false, 2068, [[1968, 2414]]],
+      ['stale:5:2348', true, 2448, [[2348, 2414]]],
     ]);
   });
 });
