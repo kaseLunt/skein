@@ -317,8 +317,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/cardText.ts': 1,
       // The drone, track and ghost labels' first lines (a silent drone's `D12` among them, M2a Task 6; a track's in each of its
       // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), the MGRS grid's figures (M1.5d Task 4),
-      // and the ground station's `GS` (`stationLabel`, from `LabelLayer.tsx`; M2a Task 8).
-      'ui/labels.ts': 12,
+      // the ground station's `GS` (`stationLabel`, from `LabelLayer.tsx`; M2a Task 8), and a drone ghost's `D37`
+      // (`droneGhostLabel`, the drone's form, in the texts above; M2a Task 10).
+      'ui/labels.ts': 13,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
       // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), and a drone the
       // station never heard, its `NO REPORT` row in Out of contact (`D44`, the same form; M2a Task 9), in the texts above.

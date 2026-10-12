@@ -223,8 +223,8 @@ describe("a lost track's mark and label (ruling 4; C7)", () => {
     const starts = Object.values(KEY);
     expect(new Set(starts).size).toBe(starts.length);
     expect(starts.every((k) => k > 0 && k % KEY_SPAN === 0)).toBe(true);
-    // The MGRS grid's figures take 11 (OD41 D3): 9 and 10 are M2a's (`group`, `droneGhost`), which this set meets at the merge.
-    expect(KEY.grid).toBe(11 * KEY_SPAN);
+    // The MGRS grid's figures take 11 (OD41 D3): 9 and 10 are M2a's (`group`, Task 7; `droneGhost`, Task 10).
+    expect([KEY.group, KEY.droneGhost, KEY.grid]).toEqual([9 * KEY_SPAN, 10 * KEY_SPAN, 11 * KEY_SPAN]);
     // A lost label is no boundary's, track's or badge's, and a click on one's key names it alone.
     expect((['track', 'drone', 'station', 'badge', 'area', 'ghost', 'boundary'] as const).filter((kind) => isKey(KEY.lost + 41, kind))).toEqual([]);
     expect(isKey(KEY.lost + 41, 'lost')).toBe(true);
@@ -845,6 +845,46 @@ describe('tiers', () => {
     // The same label, its key the station's whatever it says.
     expect(at(90, 1)).toEqual([[KEY.station, 'GS', 'MAST 90 M']]);
     expect(at(0, 2)).toEqual([[KEY.station, 'GS', '']]);
+  });
+
+  test("a drone ghost's label (U1): `D5` over `TRUE POSITION` under its own key, beside the silent drone's own label and vehicle 5's ghost's, three keys for three labels; the far tier keeps neither ghost's label, as a tracked vehicle ghost's", () => {
+    const droneGhost: Mark = { kind: MARK.droneGhost, a: 5, x: 300, y: 200, cell: cellOf('drone-ghost') };
+    // One Truth frame: drone 5 silent where the station holds it (its own `LAST 0:42`), its ghost at its true position, and
+    // vehicle 5's tracked ghost.
+    const m = scene([droneGhost, ghost(5, 500, 200), silentDrone(5, 300, 400, ACTIVITY_CODE.Custody, 42)]);
+    for (const tier of ['near', 'mid'] as const) {
+      const st = newLabelState(measure);
+      frame(st, m, tier, 0);
+      expect(Array.from(st.keys.subarray(0, st.b.count)).sort((a, b) => a - b), tier).toEqual([KEY.drone + 5, KEY.ghost + 5, KEY.droneGhost + 5]);
+      expect(labelsOf(st, 'droneGhost'), tier).toEqual([{ key: KEY.droneGhost + 5, text: { line1: 'D5', mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost } }]);
+      expect(labelsOf(st, 'drone')[0].text.line2, tier).toMatch(/^LAST 0:42/);
+    }
+    const far = newLabelState(measure);
+    frame(far, m, 'far', 0);
+    expect([labelsOf(far, 'droneGhost'), labelsOf(far, 'ghost')]).toEqual([[], []]);
+  });
+
+  test("a drone ghost's label is never dimmed, is no hidden alert and no untracked vehicle (the lens bar's count stays the vehicles'), and a click on it selects nothing (U1)", () => {
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const m = scene([{ kind: MARK.droneGhost, a: 7, x: 400, y: 300, cell: cellOf('drone-ghost') }, drone(3, 100, 100, ACTIVITY_CODE.Custody)]);
+    // Drone 3 selected, which relates to nothing of drone 7's: the ghost's label keeps its ink and its priority.
+    frame(st, m, 'mid', 0, { kind: 'drone', id: 3 });
+    const i = st.keys.indexOf(KEY.droneGhost + 7);
+    expect([st.dim[i], st.b.priority[i], st.base[i]]).toEqual([0, PRIORITY.ghost, PRIORITY.ghost]);
+    expect([countsHidden(PRIORITY.ghost), st.untracked]).toEqual([false, 0]);
+    writeLabels(st, fakePool(writes), host, 'mid');
+    expect(st.untrackedHidden).toBe(0);
+    // A 30 px stage holds no two-line label: left out, it counts nowhere.
+    const small = newLabelState(measure);
+    frame(small, scene([{ kind: MARK.droneGhost, a: 7, x: 15, y: 15, cell: cellOf('drone-ghost') }]), 'near', 0, null, 30, 30);
+    writeLabels(small, fakePool(writes), host, 'near');
+    expect([small.b.slot[0], small.untrackedHidden, host.dataset.hiddenHigh]).toEqual([-1, 0, '0']);
+    // Placed, it names nothing to select or to open (`labelTarget`, `alertTarget`).
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const [cx, cy] = [st.b.x[i] + st.b.w[i] / 2, st.b.y[i] + st.b.h[i] / 2];
+    expect([labelTarget(st, m, cx, cy), alertTarget(st, m, cx, cy)]).toEqual([null, null]);
   });
 
   test("each line is measured in its own face: an identifier in Plex Mono, the words under it in Sans (design §4.2)", () => {

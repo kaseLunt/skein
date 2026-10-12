@@ -17,8 +17,9 @@ export const GRID_NORTHING = 1e7;
  * Each kind's first key, the kind in the high digits and the identity below: a track is
  * origin × `TRACK_ORIGIN` + seq, a drone its id, a badge its screen bucket, an area its index, a
  * ghost its vehicle's index, a lost track's square its station number, an out-of-contact group its label (its lowest
- * member's id; M2a Task 7), an MGRS grid line its UTM easting, or its northing plus `GRID_NORTHING` (under 2e7). The
- * exercise boundary has one label. 10 is M2a's `droneGhost` (Task 10).
+ * member's id; M2a Task 7), a drone ghost its drone's id (Truth's, M2a Task 10: a range of its own, so drone 5's ghost
+ * shares no slot or text with vehicle 5's ghost nor with drone 5's own label), an MGRS grid line its UTM easting, or its
+ * northing plus `GRID_NORTHING` (under 2e7). The exercise boundary has one label.
  */
 export const KEY = {
   track: 1 * KEY_SPAN,
@@ -30,6 +31,7 @@ export const KEY = {
   boundary: 7 * KEY_SPAN,
   lost: 8 * KEY_SPAN,
   group: 9 * KEY_SPAN,
+  droneGhost: 10 * KEY_SPAN,
   grid: 11 * KEY_SPAN,
 } as const;
 

@@ -34,6 +34,7 @@ import {
   type Tone,
   areaLabelText,
   badgeText,
+  droneGhostLabel,
   droneLabel,
   ghostLabel,
   gridLabelText,
@@ -356,7 +357,9 @@ const NO_DRONES: readonly number[] = [];
  * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Each
  * labeled out-of-contact group's anchor (`MARK.group`, U4) is labeled `4 OUT` over `LAST 0:42` at every tier, dimmed by the
  * display frame's groups (`groups`, the display frame the marks were written from) while the selection relates to none of
- * its drones. Allocates nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
+ * its drones. Truth's drone ghosts (`MARK.droneGhost`, U1) are labeled `D37` over `TRUE POSITION` as a tracked vehicle ghost
+ * is: at the lowest priority, never dimmed, none at the far tier. Allocates nothing but the texts it makes on a tick, for a
+ * new label or for a name a landing changed.
  */
 export function collectLabels(
   st: LabelState,
@@ -514,6 +517,20 @@ export function collectLabels(
         st.cache.set(textKey, text);
       }
       // Never dimmed: a ghost's name keeps the evaluator's ink at full strength whatever is selected (design §4.5; D3).
+      addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.droneGhost) {
+      // Truth's drone ghost (U1), the drone's id in `a`: `D37` over `TRUE POSITION`, by a tracked vehicle ghost's tier rule,
+      // leaving the far tier to the operator picture's alerts. Under a key range of its own (`KEY.droneGhost`): never a
+      // vehicle ghost's (`KEY.ghost`), nor the drone's own label's (`KEY.drone`, its `LAST 0:42`), so no two labels share a
+      // remembered slot or a cached text. At `PRIORITY.ghost`: no hidden alert (`countsHidden`), never counted among the
+      // untracked vehicles (`untracked`). Never dimmed, as a vehicle ghost's name; a click on it selects nothing (`labelTarget`).
+      if (tier === 'far') continue;
+      const key = KEY.droneGhost + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = droneGhostLabel(a);
+        st.cache.set(key, text);
+      }
       addFor(st, key, text, text.priority, x, y, own, false);
     } else if (kind === MARK.lost) {
       // A lost track's square (ruling 4), its number in `a` and its last measured tick in `value`: an alert, labeled at
@@ -1333,7 +1350,7 @@ function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number
 /**
  * What a click at (x, y), stage px, on a shown label selects (C5): the drone or track it names; for a
  * count badge, the drone it stands for nearest the click. Null off every label, and on the labels of
- * areas, the ground station, truth ghosts and the exercise boundary, which name nothing to select.
+ * areas, the ground station, truth ghosts (a drone's among them) and the exercise boundary, which name nothing to select.
  * Labels take no pointer events, so a press on one still pans the map; the stage asks this on a
  * click (`clickTarget`).
  */

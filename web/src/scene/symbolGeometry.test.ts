@@ -69,12 +69,12 @@ describe('symbols (spec §9 rule 2)', () => {
   test('each shape is stroked at the LINE_PX width of its role, and symbolGeometry.ts writes no width number', () => {
     for (const spec of SYMBOLS) {
       spec.shapes.forEach((s, i) => {
-        // The ghosts' frames have their own widths; a high-priority track's second frame is its outer one; a drone's badge
-        // strokes are lighter than its frame.
+        // The ghosts' frames have their own widths, a drone's ghost the vehicle ghost's (M2a); a high-priority track's second
+        // frame is its outer one; a drone's badge strokes are lighter than its frame.
         // The station's mast (M2a) is its one path past the installation's shapes, a badge stroke at the NE anchor.
         const role =
           spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
-          : spec.name === 'ghost' ? 'symbolGhost'
+          : spec.name === 'ghost' || spec.name === 'drone-ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
           : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
@@ -201,6 +201,30 @@ describe('symbols (spec §9 rule 2)', () => {
     const h = BADGE_PX / 2 + LINE_PX.badge;
     const w = path.width / 2;
     expect(path.points.every(([px, py]) => px - w >= x - h && px + w <= x + h && py - w >= y - h && py + w <= y + h)).toBe(true);
+  });
+
+  test("Truth's drone ghost: the drones' friend-air arch, hollow and solid at the vehicle ghost's width, haloed and unbacked, no badge and no SIDC (U1; S5)", () => {
+    const [ghost, drone] = [SYMBOLS[cellOf('drone-ghost')], SYMBOLS[droneCell('search')]];
+    expect([ghost.attention, ghost.halo, ghost.backed, ghost.sidc]).toEqual([[], true, false, null]);
+    expect(ghost.shapes).toHaveLength(1);
+    const [arch] = ghost.shapes;
+    // The drone's own arch, point for point, open at its base: read by its geometry as friend air (2525D Table I).
+    expect(arch.points).toEqual(drone.shapes[0].points);
+    expect([arch.closed, arch.fill, arch.dashed, arch.width]).toEqual([false, 0, false, LINE_PX.symbolGhost]);
+    expect(familyOf(ghost)).toBe('friend-air');
+    // The arch's 7 px each side and 8.5 px up and down, a 0.75 px half-stroke and the halo.
+    const e = Array.from(EXTENTS.subarray(cellOf('drone-ghost') * 4, cellOf('drone-ghost') * 4 + 4));
+    [-9.75, -11.25, 9.75, 11.25].forEach((v, k) => expect(e[k], `[${k}]`).toBeCloseTo(v, 5));
+    // M2a appends after the lost point, so no earlier cell index moves: the drone ghost last (Task 10).
+    expect(SYMBOLS.slice(cellOf('lost') + 1).map((s) => s.name)).toEqual([
+      'drone-search-silent',
+      'drone-custody-silent',
+      'drone-handover-silent',
+      'drone-idle-silent',
+      'group-anchor',
+      'ground-station-mast',
+      'drone-ghost',
+    ]);
   });
 
   test('a track cell is 4 + 4·held + 2·high + mark, and names what it draws (S5)', () => {
@@ -348,8 +372,9 @@ test('every symbol with a SIDC draws the frame its identity and symbol set name:
     // An unknown names no entity: the sensors classify nothing, and no vehicle class is claimed.
     if (identity === '1') expect(entity, spec.name).toBe('000000');
   }
-  // The evaluator's ghosts, the lost point, the selection ring, the foot and the group anchor are no entity symbols.
-  expect(['ghost', 'ghost-untracked', 'lost', 'selection', 'foot', 'group-anchor'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null, null]);
+  // The evaluator's ghosts (a vehicle's and a drone's, M2a), the lost point, the selection ring, the foot and the group anchor
+  // are no entity symbols.
+  expect(['ghost', 'ghost-untracked', 'drone-ghost', 'lost', 'selection', 'foot', 'group-anchor'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null, null, null]);
 });
 
 test('the frames read as 2525D draws them at their size: the arch open at its base, four lobes with notches 2.8 px deep, a block not a bar (rulings 1, 2)', () => {
@@ -601,7 +626,7 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   expect(strokes.map((x) => x.cap)).toEqual(want.map((c) => (c ? 'butt' : 'round')));
   // The open ones, each in two passes: the four arches and the handover badge's two half-arrows, each in the frame's pass and
   // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
-  // mark, stroked in the halo's pass and its own (M2a); and the station's mast, one open path, in the frame's pass and the
-  // halo's (M2a Task 8).
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1));
+  // mark, stroked in the halo's pass and its own (M2a); the station's mast, one open path, in the frame's pass and the
+  // halo's (M2a Task 8); and the drone ghost's arch, the same (M2a Task 10).
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1));
 });

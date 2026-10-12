@@ -88,7 +88,7 @@ export interface SymbolSpec {
   halo: boolean;
   /** Whether the halo also fills the frame's inside, a dark backing over any terrain. */
   backed: boolean;
-  /** Its 2525D SIDC (`SIDC`); null for a mark that is no entity: the evaluator's ghosts, the lost point, the ring, the foot. */
+  /** Its 2525D SIDC (`SIDC`); null for a mark that is no entity: the evaluator's ghosts (a drone's too), the lost point, the ring, the foot. */
   sidc: string | null;
 }
 
@@ -252,7 +252,7 @@ function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
 /**
  * Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`,
  * so no cell index moves: the four silent drones first (`droneCell(state, true)`), then the group anchor (Task 7), then the
- * station with its mast (Task 8).
+ * station with its mast (Task 8), then Truth's drone ghost (Task 10).
  */
 export const SYMBOLS: SymbolSpec[] = [
   drone('search'),
@@ -285,6 +285,10 @@ export const SYMBOLS: SymbolSpec[] = [
   { name: 'group-anchor', shapes: [], attention: [], halo: false, backed: false, sidc: null },
   // The ground station with its mast up (M2a, U12; S5): the installation's frame and block, and the mast in the NE slot.
   { name: 'ground-station-mast', shapes: [...stationShapes(), ...mastBadge()], attention: [], halo: true, backed: true, sidc: SIDC.station },
+  // Truth's drone ghost (M2a, U1; S5): a drone the station does not hear, at its true position. The drone cells' arch, hollow
+  // and solid at the vehicle ghost's width, in the truth gray it is tinted; no SIDC, as the vehicles' ghosts have none: the
+  // evaluator's mark is no entity.
+  { name: 'drone-ghost', shapes: [shape(archPoints(), { closed: false, width: LINE_PX.symbolGhost })], attention: [], halo: true, backed: false, sidc: null },
 ];
 
 /**

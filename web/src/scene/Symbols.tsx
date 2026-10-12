@@ -2,6 +2,10 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import {
+  CONTACT,
+  CONTACT_STRIDE,
+  DRONE,
+  DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
   MESH,
@@ -40,9 +44,10 @@ export const SYMBOL_RENDER_ORDER = 20;
 /**
  * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true vehicle (one each, tracked or
  * not), the ground station, a foot and a frame for every drone, every track, the lost marks (at most `MAX_LOST_MARKS`),
- * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), and the pulse of each drone a jump names (R13).
+ * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), the pulse of each drone a jump names
+ * (R13), and Truth's ghost of every drone the station does not hear, one each (U1).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
 /** No drone named: the frames between jumps allocate nothing. */
@@ -61,6 +66,8 @@ const CELL = {
   lost: cellOf('lost'),
   /** An out-of-contact group's label anchor: no ink, so its mark is the only thing written (`SymbolWriter.mark`). */
   groupAnchor: cellOf('group-anchor'),
+  /** Truth's drone ghost (M2a, U1): the drones' arch, hollow, at a drone's true position. */
+  droneGhost: cellOf('drone-ghost'),
 };
 
 /** What the map draws from the alert queue (C4): the log's episodes, the acknowledgments, and the ground under a lost mark. */
@@ -89,6 +96,8 @@ export function newSymbolScratch() {
     custodians: new Uint8Array(MAX_TRACKS),
     /** Per track: 1 when the loop drew its attention mark: the selected track's redraw reads it. */
     trackMarks: new Uint8Array(MAX_TRACKS),
+    /** Per drone id: 1 when the station hears it this frame (a CONTACT row not silent): the drone ghosts' loop reads it. */
+    heard: new Uint8Array(MAX_DRONES + 1),
     friendly: new THREE.Color(COLORS.friendly),
     /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
     silent: new THREE.Color(COLORS.friendlySilent),
@@ -184,7 +193,8 @@ export function drawsStationAlerts(lens: Lens): boolean {
 /**
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
- * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
+ * lens: see `displayFrame`), a drone ghost at the true position of each drone the station does not hear (Truth's drone
+ * layer, U1; dimmed as the drone's own symbol), the ground station at `station`, each drone's foot, the frame's tracks, its
  * fleet, each labeled out-of-contact group's anchor (a mark that draws nothing, `SymbolWriter.mark`; U4), the lost marks,
  * the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
  * symbol again with its ring, the ring of what a list row hovers (`hover`, R8: an entity, or a ghost in Truth, E9), and last the
@@ -226,6 +236,18 @@ export function writeSymbols(
     const y = c.vehicles[o + VEHICLE.u] + LIFT_M;
     const z = -c.vehicles[o + VEHICLE.n];
     w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
+  }
+  // Truth's drone ghosts (U1): each drone the station does not hear (silent, or never heard), at its true position, hollow in
+  // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one.
+  if (c.droneCount > 0) {
+    s.heard.fill(0, 0, c.droneCount + 1);
+    for (let i = 0; i < c.contactCount; i++) if (!rowSilent(c, i)) s.heard[c.contact[i * CONTACT_STRIDE + CONTACT.id]] = 1;
+    for (let d = 0; d < c.droneCount; d++) {
+      const id = d + 1;
+      if (s.heard[id] === 1) continue;
+      const o = d * DRONE_STRIDE;
+      w.put(c.drones[o + DRONE.e], c.drones[o + DRONE.u], -c.drones[o + DRONE.n], CELL.droneGhost, s.truth, focusAlpha(f, droneRelated(f, id)), MARK.droneGhost, id);
+    }
   }
   // The ground station, in every lens: its position is public mission data
   // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak. Its mast once it is up (U12):

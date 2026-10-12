@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { LAST_WORD, PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneLabel, ghostLabel, groupLabel, lostLabel, notInPictureText, stationLabel, tierOf, trackLabel } from './labels';
+import { LAST_WORD, PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneGhostLabel, droneLabel, ghostLabel, groupLabel, lostLabel, notInPictureText, stationLabel, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -133,6 +133,10 @@ test('an untracked ghost reads V8 · NOT IN PICTURE, just below a selected or HI
   expect(PRIORITY.high > PRIORITY.untracked && PRIORITY.untracked > PRIORITY.alert).toBe(true);
   // No other label stands at its priority, so the layer can count the placed untracked labels by it (`writeLabels`).
   expect(Object.entries(PRIORITY).filter(([, p]) => p === PRIORITY.untracked).map(([k]) => k)).toEqual(['untracked']);
+});
+
+test("a drone ghost reads D37 over TRUE POSITION in the truth gray at the lowest priority, as a tracked vehicle ghost's (U1)", () => {
+  expect(droneGhostLabel(37)).toEqual({ line1: 'D37', mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost });
 });
 
 test("an area's label: its name, its priority and the drones inside, the Areas list's `44 inside`, heard in words; a pending area's the same with pending for its priority (OD43)", () => {

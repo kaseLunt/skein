@@ -110,6 +110,11 @@ export function ghostLabel(vehicle: number, untracked = false): LabelText {
   return { line1: `V${vehicle + 1}`, mono: true, line2: untracked ? 'NOT IN PICTURE' : '', tone: 'truth', priority: untracked ? PRIORITY.untracked : PRIORITY.ghost };
 }
 
+/** A drone ghost's label (U1): its id, `TRUE POSITION` (a map amplifier, C14), in the truth gray at the lowest priority, as a vehicle ghost's. */
+export function droneGhostLabel(id: number): LabelText {
+  return { line1: `D${id}`, mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost };
+}
+
 /**
  * The lens bar's count of the untracked vehicles no label shows (design §4.5): `2 not in picture`, and nothing at none. The
  * one form of its words: the bar reserves its box with the longest it can read (`StageChrome`), the label layer writes it.

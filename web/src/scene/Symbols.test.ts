@@ -9,8 +9,7 @@ import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { MAX_GROUPS, collectGroups } from './contact';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
-import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks, pick, pickUnder } from './marks';
-import { MAX_NAMED } from '../ui/timelineMath';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks, pick, pickUnder } from './marks';import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
 import { type AlertMarks, SYMBOL_CAPACITY, newSymbolScratch, stationAnchor, writeSymbols } from './Symbols';
@@ -93,11 +92,13 @@ function frameOneTrack({ number, slots, custodians, handing = [] }: { number: nu
 }
 
 describe('writeSymbols', () => {
-  test("the buffer holds the worst case: every ghost, the station, every drone with its foot, every track, the most group anchors, the most lost marks, a selection, a hover and a jump's pulses", () => {
+  test("the buffer holds the worst case: every ghost, every drone's ghost, the station, every drone with its foot, every track, the most group anchors, the most lost marks, a selection, a hover and a jump's pulses", () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
     const c = fullFrame();
     c.tick = 1000;
+    // Truth's drone layer (U1): every drone, each one silent below, so each has its ghost at its true position too.
+    c.droneCount = MAX_DRONES;
     // Every drone silent, in `MAX_GROUPS` display groups of `MAX_DRONES / MAX_GROUPS` each, each labeled by its lowest id
     // (CONTACT's `group`), gathered as `displayFrame` gathers them: an anchor each, a mark with no instance (U4).
     const size = MAX_DRONES / MAX_GROUPS;
@@ -112,11 +113,21 @@ describe('writeSymbols', () => {
     const losses = Array.from({ length: MAX_LOST_MARKS + 4 }, (_, i) => dropped(500 + i, 100 + i, 10 * i, 0, 400));
     const alerts: AlertMarks = { log: alertLog(losses, 10), acks: new Map(), ground: () => 0 };
     writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0, alerts);
-    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
-    // Every drone is drawn and pickable, the last put ones included, every group's anchor, and the newest lost marks.
-    expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone), count(MARK.group), count(MARK.lost)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES, MAX_GROUPS, MAX_LOST_MARKS]);
-    // The newest lost marks, then every vehicle's ghost: untracked, each is drawn over the picture (design §4.5).
+    // Every drone is drawn and pickable, the last put ones included, every drone's ghost, every group's anchor, and the
+    // newest lost marks.
+    expect([count(MARK.ghost), count(MARK.droneGhost), count(MARK.station), count(MARK.track), count(MARK.drone), count(MARK.group), count(MARK.lost)]).toEqual([
+      MAX_VEHICLES,
+      MAX_DRONES,
+      1,
+      MAX_TRACKS,
+      MAX_DRONES,
+      MAX_GROUPS,
+      MAX_LOST_MARKS,
+    ]);
+    // The newest lost marks, then every vehicle's ghost: untracked, each is drawn over the picture (design §4.5). The drone
+    // ghosts, drawn before the station, leave this tail as it is.
     const lost = marks.count - MAX_VEHICLES - MAX_LOST_MARKS;
     expect(Array.from(marks.a.subarray(lost, lost + MAX_LOST_MARKS))).toEqual(Array.from({ length: MAX_LOST_MARKS }, (_, i) => 100 + MAX_LOST_MARKS + 3 - i));
     expect(Array.from(marks.kind.subarray(marks.count - MAX_VEHICLES, marks.count)).every((k) => k === MARK.ghost)).toBe(true);
@@ -483,6 +494,58 @@ describe('writeSymbols', () => {
     const n = w.finish();
     expect(count(MARK.ghost)).toBe(0);
     expect(Array.from({ length: n }, (_, i) => w.cell.getX(i)).filter((x) => x === cellOf('ghost') || x === cellOf('ghost-untracked'))).toEqual([]);
+  });
+
+  test("Truth's drone ghosts (U1): each drone the station does not hear, silent or never heard, hollow in the truth gray at its true position, after the tracked vehicles' ghosts and beneath the picture; none for a heard drone, none in Picture", () => {
+    const c = newFrameCache();
+    // Drones 1–3 true at (10, 0), (500, 500), (900, 0); the station holds 1 heard at (12, 0) and 2 silent at (300, 300); 3 never heard.
+    c.drones.set([10, 0, 400, 0, 0, 3, 500, 500, 400, 0, 0, 3, 900, 0, 400, 0, 0, 2]);
+    c.droneCount = 3;
+    c.fleet.set([1, 12, 0, 400, 0.2, 2, 300, 300, 400, 42]);
+    c.fleetCount = 2;
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    c.contactCount = 2;
+    // And two vehicles: 0 held by track 1.1 (off the stage), 1 by none.
+    c.trackCount = 1;
+    [c.tracks[TRACK.origin], c.tracks[TRACK.seq], c.tracks[TRACK.e]] = [1, 1, 2000];
+    c.vehicleCount = 2;
+    c.vehicles.set([100, 200, 30, 0, 1, 1, 400, 250, 35, 0, -1, -1]);
+    const truth = new THREE.Color(COLORS.truth);
+    const draw = (selection: Selection | null = null) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection));
+      w.finish();
+      // Looking straight down no foot is drawn, so mark i is instance i.
+      return Array.from({ length: marks.count }, (_, i) => i)
+        .filter((i) => marks.kind[i] === MARK.droneGhost)
+        .map((i) => ({ i, id: marks.a[i], state: marks.state[i], cell: w.cell.getX(i), alpha: w.alpha.getX(i), at: [w.anchor.getX(i), w.anchor.getY(i), w.anchor.getZ(i) + 0], tint: [0, 1, 2].map((j) => w.tint.getComponent(i, j)) }));
+    };
+    const ghosts = draw();
+    expect(ghosts.map((g) => [g.id, g.state, g.cell, g.alpha, g.at])).toEqual([
+      [2, 0, cellOf('drone-ghost'), 1, [500, 400, -500]],
+      [3, 0, cellOf('drone-ghost'), 1, [900, 400, 0]],
+    ]);
+    for (const g of ghosts) g.tint.forEach((ch, j) => expect(ch).toBeCloseTo([truth.r, truth.g, truth.b][j], 6));
+    // Straight after the tracked vehicle's ghost, the first mark, and before the station: beneath every picture symbol.
+    expect([marks.kind[0], ghosts.map((g) => g.i), marks.kind[3]]).toEqual([MARK.ghost, [1, 2], MARK.station]);
+    // Dimmed by the selection as the drone's own symbol is: drone 2 selected, its ghost full and drone 3's dimmed.
+    expect(draw({ kind: 'drone', id: 2 }).map((g) => [g.id, g.alpha])).toEqual([
+      [2, 1],
+      [3, Math.fround(DIM)],
+    ]);
+    // Picture keeps no drone layer (`displayFrame`): none.
+    c.droneCount = 0;
+    expect(draw()).toEqual([]);
+    // By the drone's id, never its row: drone 1 never heard, 2 heard and 3 silent in fleet rows 0 and 1, so ghosts for 1 and 3.
+    c.droneCount = 3;
+    c.fleet.set([2, 500, 500, 400, 0.2, 3, 300, 300, 400, 42]);
+    c.contact.set([2, 0, 3, -1, -1, 1, 0, 3, 1, 3, -1, -1, 1, 3]);
+    expect(draw().map((g) => g.id)).toEqual([1, 3]);
+    // Never picked, nor drawn under the pointer: a click on drone 1's ghost, on the stage, selects nothing.
+    const k = markOf(MARK.droneGhost);
+    expect([marks.a[k], marks.visible[k]]).toEqual([1, 1]);
+    expect([pick(marks, marks.x[k], marks.y[k], 14), pickUnder(marks, marks.x[k], marks.y[k])]).toEqual([-1, -1]);
   });
 
   test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {
