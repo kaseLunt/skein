@@ -75,9 +75,9 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
   test('live conditions are drawn now; reserved ones, a later slice’s, have no cell until they land (S5)', () => {
     for (const m of SLOT_MAPS) {
       for (const c of m.conditions) {
-        // M2a's rows go live as its tasks draw them: the drone's three now (Task 6); the station's `mast up` stays reserved,
-        // with no cell, until Task 8 draws it and drops the drone-only clause here.
-        const live = c.since === 'M1' || c.since === 'M1.5' || (c.since === 'M2a' && m.symbol === 'drone');
+        // M2a's rows are live, every one: the drone's three (Task 6) and the station's `mast up` (Task 8), each atlas row
+        // with its cell.
+        const live = c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a';
         expect(live || c.cell === null, `${m.symbol}: ${c.name}`).toBe(true);
         if (live && c.drawnBy === 'atlas') expect(c.cell, `${m.symbol}: ${c.name}`).not.toBeNull();
       }
@@ -85,6 +85,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     const drone = SLOT_MAPS.find((m) => m.symbol === 'drone')!.conditions;
     expect(drone.find((c) => c.name === 'no contact')).toMatchObject({ slot: 'ne', value: 'broken ring', since: 'M2a', cell: droneCell('search', true), base: droneCell('search') });
     expect(drone.filter((c) => c.since === 'M2a').map((c) => c.name).sort()).toEqual(['last heard', 'no contact', 'silent']);
+    // The station's own: its mast in the NE slot, read against the plain station (U12; S5).
+    expect(SLOT_MAPS.find((m) => m.symbol === 'station')!.conditions.find((c) => c.name === 'mast up')).toMatchObject({ slot: 'ne', since: 'M2a', cell: cellOf('ground-station-mast'), base: cellOf('ground-station') });
   });
 
   test('each live condition changes its symbol inside its own slot and nowhere else', () => {
@@ -122,6 +124,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
           expect([added.length > 0, removed.length], what).toEqual([true, 0]);
           expect(added.every((s) => s.points.every((p) => inside(box, p))), what).toBe(true);
           if (c.slot === 'outer') expect(added.every((s) => s.points.every(([px, py]) => Math.hypot(px - C, py - C) > 9)), what).toBe(true);
+          // Its ink too, the stroke's half-width about each point: a badge in the frame's ink (the station's mast) stands wholly in its slot.
+          if (c.slot !== 'outer') expect(added.every((s) => s.points.every(([px, py]) => inside(box, [px - s.width / 2, py - s.width / 2]) && inside(box, [px + s.width / 2, py + s.width / 2]))), what).toBe(true);
         }
       }
     }
@@ -171,10 +175,11 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['ghost: true vehicle, tracked', 'frame', 'ghost', null],
       ['ghost: true vehicle, not in the picture', 'frame', 'ghost-untracked', 'ghost'],
       ['station: ground station', 'frame', 'ground-station', null],
+      ['station: mast up', 'ne', 'ground-station-mast', 'ground-station'],
       ['lost: lost track', 'frame', 'lost', null],
     ]);
-    // Eight against a base: the readability suite's sprite check counts the same eight.
-    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(8);
+    // Nine against a base: the readability suite's sprite check counts the same nine.
+    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(9);
   });
 
   test("each slot's box: the badges' at their anchors, the mark above the frame, the fill on the outline's ink alone; no two of a symbol's slots overlap", () => {

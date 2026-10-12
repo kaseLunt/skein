@@ -173,6 +173,11 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   return { line1, mono: true, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
 }
 
+/** The ground station's label (U12): `GS`, and `MAST 90 M` beneath it while its tethered mast is up (a map amplifier, C14). */
+export function stationLabel(mastM: number | null): LabelText {
+  return { line1: 'GS', mono: true, line2: mastM === null ? '' : `MAST ${Math.round(mastM)} M`, tone: 'plain', priority: PRIORITY.station };
+}
+
 /** An out-of-contact group's label (M2 §9, U4): `4 OUT` over `LAST 0:42`, the newest heartbeat among its drones, at the alert priority. Map amplifiers, so upper case (C14). */
 export function groupLabel(count: number, newestS: number): LabelText {
   return { line1: `${count} OUT`, mono: false, line2: `${LAST_WORD} ${ageClock(newestS)}`, tone: 'attention', priority: PRIORITY.alert };

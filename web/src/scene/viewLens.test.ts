@@ -218,7 +218,7 @@ describe("the map's alert marks follow the lens the display frame was filled for
       const { c } = show(lens, lens === 'view' ? result : null, lens === 'view' ? { kind: 'drone', id: 2 } : null);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus(), null, [], 1, alerts);
       return Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === MARK.lost).length;
     };
     // The positive control: the operator's lenses draw the poisoned loss.
@@ -236,7 +236,7 @@ describe("the map's alert marks follow the lens the display frame was filled for
     const cellOf27 = () => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus(), null, [], 1, alerts);
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.track && marks.a[i] === 2 && marks.b[i] === 7) return marks.cell[i];
       return -1;
     };
@@ -843,7 +843,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       const { c } = show(lens, lens === 'view' ? viewed : null, lens === 'view' ? { kind: 'drone', id: 3 } : null);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus());
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
       const out: number[][] = [];
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.drone) out.push([marks.a[i], marks.b[i], marks.cell[i]]);
       return out;
@@ -873,7 +873,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       c.lens = lens;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus());
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
       const anchors: number[][] = [];
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
       // What the outline layer draws from the same frame (`GroupOutlines`, through `outlinesInto`).

@@ -75,7 +75,7 @@ function symbols(c: FrameCache): { m: Marks; w: SymbolWriter } {
   w.begin(cam, 800, 600);
   const focus = newFocus();
   updateFocus(focus, null, c.links);
-  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus);
+  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus);
   expect(w.count).toBe(m.count);
   return { m, w };
 }

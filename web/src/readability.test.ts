@@ -583,6 +583,14 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
+  test("the Mesh readout's amber, a status caution from 30 s of silence, is the attention ink on the strip's panel at 1472H's 6:1 for text (M2a Task 8; U9)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.status-strip \.mesh\.attention\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/(?<![\w-])color:\s*var\(--attention\)/);
+    // 7.35:1.
+    expect(contrast(parseHex(tokens.attention), parseHex(tokens.panel))).toBeGreaterThanOrEqual(6);
+  });
+
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
     // The neutral notice, and chip grounds (F45, F6).
     for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);

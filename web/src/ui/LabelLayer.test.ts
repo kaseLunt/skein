@@ -835,6 +835,18 @@ describe('tiers', () => {
     expect(st.keys.subarray(0, st.b.count)).toContain(KEY.drone + MAX_LABELS + 20);
   });
 
+  test("the ground station's label says its mast is up, its mark's value the mast's height, and GS alone while it is down (U12; M2a Task 8)", () => {
+    const st = newLabelState(measure);
+    const at = (value: number, now: number) => {
+      frame(st, scene([{ kind: MARK.station, a: 0, x: 200, y: 200, cell: cellOf(value > 0 ? 'ground-station-mast' : 'ground-station'), value }]), 'near', now);
+      return labelsOf(st, 'station').map((l) => [l.key, l.text.line1, l.text.line2]);
+    };
+    expect(at(0, 0)).toEqual([[KEY.station, 'GS', '']]);
+    // The same label, its key the station's whatever it says.
+    expect(at(90, 1)).toEqual([[KEY.station, 'GS', 'MAST 90 M']]);
+    expect(at(0, 2)).toEqual([[KEY.station, 'GS', '']]);
+  });
+
   test("each line is measured in its own face: an identifier in Plex Mono, the words under it in Sans (design §4.2)", () => {
     const asked = new Set<string>();
     const st = newLabelState((text, mono) => {

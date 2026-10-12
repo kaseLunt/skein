@@ -71,8 +71,10 @@ describe('symbols (spec §9 rule 2)', () => {
       spec.shapes.forEach((s, i) => {
         // The ghosts' frames have their own widths; a high-priority track's second frame is its outer one; a drone's badge
         // strokes are lighter than its frame.
+        // The station's mast (M2a) is its one path past the installation's shapes, a badge stroke at the NE anchor.
         const role =
-          spec.name === 'ghost' ? 'symbolGhost'
+          spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
+          : spec.name === 'ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
           : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
@@ -166,6 +168,39 @@ describe('symbols (spec §9 rule 2)', () => {
       const e = EXTENTS.subarray(droneCell(state, true) * 4, droneCell(state, true) * 4 + 4);
       expect([...e].every((v) => Math.abs(v) <= BOX_PX / 2)).toBe(true);
     }
+  });
+
+  test("the station's mast cell: the installation's shapes and one path more, a stalk up to a 3 px ring in the NE slot, in the frame's ink at the badge stroke; never a bare stroke (U12; S5)", () => {
+    const [plain, mast] = [SYMBOLS[cellOf('ground-station')], SYMBOLS[cellOf('ground-station-mast')]];
+    expect([mast.sidc, mast.halo, mast.backed, mast.attention]).toEqual([SIDC.station, true, true, []]);
+    // The installation's frame and block, unchanged, then exactly one shape more.
+    expect(mast.shapes.length).toBe(plain.shapes.length + 1);
+    expect(mast.shapes.slice(0, plain.shapes.length)).toEqual(plain.shapes);
+    const path = mast.shapes[plain.shapes.length];
+    expect([path.closed, path.fill, path.dashed, path.width]).toEqual([false, 0, false, LINE_PX.badge]);
+    // One open path of more than two points, not on one line (M1.5c's collinearity rule rejects a bare stalk).
+    expect(path.points.length).toBeGreaterThan(2);
+    const [a, b] = [path.points[0], path.points[path.points.length - 1]];
+    const off = path.points.map(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / Math.hypot(b[0] - a[0], b[1] - a[1]));
+    expect(Math.max(...off)).toBeGreaterThan(1);
+    // The stalk's foot 5 px below the anchor, straight up to the ring's bottom, then once around the ring (r 1.5 about 3.5 px
+    // above the anchor), ending where it began: a stalk `BADGE_PX` tall with a 3 px ring at its top.
+    const [x, y] = BADGE_NE;
+    expect(path.points.slice(0, 2)).toEqual([
+      [x, y + 5],
+      [x, y - 2],
+    ]);
+    const ring = path.points.slice(1);
+    expect(ring.length).toBe(25);
+    expect(ring.every(([px, py]) => Math.abs(Math.hypot(px - x, py - (y - 3.5)) - 1.5) < 1e-9)).toBe(true);
+    expect(ring[ring.length - 1][0]).toBeCloseTo(x, 9);
+    expect(ring[ring.length - 1][1]).toBeCloseTo(y - 2, 9);
+    const ys = path.points.map((p) => p[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(BADGE_PX, 9);
+    // Its ink box, the stroke's half-width about each point, inside the NE badge's box with its stroke (`slotBox('ne')`).
+    const h = BADGE_PX / 2 + LINE_PX.badge;
+    const w = path.width / 2;
+    expect(path.points.every(([px, py]) => px - w >= x - h && px + w <= x + h && py - w >= y - h && py + w <= y + h)).toBe(true);
   });
 
   test('a track cell is 4 + 4·held + 2·high + mark, and names what it draws (S5)', () => {
@@ -566,6 +601,7 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   expect(strokes.map((x) => x.cap)).toEqual(want.map((c) => (c ? 'butt' : 'round')));
   // The open ones, each in two passes: the four arches and the handover badge's two half-arrows, each in the frame's pass and
   // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
-  // mark, stroked in the halo's pass and its own (M2a).
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4));
+  // mark, stroked in the halo's pass and its own (M2a); and the station's mast, one open path, in the frame's pass and the
+  // halo's (M2a Task 8).
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1));
 });

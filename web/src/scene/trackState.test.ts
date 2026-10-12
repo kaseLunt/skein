@@ -210,7 +210,7 @@ function mapOf(c: FrameCache, st: LabelState = newLabelState(measure), now = 0):
   w.begin(camera(), 800, 600);
   const focus = newFocus();
   updateFocus(focus, null, c.links);
-  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus);
+  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus);
   // Straight down no foot is drawn, so every instance is marked: instance and mark indices agree.
   expect(w.count).toBe(m.count);
   collectLabels(st, m, 'near', focus, now, 800, 600);
@@ -337,7 +337,7 @@ test('a short track carries the triangle in its symbol, its row and its card fro
     w.begin(camera(), 800, 600);
     const focus = newFocus();
     updateFocus(focus, null, c.links);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus, null, [], 1, { log: alertLog(log, 10), acks: new Map(), ground: () => 0 });
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus, null, [], 1, { log: alertLog(log, 10), acks: new Map(), ground: () => 0 });
     const row42 = trackModel(c, tick, 10, emptyIndex, 'picture', null, 1, { log: alertLog(log, 10), acks: new Map() }).groups.flatMap((g) => g.rows)[0];
     const card = trackCard({ origin: 1, seq: 42 }, { ...storeOf(f), events: log }, session);
     expect([w.cell.getX(trackInstance(m, 42)), (row42.icon as { cell: number }).cell, card.glyph?.cell], `tick ${tick}`).toEqual([want, want, want]);

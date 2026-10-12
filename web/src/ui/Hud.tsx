@@ -28,8 +28,9 @@ import {
   unheldTracks,
 } from './hudMath';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, PauseIcon, PlayIcon } from './icons';
+import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, MeshIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
+import { meshReadout } from './meshText';
 import { usePulse } from './pulse';
 import { FIGURE_HZ, PULSE_MS } from './rates';
 import { EXERCISE_FLOOR_PX, type StripForms, stripLayout } from './stripLayout';
@@ -48,9 +49,34 @@ export interface HudFigures extends FleetCounts {
   evaluator: number;
   /** Messages per drone-second to a tenth, or null before the window has a second in it. */
   perDrone: number | null;
+  /**
+   * The Mesh readout (design §6, U9; `meshReadout`) as plain values, so the sample's shallow comparison sees them: its full
+   * words, its compact form and its tooltip (`''` before a frame carries a MESH row), amber from 30 s of silence, and the
+   * display groups out, which its icon form counts.
+   */
+  meshText: string;
+  meshCompact: string;
+  meshTitle: string;
+  meshAttention: boolean;
+  meshGroups: number;
 }
 
-const NO_FIGURES: HudFigures = { tick: 0, held: 0, unheld: 0, evaluator: 0, perDrone: null, custody: 0, handover: 0, search: 0, idle: 0 };
+const NO_FIGURES: HudFigures = {
+  tick: 0,
+  held: 0,
+  unheld: 0,
+  evaluator: 0,
+  perDrone: null,
+  custody: 0,
+  handover: 0,
+  search: 0,
+  idle: 0,
+  meshText: '',
+  meshCompact: '',
+  meshTitle: '',
+  meshAttention: false,
+  meshGroups: 0,
+};
 
 /**
  * Read the HUD's figures from the latest engine frame. These are the operator's instruments, so they
@@ -64,6 +90,9 @@ export function readFigures(history: MessageHistory, jumps: number): HudFigures 
   if (!c || !session) return NO_FIGURES;
   recordMessages(history, c, jumps);
   const rate = messageRate(history.samples, session.drones, session.tickHz);
+  // The Mesh readout is the operator's in every lens (Lenses), as the custody figure is: the engine frame's MESH row and
+  // CONTACT, never the display frame's, whose MESH row is zeros under View as.
+  const mesh = meshReadout(c.mesh, c.contact);
   return {
     tick: c.tick,
     // The custody links and the fleet bar's counts are the station's: its heard fleet's links (`Sim::custody_holders`) and
@@ -73,8 +102,38 @@ export function readFigures(history: MessageHistory, jumps: number): HudFigures 
     evaluator: evaluatorHeld(c.vehicles),
     perDrone: rate === null ? null : Math.round(rate * 10) / 10,
     ...fleetCounts(c.contact),
+    meshText: mesh?.text ?? '',
+    meshCompact: mesh?.compact ?? '',
+    meshTitle: mesh?.title ?? '',
+    meshAttention: mesh?.attention ?? false,
+    meshGroups: mesh?.groups ?? 0,
   };
 }
+
+/** One of the Mesh readout's forms (R2): its full words, its compact words, or its icon form, the glyph and the groups out. */
+type MeshForm = 'full' | 'compact' | 'icon';
+
+/**
+ * The Mesh readout's markup in `form`, the one the strip shows and its measuring twins hold (R2), so a group going out
+ * changes the twins' widths with the readout's. The icon form (R2's fourth step): the mesh glyph and the groups out (none at
+ * 0), its words on the button's tooltip and in its accessible name. The others: the attention triangle while amber, then the
+ * words.
+ */
+function MeshContent({ form, f }: { form: MeshForm; f: HudFigures }) {
+  return form === 'icon' ? (
+    <>
+      <MeshIcon />
+      {f.meshGroups > 0 && <span>{f.meshGroups}</span>}
+    </>
+  ) : (
+    <>
+      {f.meshAttention && <AttentionIcon />}
+      <span>{form === 'compact' ? f.meshCompact : f.meshText}</span>
+    </>
+  );
+}
+
+const MESH_FORMS: readonly MeshForm[] = ['full', 'compact', 'icon'];
 
 /**
  * The fleet bar and its counts, a part of the strip that never yields; where the message rate folds (always below 1500 px,
@@ -216,11 +275,13 @@ function Bell() {
  * own answer again (a resize loop). Each reading takes the parts that never yield (`data-strip="fixed"`), the strip's two paddings and
  * its gaps (one between each pair of the row's items, the spacer and the exercise counted, the exercise's even once it has
  * left the row, so its coming back is measured as it would stand; the message rate's own gap goes with it, while it may
- * show), the exercise's natural width and the message rate's (its twin's, which never folds). The exercise's is its words'
- * extent (a Range over them), never its clipped box: clipping leaves the words whole, so it is read the same once the name
- * has left the row, visually hidden (OD42 3), and unlike `scrollWidth`, snapped to a whole pixel and up to one under, it
- * keeps the fraction the cap needs to leave a name that fits uncut. State is set only when the forms change, so the strip
- * settles in one pass; null until the first reading.
+ * show), the exercise's natural width and the message rate's (its twin's, which never folds), and the Mesh readout's three
+ * forms (M2a), each its twin's width and its gap, none before a frame carries a MESH row (no twins then). The Mesh is no
+ * fixed part: R2 picks its form, and it stands at its form's width. The exercise's is its words' extent (a Range over
+ * them), never its clipped box: clipping leaves the words whole, so it is read the same once the name has left the row,
+ * visually hidden (OD42 3), and unlike `scrollWidth`, snapped to a whole pixel and up to one under, it keeps the fraction
+ * the cap needs to leave a name that fits uncut. The twins sit in the strip, so its one MutationObserver hears their words
+ * change. State is set only when the forms change, so the strip settles in one pass; null until the first reading.
  */
 function useStripForms(compact: boolean) {
   const [forms, setForms] = useState<StripForms | null>(null);
@@ -244,7 +305,11 @@ function useStripForms(compact: boolean) {
     extent.selectNodeContents(exercise);
     const natural = extent.getBoundingClientRect().width;
     const messageRate = compactDrawn.current ? 0 : twin.getBoundingClientRect().width + gap;
-    const next = stripLayout(strip.clientWidth, { fixed, exercise: natural, messageRate, mesh: null });
+    // The Mesh's forms from its twins, each with the gap it brings into the row.
+    const [full, short, icon] = MESH_FORMS.map((form) => strip.querySelector<HTMLElement>(`:scope > .mesh-twin[data-form="${form}"]`));
+    const width = (el: HTMLElement) => el.getBoundingClientRect().width + gap;
+    const mesh = full && short && icon ? { full: width(full), compact: width(short), icon: width(icon) } : null;
+    const next = stripLayout(strip.clientWidth, { fixed, exercise: natural, messageRate, mesh });
     const was = shown.current;
     if (was !== null && shallowEqual(next, was)) return;
     // A finding, never a layout (R2; OD42 3): even with every form taken and the exercise gone, the parts overrun the strip.
@@ -289,15 +354,16 @@ function useStripForms(compact: boolean) {
 
 /**
  * The status strip (design §4.3; main §7.6), left to right (S10): the wordmark and exercise, the mission clock with the Zulu
- * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate and the alerts bell:
- * the first half of the five-second test, how many vehicles are held. The Keys button stands at the tool rail's foot (OD42
- * 3; design §3.1's sketch). The custody figure is set in the largest type (20 px); amber when short; in the Truth lens the
- * evaluator's count, styled as the evaluator's and saying so. When it falls short as the timeline plays, it pulses once in
- * amber. A click selects the next unheld track, cycling. Where the strip does not show the exercise's whole name (below
- * 1500 px, the scenario alone; cut behind its ellipsis; or gone from the row under its floor, R2's last step), SKEIN's
- * tooltip names it in full. A screen reader meets the full name once in every form: in the name's own words, which stay in
- * the strip, visually hidden once gone as the folded message rate is; or, where the compact layout shortens them to the
- * scenario's name, as the strip's own name (the page's banner landmark), the short words then not read again.
+ * date-time group, its play state, rate and time chip, the custody summary, the Mesh readout (M2a), the fleet, the message
+ * rate and the alerts bell: the first half of the five-second test, how many vehicles are held. The Keys button stands at
+ * the tool rail's foot (OD42 3; design §3.1's sketch). The custody figure is set in the largest type (20 px); amber when
+ * short; in the Truth lens the evaluator's count, styled as the evaluator's and saying so. When it falls short as the
+ * timeline plays, it pulses once in amber. A click selects the next unheld track, cycling. Where the strip does not show the
+ * exercise's whole name (below 1500 px, the scenario alone; cut behind its ellipsis; or gone from the row under its floor,
+ * R2's last step), SKEIN's tooltip names it in full. A screen reader meets the full name once in every form: in the name's
+ * own words, which stay in the strip, visually hidden once gone as the folded message rate is; or, where the compact layout
+ * shortens them to the scenario's name, as the strip's own name (the page's banner landmark), the short words then not read
+ * again.
  */
 export function Hud() {
   const session = useStore((s) => s.session);
@@ -359,6 +425,8 @@ export function Hud() {
   const exerciseForm = crowding?.exercise ?? 'whole';
   const gone = exerciseForm === 'gone';
   const exerciseCap = crowding && !gone ? { maxWidth: crowding.exercisePx } : undefined;
+  // The Mesh's form (R2: compact, then icon-only, once the rate has folded); its full form before the strip's first reading.
+  const mesh = crowding?.mesh ?? 'full';
   // SKEIN names the exercise whenever the strip does not show its whole name.
   const brandTitle = exerciseForm !== 'whole' || exercise.text !== exercise.title ? exercise.title : undefined;
   // A screen reader meets the full name once (Task 12b review M9). Where the strip's words hold it, whole, cut behind the
@@ -410,7 +478,25 @@ export function Hud() {
           </span>
         )}
       </span>
-      {/* M2a's `Mesh 46/50 · 1 group out` and M3's authority take their slots here (design §6). */}
+      {/*
+       * The Mesh readout (design §6, M2 §9, U9): the drones heard over the fleet and the groups out, amber while a drone has
+       * been silent 30 s or more; a click opens the Drones list (M2a: at Out of contact), as the bell opens Alerts, and keeps
+       * it open. In the form R2 gives it; the icon form's words on its tooltip and in its accessible name. No fixed part: its
+       * form is R2's, its width its form's (`flex: none` in its own rule). M3's authority takes its slot after it (design §6).
+       */}
+      {f.meshText !== '' && (
+        <button
+          type="button"
+          className={`mesh${f.meshAttention ? ' attention' : ''}`}
+          data-testid="mesh"
+          data-form={mesh}
+          title={f.meshTitle}
+          aria-label={mesh === 'icon' ? f.meshText : undefined}
+          onClick={() => openPanel('drones')}
+        >
+          <MeshContent form={mesh} f={f} />
+        </button>
+      )}
       <FleetBar counts={f} total={session.drones} rate={folded ? `${rateText}: ${rateTitle}` : undefined} />
       {/*
        * Folded (always below 1500 px, design §3.2; then wherever R2 folds it), the rate leaves the row, no gap kept for it,
@@ -422,6 +508,13 @@ export function Hud() {
       <span className="message-rate-twin" aria-hidden="true" ref={twinRef}>
         {rateText}
       </span>
+      {/* The Mesh's three forms, each the readout's own markup, never seen nor read out: R2 measures them. */}
+      {f.meshText !== '' &&
+        MESH_FORMS.map((form) => (
+          <span key={form} className={`mesh mesh-twin${f.meshAttention ? ' attention' : ''}`} data-form={form} aria-hidden="true">
+            <MeshContent form={form} f={f} />
+          </span>
+        ))}
       <Bell />
     </header>
   );

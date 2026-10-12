@@ -130,6 +130,19 @@ export function InfoIcon() {
   );
 }
 
+/**
+ * The mesh (M2a; R2's icon-only Mesh readout): four nodes and the links between them, a skewed quadrilateral with one
+ * diagonal, never a diamond on the axes. Its count of groups out stands beside it, in the readout's ink.
+ */
+export const MeshIcon = stroked(
+  <>
+    <path d="M3.5 3.5 12.5 5.5 10.5 12.5 3.5 10.5zM12.5 5.5l-9 5" />
+    <circle cx="3.5" cy="3.5" r="1.5" fill="currentColor" />
+    <circle cx="12.5" cy="5.5" r="1.5" fill="currentColor" />
+    <circle cx="10.5" cy="12.5" r="1.5" fill="currentColor" />
+    <circle cx="3.5" cy="10.5" r="1.5" fill="currentColor" />
+  </>,
+);
 /** Alerts: a bell (design §4.12). */
 export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /><path d="M6.75 14h2.5" /></>);
 /** Acknowledge: a check. */

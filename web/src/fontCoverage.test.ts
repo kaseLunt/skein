@@ -304,8 +304,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/DronePanel.tsx': 1,
       // The time chip's head, the clock and the Zulu date-time group beside it, and the bell's count (digits; M1.5c Task 7).
       'ui/Hud.tsx': 4,
-      // The station's label, a label's first line, and the probe that measures it.
-      'ui/LabelLayer.tsx': 3,
+      // A label's first line, and the probe that measures it; the station's label moved to `labels.ts` (`stationLabel`, M2a
+      // Task 8).
+      'ui/LabelLayer.tsx': 2,
       // The search's Go to row: a grid reference read back, and a refused one as typed (M1.5d Task 6), in the texts above.
       'ui/ListPanel.tsx': 2,
       // The clock.
@@ -314,8 +315,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/ToolRail.tsx': 2,
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines (a silent drone's `D12` among them, M2a Task 6; a track's in each of its
-      // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), and the MGRS grid's figures (M1.5d Task 4).
-      'ui/labels.ts': 11,
+      // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), the MGRS grid's figures (M1.5d Task 4),
+      // and the ground station's `GS` (`stationLabel`, from `LabelLayer.tsx`; M2a Task 8).
+      'ui/labels.ts': 12,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
       // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
       'ui/lists.ts': 4,

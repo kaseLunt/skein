@@ -207,6 +207,24 @@ function noContactBadge(): Shape[] {
   return [shape(arc, { closed: false, width: LINE_PX.badge })];
 }
 
+/**
+ * The station's mast (U12; S5, the NE slot): a stalk `BADGE_PX` tall with a 3 px ring at its top, in the frame's ink at the
+ * badge stroke. One open path, since M1.5c's collinearity rule rejects a bare two-point stalk: from the stalk's foot 5 px
+ * below the anchor straight up to the ring's bottom, then once around the ring (radius 1.5, 25 points at 15 degree steps
+ * from the bottom, the last on the first), ending there.
+ */
+function mastBadge(): Shape[] {
+  const [x, y] = BADGE_NE;
+  const [cy, r] = [y - 3.5, 1.5];
+  // Screen angles, y down: 90 degrees is the ring's bottom. Its first and last points are the bottom exactly.
+  const ring = Array.from({ length: 25 }, (_, k): Point => {
+    if (k === 0 || k === 24) return [x, cy + r];
+    const a = Math.PI / 2 + (k * Math.PI) / 12;
+    return [x + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+  return [shape([[x, y + 5], ...ring], { closed: false, width: LINE_PX.badge })];
+}
+
 // Drone states (spec §7.4 activity, `droneState`): the fill and the NW badge carry them; the stroke is always solid (TR1).
 // A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started. A drone the station
 // does not hear (M2a, OD22) keeps its state's frame, fill and NW badge and carries the no-contact badge at the NE anchor.
@@ -233,7 +251,8 @@ function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
 
 /**
  * Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`,
- * so no cell index moves: the four silent drones first (`droneCell(state, true)`), then the group anchor (Task 7).
+ * so no cell index moves: the four silent drones first (`droneCell(state, true)`), then the group anchor (Task 7), then the
+ * station with its mast (Task 8).
  */
 export const SYMBOLS: SymbolSpec[] = [
   drone('search'),
@@ -264,6 +283,8 @@ export const SYMBOLS: SymbolSpec[] = [
   ...(['search', 'custody', 'handover', 'idle'] as const).map((s) => drone(s, true)),
   // An out-of-contact group's label anchor (M2a, U4): a mark that draws nothing, so no shape, no halo and no entity.
   { name: 'group-anchor', shapes: [], attention: [], halo: false, backed: false, sidc: null },
+  // The ground station with its mast up (M2a, U12; S5): the installation's frame and block, and the mast in the NE slot.
+  { name: 'ground-station-mast', shapes: [...stationShapes(), ...mastBadge()], attention: [], halo: true, backed: true, sidc: SIDC.station },
 ];
 
 /**

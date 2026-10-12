@@ -87,6 +87,11 @@ export interface ScenarioFile {
   patrol: PatrolArea;
   /** Mission areas and their priorities; absent means the whole tile at priority 1. */
   areas?: MissionArea[];
+  /**
+   * The station's tethered mast (M2 §3.3): its antenna at `height_m` from `up_at_s` on, at 2 m before; absent, no mast. The
+   * map shows it once MESH's antenna height reaches it (M2a Task 8).
+   */
+  mast?: { height_m: number; up_at_s: number };
 }
 
 /** Mirrors `skein_model::mission::CellGrid`: the search grid, row by row from the tile's south-west corner. */

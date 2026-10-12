@@ -99,10 +99,19 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /*
  * The crowding rule (R2; `stripLayout`): the parts that never yield stand at their own width, never squeezed, so the
  * exercise alone gives way, to its floor (its cap set from Hud.tsx), before the message rate folds. The message rate's
- * twin holds its natural width to measure, out of the row, never seen and never read out (`aria-hidden`).
+ * twin, and the Mesh readout's three (M2a), hold their natural widths to measure, out of the row, never seen and never read
+ * out (`aria-hidden`).
  */
 .status-strip > [data-strip='fixed'] { flex: none; }
-.status-strip .message-rate-twin { position: absolute; visibility: hidden; pointer-events: none; }
+.status-strip .message-rate-twin, .status-strip .mesh-twin { position: absolute; visibility: hidden; pointer-events: none; }
+/*
+ * The Mesh readout (design §6, U9; M2a): a button reset as the custody figure is, in the strip's quiet segment type, Plex
+ * Sans tabular. No fixed part, so `flex: none` in its own rule: R2 picks its form and it stands at that form's width, its gap
+ * measured with it. Amber while a drone has been silent 30 s or more, a status caution (7.35:1 on the panel, above 1472H's
+ * 6:1 for text; `readability.test.ts`), the attention triangle before its words.
+ */
+.status-strip .mesh { flex: none; border: none; background: none; padding: 0; display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+.status-strip .mesh.attention { color: var(--attention); }
 /*
  * The mission clock (TR2), the Zulu date-time group (ruling 5), the play state and rate, and the time chip (F9): one group
  * on one baseline, each on the type ramp, 12 px apart. The DTG is the clock's instant in Mono at body size, muted, so `T+`

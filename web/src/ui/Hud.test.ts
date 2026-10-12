@@ -73,3 +73,35 @@ test('one clock: the tick useClockTick returns is the one T+, the DTG and its to
     title: reads(/\bdtgTitle\(epochMs, (\w+), /g),
   }).toEqual({ clock: clocks, dtg: clocks, title: clocks });
 });
+
+test("the Mesh readout is the operator's in every lens: the engine frame's MESH row and CONTACT, never the display frame's, whose MESH row is zeros under View as (Lenses; M2a Task 8)", () => {
+  // 46 of 50 heard, one group out, the longest silent 42 s, so amber; a CONTACT row for every drone but the last four.
+  const contact = new Float32Array(Array.from({ length: 46 }, (_, i) => [i + 1, 0, 2, -1, -1, 0, 0]).flat());
+  const mesh = new Float32Array([46, 50, 1, 42, 90]);
+  const want = {
+    meshText: 'Mesh 46/50 · 1 group out',
+    meshCompact: 'Mesh 46/50',
+    meshTitle: '46 of 50 drones heard · 1 group out of contact · longest silent 0:42 · never heard: D47, D48, D49, D50',
+    meshAttention: true,
+    meshGroups: 1,
+  };
+  for (const lens of ['picture', 'truth', 'view'] as const) {
+    useStore.setState({ curr: { ...unheldFrame(), contact, mesh }, session: { drones: 50, tickHz: 10 } as SessionInfo, lens, viewDrone: lens === 'view' ? 3 : null });
+    expect(readFigures(newMessageHistory(), 0), lens).toMatchObject(want);
+  }
+  // Before a frame carries a MESH row, nothing: the strip leaves the readout out.
+  useStore.setState({ curr: unheldFrame(), lens: 'picture', viewDrone: null });
+  expect(readFigures(newMessageHistory(), 0)).toMatchObject({ meshText: '', meshCompact: '', meshTitle: '', meshAttention: false, meshGroups: 0 });
+});
+
+// Read in the source, as the clock's one identifier is: the strip renders in no test of its own here.
+test('the Mesh readout is a button that opens the Drones list and keeps it open, as the bell opens Alerts; in the form R2 gives it, no fixed part; its icon form named by its words (M2a Task 8)', () => {
+  const source = readFileSync(new URL('./Hud.tsx', import.meta.url), 'utf8');
+  const at = source.indexOf('data-testid="mesh"');
+  const button = source.slice(source.lastIndexOf('<button', at), source.indexOf('<MeshContent', at));
+  expect(button).toMatch(/onClick=\{\(\) => openPanel\('drones'\)\}/);
+  expect(button).toMatch(/data-form=\{mesh\}/);
+  expect(button).toMatch(/aria-label=\{mesh === 'icon' \? f\.meshText : undefined\}/);
+  expect(button).not.toMatch(/data-strip=/);
+  expect(source).toMatch(/const mesh = crowding\?\.mesh \?\? 'full';/);
+});

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { LAST_WORD, PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneLabel, ghostLabel, groupLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
+import { LAST_WORD, PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneLabel, ghostLabel, groupLabel, lostLabel, notInPictureText, stationLabel, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -159,4 +159,9 @@ test("a lost track's label: its number, then LOST · LAST MEASURED and the time,
   expect(lostLabel(41, 2800, 10)).toEqual({ line1: 'T041', mono: true, line2: 'LOST · LAST MEASURED T+04:40', tone: 'plain', priority: PRIORITY.alert });
   // The real case (Task 1 review): Cut Off seed 1's T006, last measured at tick 2,999.
   expect([lostLabel(6, 2999, 10).line1, lostLabel(6, 2999, 10).line2]).toEqual(['T006', 'LOST · LAST MEASURED T+04:59']);
+});
+
+test("the station's label says its mast is up (U12)", () => {
+  expect(stationLabel(null)).toEqual({ line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station });
+  expect(stationLabel(90).line2).toBe('MAST 90 M');
 });

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
-import type { SimEvent } from '../transport/types';
+import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE, MESH, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import type { SessionInfo, SimEvent } from '../transport/types';
 import { type Hover, type Selection, useStore } from '../state/store';
 import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
@@ -13,8 +13,8 @@ import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX
 import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
-import { type AlertMarks, SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
-import { BOX_PX, cellOf, droneCell, trackCell } from './symbolGeometry';
+import { type AlertMarks, SYMBOL_CAPACITY, newSymbolScratch, stationAnchor, writeSymbols } from './Symbols';
+import { BOX_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 
@@ -111,7 +111,7 @@ describe('writeSymbols', () => {
     // More losses within the last 60 s than the writer draws: the newest `MAX_LOST_MARKS`, so the rings after them fit.
     const losses = Array.from({ length: MAX_LOST_MARKS + 4 }, (_, i) => dropped(500 + i, 100 + i, 10 * i, 0, 400));
     const alerts: AlertMarks = { log: alertLog(losses, 10), acks: new Map(), ground: () => 0 };
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0, alerts);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0, alerts);
     expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included, every group's anchor, and the newest lost marks.
@@ -129,7 +129,7 @@ describe('writeSymbols', () => {
     // Within the cap, none is left undrawn.
     c.tick = 500;
     w.begin(camera(true), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, alerts);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, alerts);
     expect([count(MARK.lost), sceneStats.lostUndrawn]).toEqual([1, 0]);
   });
 
@@ -140,7 +140,7 @@ describe('writeSymbols', () => {
       c.tick = tick;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log, acks: new Map(), ground: () => 0 });
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, { log, acks: new Map(), ground: () => 0 });
       return w.cell.getX(markOf(MARK.track));
     };
     expect([cellAt(206), cellAt(207)]).toEqual([trackCell({ held: true, high: false, mark: false }), trackCell({ held: true, high: false, mark: true })]);
@@ -151,7 +151,7 @@ describe('writeSymbols', () => {
     c.tick = 500;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log: alertLog([dropped(500, 41, 1270, 645, 200)], 10), acks: new Map(), ground: (e, n) => e / 10 + n / 100 });
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, { log: alertLog([dropped(500, 41, 1270, 645, 200)], 10), acks: new Map(), ground: (e, n) => e / 10 + n / 100 });
     expect(w.anchor.getY(markOf(MARK.lost))).toBeCloseTo(127 + 6.45 + LIFT_M, 4);
   });
 
@@ -162,7 +162,7 @@ describe('writeSymbols', () => {
       c.tick = tick;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection), null, [], 1, { log, acks: new Map(), ground: () => 0 });
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection), null, [], 1, { log, acks: new Map(), ground: () => 0 });
       // With the track selected it is drawn again under its ring, last but one: the symbol the loop drew.
       const again = selection ? [w.cell.getX(w.finish() - 2)] : [];
       return [w.cell.getX(markOf(MARK.track)), marks.state[markOf(MARK.track)], ...again];
@@ -175,7 +175,7 @@ describe('writeSymbols', () => {
     c.tick = 200;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     expect([w.cell.getX(markOf(MARK.track)), marks.state[markOf(MARK.track)]]).toEqual([trackCell({ held: true, high: false, mark: false }), TRACK_HELD | TRACK_SHORT]);
   });
 
@@ -184,7 +184,7 @@ describe('writeSymbols', () => {
       const c = frameOneTrack({ number: 39, slots: 2, custodians, handing });
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
       return marks.state[markOf(MARK.track)] & (TRACK_HELD | TRACK_SHORT);
     };
     expect([flags([7], [8]), flags([], [8]), flags([7, 8], []), flags([], [])]).toEqual([TRACK_HELD | TRACK_SHORT, TRACK_HELD, TRACK_HELD, 0]);
@@ -198,7 +198,7 @@ describe('writeSymbols', () => {
       c.tick = tick;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log, acks, ground: () => 600 });
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, { log, acks, ground: () => 600 });
       const k = Array.from({ length: marks.count }, (_, i) => i).find((i) => marks.kind[i] === MARK.lost);
       return k === undefined ? null : [marks.a[k], marks.b[k], marks.value[k], marks.cell[k]];
     };
@@ -214,7 +214,7 @@ describe('writeSymbols', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
     // A drone selected: everything it does not relate to dims, the station among them; the alert never does.
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: 3 }), null, [], 1, { log, acks: new Map(), ground: () => 600 });
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: 3 }), null, [], 1, { log, acks: new Map(), ground: () => 600 });
     const n = w.finish();
     const k = markOf(MARK.lost);
     const alert = new THREE.Color(COLORS.alert);
@@ -235,7 +235,7 @@ describe('writeSymbols', () => {
       c.tick = tick;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log: alertLog(events, 10), acks: new Map(), ground: () => 0 });
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, { log: alertLog(events, 10), acks: new Map(), ground: () => 0 });
       const k = markOf(MARK.lost);
       return k < 0 ? null : { number: marks.a[k], onset: marks.b[k], measured: marks.value[k], e: w.anchor.getX(k), n: -w.anchor.getZ(k) };
     };
@@ -259,7 +259,7 @@ describe('writeSymbols', () => {
     try {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log, acks: new Map(), ground: () => 0 });
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, [], 1, { log, acks: new Map(), ground: () => 0 });
       expect([count(MARK.lost), marks.state[markOf(MARK.track)] & TRACK_MARK]).toEqual([1, TRACK_MARK]);
     } finally {
       off();
@@ -279,7 +279,7 @@ describe('writeSymbols', () => {
     c.vehicles.set([100, 200, 30, 0, 1, 1, 400, 250, 35, 0, -1, -1]);
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     const n = w.finish();
     const truth = new THREE.Color(COLORS.truth);
     // The tracked ghost first; the untracked one last (nothing selected: no redraw after it).
@@ -296,7 +296,7 @@ describe('writeSymbols', () => {
     // thin cell and no untracked flag, its own track's selection included: only an untracked vehicle is drawn bold (C9).
     const ghosts = (selection: Selection) => {
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection));
       w.finish();
       // Looking straight down every instance before the untracked ghost is a mark, so mark i is instance i.
       const at = Array.from({ length: marks.count }, (_, i) => i).filter((i) => marks.kind[i] === MARK.ghost);
@@ -322,7 +322,7 @@ describe('writeSymbols', () => {
     c.vehicles[VEHICLE_STRIDE + VEHICLE.holderOrigin] = -1;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     const cells = Array.from({ length: w.finish() }, (_, i) => w.cell.getX(i));
     const [tracked, untracked] = [cells.indexOf(cellOf('ghost')), cells.indexOf(cellOf('ghost-untracked'))];
     expect([cells.filter((x) => x === cellOf('ghost')).length, cells.filter((x) => x === cellOf('ghost-untracked')).length]).toEqual([1, 1]);
@@ -333,7 +333,7 @@ describe('writeSymbols', () => {
     // With drone 1 selected, which relates to neither vehicle: the tracked ghost dims, the untracked one never does, and it
     // stands under the selected drone's redraw and its ring, the last two.
     w.begin(camera(true), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: 1 }));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: 1 }));
     const n = w.finish();
     const again = Array.from({ length: n }, (_, i) => w.cell.getX(i));
     const [dimmed, bold] = [again.indexOf(cellOf('ghost')), again.indexOf(cellOf('ghost-untracked'))];
@@ -357,7 +357,7 @@ describe('writeSymbols', () => {
     const redraw = (id: number) => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id }));
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id }));
       const n = w.finish();
       return [w.cell.getX(n - 2), w.cell.getX(n - 1)];
     };
@@ -367,7 +367,7 @@ describe('writeSymbols', () => {
     // its id (web fix round 1, M10: read by id, D2 would take D5's row and D5 a row past the count, idle).
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     w.finish();
     const drone = (id: number) => {
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.drone && marks.a[i] === id) return [marks.state[i], marks.cell[i]];
@@ -398,7 +398,7 @@ describe('writeSymbols', () => {
       collectGroups(c);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection));
       const n = w.finish();
       const drone = (id: number) => {
         for (let i = 0; i < marks.count; i++) {
@@ -460,7 +460,7 @@ describe('writeSymbols', () => {
     s.mpp = 2;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     // The station and four drones drawn; one anchor more among the marks, with no instance of its own.
     expect([w.finish(), marks.count, count(MARK.group)]).toEqual([5, 6, 1]);
     const g = markOf(MARK.group);
@@ -479,7 +479,7 @@ describe('writeSymbols', () => {
     c.vehicles.set([100, 200, 30, 0, 1, 1, 400, 250, 35, 0, -1, -1]);
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     const n = w.finish();
     expect(count(MARK.ghost)).toBe(0);
     expect(Array.from({ length: n }, (_, i) => w.cell.getX(i)).filter((x) => x === cellOf('ghost') || x === cellOf('ghost-untracked'))).toEqual([]);
@@ -512,7 +512,7 @@ describe('writeSymbols', () => {
     c.links = new Float32Array([1, 1, 1, 0]);
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     w.finish();
     const at = (kind: number, a: number, b = 0) => {
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === kind && marks.a[i] === a && marks.b[i] === b) return i;
@@ -533,13 +533,44 @@ describe('writeSymbols', () => {
     expect([marks.num[d1], marks.num[d2], marks.num[at(MARK.station, 0)]]).toEqual([0, 0, 0]);
   });
 
+  test("the ground station shows its mast once it is up, by the display frame's MESH antenna: the mast cell, its mark's value the mast's height; never below the height, never without a mast (U12; S5)", () => {
+    // The scenario's `mast: { height_m: 90, up_at_s: 481 }`: the station's anchor carries 90 (`Symbols`' memo), or null
+    // without a mast.
+    const c = newFrameCache();
+    const station = (antenna: number, mastM: number | null) => {
+      c.mesh[MESH.antenna] = antenna;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM }, focusOn(c, null));
+      const drawn = w.finish();
+      const k = markOf(MARK.station);
+      // The station's one instance, the only one drawn here, in the cell its mark records.
+      return [drawn, SYMBOLS[w.cell.getX(0)].name, SYMBOLS[marks.cell[k]].name, marks.value[k]];
+    };
+    expect(station(2, 90)).toEqual([1, 'ground-station', 'ground-station', 0]);
+    expect(station(90, 90)).toEqual([1, 'ground-station-mast', 'ground-station-mast', 90]);
+    // Under View as the display frame's MESH row is zeros (`displayFrame`): no mast there.
+    expect(station(0, 90)).toEqual([1, 'ground-station', 'ground-station', 0]);
+    // No mast in the scenario: the plain station at any antenna height.
+    for (const antenna of [0, 2, 90, 200]) expect(station(antenna, null), `antenna ${antenna} m`).toEqual([1, 'ground-station', 'ground-station', 0]);
+  });
+
+  test("the station's anchor carries the scenario's mast height, null without a mast, and stands on the terrain under the station (U12)", () => {
+    // A flat 3 × 3 tile, 100 m a cell, 500 m high everywhere.
+    const header = { format: 'skein-terrain-1', name: 'flat', cols: 3, rows: 3, cell_m: 100, height_scale_m: 1, height_offset_m: 0, heights: '' };
+    const terrain = { header, heights: new Uint16Array(9).fill(500), url: '' };
+    const scenario = (mast?: { height_m: number; up_at_s: number }) => ({ ground_station: { e: 120, n: 80 }, ...(mast ? { mast } : {}) }) as SessionInfo['scenario'];
+    expect(stationAnchor({ scenario: scenario({ height_m: 90, up_at_s: 481 }), terrain })).toEqual({ x: 120, y: 500 + LIFT_M, z: -80, mastM: 90 });
+    expect(stationAnchor({ scenario: scenario(), terrain }).mastM).toBeNull();
+  });
+
   test("a list row's hover rings its entity in the control neutral, and adds nothing to the selection's own ring (R8)", () => {
     const c = fullFrame();
     const s = newSymbolScratch();
     const run = (selection: Selection | null, hover: Selection | null) => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, selection), hover);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection), hover);
       return w;
     };
     const none = run(null, null).finish();
@@ -554,7 +585,7 @@ describe('writeSymbols', () => {
     const run = (c: FrameCache, hover: Hover | null) => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null), hover);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), hover);
       return w;
     };
     const truth = fullFrame();
@@ -579,7 +610,7 @@ describe('writeSymbols', () => {
     const run = (phase: number, named: number[] = [3, 4]) => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null), null, named, phase);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null), null, named, phase);
       return w;
     };
     const none = run(1).finish();
@@ -604,7 +635,7 @@ describe('writeSymbols', () => {
     const marked = (phase: number) => {
       const v = new SymbolWriter(SYMBOL_CAPACITY, marks);
       v.begin(camera(false), 800, 600);
-      writeSymbols(v, small, s, { x: 0, y: 0, z: 0 }, focusOn(small, null), null, [1, 2], phase);
+      writeSymbols(v, small, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(small, null), null, [1, 2], phase);
       return [v.finish(), marks.count];
     };
     const [count1, marks1] = marked(1);
@@ -615,7 +646,7 @@ describe('writeSymbols', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
     const c = fullFrame();
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
     expect(w.finish()).toBe(MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES);
     for (let i = 0; i < w.count; i++) expect(w.cell.getX(i)).not.toBe(cellOf('foot'));
   });
@@ -643,7 +674,7 @@ describe('writeSymbols', () => {
     const alphas = (selection: Selection | null) => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(false), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, selection));
       w.finish();
       const out: Record<string, number> = {};
       for (let i = 0; i < marks.count; i++) {

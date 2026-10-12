@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   FLEET,
   FLEET_STRIDE,
+  MESH,
   TRACK,
   TRACK_STRIDE,
   VEHICLE,
@@ -51,6 +52,8 @@ const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
 const CELL = {
   station: cellOf('ground-station'),
+  /** The station with its mast up (M2a, U12; S5): the mast in its NE slot. */
+  stationMast: cellOf('ground-station-mast'),
   foot: cellOf('foot'),
   selection: cellOf('selection'),
   ghost: cellOf('ghost'),
@@ -119,6 +122,19 @@ export interface Anchor {
   z: number;
 }
 
+/** The ground station's anchor, and its mast's height, m, from the scenario (`mast.height_m`): null where it has none (M2a). */
+export type StationAnchor = Anchor & { mastM: number | null };
+
+/**
+ * Where the ground station stands in three.js coordinates, lifted as a track is, on the terrain under its scenario position,
+ * and its mast's height from the scenario (null without one): what `Symbols` draws it from, once per session.
+ */
+export function stationAnchor(session: Pick<SessionInfo, 'scenario' | 'terrain'>): StationAnchor {
+  const { e, n } = session.scenario.ground_station;
+  const { header, heights } = session.terrain;
+  return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n, mastM: session.scenario.mast?.height_m ?? null };
+}
+
 /**
  * Where `sel` stands in display frame `c`, written into `out` in three.js coordinates (a track or a ghost lifted by
  * `LIFT_M`, as its symbol is): its row, the fleet entry's, the track's or the vehicle's, or −1 when `c` holds it not. A
@@ -183,7 +199,7 @@ export function writeSymbols(
   w: SymbolWriter,
   c: FrameCache,
   s: SymbolScratch,
-  station: Anchor,
+  station: StationAnchor,
   f: Focus,
   hover: Hover | null = null,
   named: readonly number[] = NONE,
@@ -209,8 +225,11 @@ export function writeSymbols(
     w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
   }
   // The ground station, in every lens: its position is public mission data
-  // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak.
-  w.put(station.x, station.y, station.z, CELL.station, s.friendly, focusAlpha(f, false), MARK.station);
+  // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak. Its mast once it is up (U12):
+  // the station's antenna at the mast's height by the display frame's MESH row, which is zeros under View as, so no mast is
+  // drawn there; the mark's value carries the height, which its label names (`MAST 90 M`), 0 while it is down.
+  const up = station.mastM !== null && c.mesh[MESH.antenna] >= station.mastM;
+  w.put(station.x, station.y, station.z, up ? CELL.stationMast : CELL.station, s.friendly, focusAlpha(f, false), MARK.station, 0, 0, 0, up ? station.mastM! : 0);
 
   // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
   // the foot clear of the drone's frame.
@@ -366,11 +385,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     },
     [res],
   );
-  const station = useMemo((): Anchor => {
-    const { e, n } = session.scenario.ground_station;
-    const { header, heights } = session.terrain;
-    return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n };
-  }, [session]);
+  const station = useMemo(() => stationAnchor(session), [session]);
   // What the map reads of the alert queue, one object refreshed in each frame without allocating: the log as episodes
   // (grown with the store's), the acknowledgments, and the ground under a lost mark.
   const alerts = useMemo((): AlertMarks => {

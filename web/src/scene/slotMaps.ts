@@ -6,7 +6,8 @@ import { BADGE_NE, BADGE_NW, BADGE_PX, BOX_PX, EXTENTS, HALO_PX, SIDC, SYMBOLS, 
  * change and the value each condition owns there. No slot value has two owners; no symbol is dashed (dashed means planned:
  * previews and pending orders only); a condition a later milestone adds is reserved here, with no cell, until it is drawn
  * (S5: the drone's "no contact", "silent" and "last heard" are live from M2a Task 6, the broken ring at the NE anchor in its
- * own cells). `slotMaps.test.ts` checks the geometry; `slotSprites` the pixels.
+ * own cells; the station's "mast up" from M2a Task 8, the mast at its NE anchor). `slotMaps.test.ts` checks the geometry;
+ * `slotSprites` the pixels.
  */
 
 /** The milestone a condition comes with: live from M1, M1.5 or M2a, or reserved for a later slice (M2's; `'M1.5d'` joins only under the Task 12 contingency). */
@@ -96,7 +97,7 @@ export const SLOT_MAPS: SlotMap[] = [
     sidc: SIDC.station,
     conditions: [
       { name: 'ground station', slot: 'frame', value: 'rectangle with its block', ...live('M1', 'atlas', cellOf('ground-station')) },
-      { name: 'mast up', slot: 'ne', value: 'mast', ...reserved('M2a', 'atlas') },
+      { name: 'mast up', slot: 'ne', value: 'mast', ...live('M2a', 'atlas', cellOf('ground-station-mast'), cellOf('ground-station')) },
     ],
   },
   {

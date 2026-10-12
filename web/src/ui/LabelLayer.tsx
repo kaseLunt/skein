@@ -40,6 +40,7 @@ import {
   groupLabel,
   lostLabel,
   notInPictureText,
+  stationLabel,
   tierOf,
   trackLabel,
 } from './labels';
@@ -212,7 +213,7 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     by0: new Float32Array(cells),
     bx1: new Float32Array(cells),
     by1: new Float32Array(cells),
-    station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
+    station: stationLabel(null),
     areaSource: null,
     areaVersion: -1,
     areas: [],
@@ -490,7 +491,16 @@ export function collectLabels(
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
     } else if (kind === MARK.station) {
-      addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
+      // `GS`, and `MAST 90 M` beneath it while its mast is up (U12): the mark's value, the mast's height, 0 while it is down
+      // and under View as (`writeSymbols`). The words with the mast are made on a figure refresh, as a drone's are; without
+      // it, the state's own (`stationLabel(null)`).
+      const mast = m.value[k];
+      let text = mast > 0 ? st.cache.get(KEY.station + mast) : st.station;
+      if (!text) {
+        text = stationLabel(mast);
+        st.cache.set(KEY.station + mast, text);
+      }
+      addFor(st, KEY.station, text, text.priority, x, y, own, focused);
     } else if (kind === MARK.ghost) {
       // A truth ghost. Tracked, it leaves the far tier to the operator picture's alerts; untracked (no operator track holds
       // its vehicle), it keeps its label there, just below a selected or HIGH label (design §4.5).
