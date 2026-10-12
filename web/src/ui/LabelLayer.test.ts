@@ -685,6 +685,21 @@ describe('a silent drone (M2 §9, OD22)', () => {
     expect(text(5)?.line2).toBe('LAST 0:42 · 180 M AGL');
     frame(st, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 43.5)]), 'near', FIGURE_MS);
     expect(text(5)?.line2).toBe('LAST 0:43 · 180 M AGL');
+    // The flags stand above the tiers too, within one figure period: silent at the middle tier, then heard at the near tier,
+    // drone 5 reads its heard text (flags under the tier terms, its silent middle-tier text would answer for its heard near one).
+    const tiers = newLabelState(measure);
+    const tierText = () => labelsOf(tiers, 'drone').find((l) => l.key === KEY.drone + 5)?.text;
+    frame(tiers, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 42)]), 'mid', 0);
+    expect(tierText()?.line2).toBe('LAST 0:42');
+    frame(tiers, scene([drone(5, 300, 300, ACTIVITY_CODE.Custody)]), 'near', 100);
+    expect(tierText()?.line2).toBe('180 M AGL');
+    // The grouped bit is in the key: a lone silent drone labeled at the middle tier, then grouped within the same period, has no
+    // label of its own, its group's label standing for it (U4).
+    const grouped = newLabelState(measure);
+    frame(grouped, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 42)]), 'mid', 0);
+    expect(labelsOf(grouped, 'drone').map((l) => l.text.line2)).toEqual(['LAST 0:42']);
+    frame(grouped, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 42, true)]), 'mid', 100);
+    expect(labelsOf(grouped, 'drone')).toEqual([]);
   });
 
   test('badged, it counts out, never as its activity: every drone at the far tier; at the middle tier a grouped one, whose group labels it', () => {

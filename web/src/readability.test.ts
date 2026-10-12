@@ -695,7 +695,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
-    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
+    // The silent drone's tone (OD22) among them: 5.58:1 on its halo, 3.16:1 on the lit terrain.
+    const inks = [hex('friendly'), hex('friendlySilent'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
