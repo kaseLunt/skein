@@ -637,13 +637,15 @@ impl Evaluator {
         &self.vehicles
     }
 
-    /// Account a custody transfer the timeline shows (`EventKind::Custody` with a displaced holder).
+    /// Account a custody transfer: every `EventKind::Custody` with a displaced holder that the engine's display events
+    /// derive, whether or not the station heard the winner. The operator's log leaves out the wins of drones the station
+    /// does not hear, after this count has seen them (U10, H-1).
     pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
         self.churn.transfer(tick, track, from, to);
     }
 
-    /// Follow a rename the timeline shows (`EventKind::TrackRenamed`) in the churn count, before
-    /// that tick's transfers.
+    /// Follow an operator-picture rename (`EventKind::TrackRenamed`, which the operator's log
+    /// shows whole) in the churn count, before that tick's transfers.
     pub fn rename(&mut self, old: TrackId, new: TrackId) {
         self.churn.rename(old, new);
     }

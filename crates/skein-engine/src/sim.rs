@@ -431,6 +431,10 @@ pub struct Sim {
     /// the churn tests re-derive the evaluator's count from its input. Never in the state, the digest or a snapshot.
     #[cfg(test)]
     unfiltered: Vec<Event>,
+    /// Test only: every clearance guard of the truth step before the operator-log filter (U10), so the guard tests compare
+    /// the log with exactly the guards the station heard. Never in the state, the digest or a snapshot.
+    #[cfg(test)]
+    unfiltered_guards: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
 }
@@ -533,6 +537,8 @@ impl Sim {
             events: Vec::new(),
             #[cfg(test)]
             unfiltered: Vec::new(),
+            #[cfg(test)]
+            unfiltered_guards: Vec::new(),
             decide_reversed: false,
             bundle,
         }
@@ -617,6 +623,12 @@ impl Sim {
     #[cfg(test)]
     pub(crate) fn drain_unfiltered_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.unfiltered)
+    }
+
+    /// Test only: the clearance guards since the last call, every one the metric counts, before the operator-log filter.
+    #[cfg(test)]
+    pub(crate) fn drain_unfiltered_guards(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.unfiltered_guards)
     }
 
     /// Queue an operator input for the next tick and return its scheduled form for the session log.
@@ -729,6 +741,12 @@ impl Sim {
         for d in &mut st.drones {
             if kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT) {
                 st.metrics.clearance_interventions += 1;
+                // Test only: every guard, before the filter below.
+                #[cfg(test)]
+                self.unfiltered_guards.push(Event {
+                    tick: t,
+                    kind: EventKind::ClearanceGuard { drone: d.id },
+                });
                 // The operator's log names a guard only on a drone the station hears as the tick begins (U10); the
                 // metric, world truth in the state, counts every one.
                 if self
@@ -1358,6 +1376,8 @@ impl Sim {
         self.events.clear();
         #[cfg(test)]
         self.unfiltered.clear();
+        #[cfg(test)]
+        self.unfiltered_guards.clear();
         self.conditions = self.track_conditions();
         // The contact events' "before" and the guard's contact as the next tick begins, from the restored state (U10).
         let mut contact = Vec::new();
@@ -2458,35 +2478,53 @@ mod tests {
 
     #[test]
     fn contact_events_regenerate_identically_after_a_restore() {
-        // The cut world, restored before the silence (tick 150) and inside it (tick 300), into a sim already run to tick 600:
-        // the events to tick 600 are the straight run's, the regain among them (`load_snapshot` recomputes `contact_before`).
-        // The silence begins a contact time after the cut (ticks 245 and 246), so a restore inside the cut but before it
-        // finds every drone heard, as the sim run to tick 600 does, and could not tell a stale "before" from a fresh one.
+        // The cut world, restored on the tick before each contact transition of the straight run (D6's and D5's losses and
+        // regains) and inside the silence (tick 300), into a sim already run to tick 600: the events to tick 600 are the
+        // straight run's, the regain among them (`load_snapshot` recomputes `contact_before`). A restore on the tick before
+        // a transition is the one a stale or reset "before" gets wrong, on its first tick: the transition reads it.
         let make = || {
             Sim::new(
-                Arc::new(radio_crossing_bundle(vec![LinkCut {
-                    nodes: vec![5, 6],
-                    from_s: 20.0,
-                    to_s: 50.0,
-                }])),
+                Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)])),
                 1,
             )
         };
         let mut a = make();
-        let (mut by_tick, mut snaps) = (vec![Vec::new()], Vec::new());
+        let mut by_tick = vec![Vec::new()];
         for _ in 0..600 {
             a.step();
-            if [150, 300].contains(&a.tick()) {
-                let heard = a.station_contact().filter(|c| c.heard).count();
-                assert_eq!(
-                    heard < a.drones().len(),
-                    a.tick() == 300,
-                    "{heard} heard at tick {}",
-                    a.tick()
-                );
-                snaps.push((a.tick(), a.snapshot()));
-            }
             by_tick.push(a.drain_events());
+        }
+        // The transitions: (tick, lost).
+        let transitions: Vec<(u64, bool)> = (by_tick.iter().flatten())
+            .filter_map(|e| match e.kind {
+                EventKind::ContactLost { .. } => Some((e.tick, true)),
+                EventKind::ContactRegained { .. } => Some((e.tick, false)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            transitions.iter().any(|t| t.1) && transitions.iter().any(|t| !t.1),
+            "{transitions:?}"
+        );
+        let mut points: Vec<u64> = (transitions.iter().map(|&(t, _)| t - 1))
+            .chain([300])
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        // Each point's snapshot, from a second straight run. At tick 300 a drone is silent.
+        let mut c = make();
+        let mut snaps = Vec::new();
+        for &t in &points {
+            while c.tick() < t {
+                c.step();
+            }
+            if t == 300 {
+                assert!(
+                    c.station_contact().any(|x| !x.heard),
+                    "a drone silent at tick 300"
+                );
+            }
+            snaps.push((t, c.snapshot()));
         }
         let mut b = make();
         for _ in 0..600 {
@@ -3972,18 +4010,19 @@ mod tests {
     }
 
     #[test]
-    fn churn_is_counted_from_the_timelines_custody_events() {
+    fn churn_is_counted_from_every_transfer_keyed_by_the_operator_track_it_names() {
         // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
         // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
         // chains 0 against 13, 2 and 1, so a key other than the operator track each event names
-        // changes the counts. Replaying the events, keyed as they name it and following its
-        // renames, must give the evaluator's count exactly. Since custodians keep station
+        // changes the counts. Replaying the evaluator's input (the custody events before the
+        // operator-log filter, every transfer among them, H-1), keyed as they name it and following
+        // its renames, must give the evaluator's count exactly. Since custodians keep station
         // (OD17a), no Crossing seed in 1–300 flips and chains, even at full length.
         let mut s = Sim::new(committed("valley-watch"), 13);
         let mut events = Vec::new();
         for _ in 0..1000 {
             s.step();
-            events.extend(s.drain_events());
+            events.extend(s.drain_unfiltered_events());
         }
         let held = held_ticks(&s);
         let c = s.evaluation().churn;
@@ -4285,15 +4324,20 @@ mod tests {
     #[test]
     fn the_evaluator_counts_every_transfer_and_the_log_names_only_wins_the_station_heard() {
         // Each custody win in the evaluator's input (the events before the operator-log filter, H-1), with whether the
-        // station heard its drone at the end of its tick, and the custody wins in the operator's log.
+        // station heard its drone at the end of its tick; the custody wins in the operator's log; and each loss of contact
+        // (tick, drone).
         let run = |mut s: Sim, ticks: u64| {
-            let (mut input, mut log) = (Vec::new(), Vec::new());
+            let (mut input, mut log, mut lost) = (Vec::new(), Vec::new(), Vec::new());
             for _ in 0..ticks {
                 s.step();
                 let heard: Vec<bool> = s.station_contact().map(|c| c.heard).collect();
                 for e in s.drain_unfiltered_events() {
-                    if let EventKind::Custody { drone, .. } = e.kind {
-                        input.push((e, heard[drone as usize - 1]));
+                    match e.kind {
+                        EventKind::Custody { drone, .. } => {
+                            input.push((e, heard[drone as usize - 1]))
+                        }
+                        EventKind::ContactLost { drone, .. } => lost.push((e.tick, drone)),
+                        _ => {}
                     }
                 }
                 log.extend(
@@ -4301,7 +4345,7 @@ mod tests {
                         .filter(|e| matches!(e.kind, EventKind::Custody { .. })),
                 );
             }
-            (s, input, log)
+            (s, input, log, lost)
         };
         let is_transfer = |e: &Event| matches!(e.kind, EventKind::Custody { from: Some(_), .. });
         let heard_wins = |input: &[(Event, bool)]| -> Vec<Event> {
@@ -4310,9 +4354,14 @@ mod tests {
                 .map(|(e, _)| e.clone())
                 .collect()
         };
+        let d5_win_at = |input: &[(Event, bool)], tick: u64| {
+            (input.iter()).any(|(e, heard)| {
+                !heard && e.tick == tick && matches!(e.kind, EventKind::Custody { drone: 5, .. })
+            })
+        };
         // Crossing seed 727: D4 → D3 at tick 7 and D3 → D1 at tick 9, before the station first hears D3 and D1. The
         // evaluator counts both; the log names neither (U10), and holds exactly the wins the station heard.
-        let (s, input, log) = run(custody_sim(727), 10);
+        let (s, input, log, _) = run(custody_sim(727), 10);
         let unheard: Vec<&Event> = (input.iter())
             .filter(|(e, heard)| !heard && is_transfer(e))
             .map(|(e, _)| e)
@@ -4330,38 +4379,77 @@ mod tests {
             "the evaluator sees every transfer"
         );
         // The cut world, seed 2: D5, heard and then cut off, wins a slot at tick 255 while the station does not hear it.
-        let (_, input, log) = run(Sim::new(cut_world(), 2), 260);
+        let (_, input, log, _) = run(Sim::new(cut_world(), 2), 260);
+        assert!(d5_win_at(&input, 255), "{input:?}");
+        assert_eq!(log, heard_wins(&input));
+        // The same world with a contact time of 5.9 s: D5 falls silent on tick 255, the tick it wins. A win is judged by the
+        // contact at the end of its tick, as `ContactLost` is, so the log leaves it out; the contact as the tick began,
+        // still heard, would keep it.
+        let mut b = radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]);
+        b.scenario.radio.contact_s = 5.9;
+        let (_, input, log, lost) = run(Sim::new(Arc::new(b), 2), 260);
         assert!(
-            (input.iter()).any(|(e, heard)| !heard
-                && e.tick == 255
-                && matches!(e.kind, EventKind::Custody { drone: 5, .. })),
-            "{input:?}"
+            lost.contains(&(255, 5)) && d5_win_at(&input, 255),
+            "lost {lost:?}, {input:?}"
         );
         assert_eq!(log, heard_wins(&input));
     }
 
     #[test]
     fn the_log_names_a_guard_only_on_a_drone_the_station_heard_as_its_tick_began() {
-        // Test Ridges with its drones launched 1 m above the ground: the guard lifts them from the first tick, before the
-        // station hears any of them, and on after it does. The metric, world truth in the state, counts every lift; the
-        // operator's log names a guard only on a drone the station heard as its tick began (U10).
+        // Test Ridges on the radio channel, drones 1–3 cut from 20 s to 50 s, launched 1 m above the ground and climbing at
+        // most 0.2 m/s: the guard lifts drones before the station first hears them, while it hears them, and while it has
+        // lost the cut ones. The test-only record holds every lift the metric counts; the operator's log names exactly those
+        // whose drone the station heard at the end of the tick before, the contact as the tick began (`contact_before`, U10).
         let mut b = test_ridges_bundle();
         b.scenario.drone.search_agl = 1.0;
         b.scenario.drone.max_climb = 0.2;
+        b.scenario.channel = ChannelKind::Radio;
+        b.scenario.link_cuts = vec![cut(vec![1, 2, 3], 20.0, 50.0)];
         let mut s = Sim::new(Arc::new(b), 1);
-        let mut before = vec![false; s.drones().len()];
-        let mut logged = 0;
-        for _ in 0..100 {
+        let n = s.drones().len();
+        // The station's contact with each drone at the end of the tick before, and whether it had heard it by then.
+        let (mut before, mut ever) = (vec![false; n], vec![false; n]);
+        // The recorded lifts on a drone never heard, heard, and heard and then lost, as each tick began.
+        let mut lifts = [0usize; 3];
+        for _ in 0..700 {
             s.step();
-            for e in s.drain_events() {
-                if let EventKind::ClearanceGuard { drone } = e.kind {
-                    assert!(before[drone as usize - 1], "{e:?}");
-                    logged += 1;
+            let recorded = s.drain_unfiltered_guards();
+            let mut heard = Vec::new();
+            for e in recorded {
+                let EventKind::ClearanceGuard { drone } = e.kind else {
+                    panic!("{e:?} in the guard record");
+                };
+                let i = drone as usize - 1;
+                lifts[if before[i] {
+                    1
+                } else if ever[i] {
+                    2
+                } else {
+                    0
+                }] += 1;
+                if before[i] {
+                    heard.push(e);
                 }
             }
+            let logged: Vec<Event> = (s.drain_events().into_iter())
+                .filter(|e| matches!(e.kind, EventKind::ClearanceGuard { .. }))
+                .collect();
+            assert_eq!(logged, heard, "the guards logged at tick {}", s.tick());
             before = s.station_contact().map(|c| c.heard).collect();
+            for (e, &h) in ever.iter_mut().zip(&before) {
+                *e |= h;
+            }
         }
-        let lifts = s.metrics().clearance_interventions;
-        assert!(logged > 0 && lifts > logged, "{logged} logged of {lifts}");
+        // The check can fail each way: lifts the log must leave out on drones never heard and on drones heard and then
+        // lost, and lifts it must name. The record holds every lift the metric counts.
+        assert!(
+            lifts.iter().all(|&k| k > 0),
+            "lifts on drones never heard, heard, heard and then lost: {lifts:?}"
+        );
+        assert_eq!(
+            lifts.iter().sum::<usize>() as u64,
+            s.metrics().clearance_interventions
+        );
     }
 }
