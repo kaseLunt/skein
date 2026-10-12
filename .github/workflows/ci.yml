@@ -45,17 +45,20 @@ jobs:
       - name: Ridge Handoff, 100 seeds (spec §13)
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
-  # The two 20-seed gates, each on a runner of its own beside `parity` (M1.5b Task 12). After parity's steps on one
-  # runner they made that job about 30 min (main's run after PR #7: the digests 12.7 min, the summaries 2.3, custody 8.2,
-  # Cut Off 5.5). The CLI runs its seeds on every core the runner has, so each gate takes a whole runner. Each builds the
-  # release CLI itself, from its own cache: parity's binary, passed as an artifact, would make the gates wait for parity.
+  # The three 20-seed gates, each on a runner of its own beside `parity` (M1.5b Task 12; the mast gate from the M2a UI
+  # part, Task 3). After parity's steps on one runner the first two made that job about 30 min (main's run after PR #7:
+  # the digests 12.7 min, the summaries 2.3, custody 8.2, Cut Off 5.5). The CLI runs its seeds on every core the runner
+  # has, so each gate takes a whole runner. Each builds the release CLI itself, from its own cache: parity's binary,
+  # passed as an artifact, would make the gates wait for parity. check-mast runs Far Valleys twice per seed, as written
+  # and `--mast off`: 2.8 s on the desktop's 20 threads, where check-contact takes 14.4 s, so its runner's time is
+  # mostly the release build.
   gates:
     name: gate (${{ matrix.gate }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        gate: [custody, contact]
+        gate: [custody, contact, mast]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -68,6 +71,9 @@ jobs:
       - name: Cut Off, 20 seeds (M2a engine gate)
         if: matrix.gate == 'contact'
         run: ./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20
+      - name: Far Valleys mast raise, 20 seeds (M2a UI gate)
+        if: matrix.gate == 'mast'
+        run: ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
 
   # The browser suites run in four shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
