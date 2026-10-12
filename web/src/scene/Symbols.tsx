@@ -16,13 +16,13 @@ import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
-import { rowActivity } from './contact';
+import { rowActivity, rowGroup, rowSilent } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
 import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
 import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
@@ -84,6 +84,13 @@ export function newSymbolScratch() {
     /** Per track: 1 when the loop drew its attention mark: the selected track's redraw reads it. */
     trackMarks: new Uint8Array(MAX_TRACKS),
     friendly: new THREE.Color(COLORS.friendly),
+    /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
+    silent: new THREE.Color(COLORS.friendlySilent),
+    /**
+     * Per display group (its lowest member's id, `rowGroup`): how many of the frame's silent rows it holds, counted before
+     * the fleet loop. Task 7 replaces it with the display frame's groups.
+     */
+    groupSize: new Uint16Array(MAX_DRONES + 1),
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
@@ -242,15 +249,24 @@ export function writeSymbols(
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
   // navigation puts it); each symbol's state is the station's: its fleet row's CONTACT activity, as
-  // last heard (`rowActivity`; under View as, the viewed drone's own). The mark carries that activity
-  // and the height above ground, the label's altitude figure.
+  // last heard (`rowActivity`; under View as, the viewed drone's own). A drone the station does not hear
+  // (`rowSilent`; M2 §9, OD22) stays where the station last placed it, its fleet row, in its state's silent
+  // cell (the no-contact badge) at the silent tone; under View as the frame holds one heard row, so none
+  // is drawn silent. The mark carries the activity, the height above ground (the label's altitude
+  // figure), the flags (`DRONE_SILENT`, and `DRONE_GROUPED` in a group of two or more silent rows) and
+  // the heartbeat age, s (`LAST 0:42`).
+  s.groupSize.fill(0);
+  for (let i = 0; i < c.fleetCount; i++) if (rowSilent(c, i)) s.groupSize[rowGroup(c, i)]++;
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
     const activity = rowActivity(c, i);
-    const cell = droneCell(droneState(activity));
+    const silent = rowSilent(c, i);
+    const grouped = silent && s.groupSize[rowGroup(c, i)] >= 2;
+    const cell = droneCell(droneState(activity), silent);
+    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0);
     const alpha = focusAlpha(f, droneRelated(f, id));
-    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
+    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
@@ -280,7 +296,8 @@ export function writeSymbols(
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
   if (selection?.kind === 'drone' && row >= 0) {
-    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row))), s.friendly, 1, 0);
+    const silent = rowSilent(c, row);
+    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent), silent ? s.silent : s.friendly, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);

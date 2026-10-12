@@ -74,11 +74,12 @@ describe('symbols (spec §9 rule 2)', () => {
           spec.name === 'ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
-          : spec.name === 'drone-handover' && i > 0 ? 'badge'
+          : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
           : 'symbolStroke';
         expect(s.width, `${spec.name} shape ${i}`).toBe(LINE_PX[role]);
       });
-      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(LINE_PX.symbolStroke);
+      // The no-contact badge is a badge stroke in the mark channel (M2a); the triangle stays `symbolStroke`.
+      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(spec.name.endsWith('-silent') ? LINE_PX.badge : LINE_PX.symbolStroke);
     }
     expect([STROKE_PX, HALO_PX]).toEqual([LINE_PX.symbolStroke, LINE_PX.symbolHalo]);
     // The badge's and the untracked ghost's widths (design §4.5; S5: M2a reuses the badge's, never redefines it).
@@ -136,6 +137,34 @@ describe('symbols (spec §9 rule 2)', () => {
     expect(badge.every((b) => !b.closed)).toBe(true);
     // Only the handover state carries it: the other drones are their frame alone (the idle one with its dot).
     expect((['search', 'custody', 'idle'] as const).map((st) => SYMBOLS[droneCell(st)].shapes.length)).toEqual([1, 1, 2]);
+  });
+
+  test('each drone state has a silent cell: the same frame, fill and NW badge, the no-contact badge (one broken ring) in the mark channel at the NE anchor, inside the cell', () => {
+    for (const state of ['search', 'custody', 'handover', 'idle'] as const) {
+      const [heard, silent] = [SYMBOLS[droneCell(state)], SYMBOLS[droneCell(state, true)]];
+      expect(silent.shapes).toEqual(heard.shapes);
+      // One open arc: a ring with a gap, never a slash, a chord or a second stroke (M1.5c's content-boundary rule).
+      expect(silent.attention.length).toBe(1);
+      const [ring] = silent.attention;
+      expect(ring.closed).toBe(false);
+      expect(ring.points.length).toBeGreaterThan(3);
+      const r = (BADGE_PX - LINE_PX.badge) / 2;
+      expect(ring.points.every((p) => Math.abs(Math.hypot(p[0] - BADGE_NE[0], p[1] - BADGE_NE[1]) - r) < 1e-6)).toBe(true);
+      // The gap is about 60 degrees, centered on the upper right (screen y down: -45 degrees), and no point lies inside it.
+      const ang = (p: Point) => (Math.atan2(p[1] - BADGE_NE[1], p[0] - BADGE_NE[0]) * 180) / Math.PI;
+      expect(ring.points.some((p) => ang(p) > -75 + 1e-6 && ang(p) < -15 - 1e-6)).toBe(false);
+      const [a0, a1] = [ang(ring.points[0]), ang(ring.points[ring.points.length - 1])];
+      expect(Math.abs(a0 - -15)).toBeLessThan(1e-6);
+      expect(Math.abs(a1 - -75)).toBeLessThan(1e-6);
+      const xs = silent.attention.flatMap((s) => s.points.map((p) => p[0]));
+      const ys = silent.attention.flatMap((s) => s.points.map((p) => p[1]));
+      // The ink box, its stroke included, is the badge's (the 7.5 degree steps hit every axis, so its box is the full ring's: BADGE_PX − the stroke across).
+      expect(Math.max(...xs) - Math.min(...xs) + LINE_PX.badge).toBeCloseTo(BADGE_PX, 1);
+      expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(BADGE_NE[0], 1);
+      expect((Math.max(...ys) + Math.min(...ys)) / 2).toBeCloseTo(BADGE_NE[1], 1);
+      const e = EXTENTS.subarray(droneCell(state, true) * 4, droneCell(state, true) * 4 + 4);
+      expect([...e].every((v) => Math.abs(v) <= BOX_PX / 2)).toBe(true);
+    }
   });
 
   test('a track cell is 4 + 4·held + 2·high + mark, and names what it draws (S5)', () => {
@@ -531,6 +560,8 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   const want = SYMBOLS.flatMap((s) => [...s.shapes, ...(s.halo ? [...s.shapes, ...s.attention] : []), ...s.attention].map((sh) => sh.closed));
   expect(strokes.map((x) => x.closed)).toEqual(want);
   expect(strokes.map((x) => x.cap)).toEqual(want.map((c) => (c ? 'butt' : 'round')));
-  // The open ones: the four arches and the badge's two half-arrows, each in two passes.
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2));
+  // The open ones, each in two passes: the four arches and the handover badge's two half-arrows, each in the frame's pass and
+  // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
+  // mark, stroked in the halo's pass and its own (M2a).
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4));
 });

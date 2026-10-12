@@ -1062,9 +1062,11 @@ test('@readability the slot maps as drawn: each live condition changes its sprit
   await open(page, 1600, 900);
   const sprites = await page.evaluate(() => (window as unknown as { __skeinSlotSprites: () => Promise<{ name: string; inside: number; outside: number }[]> }).__skeinSlotSprites());
   record({ slotSprites: sprites });
-  // Every live atlas condition with a base: the drone's custody, idle and handover; the track's held, needs attention and
-  // high; the untracked ghost. Exact, so a condition the maps lose fails here.
-  expect(sprites.map((s) => s.name)).toHaveLength(7);
+  // Every live atlas condition with a base: the drone's custody, idle, handover and no contact (M2a: the NE broken ring, in
+  // the mark channel); the track's held, needs attention and high; the untracked ghost. Exact, so a condition the maps lose
+  // fails here.
+  expect(sprites.map((s) => s.name)).toHaveLength(8);
+  expect(sprites.map((s) => s.name)).toContain('drone: no contact');
   for (const s of sprites) {
     expect(s.inside, s.name).toBeGreaterThan(8);
     expect(s.outside, s.name).toBe(0);

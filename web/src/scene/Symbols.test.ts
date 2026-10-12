@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { CONTACT, CONTACT_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent } from '../transport/types';
 import { type Hover, type Selection, useStore } from '../state/store';
 import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
-import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
@@ -367,6 +367,64 @@ describe('writeSymbols', () => {
       [3, droneCell('custody')],
       [2, droneCell('search')],
     ]);
+  });
+
+  test("a silent drone is drawn where the station last placed it: its state's silent cell, the friendly hue at the silent tone, flagged in its mark's `b` with its heartbeat age in `num`; a group of two or more flags each member grouped (OD22, U3)", () => {
+    const tone = (color: string) => {
+      const t = new THREE.Color(color);
+      return [t.r, t.g, t.b].map((v) => Math.fround(v));
+    };
+    /** Fleet rows of (id, e, contact, group, fleet age), each last heard holding, drawn with `selection`. */
+    const draw = (rows: [number, number, number, number, number][], selection: Selection | null = null) => {
+      const c = newFrameCache();
+      c.fleetCount = c.contactCount = rows.length;
+      rows.forEach(([id, e, contact, group, age], i) => {
+        const o = i * FLEET_STRIDE;
+        [c.fleet[o + FLEET.id], c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], c.fleet[o + FLEET.age]] = [id, e, 500, age];
+        const k = i * CONTACT_STRIDE;
+        [c.contact[k + CONTACT.id], c.contact[k + CONTACT.contact], c.contact[k + CONTACT.activity], c.contact[k + CONTACT.group]] = [id, contact, 3, group];
+      });
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      const n = w.finish();
+      const drone = (id: number) => {
+        for (let i = 0; i < marks.count; i++) {
+          if (marks.kind[i] !== MARK.drone || marks.a[i] !== id) continue;
+          // Looking straight down no foot is drawn, so mark i is instance i.
+          return { cell: marks.cell[i], tint: [0, 1, 2].map((j) => w.tint.getComponent(i, j)), b: marks.b[i], num: marks.num[i], at: [w.anchor.getX(i), w.anchor.getY(i), w.anchor.getZ(i)] };
+        }
+        return null;
+      };
+      const last = { cell: w.cell.getX(n - 2), tint: [0, 1, 2].map((j) => w.tint.getComponent(n - 2, j)) };
+      return { drone, last };
+    };
+    const { heard, silent } = CONTACT_CODE;
+    // Drone 1 heard, holding; drone 2 silent, last heard holding, alone in its group (2), heard 42 s ago.
+    const one = draw([
+      [1, 0, heard, 0, 1],
+      [2, 100, silent, 2, 42],
+    ]);
+    expect(one.drone(1)).toMatchObject({ cell: droneCell('custody'), tint: tone(COLORS.friendly), b: 0 });
+    expect(one.drone(2)).toMatchObject({ cell: droneCell('custody', true), tint: tone(COLORS.friendlySilent), b: DRONE_SILENT, num: 42 });
+    // Held where the station last placed it: its fleet row's position.
+    expect(one.drone(2)!.at.slice(0, 2)).toEqual([100, 500]);
+    // A second silent row in group 2: both members grouped.
+    const two = draw([
+      [1, 0, heard, 0, 1],
+      [2, 100, silent, 2, 42],
+      [3, 200, silent, 2, 40],
+    ]);
+    expect([two.drone(1)!.b, two.drone(2)!.b, two.drone(3)!.b]).toEqual([0, DRONE_SILENT | DRONE_GROUPED, DRONE_SILENT | DRONE_GROUPED]);
+    // Two silent drones each in a group of its own are not grouped.
+    const apart = draw([
+      [2, 100, silent, 2, 42],
+      [3, 200, silent, 3, 40],
+    ]);
+    expect([apart.drone(2)!.b, apart.drone(3)!.b]).toEqual([DRONE_SILENT, DRONE_SILENT]);
+    // The selected silent drone's redraw: the same cell and tint as its own symbol.
+    expect(draw([[2, 100, silent, 2, 42]], { kind: 'drone', id: 2 }).last).toEqual({ cell: droneCell('custody', true), tint: tone(COLORS.friendlySilent) });
+    expect(draw([[1, 0, heard, 0, 1]], { kind: 'drone', id: 1 }).last).toEqual({ cell: droneCell('custody'), tint: tone(COLORS.friendly) });
   });
 
   test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {

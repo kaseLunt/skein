@@ -313,9 +313,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       // The Alerts button's badge count (digits; M1.5c Task 7), and the Orders button's count in progress (digits; M1.5c Task 9).
       'ui/ToolRail.tsx': 2,
       'ui/app.css': 1,
-      // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain),
-      // a lost track's (M1.5c Task 8), and the MGRS grid's figures (M1.5d Task 4).
-      'ui/labels.ts': 10,
+      // The drone, track and ghost labels' first lines (a silent drone's `D12` among them, M2a Task 6; a track's in each of its
+      // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), and the MGRS grid's figures (M1.5d Task 4).
+      'ui/labels.ts': 11,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
       // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
       'ui/lists.ts': 4,

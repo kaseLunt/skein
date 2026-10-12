@@ -10,7 +10,7 @@ import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
@@ -82,6 +82,12 @@ const TEXT_STALE = 8;
  * `KEY_SPAN`: still the ghost's range.
  */
 const TEXT_UNTRACKED = 1e8;
+/**
+ * A drone text's flags in its cache key (`DRONE_SILENT | DRONE_GROUPED`, 0 to 3), times this: above the id (≤ `MAX_DRONES`)
+ * plus a tier and the selection (at most 3e8 + 5e8), so the largest key, 3 × 1e9 + 8e8 + 512 ≈ 3.8e9, stays under
+ * `KEY_SPAN` (1e10): no two drones or flag sets share a text, nor reach the next kind.
+ */
+const TEXT_DRONE_FLAGS = 1e9;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
 const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', truth: 'l2' };
 
@@ -133,6 +139,8 @@ export interface LabelState {
   custody: Uint16Array;
   search: Uint16Array;
   idle: Uint16Array;
+  /** Per badge bucket: the drones it stands for that the station does not hear (`3 OUT`), counted by no activity. */
+  out: Uint16Array;
   /** Per badge bucket: how many of its drones the selection relates to. */
   related: Uint16Array;
   bx0: Float32Array;
@@ -195,6 +203,7 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     custody: new Uint16Array(cells),
     search: new Uint16Array(cells),
     idle: new Uint16Array(cells),
+    out: new Uint16Array(cells),
     related: new Uint16Array(cells),
     bx0: new Float32Array(cells),
     by0: new Float32Array(cells),
@@ -385,6 +394,7 @@ export function collectLabels(
   st.custody.fill(0, 0, cells);
   st.search.fill(0, 0, cells);
   st.idle.fill(0, 0, cells);
+  st.out.fill(0, 0, cells);
   st.related.fill(0, 0, cells);
   st.bx0.fill(Infinity, 0, cells);
   st.by0.fill(Infinity, 0, cells);
@@ -434,14 +444,20 @@ export function collectLabels(
       // its query (the symbol's mark carries it).
       const activity = m.state[k];
       const key = KEY.drone + a;
+      // Out of contact (M2 §9, OD22): the symbol's flags (`DRONE_SILENT`, `DRONE_GROUPED`) and its heartbeat age, s. Under
+      // View as the frame holds one heard row, so none is silent.
+      const flags = m.b[k];
+      const silentS = (flags & DRONE_SILENT) !== 0 ? m.num[k] : null;
       // A drone the last jump named (F34, R13): labeled at every tier, high, never dimmed, until the notice clears.
       const namedDrone = named.includes(a);
       // The selected drone, and a named one, are labeled as at the near tier, so its altitude shows at every tier.
       const textTier = selected || namedDrone ? 'near' : tier;
-      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0);
+      // The flags in the text's key, so a drone that falls silent or is heard again between the figures' refreshes reads
+      // its new words on that frame; its age figure keeps their 1 Hz. The label's own key, which its slot follows, is the id's.
+      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS;
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0);
         st.cache.set(textKey, text);
       }
       // Related through the display frame's links: the station's in Picture and Truth
@@ -451,10 +467,12 @@ export function collectLabels(
         addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related);
         continue;
       }
-      // Left to a badge: counted in its screen bucket, whose box grows around it.
+      // Left to a badge: counted in its screen bucket, whose box grows around it; a silent drone as out, never by the
+      // activity last heard.
       const cell = bucketOf(y, rows) * cols + bucketOf(x, cols);
       const state = droneState(activity);
-      if (state === 'custody' || state === 'handover') st.custody[cell]++;
+      if (silentS !== null) st.out[cell]++;
+      else if (state === 'custody' || state === 'handover') st.custody[cell]++;
       else if (state === 'idle') st.idle[cell]++;
       else st.search[cell]++;
       if (related) st.related[cell]++;
@@ -506,12 +524,13 @@ export function collectLabels(
     const custody = st.custody[cell];
     const search = st.search[cell];
     const idle = st.idle[cell];
-    if (custody + search + idle < BADGE_MIN) continue;
+    const out = st.out[cell];
+    if (custody + search + idle + out < BADGE_MIN) continue;
     const key = KEY.badge + cell;
     const textKey = key + TEXT_TIER[tier];
     let text = st.cache.get(textKey);
     if (!text) {
-      text = { line1: badgeText(custody, search, idle), line2: '', tone: 'plain', priority: PRIORITY.search };
+      text = { line1: badgeText(custody, search, idle, out), line2: '', tone: 'plain', priority: PRIORITY.search };
       st.cache.set(textKey, text);
     }
     const x0 = st.bx0[cell];

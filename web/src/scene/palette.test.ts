@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
 import { over, parseHex, toHex } from '../ui/contrast';
 import { trackInk } from '../ui/SymbolGlyph';
-import { COLORS, DIM, dimInto, premixed, trackColorInto } from './palette';
+import { COLORS, DIM, SILENT_TONE, dimInto, premixed, trackColorInto } from './palette';
 
 describe('track age: two levels at constant hue (OD22)', () => {
   test('the stale ink is the fresh yellow at 48 % of its luminance in linear light: the same chromaticity', () => {
@@ -24,6 +24,18 @@ describe('track age: two levels at constant hue (OD22)', () => {
 
   test("one change reaches every reader of the ink: the rows' and cards' glyphs (`trackInk`) and the trails (`trackColorInto`) take the same two (M1.5b final review's carry)", () => {
     expect([trackInk(Math.fround(9.9)), trackInk(10), trackInk(25)]).toEqual([COLORS.trackFresh, COLORS.trackStale, COLORS.trackStale]);
+  });
+});
+
+describe('a silent drone: the friendly hue at a lower tone (OD22, U3)', () => {
+  test('the silent tone is the friendly hue at ×0.78 in linear light (OD22, U3)', () => {
+    const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const srgb = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+    // `parseHex` returns channels in [0, 1] as `{ r, g, b }` (`ui/contrast.ts`).
+    const { r, g, b } = parseHex(COLORS.friendly);
+    const hex = [r, g, b].map((c) => Math.round(srgb(lin(c) * SILENT_TONE) * 255).toString(16).padStart(2, '0'));
+    expect(COLORS.friendlySilent).toBe(`#${hex.join('')}`);
+    expect(COLORS.friendlySilent).toBe('#4492e5');
   });
 });
 

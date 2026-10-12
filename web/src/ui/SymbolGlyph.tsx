@@ -14,7 +14,7 @@ export interface GlyphPath {
   dash: readonly number[] | null;
   /** Closed back to its start; an open one (the arch, a badge's strokes) ends round, as the atlas draws it (ruling 1). */
   closed: boolean;
-  /** The attention mark (a track's triangle), drawn in the attention token. */
+  /** The attention mark (a track's triangle, filled; a silent drone's no-contact ring, stroked: M2a), drawn in the attention token. */
   attention: boolean;
 }
 
@@ -28,25 +28,31 @@ export function glyphGeometry(cell: number): { viewBox: string; paths: GlyphPath
   const e = cell * 4;
   const viewBox = `${C + EXTENTS[e]} ${C + EXTENTS[e + 1]} ${EXTENTS[e + 2] - EXTENTS[e]} ${EXTENTS[e + 3] - EXTENTS[e + 1]}`;
   const frame = spec.shapes.map((s): GlyphPath => ({ d: path(s), fill: s.fill, width: s.width, dash: s.dashed ? DASH_PX : null, closed: s.closed, attention: false }));
-  const marks = spec.attention.map((s): GlyphPath => ({ d: path(s), fill: 1, width: 0, dash: null, closed: s.closed, attention: true }));
+  // An attention path keeps its shape's fill, width and closure: the triangle filled, the no-contact ring stroked (M2a).
+  const marks = spec.attention.map((s): GlyphPath => ({ d: path(s), fill: s.fill, width: s.width, dash: null, closed: s.closed, attention: true }));
   return { viewBox, paths: [...frame, ...marks] };
 }
 
 /**
  * A map symbol for a list row or a card's header (M7), drawn from the atlas's own shapes (`glyphGeometry`). Strokes keep
  * the atlas's widths at any size (`non-scaling-stroke`), so no line thins under rule 9's 1.5 px. Its ink is a palette
- * token: a class, `friendly` (D2's selector test sees it), `truth`, or `alert` (a lost track's square, M1.5c), or a track's
- * color from the map's own two age inks (`trackColorInto`); the attention mark takes `--attention`. No color is written
- * here (spec §9 rule 1).
+ * token: a class, `friendly` (D2's selector test sees it), `friendly-silent` (a drone the station does not hear, M2a),
+ * `truth`, or `alert` (a lost track's square, M1.5c), or a track's color from the map's own two age inks
+ * (`trackColorInto`); the attention mark takes `--attention`, filled (the triangle) or stroked (the no-contact ring). No
+ * color is written here (spec §9 rule 1).
  */
 export function SymbolGlyph({ cell, ink, size = 20 }: { cell: number; ink: string; size?: 20 | 28 }) {
   const { viewBox, paths } = glyphGeometry(cell);
-  const named = ink === 'friendly' || ink === 'truth' || ink === 'alert';
+  const named = ink === 'friendly' || ink === 'friendly-silent' || ink === 'truth' || ink === 'alert';
   return (
     <svg className={named ? `glyph ${ink}` : 'glyph'} style={named ? undefined : { color: ink }} width={size} height={size} viewBox={viewBox} aria-hidden="true">
       {paths.map((p, i) =>
         p.attention ? (
-          <path key={i} className="attention-mark" d={p.d} fill="currentColor" />
+          p.fill > 0 ? (
+            <path key={i} className="attention-mark" d={p.d} fill="currentColor" />
+          ) : (
+            <path key={i} className="attention-mark" d={p.d} fill="none" stroke="currentColor" strokeWidth={p.width} strokeLinecap={p.closed ? undefined : 'round'} vectorEffect="non-scaling-stroke" />
+          )
         ) : (
           <path key={i} d={p.d} fill={p.fill > 0 ? 'currentColor' : 'none'} fillOpacity={p.fill > 0 ? p.fill : undefined} stroke="currentColor" strokeWidth={p.width} strokeLinecap={p.closed ? undefined : 'round'} vectorEffect="non-scaling-stroke" strokeDasharray={p.dash ? p.dash.join(' ') : undefined} />
         ),

@@ -141,19 +141,31 @@ export function altitudeText(aglM: number): string {
   return `${Math.max(0, Math.round(aglM / 10) * 10)} m AGL`;
 }
 
+/** Line 2's word for a silent drone's age: a map amplifier, so upper case (2525D §5.3.6; M1.5c's C14). */
+export const LAST_WORD = 'LAST';
+
 /**
  * A drone's label, or `null` when its tier leaves it to a badge: at the far tier every drone is
  * badged; at the middle tier those not holding custody are. At the near tier every drone label
  * carries the altitude amplifier (`250 M AGL`), the only altitude cue on the top-down map, where stalks collapse.
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
+ * A drone the station does not hear (`silentS`, its heartbeat age, s; null while heard) reads `LAST 0:42` in the attention
+ * ink at the alert priority, labeled at the middle tier unless `grouped` (its group's label stands for it).
  */
-export function droneLabel(id: number, activity: number, aglM: number, tier: Tier): LabelText | null {
+export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false): LabelText | null {
+  const line1 = `D${id}`;
+  if (silentS !== null) {
+    // Out of contact (M2 §9, OD22): `LAST 0:42`, the attention ink, the alert priority. In a group, the middle tier leaves it
+    // to the group's label (U4); at the far tier every drone is badged.
+    if (tier === 'far' || (tier === 'mid' && grouped)) return null;
+    const last = `${LAST_WORD} ${ageClock(silentS)}`;
+    return { line1, mono: true, line2: tier === 'near' ? `${last} · ${altitudeAmplifier(aglM)}` : last, tone: 'attention', priority: PRIORITY.alert };
+  }
   // The activity code is the station's, the drone's last-heard activity (CONTACT; under View as the viewed drone's own),
   // classed by `droneState`.
   const state = droneState(activity);
   const holding = state === 'custody' || state === 'handover';
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;
-  const line1 = `D${id}`;
   const altitude = tier === 'near' ? altitudeAmplifier(aglM) : '';
   if (state === 'handover') {
     return { line1, mono: true, line2: altitude ? `HANDOVER · ${altitude}` : 'HANDOVER', tone: 'plain', priority: PRIORITY.alert };
@@ -164,13 +176,15 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
 /**
  * The badge that stands for a cluster of drones, a map amplifier in upper case (C14): `6 SEARCHING`,
  * `4 CUSTODY · 2 SEARCHING`. Custody counts handovers (still watching, make-before-break); searching
- * counts patrols (M0's brain works its area the same way); idle drones have not decided yet.
+ * counts patrols (M0's brain works its area the same way); idle drones have not decided yet. A drone the station does not
+ * hear counts `out` (`3 OUT`; M2a), never by its last-heard activity.
  */
-export function badgeText(custody: number, searching: number, idle = 0): string {
+export function badgeText(custody: number, searching: number, idle = 0, out = 0): string {
   const parts: string[] = [];
   if (custody > 0) parts.push(`${custody} CUSTODY`);
   if (searching > 0) parts.push(`${searching} SEARCHING`);
   if (idle > 0) parts.push(`${idle} IDLE`);
+  if (out > 0) parts.push(`${out} OUT`);
   return parts.join(' · ');
 }
 

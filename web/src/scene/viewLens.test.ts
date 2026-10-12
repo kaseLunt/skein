@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { alertLog } from '../ui/alerts';
 import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
-import { MARK, marks } from './marks';
+import { DRONE_SILENT, MARK, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { SymbolWriter } from './symbolWriter';
 import {
@@ -32,7 +32,7 @@ import { rowActivity, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
-import { trackCell } from './symbolGeometry';
+import { droneCell, trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
 import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
 import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewAgeAt, viewLayers } from './viewLens';
@@ -834,6 +834,23 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(read()).toEqual([1, 2, 0, 3, -1, -1, 0, 0, 0, 0, 0, 0, 0]);
     fill('picture');
     expect(read()).toEqual(picture);
+  });
+
+  test("the silent tone and badge follow the lens the frame was filled for (M2a Task 6): the station's silent D3 is drawn silent in Picture and Truth; viewed as itself, it is the frame's one heard row, drawn heard", () => {
+    const viewed: DroneViewResult = { ...result, view: { ...result.view, id: 3 } };
+    const drawn = (lens: Lens) => {
+      const { c } = show(lens, lens === 'view' ? viewed : null, lens === 'view' ? { kind: 'drone', id: 3 } : null);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus());
+      const out: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.drone) out.push([marks.a[i], marks.b[i], marks.cell[i]]);
+      return out;
+    };
+    // The positive control: D3 silent in the station's CONTACT, last heard in custody, alone in its group.
+    for (const lens of ['picture', 'truth'] as const) expect(drawn(lens).find(([id]) => id === 3), lens).toEqual([3, DRONE_SILENT, droneCell('custody', true)]);
+    // Under View as: its own activity (custody), heard, no flag, no badge.
+    expect(drawn('view')).toEqual([[3, 0, droneCell('custody')]]);
   });
 });
 

@@ -30,6 +30,8 @@
   --muted: #95a4b3;
   --line: #243140;
   --friendly: #4da3ff;
+  /* A friendly drone the station does not hear (OD22): the friendly hue at a ×0.78 tone in linear light (scene/palette.ts). */
+  --friendly-silent: #4492e5;
   --attention: #f0902a;
   --alert: #ff5d3a;
   --selection: #ffffff;
@@ -340,6 +342,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .glossary dd { margin: 0; color: var(--muted); }
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
+.glyph.friendly-silent { color: var(--friendly-silent); }
 .glyph.truth { color: var(--truth); }
 .glyph.alert { color: var(--alert); }
 .glyph .attention-mark { color: var(--attention); }

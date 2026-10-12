@@ -11,7 +11,7 @@ import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
 import { ROAD_STYLE, showRoads } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, TRACK_FILL_ALPHA, dimInto, premixed } from './scene/palette';
-import { SYMBOLS, cellOf } from './scene/symbolGeometry';
+import { SYMBOLS, type SymbolSpec, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
 import { trailAlpha } from './scene/trailMath';
 import { staticWideLines } from './scene/wideLines';
@@ -417,6 +417,11 @@ describe('colour discipline (spec §9 rule 1)', () => {
       .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
     expect(selectors.length).toBeGreaterThan(0);
     expect(selectors.filter((s) => !FRIENDLY_SELECTORS.has(s)), 'selectors painting with --friendly that do not mean friendly').toEqual([]);
+    // Its silent tone (OD22) paints a drone the station does not hear, its glyph in a list row or a card (M2a), and nothing else.
+    const silent = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , declarations]) => declarations.includes('var(--friendly-silent)'))
+      .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
+    expect(silent).toEqual(['.glyph.friendly-silent']);
   });
 
   test('the control accent is one neutral token, legible on the panel and the page, and apart from the unplayed track', () => {
@@ -444,6 +449,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['panel', 'panel'],
       ['line', 'edge'],
       ['friendly', 'friendly'],
+      ['friendly-silent', 'friendlySilent'],
       ['attention', 'attention'],
       ['alert', 'alert'],
       ['selection', 'selection'],
@@ -698,6 +704,14 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     // (`#a78d31`; the unrounded 48 % ink measures 5.61 and 3.18).
     expect(contrast(hex('trackStale'), halo)).toBeGreaterThanOrEqual(3);
     expect(contrast(hex('trackStale'), lit)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('no two drone states share a stroke or modifier (M2 §9; main §9 validation)', () => {
+    const sig = (s: SymbolSpec) => JSON.stringify([s.shapes.map((x) => [x.fill, x.dashed, x.width, x.points.length]), s.attention.map((x) => [x.fill, x.width, x.points.length])]);
+    const drones = SYMBOLS.filter((s) => s.name.startsWith('drone-') && s.name !== 'drone-ghost');
+    expect(new Set(drones.map(sig)).size).toBe(drones.length);
+    // The silent tone draws a symbol at 3:1 or more on lit terrain, as the friendly ink does (rule 2): 3.16:1.
+    expect(contrast(parseHex(COLORS.friendlySilent), parseHex(COLORS.terrainLit))).toBeGreaterThanOrEqual(3);
   });
 
   test("a stale trail at its 0.15 floor on lit terrain, and a stale trail's newest part against a fresh one's mid-fade: recorded (Task 8 review concern 4)", () => {

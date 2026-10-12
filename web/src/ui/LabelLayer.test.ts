@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type AreaAnchor, areaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
-import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
@@ -91,6 +91,14 @@ interface Mark {
 
 function drone(id: number, x: number, y: number, activity: number, agl = 184): Mark {
   return { kind: MARK.drone, a: id, x, y, cell: droneCell(droneState(activity)), state: activity, value: agl };
+}
+
+/**
+ * A drone the station does not hear, as `writeSymbols` writes it: its state's silent cell, `DRONE_SILENT` (and
+ * `DRONE_GROUPED` in a group of two or more) in `b`, its heartbeat age, s, in `num`.
+ */
+function silentDrone(id: number, x: number, y: number, activity: number, ageS: number, grouped = false, agl = 184): Mark {
+  return { ...drone(id, x, y, activity, agl), cell: droneCell(droneState(activity), true), b: DRONE_SILENT | (grouped ? DRONE_GROUPED : 0), num: ageS };
 }
 
 function track(origin: number, seq: number, x: number, y: number, held: boolean, high = false, age = 1): Mark {
@@ -658,6 +666,51 @@ describe('the altitude figure (D20, spec §7.2)', () => {
     frame(st, m, 'far', 3, { kind: 'drone', id: 13 });
     expect(text(13)).toMatchObject({ line1: 'D13', line2: '250 M AGL' });
     expect(text(12)).toBeUndefined();
+  });
+});
+
+describe('a silent drone (M2 §9, OD22)', () => {
+  test("its flags are in its text's key, above every identity: drone 5 silent and drone 6 heard in one frame read their own texts, and drone 5 heard on the next frame reads its heard text at once", () => {
+    const st = newLabelState(measure);
+    const text = (id: number) => labelsOf(st, 'drone').find((l) => l.key === KEY.drone + id)?.text;
+    frame(st, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 42), drone(6, 500, 300, ACTIVITY_CODE.Custody)]), 'near', 0);
+    expect(text(5)).toEqual({ line1: 'D5', mono: true, line2: 'LAST 0:42 · 180 M AGL', tone: 'attention', priority: PRIORITY.alert });
+    expect(text(6)).toEqual({ line1: 'D6', mono: true, line2: '180 M AGL', tone: 'plain', priority: PRIORITY.held });
+    // 100 ms on, inside the figures' refresh: heard again, its text is its heard one on this frame; its label keeps its key.
+    frame(st, scene([drone(5, 300, 300, ACTIVITY_CODE.Custody), drone(6, 500, 300, ACTIVITY_CODE.Custody)]), 'near', 100);
+    expect([text(5)?.line2, text(5)?.tone, text(6)?.line2]).toEqual(['180 M AGL', 'plain', '180 M AGL']);
+    // Its age figure keeps the figures' 1 Hz, as a stale track's does (spec §9 rule 7).
+    frame(st, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 42)]), 'near', 200);
+    frame(st, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 43.5)]), 'near', 300);
+    expect(text(5)?.line2).toBe('LAST 0:42 · 180 M AGL');
+    frame(st, scene([silentDrone(5, 300, 300, ACTIVITY_CODE.Custody, 43.5)]), 'near', FIGURE_MS);
+    expect(text(5)?.line2).toBe('LAST 0:43 · 180 M AGL');
+  });
+
+  test('badged, it counts out, never as its activity: every drone at the far tier; at the middle tier a grouped one, whose group labels it', () => {
+    const st = newLabelState(measure);
+    const m = scene([
+      drone(1, 110, 110, ACTIVITY_CODE.Search),
+      drone(2, 130, 110, ACTIVITY_CODE.Custody),
+      silentDrone(3, 150, 110, ACTIVITY_CODE.Custody, 42),
+      silentDrone(4, 170, 110, ACTIVITY_CODE.Search, 30, true),
+      silentDrone(5, 150, 130, ACTIVITY_CODE.Custody, 30, true),
+    ]);
+    frame(st, m, 'far', 0);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 CUSTODY · 1 SEARCHING · 3 OUT']);
+    expect(labelsOf(st, 'drone')).toEqual([]);
+    // The middle tier: the holding drone and the silent one alone in its group keep their labels; the searcher and the two
+    // grouped ones are badged.
+    frame(st, m, 'mid', 1);
+    expect(labelsOf(st, 'drone').map((l) => [l.text.line1, l.text.line2])).toEqual([
+      ['D2', ''],
+      ['D3', 'LAST 0:42'],
+    ]);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 SEARCHING · 2 OUT']);
+    // Out alone makes a badge when there are enough of them.
+    const out = newLabelState(measure);
+    frame(out, scene([0, 1, 2].map((k) => silentDrone(k + 1, 110 + 20 * k, 110, ACTIVITY_CODE.Custody, 10))), 'far', 0);
+    expect(labelsOf(out, 'badge').map((l) => l.text.line1)).toEqual(['3 OUT']);
   });
 });
 

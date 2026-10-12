@@ -30,6 +30,10 @@ export const TRACK_MARK = 8;
  */
 export const GHOST_UNTRACKED = 2;
 
+/** A drone mark's `b`: the station does not hear it; and it is in a display group of two or more (its label yields to the group's). */
+export const DRONE_SILENT = 1;
+export const DRONE_GROUPED = 2;
+
 /** Buffers for `MAX_MARKS` marks, allocated once. */
 export function newMarks() {
   return {
@@ -55,7 +59,10 @@ export function newMarks() {
     state: new Uint8Array(MAX_MARKS),
     /** A drone's height above ground, m; a track's age, s; a lost track's last measured tick. */
     value: new Float32Array(MAX_MARKS),
-    /** A track's station number, which names its label (F38); 0 for none (under View as) and for every other mark. */
+    /**
+     * A track's station number, which names its label (F38), 0 for none (under View as); a drone's heartbeat age, s
+     * (`LAST 0:42`); 0 for every other mark.
+     */
     num: new Float64Array(MAX_MARKS),
   };
 }
@@ -64,8 +71,9 @@ export type Marks = ReturnType<typeof newMarks>;
 
 /**
  * Where each symbol landed on screen this frame, in CSS pixels from the stage's top-left, for
- * picking and labels. `a` and `b` identify it: a drone's id; a track's (origin, seq); a ghost's
- * vehicle index; a lost track's station number and its drop's tick (its entry's key, `lost:41:500`). Written by the
+ * picking and labels. `a` and `b` identify it: a drone's id (its `b` its flags, `DRONE_SILENT` and `DRONE_GROUPED`); a
+ * track's (origin, seq); a ghost's vehicle index; a lost track's station number and its drop's tick (its entry's key,
+ * `lost:41:500`). Written by the
  * symbol layer every frame; never React state.
  */
 export const marks: Marks = newMarks();

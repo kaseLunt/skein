@@ -82,7 +82,7 @@ export interface SymbolSpec {
   name: string;
   /** The frame and its modifiers, in the tint color. */
   shapes: Shape[];
-  /** The attention mark (a track's triangle), in the attention color. */
+  /** The attention mark (a track's triangle; a silent drone's no-contact badge, M2a), in the attention color. */
   attention: Shape[];
   /** Whether the symbol carries a halo (every symbol does, spec §9 rule 2). */
   halo: boolean;
@@ -192,13 +192,29 @@ function handoverBadge(): Shape[] {
   ];
 }
 
+/**
+ * The no-contact badge (design §4.5, the NE comms slot; F17): a broken ring, one open arc of `BADGE_PX` across with a gap
+ * of 60 degrees at the upper right, drawn in the mark channel, so the attention ink. No slash: a slash across a symbol
+ * echoes the damaged marker, which the content boundary bans, and M1.5c's tests reject it.
+ */
+function noContactBadge(): Shape[] {
+  const [cx, cy] = BADGE_NE;
+  const r = (BADGE_PX - LINE_PX.badge) / 2;
+  // Screen angles, y down: the gap runs from -75 to -15 degrees (centered on -45, the upper right); the arc is the other 300.
+  const from = (-15 * Math.PI) / 180;
+  const sweep = (300 * Math.PI) / 180;
+  const arc = Array.from({ length: 41 }, (_, k): Point => [cx + r * Math.cos(from + (sweep * k) / 40), cy + r * Math.sin(from + (sweep * k) / 40)]);
+  return [shape(arc, { closed: false, width: LINE_PX.badge })];
+}
+
 // Drone states (spec §7.4 activity, `droneState`): the fill and the NW badge carry them; the stroke is always solid (TR1).
-// A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started.
-function drone(state: DroneState): SymbolSpec {
+// A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started. A drone the station
+// does not hear (M2a, OD22) keeps its state's frame, fill and NW badge and carries the no-contact badge at the NE anchor.
+function drone(state: DroneState, silent = false): SymbolSpec {
   const shapes = [shape(archPoints(), { closed: false, fill: state === 'custody' || state === 'handover' ? HELD_FILL : 0 })];
   if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
   if (state === 'handover') shapes.push(...handoverBadge());
-  return { name: `drone-${state}`, shapes, attention: [], halo: true, backed: true, sidc: SIDC.drone };
+  return { name: `drone-${state}${silent ? '-silent' : ''}`, shapes, attention: silent ? noContactBadge() : [], halo: true, backed: true, sidc: SIDC.drone };
 }
 
 /** A track: held (any custody link), high priority, and the attention mark (`needsMark`). Age is its ink, never its shape (OD22). */
@@ -215,7 +231,10 @@ function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
   };
 }
 
-/** Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`. */
+/**
+ * Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`,
+ * so no cell index moves: the four silent drones first (`droneCell(state, true)`).
+ */
 export const SYMBOLS: SymbolSpec[] = [
   drone('search'),
   drone('custody'),
@@ -241,6 +260,8 @@ export const SYMBOLS: SymbolSpec[] = [
   { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true, sidc: null },
   // A lost track (ruling 4): a point, not a frame. A hollow square at its last measured position: nothing is there now.
   { name: 'lost', shapes: [shape(rect(C - 5, C - 5, C + 5, C + 5))], attention: [], halo: true, backed: false, sidc: null },
+  // A drone the station does not hear (M2a, OD22): each state's cell with the no-contact badge.
+  ...(['search', 'custody', 'handover', 'idle'] as const).map((s) => drone(s, true)),
 ];
 
 /**
@@ -287,9 +308,17 @@ const DRONE_CELLS: Record<DroneState, number> = {
   idle: cellOf('drone-idle'),
 };
 
-/** The atlas cell of a drone in state `state`. */
-export function droneCell(state: DroneState): number {
-  return DRONE_CELLS[state];
+/** Each drone state's silent cell (M2a), looked up once as `DRONE_CELLS` is. */
+const SILENT_CELLS: Record<DroneState, number> = {
+  search: cellOf('drone-search-silent'),
+  custody: cellOf('drone-custody-silent'),
+  handover: cellOf('drone-handover-silent'),
+  idle: cellOf('drone-idle-silent'),
+};
+
+/** The atlas cell of a drone in state `state`, silent with the no-contact badge. */
+export function droneCell(state: DroneState, silent = false): number {
+  return (silent ? SILENT_CELLS : DRONE_CELLS)[state];
 }
 
 /** What a track's cell shows: held (any custody link), high priority, and the attention mark (`needsMark`). Named, so no call can pass them in another order. */

@@ -5,10 +5,11 @@ import { BADGE_NE, BADGE_NW, BADGE_PX, BOX_PX, EXTENTS, HALO_PX, SIDC, SYMBOLS, 
  * The slot maps (design §4.5, TR1 for every symbol; standards rulings 1–4): for each symbol, the slots a condition may
  * change and the value each condition owns there. No slot value has two owners; no symbol is dashed (dashed means planned:
  * previews and pending orders only); a condition a later milestone adds is reserved here, with no cell, until it is drawn
- * (S5: M2a moves "no contact" live). `slotMaps.test.ts` checks the geometry; `slotSprites` the pixels.
+ * (S5: the drone's "no contact", "silent" and "last heard" are live from M2a Task 6, the broken ring at the NE anchor in its
+ * own cells). `slotMaps.test.ts` checks the geometry; `slotSprites` the pixels.
  */
 
-/** The milestone a condition comes with: live from M1 or M1.5, or reserved for a later slice (M2's; `'M1.5d'` joins only under the Task 12 contingency). */
+/** The milestone a condition comes with: live from M1, M1.5 or M2a, or reserved for a later slice (M2's; `'M1.5d'` joins only under the Task 12 contingency). */
 export type Since = 'M1' | 'M1.5' | 'M2a' | 'M2b' | 'M2c' | 'M2e';
 /** Where a slot is drawn: in the atlas cell (`cell` against `base` shows it), the instance's tint, the label, or a line layer. */
 export type DrawnBy = 'atlas' | 'tint' | 'label' | 'layer';
@@ -50,12 +51,12 @@ export const SLOT_MAPS: SlotMap[] = [
       { name: 'handing over', slot: 'nw', value: 'two opposed half-arrows', ...live('M1.5', 'atlas', droneCell('handover'), droneCell('custody')) },
       { name: 'handing over', slot: 'line2', value: 'HANDOVER', ...live('M1', 'label') },
       { name: 'relay', slot: 'nw', value: 'R', ...reserved('M2e', 'atlas') },
-      { name: 'no contact', slot: 'ne', value: 'broken ring', ...reserved('M2a', 'atlas') },
+      { name: 'no contact', slot: 'ne', value: 'broken ring', ...live('M2a', 'atlas', droneCell('search', true), droneCell('search')) },
       { name: 'degraded', slot: 'ne', value: 'wave with a bar', ...reserved('M2b', 'atlas') },
-      { name: 'silent', slot: 'tone', value: 'friendly at 0.78 luminance', ...reserved('M2a', 'tint') },
+      { name: 'silent', slot: 'tone', value: 'friendly at 0.78 luminance', ...live('M2a', 'tint') },
       { name: 'climbed', slot: 'altitude', value: 'open up-chevron', ...reserved('M2c', 'label') },
       { name: 'altitude', slot: 'line2', value: '180 M AGL', ...live('M1', 'label') },
-      { name: 'last heard', slot: 'line2', value: 'LAST 0:42', ...reserved('M2a', 'label') },
+      { name: 'last heard', slot: 'line2', value: 'LAST 0:42', ...live('M2a', 'label') },
       { name: 'deaf', slot: 'line2', value: 'DEAF 0:14', ...reserved('M2b', 'label') },
       { name: 'jammed', slot: 'line2', value: 'JAMMED', ...reserved('M2b', 'label') },
       { name: 'selected', slot: 'ring', value: 'white ring', ...live('M1', 'layer') },
