@@ -26,13 +26,21 @@ export function neverHeard(contact: Float32Array, fleet: number): number[] {
 }
 
 /**
- * The drones to name never heard (OD28; pre-flight L-15): `neverHeard`, once MESH counts a drone silent. MESH counts a
- * never-heard drone silent only once the run passes the contact time (`write_mesh`), so before that `longest_silent_s`
- * is 0 and none is named: in a run's first seconds every drone is merely not heard yet. None before a MESH row. The one
- * rule the Mesh tooltip and the Drones list's `NO REPORT` rows read.
+ * Whether a drone with no CONTACT row is shown never heard (OD28; pre-flight L-15): once MESH counts a drone silent. MESH
+ * counts a never-heard drone silent only once the run passes the contact time (`write_mesh`), so before that
+ * `longest_silent_s` is 0: in a run's first seconds every drone is merely not heard yet. False before a MESH row. The one
+ * rule `listedNeverHeard` and Truth's drone ghosts (`writeSymbols`, U1) read.
+ */
+export function namesNeverHeard(mesh: Float32Array): boolean {
+  return mesh.length >= MESH_STRIDE && mesh[MESH.longestSilent] > 0;
+}
+
+/**
+ * The drones to name never heard (OD28; pre-flight L-15): `neverHeard`, once MESH counts a drone silent
+ * (`namesNeverHeard`). None before a MESH row. The one rule the Mesh tooltip and the Drones list's `NO REPORT` rows read.
  */
 export function listedNeverHeard(mesh: Float32Array, contact: Float32Array): number[] {
-  return mesh.length >= MESH_STRIDE && mesh[MESH.longestSilent] > 0 ? neverHeard(contact, mesh[MESH.fleet]) : [];
+  return namesNeverHeard(mesh) ? neverHeard(contact, mesh[MESH.fleet]) : [];
 }
 
 /** The status strip's Mesh readout (design §6, U9) from the MESH row and CONTACT; null before a frame carries one. */

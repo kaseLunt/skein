@@ -9,7 +9,8 @@ import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { MAX_GROUPS, collectGroups } from './contact';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
-import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks, pick, pickUnder } from './marks';import { MAX_NAMED } from '../ui/timelineMath';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks, pick, pickUnder } from './marks';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
 import { type AlertMarks, SYMBOL_CAPACITY, newSymbolScratch, stationAnchor, writeSymbols } from './Symbols';
@@ -505,6 +506,8 @@ describe('writeSymbols', () => {
     c.fleetCount = 2;
     c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
     c.contactCount = 2;
+    // MESH counts a drone silent (42 s), so a drone with no CONTACT row is shown never heard (`namesNeverHeard`; OD28, L-15).
+    c.mesh.set([1, 3, 1, 42, 0]);
     // And two vehicles: 0 held by track 1.1 (off the stage), 1 by none.
     c.trackCount = 1;
     [c.tracks[TRACK.origin], c.tracks[TRACK.seq], c.tracks[TRACK.e]] = [1, 1, 2000];
@@ -546,6 +549,49 @@ describe('writeSymbols', () => {
     const k = markOf(MARK.droneGhost);
     expect([marks.a[k], marks.visible[k]]).toEqual([1, 1]);
     expect([pick(marks, marks.x[k], marks.y[k], 14), pickUnder(marks, marks.x[k], marks.y[k])]).toEqual([-1, -1]);
+    // Before MESH counts any drone silent (a run's first seconds), a drone with no CONTACT row is merely not heard yet: no
+    // ghost for drone 1, as the Drones list names none never heard (`listedNeverHeard`); silent drone 3 keeps its ghost.
+    c.mesh[MESH.longestSilent] = 0;
+    expect(draw().map((g) => g.id)).toEqual([3]);
+  });
+
+  test("the drone ghosts read each frame's own CONTACT rows: one scratch over frames, as the component keeps it, never an earlier frame's nor a row past the count; the last id, MAX_DRONES, read as any other (U1)", () => {
+    const c = newFrameCache();
+    c.droneCount = 3;
+    c.mesh[MESH.longestSilent] = 42;
+    const s = newSymbolScratch();
+    const ghosts = () => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+      w.finish();
+      return Array.from({ length: marks.count }, (_, i) => i).filter((i) => marks.kind[i] === MARK.droneGhost).map((i) => marks.a[i]);
+    };
+    const { heard, silent } = CONTACT_CODE;
+    /** The frame's fleet and CONTACT rows, (id, contact) each; rows past the new count keep what they held (pooled). */
+    const rows = (list: [number, number][]) => {
+      c.contactCount = c.fleetCount = list.length;
+      list.forEach(([id, contact], i) => {
+        c.fleet.set([id, 0, 0, 400, 1], i * FLEET_STRIDE);
+        c.contact.set([id, contact, 3, -1, -1, 0, contact === silent ? id : 0], i * CONTACT_STRIDE);
+      });
+    };
+    rows([[1, heard], [2, heard], [3, heard]]);
+    expect(ghosts()).toEqual([]);
+    // The next frame, the same scratch: drone 2 falls silent, and its ghost shows.
+    rows([[1, heard], [2, silent], [3, heard]]);
+    expect(ghosts()).toEqual([2]);
+    // A seek back to before drone 3 was first heard: no row of its own, so never heard, and its ghost shows; its heard row of
+    // the frame before stays in the buffer past the count, and answers nothing.
+    rows([[1, heard], [2, silent]]);
+    expect([c.contact[2 * CONTACT_STRIDE + CONTACT.id], c.contact[2 * CONTACT_STRIDE + CONTACT.contact]]).toEqual([3, heard]);
+    expect(ghosts()).toEqual([2, 3]);
+    // The last id, `MAX_DRONES`: heard, no ghost; silent, its ghost.
+    c.droneCount = MAX_DRONES;
+    rows(Array.from({ length: MAX_DRONES }, (_, i): [number, number] => [i + 1, heard]));
+    expect(ghosts()).toEqual([]);
+    c.contact[(MAX_DRONES - 1) * CONTACT_STRIDE + CONTACT.contact] = silent;
+    expect(ghosts()).toEqual([MAX_DRONES]);
   });
 
   test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {

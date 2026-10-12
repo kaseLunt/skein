@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MESH_ATTENTION_S, listedNeverHeard, meshReadout, neverHeard } from './meshText';
+import { MESH_ATTENTION_S, listedNeverHeard, meshReadout, namesNeverHeard, neverHeard } from './meshText';
 
 const contact = (ids: number[]) => new Float32Array(ids.flatMap((id) => [id, 0, 2, -1, -1, 0, 0]));
 
@@ -29,5 +29,7 @@ describe('the Mesh readout (design §6, M2 §9, U9)', () => {
     expect([first.text, first.title, first.neverHeard, first.attention]).toEqual(['Mesh 0/5', '0 of 5 drones heard', [], false]);
     // The one rule the tooltip and the Drones list read: named only once MESH counts a drone silent; none before a MESH row.
     expect([listedNeverHeard(new Float32Array([0, 5, 0, 0, 2]), contact([])), listedNeverHeard(new Float32Array([3, 5, 0, 31, 2]), contact([1, 2, 4])), listedNeverHeard(new Float32Array(0), contact([]))]).toEqual([[], [3, 5], []]);
+    // Its condition, which Truth's drone ghosts read too (`writeSymbols`, U1): MESH counts a drone silent, after a MESH row.
+    expect([namesNeverHeard(new Float32Array([0, 5, 0, 0, 2])), namesNeverHeard(new Float32Array([3, 5, 0, 31, 2])), namesNeverHeard(new Float32Array(0))]).toEqual([false, true, false]);
   });
 });

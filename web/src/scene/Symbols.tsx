@@ -19,6 +19,7 @@ import { sameHover } from '../state/selection';
 import { type Hover, type Lens, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
+import { namesNeverHeard } from '../ui/meshText';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
 import { rowActivity, rowSilent } from './contact';
@@ -50,6 +51,10 @@ export const SYMBOL_RENDER_ORDER = 20;
 export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
+/** A drone's CONTACT row this frame, by id (`SymbolScratch.contactById`): none (never heard), heard, or silent. */
+const NO_ROW = 0;
+const HEARD_ROW = 1;
+const SILENT_ROW = 2;
 /** No drone named: the frames between jumps allocate nothing. */
 const NONE: readonly number[] = [];
 /** The foot marks the ground under a drone, quieter than the drone itself. */
@@ -96,8 +101,11 @@ export function newSymbolScratch() {
     custodians: new Uint8Array(MAX_TRACKS),
     /** Per track: 1 when the loop drew its attention mark: the selected track's redraw reads it. */
     trackMarks: new Uint8Array(MAX_TRACKS),
-    /** Per drone id: 1 when the station hears it this frame (a CONTACT row not silent): the drone ghosts' loop reads it. */
-    heard: new Uint8Array(MAX_DRONES + 1),
+    /**
+     * Per drone id, its CONTACT row this frame: `NO_ROW` (never heard), `HEARD_ROW` or `SILENT_ROW`. Reset for the frame's
+     * drones before each use: the drone ghosts' loop reads it.
+     */
+    contactById: new Uint8Array(MAX_DRONES + 1),
     friendly: new THREE.Color(COLORS.friendly),
     /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
     silent: new THREE.Color(COLORS.friendlySilent),
@@ -238,13 +246,17 @@ export function writeSymbols(
     w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
   }
   // Truth's drone ghosts (U1): each drone the station does not hear (silent, or never heard), at its true position, hollow in
-  // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one.
+  // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one. A drone
+  // with no CONTACT row is shown never heard only once MESH counts one silent, by the Drones list's rule (`namesNeverHeard`;
+  // OD28, L-15): in a run's first seconds every drone is merely not heard yet.
   if (c.droneCount > 0) {
-    s.heard.fill(0, 0, c.droneCount + 1);
-    for (let i = 0; i < c.contactCount; i++) if (!rowSilent(c, i)) s.heard[c.contact[i * CONTACT_STRIDE + CONTACT.id]] = 1;
+    const never = namesNeverHeard(c.mesh);
+    s.contactById.fill(NO_ROW, 0, c.droneCount + 1);
+    for (let i = 0; i < c.contactCount; i++) s.contactById[c.contact[i * CONTACT_STRIDE + CONTACT.id]] = rowSilent(c, i) ? SILENT_ROW : HEARD_ROW;
     for (let d = 0; d < c.droneCount; d++) {
       const id = d + 1;
-      if (s.heard[id] === 1) continue;
+      const row = s.contactById[id];
+      if (row === HEARD_ROW || (row === NO_ROW && !never)) continue;
       const o = d * DRONE_STRIDE;
       w.put(c.drones[o + DRONE.e], c.drones[o + DRONE.u], -c.drones[o + DRONE.n], CELL.droneGhost, s.truth, focusAlpha(f, droneRelated(f, id)), MARK.droneGhost, id);
     }
