@@ -317,6 +317,8 @@ export const EVENT_KINDS = [
   'CustodyMet',
   'TrackStale',
   'TrackFresh',
+  'ContactLost',
+  'ContactRegained',
 ] as const;
 
 const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
@@ -381,6 +383,10 @@ function eventKind(v: unknown, p: string): SimEventKind {
       return { TrackStale: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'TrackFresh':
       return { TrackFresh: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
+    case 'ContactLost':
+      return { ContactLost: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
+    case 'ContactRegained':
+      return { ContactRegained: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
     default:
       return fail(p, `one of ${EVENT_KINDS.join(', ')}`, v);
   }

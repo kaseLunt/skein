@@ -123,6 +123,14 @@ fn events() -> Vec<Event> {
             track: T,
             number: 39,
         },
+        EventKind::ContactLost {
+            drone: 37,
+            last: 2980,
+        },
+        EventKind::ContactRegained {
+            drone: 37,
+            last: 2980,
+        },
     ]);
     for k in &kinds {
         match k {
@@ -135,7 +143,9 @@ fn events() -> Vec<Event> {
             | EventKind::CustodyShort { .. }
             | EventKind::CustodyMet { .. }
             | EventKind::TrackStale { .. }
-            | EventKind::TrackFresh { .. } => {}
+            | EventKind::TrackFresh { .. }
+            | EventKind::ContactLost { .. }
+            | EventKind::ContactRegained { .. } => {}
         }
     }
     kinds

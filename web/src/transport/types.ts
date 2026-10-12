@@ -311,7 +311,11 @@ export type SimEventKind =
   /** Its age reached `ViewConfig.stale_after_s`. */
   | { TrackStale: { track: TrackId; number: number } }
   /** A measurement brought its age back under `ViewConfig.stale_after_s`. */
-  | { TrackFresh: { track: TrackId; number: number } };
+  | { TrackFresh: { track: TrackId; number: number } }
+  /** The station stopped hearing `drone`: its newest heartbeat, sent at tick `last`, passed the contact time. */
+  | { ContactLost: { drone: number; last: number } }
+  /** The station hears `drone` again; `last` is the sent tick of its heartbeat before the silence. */
+  | { ContactRegained: { drone: number; last: number } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {

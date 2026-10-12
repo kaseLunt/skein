@@ -205,5 +205,23 @@
         "number": 39
       }
     }
+  },
+  {
+    "tick": 3014,
+    "kind": {
+      "ContactLost": {
+        "drone": 37,
+        "last": 2980
+      }
+    }
+  },
+  {
+    "tick": 3015,
+    "kind": {
+      "ContactRegained": {
+        "drone": 37,
+        "last": 2980
+      }
+    }
   }
 ]

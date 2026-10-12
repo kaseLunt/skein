@@ -5,9 +5,8 @@
 //! and their trails) are the ground station's knowledge; the Truth layers (drones, vehicles, radio
 //! links) are world truth, for the Truth lens only (M2 spec §9, D1). The custody-link layer still
 //! reads the drones' own records (M1c departure 5); M2 §9 draws Picture's custody links from the
-//! heartbeats instead, which the contact layer's held columns carry. The radio-link, contact and
-//! mesh layers stay out of `frameStrides()` until the M2a UI part adds them with the web app's
-//! strides.
+//! heartbeats instead, which the contact layer's held columns carry. `frameStrides()` lists every
+//! layer.
 
 use crate::DT;
 use crate::links::LinkCache;
@@ -21,7 +20,7 @@ use skein_autonomy::custody::track_priority;
 pub use skein_autonomy::ledger::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES};
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
-use skein_model::msg::{NodeId, TrackId};
+use skein_model::msg::{Held, NodeId, TrackId};
 use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
 
@@ -113,6 +112,35 @@ pub fn activity_code(a: Activity) -> u8 {
         Activity::Handover => 4,
     }
 }
+
+/// CONTACT's `contact` code (`station::Contact`): 0 heard, 1 silent.
+pub fn contact_code(c: Contact) -> u8 {
+    match c {
+        Contact::Heard => 0,
+        Contact::Silent => 1,
+    }
+}
+
+/// CONTACT's `held_kind` code for a reported slot: 0 none, 1 custody, 2 handing over. The custody-link
+/// layer codes the same two states 0 and 1 (`link_kind_code`); the web fixture pins both tables.
+pub fn held_kind_code(held: Option<Held>) -> u8 {
+    match held {
+        None => 0,
+        Some(h) if h.handover => 2,
+        Some(_) => 1,
+    }
+}
+
+/// The custody-link layer's `kind`: 0 custody, 1 handing over (make-before-break).
+pub fn link_kind_code(handover: bool) -> u8 {
+    u8::from(handover)
+}
+
+/// RADIO_LINK's `flags` bits. A cut row keeps the radio's bits: a drawer reads `RADIO_CUT` first.
+pub const RADIO_UP_AB: u8 = 1;
+pub const RADIO_UP_BA: u8 = 2;
+pub const RADIO_WEAK: u8 = 4;
+pub const RADIO_CUT: u8 = 8;
 
 impl Sim {
     pub fn write_drones(&self, out: &mut Vec<f32>) {
@@ -251,7 +279,7 @@ impl Sim {
                 drone as f32,
                 id.origin as f32,
                 id.seq as f32,
-                f32::from(u8::from(handover)),
+                f32::from(link_kind_code(handover)),
             ]);
         }
     }
@@ -307,15 +335,13 @@ impl Sim {
             let (origin, seq) = self
                 .picture_held_track(e)
                 .map_or((-1.0, -1.0), |t| (t.origin as f32, t.seq as f32));
-            let kind = e.held.map_or(0.0, |h| if h.handover { 2.0 } else { 1.0 });
-            let silent = e.contact(now, contact) == Contact::Silent;
             out.extend_from_slice(&[
                 *id as f32,
-                f32::from(u8::from(silent)),
+                f32::from(contact_code(e.contact(now, contact))),
                 f32::from(activity_code(e.activity)),
                 origin,
                 seq,
-                kind,
+                f32::from(held_kind_code(e.held)),
                 groups.get(id).map_or(0.0, |g| *g as f32),
             ]);
         }
@@ -382,10 +408,11 @@ fn radio_link_rows(links: &LinkCache, radio: &RadioParams, out: &mut Vec<f32>) {
                 (true, false) => sab,
                 _ => sba,
             };
-            let flags = u8::from(ab)
-                | u8::from(ba) << 1
-                | u8::from(weakest < radio.weak_below_db()) << 2
-                | u8::from(links.cut(a, b)) << 3;
+            let bit = |on: bool, flag: u8| if on { flag } else { 0 };
+            let flags = bit(ab, RADIO_UP_AB)
+                | bit(ba, RADIO_UP_BA)
+                | bit(weakest < radio.weak_below_db(), RADIO_WEAK)
+                | bit(links.cut(a, b), RADIO_CUT);
             out.extend_from_slice(&[a as f32, b as f32, sab as f32, sba as f32, f32::from(flags)]);
         }
     }

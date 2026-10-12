@@ -258,6 +258,10 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     expect(describe(ev({ CustodyShort: { track: t, number: 39, held: 0, slots: 1 } }), at, STALE_S, true)).toBe('D12·#3 unheld');
   });
 
+  test("a contact event names its drone by id, no track, and draws no mark on the strip (M2a U10)", () => {
+    expect([describe({ tick: 3000, kind: { ContactLost: { drone: 37, last: 2980 } } }, () => null, 10), describe({ tick: 3010, kind: { ContactRegained: { drone: 37, last: 2980 } } }, () => null, 10), markOf({ tick: 3000, kind: { ContactLost: { drone: 37, last: 2980 } } })]).toEqual(['D37 out of contact', 'D37 back in contact', null]);
+  });
+
   test('draws only the events appended since the last draw, and everything after a branch or a resize', () => {
     const first = events.slice(0, 3);
     const later = [...first, ...events.slice(3)];
