@@ -69,13 +69,13 @@ jobs:
         if: matrix.gate == 'contact'
         run: ./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20
 
-  # The browser suites run in four shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
+  # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
   # toolchain, `npm ci`, WASM, build, browser) took 1.4 to 1.7 min on M1.5c's PR, 2.3 with the unit checks.
-  # Measured on M1.5c's PR with this matrix: 12.9, 7.9, 13.9 and 7.3 min (run 37265109517), then 12.5, 9.4, 13.7 and
+  # Measured on M1.5c's PR with four shards: 12.9, 7.9, 13.9 and 7.3 min (run 37265109517), then 12.5, 9.4, 13.7 and
   # 5.9 min (run 37270956185), each under about 15 min, so the owner's ruling (2026-10-04) kept four web runners.
   # M1.5d, measured on PR #10 (`docs/perf/m1-5/d-measurements.md`, "CI's shards, measured on PR #10"). M1.5d Task 11 moved
-  # tests between the parts this matrix makes, the matrix itself unchanged: the cursor readout, the context ring's load and
+  # tests between the four-shard matrix's parts, that matrix unchanged: the cursor readout, the context ring's load and
   # play-click-pause are tagged @heavy, the camera at its limits is not, and the wheel test and the laptop sit in shard 2's
   # span of `smoke.spec.ts`; the eight-scene area-neighbor test joined @heavy. Projected from the desktop's times at 17.9,
   # 13.1, 17.9 and 18.0 min, the shards measured, in the PR's fifth run (38069881529), the first with every test passing,
@@ -86,11 +86,25 @@ jobs:
   # 15 min) is met. The owner decided (2026-10-11): M1.5d merges on four shards, since no job time limit is set and a
   # slow shard is slow, not failing; a small CI-only PR right after the merge adds the fifth web runner, rebalances the
   # @heavy tests (18 min 27 s alone in run 5) and measures itself on its own PR.
+  # The fifth runner, that PR's split, is chosen from PR #10's two green runs, the fifth and the sixth (38169445651:
+  # 11 min 37 s, 15 min 44 s, 17 min 57 s and 17 min 44 s): each test at the mean of its two times in the list reporter's
+  # log, and each job's fixed steps as measured there (setup 1.6 min, 2.7 with the unit checks; `after` 2.9 min). A fifth
+  # runner alone shortens nothing: with the untagged tests in four shards, @heavy alone stays at 18.1 min; with @heavy in
+  # two, the untagged tests' third shard stays at 18.5. So three of the heaviest untagged tests join @heavy, each heavier
+  # on CI than two tests already tagged (play-click-pause 68 s, the focus audit 67 s): paused and still (160 s), where the
+  # swarm works (152 s) and `]` to a handoff (110 s). @heavy splits in two, test by test in file order, as the untagged
+  # tests split in three. Predicted by those times, the shards' tests take 11.3, 8.3, 13.0, 11.2 and 12.3 min and their
+  # jobs 12.9, 13.9, 14.6, 12.8 and 14.0 min, against 18.5 min for the four-shard matrix by the same times; with each test
+  # at the slower of its two runs, the jobs take 15.0, 14.3, 15.0, 13.0 and 14.4 min. Shard 2, its tests the lightest,
+  # keeps the unit checks and `after`. Measured on that PR's first run (38205462460): 15 min 4 s, 10 min 51 s, 9 min 52 s,
+  # 8 min 58 s and 11 min 59 s, the longest web job 4 min shorter than PR #10's 19 min 4 s; shard 1, the shard whose time
+  # followed its runner by 1.47× across PR #10's runs, the slowest, as its slower-run prediction (15.0 min) said. The
+  # parity job (16 min 28 s) is now the run's longest.
   # Every check still runs: the unit checks once, and every browser test in exactly one shard, since a test is @heavy or
-  # not (`--grep` and `--grep-invert` part them) and `--shard` parts the rest. The list reporter logs each test's time, for
-  # the next rebalance.
+  # not (`--grep` and `--grep-invert` part them) and `--shard` parts each side. The list reporter logs each test's time,
+  # for the next rebalance.
   web:
-    name: web (shard ${{ matrix.shard }} of 4)
+    name: web (shard ${{ matrix.shard }} of 5)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -103,7 +117,9 @@ jobs:
           - shard: 3
             tests: --grep-invert @heavy --fully-parallel --shard=3/3
           - shard: 4
-            tests: --grep @heavy
+            tests: --grep @heavy --fully-parallel --shard=1/2
+          - shard: 5
+            tests: --grep @heavy --fully-parallel --shard=2/2
     defaults:
       run:
         working-directory: web
@@ -131,9 +147,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # The smoke tests, each runner running its part one test at a time (`--workers=1`: frames drawn in software, side by
       # side, push a Valley Watch seek past its timeout, and a 4-vCPU runner would default to two workers). Shards 1 to 3
-      # split the tests not tagged @heavy test by test (`--fully-parallel`: without it a shard takes whole files, and they
-      # are one file). Only the `chromium` project is sharded: the `after` project depends on it, and a shard holding an
-      # `after` test would run the whole of `chromium` first.
+      # split the tests not tagged @heavy, and shards 4 and 5 the @heavy tests, test by test (`--fully-parallel`: without
+      # it a shard takes whole files, and they are one file). Only the `chromium` project is sharded: the `after` project
+      # depends on it, and a shard holding an `after` test would run the whole of `chromium` first.
       - run: npm run smoke -- --project=chromium ${{ matrix.tests }} --workers=1 --reporter=list
       # Then the axe and probe specs, after the smoke tests on the same runner, as the `after` project runs them locally.
       - run: npm run smoke -- --project=after --no-deps --workers=1 --reporter=list
