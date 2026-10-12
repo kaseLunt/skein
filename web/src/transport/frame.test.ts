@@ -75,7 +75,8 @@ describe('interpolateTracksInto', () => {
     const at = (i: number, k: number) => out[i * TRACK_STRIDE + k];
     expect([at(0, 0), at(0, 1), at(0, 2)]).toEqual([1, 0, 5]);
     expect([at(1, 0), at(1, 1), at(1, 2)]).toEqual([2, 0, 500]); // new: copied from b
-    expect([at(2, 0), at(2, 1), at(2, 2), at(2, 10)]).toEqual([3, 5, 1010, 3]);
+    // Positions interpolate; the age is a step, the newer frame's, so the stale step lands with `curr` (Task 2 review I-1).
+    expect([at(2, 0), at(2, 1), at(2, 2), at(2, 10)]).toEqual([3, 5, 1010, 4]);
   });
 
   test('writes no more tracks than the output holds', () => {

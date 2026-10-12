@@ -335,6 +335,18 @@ export interface WorkerMemory {
   wasmBytes: number;
 }
 
+/**
+ * One resource the worker fetched (the `resources` query): its URL, the bytes the visit transferred for it (0 from the
+ * cache), its body's encoded bytes (more than 0 for one from the cache), and when it began, ms on the clock the page and the
+ * worker share (`performance.timeOrigin` plus its start).
+ */
+export interface WorkerResource {
+  name: string;
+  transferSize: number;
+  encodedBodySize: number;
+  startTime: number;
+}
+
 export interface QueryResults {
   drone: DroneInfo | null;
   view: DroneViewResult | null;
@@ -342,6 +354,11 @@ export interface QueryResults {
   digest: string;
   /** Debug and the §8.2 probe: the worker's timeline and snapshot memory (`id` is ignored). */
   memory: WorkerMemory;
+  /**
+   * The §8.2 probe's cold load (E15): the worker's own fetches, which the page's resource timing never sees (the WASM, the
+   * scenario, the tile and the roads load in the worker), as its resource timing lists them (`id` is ignored).
+   */
+  resources: WorkerResource[];
 }
 
 export type QueryKind = keyof QueryResults;

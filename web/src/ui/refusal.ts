@@ -10,6 +10,8 @@ import { ownName } from './trackNames';
 
 /** Why nothing more can be applied at the run's end: the view's own refusal and the engine's alike. */
 export const RUN_ENDED = 'the run has ended, so nothing more can be applied';
+/** The tooltip of every control that applies an order, off at the run's end (Watch area, Set high priority: Task 12d B3). */
+export const RUN_ENDED_TITLE = 'The run has ended: nothing more can be applied';
 
 /** `SimError::InputAfterEnd`: an input for a tick after the run's last. */
 const AFTER_END = /^the run ends at tick \d+; an input for tick \d+ would never be applied$/;

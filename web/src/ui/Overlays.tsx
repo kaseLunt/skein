@@ -5,19 +5,24 @@ import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
 import { clearOfFurniture, watchChrome } from './layout';
-import { type Mark, MARK_NAMES } from './timelineMath';
+import { LANES, LANE_NAMES, LANE_PX, type Mark, MARK_NAMES, laneBox, stripHeightPx } from './timelineMath';
 
 /** How far below a piece of the furniture a notice that would meet it stands, px: as View as's legend stands below the lens bar. */
 const NOTICE_STEP_PX = 12;
+/** A full lane's line in the keys list's legend, px tall: the strip's 8 px mark, drawn larger beside its words. */
+const SWATCH_PX = 12;
 
 /**
  * Stands the notice `pill` clear of the stage furniture (`clearOfFurniture`): where the stylesheet puts it, else below
  * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture, and
  * a piece can come or go (the draw popover, View as's legend, a seek's status): each piece's size is watched, and the
  * stage for pieces that come or go (`watchChrome`). A step asks the canvas, which renders on demand, for a frame, so the
- * labels keep clear of where the notice now stands (Task 8b review M1). Returns what stops following it.
+ * labels keep clear of where the notice now stands (Task 8b review M1). The furniture matching `ignore` (a selector; none
+ * by default) is never stepped below: the red toast passes the neutral notice's, so it holds the top and the neutral
+ * notice, whose own `keepClear` sees the red one as furniture, steps below it, and the two never step round each other.
+ * Returns what stops following it.
  */
-function keepClear(pill: HTMLElement): () => void {
+export function keepClear(pill: HTMLElement, ignore = ''): () => void {
   const host = pill.parentElement!;
   const stage = pill.closest<HTMLElement>('.stage') ?? host;
   const place = () => {
@@ -25,7 +30,7 @@ function keepClear(pill: HTMLElement): () => void {
     pill.style.top = '';
     const r = pill.getBoundingClientRect();
     const pieces = [...stage.querySelectorAll<HTMLElement>('[data-chrome]')]
-      .filter((el) => el !== pill)
+      .filter((el) => el !== pill && !(ignore !== '' && el.matches(ignore)))
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     const top = clearOfFurniture(r, pieces, NOTICE_STEP_PX);
@@ -51,19 +56,28 @@ export function Toast() {
   const toast = useStore((s) => s.toast);
   const seq = useStore((s) => s.toastSeq);
   const clear = useStore((s) => s.showToast);
+  // A new Attention entry, said to assistive technology alone in the same polite region (Task 7 review m-9): no pill shows.
+  const note = useStore((s) => s.attentionNote);
+  const noteSeq = useStore((s) => s.attentionNoteSeq);
   const pill = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => clear(null), NOTICE_MS);
     return () => clearTimeout(id);
   }, [toast, seq, clear]);
+  useEffect(() => {
+    if (!note) return;
+    const id = setTimeout(() => useStore.getState().showAttentionNote(null), NOTICE_MS);
+    return () => clearTimeout(id);
+  }, [note, noteSeq]);
   // Placed before it paints, and again as the furniture moves while it shows.
   useLayoutEffect(() => (pill.current ? keepClear(pill.current) : undefined), [toast, seq]);
   return (
     <>
-      {/* Keyed by the notice's count, so the same words shown again arrive as new words, and are read again. */}
+      {/* Keyed by each one's count, so the same words shown again arrive as new words, and are read again. */}
       <div className="visually-hidden" role="status" data-testid="toast-announce">
         {toast && <span key={seq}>{toast}</span>}
+        {note && <span key={`note-${noteSeq}`}>{note}</span>}
       </div>
       {toast && (
         <div ref={pill} className="toast" aria-hidden="true" data-testid="toast" data-chrome>
@@ -83,8 +97,9 @@ function keyName(key: string): string {
 
 /**
  * The keys list as a modal dialog: focus moves into it when it opens, Tab stays inside it, and
- * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, a
- * legend of the timeline's marks in their strip colours (C6).
+ * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, the
+ * timeline's lanes named top to bottom (notes §4.1), then a legend of its marks in their strip colours (C6), a lost
+ * track's drop as the strip's square.
  */
 function KeysDialog() {
   const dialog = useRef<HTMLDivElement>(null);
@@ -127,14 +142,26 @@ function KeysDialog() {
           </div>
         ))}
       </dl>
+      <h3>Timeline lanes, top to bottom</h3>
+      <ol className="lanes-legend" data-testid="lanes-legend">
+        {LANES.map((l) => (
+          <li key={l}>{LANE_NAMES[l]}</li>
+        ))}
+      </ol>
       <h3>Timeline marks</h3>
       <ul className="marks-legend" data-testid="marks-legend">
-        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => (
-          <li key={m}>
-            <span className="swatch" style={{ background: MARK_INK[m] }} aria-hidden="true" />
-            {MARK_NAMES[m]}
-          </li>
-        ))}
+        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => {
+          // The strip's own forms: a mark with a width of its own (the lost track's square) at the strip's size; a line as a
+          // swatch `SWATCH_PX` tall for a full lane, a likely duplicate's half tick half as tall (Task 10 review m-2).
+          const box = laneBox(m, LANES.length, stripHeightPx(LANES.length));
+          const size = box.width === null ? { height: (SWATCH_PX * box.height) / LANE_PX } : { width: box.width, height: box.height };
+          return (
+            <li key={m}>
+              <span className="swatch" style={{ background: MARK_INK[m], ...size }} aria-hidden="true" />
+              {MARK_NAMES[m]}
+            </li>
+          );
+        })}
       </ul>
       <p className="muted">? or Esc closes this list</p>
     </div>

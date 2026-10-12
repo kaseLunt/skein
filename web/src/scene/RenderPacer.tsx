@@ -15,13 +15,15 @@ const PACER_PRIORITY = -0.5;
  * - from the camera's controls, a clamp that moved the camera and the layers' own rebuilds (`CameraRig`, `Footprint`,
  *   `Areas`, `Terrain`), and from outside the canvas: the label layer's owed frame, its fonts and furniture, and a new
  *   visible stage (`requestFrame`);
- * - when the page shows again, whatever the browser kept of the canvas while it was hidden;
+ * - when the page shows again, whatever the browser kept of the canvas while it was hidden, and when the canvas's WebGL
+ *   context is restored after a loss;
  * - and frame after frame while anything moves (`keepRendering`): playing, a seek settling, a switch between the modes or a
  *   fly, the newest frame's interpolation, a jump's pulse (none under reduced motion, where the pulse draws nothing).
  * A resize is r3f's own. It counts the frames drawn (`render.frames`, `window.__skeinRender`).
  */
 export function RenderPacer() {
   const invalidate = useThree((s) => s.invalidate);
+  const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
     const request = () => invalidate();
     render.request = request;
@@ -32,13 +34,17 @@ export function RenderPacer() {
       if (document.visibilityState === 'visible') invalidate();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    // three uploads the scene again after a restore, the drape's kept bitmaps too, but only in a frame drawn: paused and
+    // still, nothing else would ask one, and the canvas stayed blank until the next input (the final review's m-4).
+    canvas.addEventListener('webglcontextrestored', request);
     invalidate();
     return () => {
       off();
       document.removeEventListener('visibilitychange', onVisibility);
+      canvas.removeEventListener('webglcontextrestored', request);
       releaseFrames(request);
     };
-  }, [invalidate]);
+  }, [invalidate, canvas]);
   useFrame(() => {
     render.frames++;
     // Asked inside a frame, r3f draws one more after it.

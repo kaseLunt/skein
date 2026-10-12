@@ -101,6 +101,23 @@ export function gridText(e: number, n: number, frame: UtmFrame, format: CoordFor
 }
 
 /**
+ * Latitude and longitude to four places (about 10 m, inside a track's 2σ), each hemisphere letter against its figure:
+ * `36.4195°N 114.5162°W`, 20 characters at most on any hemisphere, for a row with no room for `latLonText` (a lost row's
+ * facts, C7; Task 8 review m-3).
+ */
+export function latLonShort(lat: number, lon: number): string {
+  return `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
+}
+
+/** A ground point (ENU m) as a row with little room writes it: MGRS as `gridText` does (10 m already), latitude and longitude by `latLonShort`. */
+export function gridTextShort(e: number, n: number, frame: UtmFrame, format: CoordFormat): string {
+  if (format !== 'latlon') return gridText(e, n, frame, format);
+  const zone = utmZone(frame.epsg);
+  const { lat, lon } = utmToLatLon(frame.origin_easting + e, frame.origin_northing + n, zone);
+  return latLonShort(lat, lon);
+}
+
+/**
  * A ground point on a tile with no UTM frame the view reads (a synthetic test world, pre-flight H4; or a southern zone's):
  * whole metres east and north of its south-west corner, truncated as the grid's digits are, each with its unit so it
  * cannot be read as a grid reference cut short (Task 6 review M7), `E 1270 m N 645 m`.
@@ -110,12 +127,14 @@ export function localText(e: number, n: number): string {
 }
 
 /**
- * The cursor readout's words (F12): the ground and its elevation above sea level, or a dash off the map. With no UTM frame
- * (`frame` null) the ground reads in the tile's own metres (`localText`), whatever the format asks. Past the lettered
- * grid (the ring of a tile near its range's edge) the reference is a dash and the elevation still reads, `— · 612 m`,
- * unlike the bare dash off the map; latitude and longitude still read there (Task 7 review M5).
+ * The cursor readout's words (F12): the ground and its elevation above mean sea level, or a dash off the map. The
+ * elevation names its datum, `612 m MSL`, as the drone card's does (`861 m MSL`, `cardText.ts`), so the readout and the
+ * card read the same height the same way (M1.5a carry). With no UTM frame (`frame` null) the ground reads in the tile's
+ * own metres (`localText`), whatever the format asks. Past the lettered grid (the ring of a tile near its range's edge) the
+ * reference is a dash and the elevation still reads, `— · 612 m MSL`, unlike the bare dash off the map; latitude and
+ * longitude still read there (Task 7 review M5).
  */
 export function readoutText(e: number, n: number, heightM: number, frame: UtmFrame | null, format: CoordFormat): string {
   if (Number.isNaN(heightM)) return '—';
-  return `${frame ? gridText(e, n, frame, format) : localText(e, n)} · ${Math.round(heightM)} m`;
+  return `${frame ? gridText(e, n, frame, format) : localText(e, n)} · ${Math.round(heightM)} m MSL`;
 }

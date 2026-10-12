@@ -86,6 +86,37 @@ export async function loadContext(tileUrl: string, tile: TerrainHeader, fetchFn:
   return problem ? null : { header, heights: new Uint16Array(buffer) };
 }
 
+/** Where the ring's load stands: not begun, under way, landed, none beside the tile, or failed. */
+export type ContextLoadState = 'idle' | 'loading' | 'loaded' | 'none' | 'failed';
+
+/**
+ * The ring's load, for the §8.2 probe's cold load, which waits while it is under way (a ring is invisible to resource timing
+ * until its last fetch completes, and the store has it only once both have): its state, and the load it belongs to. A
+ * plain object, never the store and never React state; nothing the view draws reads it.
+ */
+export const contextLoad = { state: 'idle' as ContextLoadState, seq: 0 };
+
+/**
+ * `loadContext`, recording where the load stands in `at` (`contextLoad`): under way from the call, then landed, none or
+ * failed. A load begun after this one owns `at` from then on, so a stale load's end never writes it. Throws what
+ * `loadContext` throws.
+ */
+export async function loadContextTracked(tileUrl: string, tile: TerrainHeader, fetchFn: FetchLike = (u) => fetch(u), at = contextLoad): Promise<ContextTerrain | null> {
+  const seq = ++at.seq;
+  const settle = (state: ContextLoadState) => {
+    if (at.seq === seq) at.state = state;
+  };
+  at.state = 'loading';
+  try {
+    const c = await loadContext(tileUrl, tile, fetchFn);
+    settle(c ? 'loaded' : 'none');
+    return c;
+  } catch (e) {
+    settle('failed');
+    throw e;
+  }
+}
+
 /** The ground's height at (e, n), m: the tile's on the tile, the ring's (bilinear) beyond it, NaN past the ring. Allocates nothing. */
 export function groundHeight(tile: TerrainHeader, tileHeights: Uint16Array, ctx: ContextTerrain | null, e: number, n: number): number {
   if (onTile(tile, e, n)) return heightAt(tile, tileHeights, e, n);
@@ -355,6 +386,33 @@ export function ringClamp(fp: ArrayLike<number>, ring: Square, out: { scale: num
     else out.dn = d;
   }
   return out;
+}
+
+/**
+ * How far the map can zoom out from its footprint `fp` before the clamp would stop it (R5; Task 8 review I-1): the factor
+ * by which every level's reach about its own centre can grow while each pair `ringClamp` fits still fits the ring's side.
+ * An orthographic zoom by k scales each level's reach by k about its centre and leaves the centres put (a move shifts them
+ * alike), so the map's farthest scale is its scale times this. North up and untilted it is `ringMaxMpp` over that scale;
+ * turned, or tilted (the levels part), less; and 1 once the clamp has fitted the canvas. Infinity where no pair binds.
+ * Allocates nothing.
+ */
+export function ringSlack(fp: ArrayLike<number>, ring: Square): number {
+  const levels = fp.length >> 3;
+  let slack = Infinity;
+  for (let axis = 0; axis < 2; axis++) {
+    const side = axis === 0 ? ring.e1 - ring.e0 : ring.n1 - ring.n0;
+    for (let a = 0; a < levels; a++) {
+      const far = levelSpan(fp, a, axis, spanA);
+      for (let b = 0; b < levels; b++) {
+        const near = levelSpan(fp, b, axis, spanB);
+        const reach = far.hi - far.centre + (near.centre - near.lo);
+        const room = side - (far.centre - near.centre);
+        // As `ringClamp` takes them: centres farther apart than the side bind no zoom.
+        if (reach > 0 && room > 0) slack = Math.min(slack, room / reach);
+      }
+    }
+  }
+  return slack;
 }
 
 /** A move the clamp leaves undone, m: far under a pixel at the closest zoom (0.5 m per px), and above rounding. */

@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
-import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, TILT_3D, distanceForMpp } from './cameraMath';
+import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, SWITCH_DISTANCE_M, TILT_3D, TOP_DOWN, distanceForMpp, moveShare } from './cameraMath';
 import { MIN_MPP } from './controls';
-import { LIMIT_MARGIN, MID_TIER_MPP, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, scaleAt, screenOffset, stageTarget } from './flight';
+import { FLY_MS, LIMIT_MARGIN, MID_TIER_MPP, aimAt, boxOf, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, moveMs, scaleAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -186,4 +187,37 @@ describe("a fly's last scale and 3D distance (review C-1 (a); m-3)", () => {
     expect(d).toBe(far * (1 - LIMIT_MARGIN));
     expect(d).toBeLessThan(far);
   });
+});
+
+test("a polygon's box is the one goal an area's row, its order card and a jump to its input fly to (D5)", () => {
+  expect(boxOf([{ e: 100, n: 100 }, { e: 300, n: 100 }, { e: 300, n: 400 }])).toEqual({ kind: 'box', e0: 100, n0: 100, e1: 300, n1: 400 });
+  // Its bounds whatever the order of the vertices, west and south below east and north.
+  expect(boxOf([{ e: 900, n: -20 }, { e: -50, n: 700 }, { e: 400, n: 10 }, { e: 120, n: 250 }])).toEqual({ kind: 'box', e0: -50, n0: -20, e1: 900, n1: 700 });
+});
+
+/** Main §9 rule 8: "an operator-requested camera move, or one that brings a new selection into sight, of at most 400 ms". */
+const RULE_8_MS = 400;
+
+test('every camera move the rig runs lasts at most 400 ms, by value: the fly, and the switch to 3D and back at any share of it (main §9 rule 8)', () => {
+  const moves = ['fly', '3d', 'map'] as const;
+  const at = (share: number) => moves.map((m) => moveMs(m, share));
+  // Each move at its whole length: a move, and within the rule.
+  for (const [i, ms] of at(1).entries()) expect(ms, moves[i]).toBeGreaterThan(0);
+  for (const share of [0, 0.5, 1, 2]) expect(at(share).filter((ms) => !(ms <= RULE_8_MS)), `share ${share}`).toEqual([]);
+  // A switch takes its share of its whole length and never more, from none to past the whole (`moveShare` gives at most 1);
+  // the fly, which no switch shares, its whole length.
+  expect(at(0)).toEqual([FLY_MS, 0, 0]);
+  expect(at(0.5)).toEqual([FLY_MS, at(1)[1] / 2, at(1)[2] / 2]);
+  expect(at(2)).toEqual(at(1));
+  // The rig sets no length but `moveMs`'s, untouched (read from its source, as `pace.test.ts` reads the store's): every
+  // `ms: …` and `move.ms = …` in it, but the `Move` record's type, is 0 where a record starts empty, or `moveMs`'s value
+  // cut to 0 under reduced motion. The two moves are the switch's and the fly's: not vacuous.
+  const rig = readFileSync(new URL('./CameraRig.tsx', import.meta.url), 'utf8');
+  const sets = [...rig.matchAll(/\bms(?::| =) (.+?)[,;]?$/gm)].map((m) => m[1]).filter((s) => s !== 'number');
+  const timed = sets.filter((s) => s !== '0');
+  expect(timed.length).toBe(2);
+  for (const s of timed) expect(s).toMatch(/^reducedMotion\(\) \? 0 : moveMs\([^()]*\)$/);
+  // A switch from farther out than the map's switch point takes its whole length, a share of 1.
+  const far = { target: [0, 0, 0] as [number, number, number], distance: 10 * SWITCH_DISTANCE_M, polar: TOP_DOWN, azimuth: 0 };
+  expect(moveShare(far, { ...far, distance: 1000, polar: TILT_3D }, 1000)).toBe(1);
 });

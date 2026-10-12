@@ -10,10 +10,14 @@ export const KEY_SPAN = 1e10;
 /** A track's identity in its key: its origin times this, plus its seq (a seq stays under it). */
 export const TRACK_ORIGIN = 1e6;
 
+/** An MGRS grid northing's identity in its key: its UTM northing plus this, above every easting (all under 1e6). */
+export const GRID_NORTHING = 1e7;
+
 /**
  * Each kind's first key, the kind in the high digits and the identity below: a track is
  * origin × `TRACK_ORIGIN` + seq, a drone its id, a badge its screen bucket, an area its index, a
- * ghost its vehicle's index. The exercise boundary has one label.
+ * ghost its vehicle's index, a lost track's square its station number, an MGRS grid line its UTM easting, or its northing
+ * plus `GRID_NORTHING` (under 2e7). The exercise boundary has one label. 9 and 10 are M2a's (`group`, `droneGhost`).
  */
 export const KEY = {
   track: 1 * KEY_SPAN,
@@ -23,6 +27,8 @@ export const KEY = {
   area: 5 * KEY_SPAN,
   ghost: 6 * KEY_SPAN,
   boundary: 7 * KEY_SPAN,
+  lost: 8 * KEY_SPAN,
+  grid: 11 * KEY_SPAN,
 } as const;
 
 /** Whether `key` is a label of `kind`. */

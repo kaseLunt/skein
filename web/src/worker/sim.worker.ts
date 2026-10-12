@@ -1,7 +1,7 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport/decode';
 import { type Frame, TRAIL_STRIDE, strideMismatches, trailDue } from '../transport/frame';
-import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
+import type { DroneViewResult, LoadStage, SessionInfo, WorkerResource } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
 import { loadScenario, sessionTerrain, withFileUrl } from './load';
 import { Pacer } from './pacer';
@@ -276,7 +276,21 @@ function input(msg: Extract<ToWorker, { type: 'input' }>): void {
   }
 }
 
+/**
+ * The worker's own fetches, as its resource timing lists them (the `resources` query, the §8.2 probe's cold load: E15):
+ * each one's URL, the bytes transferred for it and its body's encoded bytes (so a warm cache shows), and its start on the
+ * clock the page shares, as `postFrame`'s `at` is.
+ */
+function resources(): WorkerResource[] {
+  return (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map((e) => ({ name: e.name, transferSize: e.transferSize, encodedBodySize: e.encodedBodySize, startTime: performance.timeOrigin + e.startTime }));
+}
+
 function query(msg: Extract<ToWorker, { type: 'query' }>): void {
+  // The worker's fetches are its own, loaded or not.
+  if (msg.kind === 'resources') {
+    post({ type: 'queryResult', requestId: msg.requestId, result: resources() });
+    return;
+  }
   const s = sim;
   if (!s) {
     post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });

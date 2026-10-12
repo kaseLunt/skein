@@ -2,15 +2,15 @@ import type { DroneState } from '../transport/frame';
 import { LINE_PX } from './lineWidths';
 
 /**
- * The operator view's symbols (spec §7.2, §9 rule 2), hand-built after MIL-STD-2525 frame logic:
- * affiliation by frame shape (friendly air, unknown ground, friendly installation), state by
- * fill and modifiers. Each symbol is drawn in a `BOX_PX` square of CSS pixels, centred, as plain
- * shapes this module describes and `symbolAtlas.ts` rasterizes; `symbolGeometry.test.ts` checks
- * their size and stroke width without a browser.
+ * The operator view's symbols (spec §7.2, §9 rule 2), hand-built to MIL-STD-2525D's frames (Table I; rulings 1, 2):
+ * affiliation by frame shape (friend air, unknown ground, friend installation), state by fill and modifiers, never by the
+ * stroke. Each symbol is drawn in a `BOX_PX` square of CSS pixels, centered, as plain shapes this module describes and
+ * `symbolAtlas.ts` rasterizes; each entity symbol carries its SIDC (`SIDC`), and `symbolGeometry.test.ts` reads the frame
+ * from the geometry and checks it against the code, its size and its stroke widths, without a browser.
  */
 
-/** Every symbol cell is this many CSS pixels square; the sprite shader draws it at this size. */
-export const BOX_PX = 40;
+/** Every symbol cell is this many CSS pixels square (ruling 1): room for the 10 px badges at the frames' top corners. */
+export const BOX_PX = 48;
 /** Frame strokes, CSS px. */
 export const STROKE_PX = LINE_PX.symbolStroke;
 /** The dark halo around every frame, beyond the stroke, CSS px. */
@@ -18,31 +18,61 @@ export const HALO_PX = LINE_PX.symbolHalo;
 
 const C = BOX_PX / 2;
 
-/** The friendly air frame's half width and half height, CSS px: an 18 × 14 frame about the anchor. */
-const ARCH_HALF_W = 9;
-const ARCH_HALF_H = 7;
+/** The friend-air arch (2525D Table I; ruling 1): a semicircle of this radius on two legs, 14 × 17 px, open at its base. */
+const ARCH_R = 7;
+/** How far above the anchor the arc's center stands, CSS px. */
+const ARCH_ARC_UP_PX = 1.5;
+/** How far below the anchor the legs end, at the open base the stalk leaves by (2525D Appendix K's marker post), CSS px. */
+export const ARCH_BASE_PX = 8.5;
 /** The radius of the dot that marks the ground under a drone, CSS px. */
 const FOOT_RADIUS_PX = 2;
-/** How far a symbol's halo reaches past the centre line of its stroke, CSS px. */
+/** How far a symbol's halo reaches past the center line of its stroke, CSS px. */
 const HALO_REACH_PX = STROKE_PX / 2 + HALO_PX;
 /** Clear ground between a drone's frame and its foot, halo to halo, CSS px. */
 const FOOT_GAP_PX = 5;
 /**
- * A drone's foot is drawn only where its stalk is at least this long on screen, px: the drone
- * frame's halo reaches `ARCH_HALF_H + HALO_REACH_PX` below the anchor, the foot's halo
- * `FOOT_RADIUS_PX + HALO_REACH_PX` around the foot, and `FOOT_GAP_PX` of ground lies between.
- * Shorter, the foot would touch the frame, or sit inside it looking straight down and read as the
- * idle marker.
+ * A drone's foot is drawn only where its stalk is at least this long on screen, px: the arch's halo reaches
+ * `ARCH_BASE_PX + HALO_REACH_PX` below the anchor, the foot's halo `FOOT_RADIUS_PX + HALO_REACH_PX` around the foot, and
+ * `FOOT_GAP_PX` of ground lies between. Shorter, the foot would touch the frame, or sit inside it looking straight down
+ * and read as the idle marker.
  */
-export const FOOT_MIN_STALK_PX = ARCH_HALF_H + HALO_REACH_PX + FOOT_GAP_PX + FOOT_RADIUS_PX + HALO_REACH_PX;
+export const FOOT_MIN_STALK_PX = ARCH_BASE_PX + HALO_REACH_PX + FOOT_GAP_PX + FOOT_RADIUS_PX + HALO_REACH_PX;
+
+/** One fill for "held" on both families (rulings 1, 2): a drone of ours is on it. 2525D's own translucent-fill opacity. */
+export const HELD_FILL = 0.35;
+/** An untracked truth ghost's fill (design §4.5). */
+const UNTRACKED_FILL = 0.3;
+
+/** A badge's ink box, CSS px (design §4.5: badges at least 10 px). */
+export const BADGE_PX = 10;
+/**
+ * The badge anchors on every frame (ruling 1; S5): north-west for the role (handover now; M2e's relay), north-east for comms
+ * (M2a's no contact, M2b's degraded) and the station's mast (M2a). Written once; every badge reads them.
+ */
+export const BADGE_NW: Point = [C - 15, C - 13];
+export const BADGE_NE: Point = [C + 15, C - 13];
+
+/**
+ * MIL-STD-2525D symbol identification codes (Appendix A), each in context 2, simulation, and status 0, present. OD23: the
+ * simulation frame's "S" amplifier is not drawn; the banner marks the whole display as simulated, and the legend says so.
+ */
+export const SIDC = {
+  /** Friend (3), air (01), military vertical-takeoff UAV (110400). */
+  drone: '10230100001104000000',
+  /** Unknown (1), land equipment (15), entity unspecified (000000): the sensors classify nothing, so no class is claimed. */
+  track: '10211500000000000000',
+  /** Friend (3), land installation (20). */
+  station: '10232000000000000000',
+} as const;
 
 export type Point = [number, number];
 
 /** One outline to stroke (optionally filled or dashed). */
 export interface Shape {
   points: Point[];
+  /** Closed back to its first point; an open shape's ends are drawn round (the arch's legs, a badge's strokes). */
   closed: boolean;
-  /** Fill opacity inside the outline, 0 for none. */
+  /** Fill opacity inside the outline, 0 for none. An open shape's fill closes it along its ends, as its backing does. */
   fill: number;
   dashed: boolean;
   width: number;
@@ -50,33 +80,39 @@ export interface Shape {
 
 export interface SymbolSpec {
   name: string;
-  /** The frame and its modifiers, in the tint colour. */
+  /** The frame and its modifiers, in the tint color. */
   shapes: Shape[];
-  /** The attention mark (an unheld track's triangle), in the attention colour. */
+  /** The attention mark (a track's triangle), in the attention color. */
   attention: Shape[];
   /** Whether the symbol carries a halo (every symbol does, spec §9 rule 2). */
   halo: boolean;
   /** Whether the halo also fills the frame's inside, a dark backing over any terrain. */
   backed: boolean;
+  /** Its 2525D SIDC (`SIDC`); null for a mark that is no entity: the evaluator's ghosts, the lost point, the ring, the foot. */
+  sidc: string | null;
 }
 
 function shape(points: Point[], opts: Partial<Omit<Shape, 'points'>> = {}): Shape {
   return { points, closed: true, fill: 0, dashed: false, width: STROKE_PX, ...opts };
 }
 
-/** Friendly air: a half-ellipse on a flat base, 18 × 14 px. */
-function arch(): Point[] {
-  const pts: Point[] = [];
+/** Friend air (2525D Table I): an upright arch 14 × 17 px, from the left leg's foot over the top to the right's, open at the base. Exported for M2a's drone ghost (S5). */
+export function archPoints(): Point[] {
+  const pts: Point[] = [[C - ARCH_R, C + ARCH_BASE_PX]];
   for (let k = 0; k <= 24; k++) {
-    const t = (Math.PI * k) / 24;
-    pts.push([C + ARCH_HALF_W * Math.cos(t), C + ARCH_HALF_H - 2 * ARCH_HALF_H * Math.sin(t)]);
+    const t = Math.PI - (Math.PI * k) / 24;
+    pts.push([C + ARCH_R * Math.cos(t), C - ARCH_ARC_UP_PX - ARCH_R * Math.sin(t)]);
   }
+  pts.push([C + ARCH_R, C + ARCH_BASE_PX]);
   return pts;
 }
 
-/** Unknown ground: a quatrefoil, the outline of four lobes, `2 × (offset + radius)` px across. */
+/**
+ * Unknown ground: a quatrefoil, the outline of four lobes, `2 × (offset + radius)` px across: 18 px, its notches 2.8 px deep
+ * at 45° (ruling 2).
+ */
 function quatrefoil(grow = 0): Point[] {
-  const offset = 3.6;
+  const offset = 4.6;
   const radius = 4.4 + grow;
   const pts: Point[] = [];
   for (let k = 0; k < 96; k++) {
@@ -116,71 +152,95 @@ function rect(x0: number, y0: number, x1: number, y1: number): Point[] {
   ];
 }
 
-/** The unheld track's attention mark: a 6 px triangle about 3 px above the frame. */
-const TRIANGLE: Point[] = [
-  [C, 3],
-  [C + 3, 8.2],
-  [C - 3, 8.2],
-];
-
-// Drone states (spec §7.4 activity, `droneState`): the frame's fill and stroke carry them. A
-// patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started.
-
-function drone(state: DroneState): SymbolSpec {
-  const frame = arch();
-  const shapes = [
-    shape(frame, {
-      fill: state === 'custody' || state === 'handover' ? 0.35 : 0,
-      dashed: state === 'handover',
-    }),
-  ];
-  if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
-  return { name: `drone-${state}`, shapes, attention: [], halo: true, backed: true };
+/**
+ * Friend land installation (2525D Table I; ruling 1): a 16 × 10 rectangle with a small filled block on its top edge's middle.
+ * The block's ink is 4 × 3 px (a 2 × 1 rect stroked 2 px), its base on the frame stroke's center line, so it stands 2 px proud
+ * of the frame's outer edge. Exported for M2a's mast cell (S5).
+ */
+export function stationShapes(): Shape[] {
+  return [shape(rect(C - 8, C - 5, C + 8, C + 5)), shape(rect(C - 1, C - 7, C + 1, C - 6), { fill: 1 })];
 }
 
-/** A track's state: held (a custody link reaches it), stale (older than `FRESH_S`), high priority. */
-function track(held: boolean, stale: boolean, high: boolean): SymbolSpec {
-  const shapes = [shape(quatrefoil(), { fill: held ? 0.2 : 0, dashed: stale })];
+/** The attention mark (F44): a 6 px triangle, apex up, 3 px above the quatrefoil's halo. */
+const TRIANGLE: Point[] = [
+  [C, C - 20.2],
+  [C + 3, C - 15],
+  [C - 3, C - 15],
+];
+
+/** The handover badge (design §4.5, the NW slot; F17): two opposed half-arrows filling the NW badge box, in the frame's ink. */
+function handoverBadge(): Shape[] {
+  const [x, y] = BADGE_NW;
+  const h = BADGE_PX / 2;
+  return [
+    shape(
+      [
+        [x - h, y - 2],
+        [x + h, y - 2],
+        [x + 2, y - h],
+      ],
+      { closed: false, width: LINE_PX.badge },
+    ),
+    shape(
+      [
+        [x + h, y + 2],
+        [x - h, y + 2],
+        [x - 2, y + h],
+      ],
+      { closed: false, width: LINE_PX.badge },
+    ),
+  ];
+}
+
+// Drone states (spec §7.4 activity, `droneState`): the fill and the NW badge carry them; the stroke is always solid (TR1).
+// A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started.
+function drone(state: DroneState): SymbolSpec {
+  const shapes = [shape(archPoints(), { closed: false, fill: state === 'custody' || state === 'handover' ? HELD_FILL : 0 })];
+  if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
+  if (state === 'handover') shapes.push(...handoverBadge());
+  return { name: `drone-${state}`, shapes, attention: [], halo: true, backed: true, sidc: SIDC.drone };
+}
+
+/** A track: held (any custody link), high priority, and the attention mark (`needsMark`). Age is its ink, never its shape (OD22). */
+function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
+  const shapes = [shape(quatrefoil(), { fill: held ? HELD_FILL : 0 })];
   if (high) shapes.push(shape(quatrefoil(3), { width: LINE_PX.symbolHighFrame }));
   return {
-    name: `track-${held ? 'held' : 'unheld'}${stale ? '-stale' : ''}${high ? '-high' : ''}`,
+    name: `track-${held ? 'held' : 'unheld'}${high ? '-high' : ''}${mark ? '-mark' : ''}`,
     shapes,
-    attention: held ? [] : [shape(TRIANGLE, { fill: 1 })],
+    attention: mark ? [shape(TRIANGLE, { fill: 1 })] : [],
     halo: true,
     backed: true,
+    sidc: SIDC.track,
   };
 }
 
-/** Every atlas cell, in cell order: `cellOf` indexes into it. */
+/** Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`. */
 export const SYMBOLS: SymbolSpec[] = [
   drone('search'),
   drone('custody'),
   drone('handover'),
   drone('idle'),
-  ...[false, true].flatMap((held) =>
-    [false, true].flatMap((stale) => [false, true].map((high) => track(held, stale, high))),
-  ),
+  ...[false, true].flatMap((held) => [false, true].flatMap((high) => [false, true].map((mark) => track(held, high, mark)))),
+  { name: 'ground-station', shapes: stationShapes(), attention: [], halo: true, backed: true, sidc: SIDC.station },
+  // Truth (design §4.5): the unknown frame in the truth gray, solid and hollow: the evaluator's view, neither dashed nor a reticle.
+  { name: 'ghost', shapes: [shape(quatrefoil(), { width: LINE_PX.symbolGhost })], attention: [], halo: true, backed: false, sidc: null },
+  // A vehicle no operator track holds: bolder and filled, the most salient mark in Truth (cold visitor #6).
   {
-    // Friendly installation: a rectangle with a filled bar on top, 16 × 14 px.
-    name: 'ground-station',
-    shapes: [shape(rect(C - 8, C - 3, C + 8, C + 7)), shape(rect(C - 8, C - 7, C + 8, C - 3), { fill: 1 })],
-    attention: [],
-    halo: true,
-    backed: true,
-  },
-  {
-    // Truth: a hollow, dashed unknown-ground frame in the truth grey, the poorer layer by its ink,
-    // its thinner dashed stroke and its empty inside; its halo, like every symbol's, keeps it
-    // readable over any ground, a track's ellipse included (spec §9 rule 2).
-    name: 'ghost',
-    shapes: [shape(quatrefoil(), { dashed: true, width: LINE_PX.symbolGhost })],
+    name: 'ghost-untracked',
+    shapes: [shape(quatrefoil(), { width: LINE_PX.symbolGhostUntracked, fill: UNTRACKED_FILL })],
     attention: [],
     halo: true,
     backed: false,
+    sidc: null,
   },
-  // The ring's halo outlines it without hiding the selected symbol inside.
-  { name: 'selection', shapes: [shape(circle(13))], attention: [], halo: true, backed: false },
-  { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true },
+  // The ring's halo outlines it without hiding the selected symbol inside. Its center line at r 14 stands 2.5 px beyond the
+  // arch's halo at the apex (r 11.5); at the legs' round caps (r 11.0, ink to r 12.0) its halo, from r 11, darkens about
+  // 1 px of each cap, the ring drawn over the symbol (Task 3 review m-5).
+  { name: 'selection', shapes: [shape(circle(14))], attention: [], halo: true, backed: false, sidc: null },
+  { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true, sidc: null },
+  // A lost track (ruling 4): a point, not a frame. A hollow square at its last measured position: nothing is there now.
+  { name: 'lost', shapes: [shape(rect(C - 5, C - 5, C + 5, C + 5))], attention: [], halo: true, backed: false, sidc: null },
 ];
 
 /**
@@ -232,12 +292,19 @@ export function droneCell(state: DroneState): number {
   return DRONE_CELLS[state];
 }
 
-/** The atlas cell of a track. */
-export function trackCell(held: boolean, stale: boolean, high: boolean): number {
-  return 4 + (held ? 4 : 0) + (stale ? 2 : 0) + (high ? 1 : 0);
+/** What a track's cell shows: held (any custody link), high priority, and the attention mark (`needsMark`). Named, so no call can pass them in another order. */
+export interface TrackCellOf {
+  held: boolean;
+  high: boolean;
+  mark: boolean;
 }
 
-/** The bounding box of a symbol's frame (stroke centre lines), CSS px: width and height. */
+/** The atlas cell of a track (cells 4–11; S5). Age is its ink, never its cell (OD22). */
+export function trackCell({ held, high, mark }: TrackCellOf): number {
+  return 4 + (held ? 4 : 0) + (high ? 2 : 0) + (mark ? 1 : 0);
+}
+
+/** The bounding box of a symbol's frame (stroke center lines), CSS px: width and height. */
 export function frameSize(spec: SymbolSpec): { width: number; height: number } {
   const pts = spec.shapes.flatMap((s) => s.points);
   const xs = pts.map((p) => p[0]);

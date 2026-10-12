@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { TerrainHeader } from '../transport/types';
 import { outsideFace } from './glyphs';
-import { gridText, mgrs, readoutText, utmFrameOf, utmToLatLon } from './mgrs';
+import { gridText, gridTextShort, latLonShort, mgrs, readoutText, utmFrameOf, utmToLatLon } from './mgrs';
 
 /** Valley of Fire's frame (`scenarios/tiles/valley-of-fire/tile.json`). */
 const FRAME = { epsg: 32611, origin_easting: 717195, origin_northing: 4029385 };
@@ -37,9 +37,9 @@ describe('grid references (design §4.3 F12, TR2; build notes §5)', () => {
   test('the readout past the lettered grid: a dash for the reference, the elevation still read, and latitude and longitude still given (Task 7 review M5)', () => {
     // A tile whose east edge stands 1 m short of 900,000 m: its ring runs past the last column.
     const east = { ...FRAME, origin_easting: 900_000 - 10_230 - 1 };
-    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'mgrs')).toBe('— · 612 m');
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'mgrs')).toBe('— · 612 m MSL');
     // Near 900,000 m in zone 11, the zone's east side: about 112.5° W.
-    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'latlon')).toMatch(/^36\.\d{5}° N 112\.\d{5}° W · 612 m$/);
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'latlon')).toMatch(/^36\.\d{5}° N 112\.\d{5}° W · 612 m MSL$/);
     // Off the map, the dash alone.
     expect(readoutText(10_230 + 5_000, 5115, Number.NaN, east, 'mgrs')).toBe('—');
   });
@@ -57,10 +57,14 @@ describe('grid references (design §4.3 F12, TR2; build notes §5)', () => {
 
   test('the readout adds the elevation; latitude and longitude read to 1 m; off the map, a dash; all in Plex Mono', () => {
     const [mgrs, latlon] = [readoutText(5115, 5115, 612.4, FRAME, 'mgrs'), readoutText(5115, 5115, 612.4, FRAME, 'latlon')];
-    expect(mgrs).toBe('11S QA 2231 3450 · 612 m');
-    expect(latlon).toMatch(/^36\.\d{5}° N 114\.\d{5}° W · 612 m$/);
+    expect(mgrs).toBe('11S QA 2231 3450 · 612 m MSL');
+    expect(latlon).toMatch(/^36\.\d{5}° N 114\.\d{5}° W · 612 m MSL$/);
     expect(readoutText(0, 0, Number.NaN, FRAME, 'mgrs')).toBe('—');
     for (const text of [mgrs, latlon, '—']) expect(outsideFace(text, 'mono'), text).toEqual([]);
+  });
+
+  test('the readout names its datum, as the card does (`861 m MSL`): elevation above mean sea level (M1.5a carry)', () => {
+    expect(readoutText(5115, 5115, 612.4, FRAME, 'mgrs')).toBe('11S QA 2231 3450 · 612 m MSL');
   });
 });
 
@@ -115,10 +119,31 @@ describe('a tile with no place on the earth (pre-flight H4)', () => {
   test('its readout gives the ground in metres east and north of the south-west corner, with the elevation, in Plex Mono', () => {
     const local = readoutText(1270.9, 645.2, 612.4, null, 'mgrs');
     // In metres, each figure with its unit, so it cannot be read as a grid reference cut short (Task 6 review M7).
-    expect(local).toBe('E 1270 m N 645 m · 612 m');
+    expect(local).toBe('E 1270 m N 645 m · 612 m MSL');
     // No grid reference to switch to: the format asks for none.
     expect(readoutText(1270.9, 645.2, 612.4, null, 'latlon')).toBe(local);
     expect(readoutText(1270.9, 645.2, Number.NaN, null, 'mgrs')).toBe('—');
     expect(outsideFace(local, 'mono')).toEqual([]);
+  });
+});
+
+describe("a position in a row's room: a lost row's facts (C7; Task 8 review m-3)", () => {
+  test('latitude and longitude to four places, each hemisphere letter against its figure, 20 characters at most on any hemisphere', () => {
+    expect(latLonShort(36.4195312, -114.5161549)).toBe('36.4195°N 114.5162°W');
+    expect(latLonShort(-33.8688, 151.2093)).toBe('33.8688°S 151.2093°E');
+    // The widest form there is: two-digit latitude, three-digit longitude.
+    expect(latLonShort(-89.99999, -179.99999)).toBe('90.0000°S 180.0000°W');
+    for (const [lat, lon] of [[0, 0], [-89.99999, -179.99999], [45.12345, 99.5]]) expect(latLonShort(lat, lon).length).toBeLessThanOrEqual(20);
+  });
+
+  test('MGRS keeps its 10 m form, which already fits; latitude and longitude shorten; both draw in Plex Mono', () => {
+    expect(gridTextShort(5115, 5115, FRAME, 'mgrs')).toBe(gridText(5115, 5115, FRAME, 'mgrs'));
+    const full = gridText(5115, 5115, FRAME, 'latlon');
+    const short = gridTextShort(5115, 5115, FRAME, 'latlon');
+    expect(short).toMatch(/^\d{1,2}\.\d{4}°[NS] \d{1,3}\.\d{4}°[EW]$/);
+    // The same point: each figure within half a unit of its fourth place of the full one's (about 6 m).
+    const nums = (t: string) => [...t.matchAll(/[\d.]+/g)].map((m) => Number(m[0]));
+    expect(nums(short).map((x, i) => Math.abs(x - nums(full)[i]) <= 0.00006)).toEqual([true, true]);
+    expect(outsideFace(short, 'mono')).toEqual([]);
   });
 });

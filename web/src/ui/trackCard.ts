@@ -1,11 +1,12 @@
 import { ellipseInto } from '../scene/ellipse';
-import { FRESH_S } from '../scene/palette';
 import { trackCell } from '../scene/symbolGeometry';
-import { usableView } from '../scene/viewLens';
+import { custodiansPastSlots, custodyClass, isStale, needsMark } from '../scene/trackState';
+import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
+import { alertLog, custodyOpenAt } from './alerts';
 import type { Fact } from './Card';
-import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary } from './cardText';
+import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary, trackSummaryTitle } from './cardText';
 import { type CoordFormat, type UtmFrame, gridText, localText, utmFrameOf } from './mgrs';
 import { NIS_95, nisTitle } from './nis';
 import { type HistoryLine, identityHistory, trackHistory } from './trackHistory';
@@ -40,12 +41,14 @@ export interface TrackCard {
   found: boolean;
   /** `T039` by the station's number, else its own identity (`D12·#3`); under View as always its own identity. */
   name: string;
-  /** The map's symbol for it (its atlas cell), inked by its age on the map's ramp. */
+  /** The map's symbol for it (its atlas cell), inked by its age in the map's two inks (`trackColorInto`). */
   glyph: { cell: number; age: number } | null;
   chips: TrackChip[];
   /** How fresh its figures are, under the eyebrow; null when there is no record to date. */
   fresh: string | null;
   summary: string | null;
+  /** The summary's tooltip: what its time means and what restarts it, while it carries one (`trackSummaryTitle`); else null. */
+  summaryTitle: string | null;
   facts: Fact[];
   /** The covariance the 2σ glyph draws, m², and its 1σ semi-axes, m. */
   covariance: { cee: number; cen: number; cnn: number; major: number; minor: number } | null;
@@ -74,12 +77,14 @@ function uncertainty(cee: number, cen: number, cnn: number): { text: string; maj
 
 /** A card with no record of the track to show: its name, and why there is nothing more. */
 function absent(source: TrackCard['source'], name: string, fresh: string | null, summary: string | null): TrackCard {
-  return { source, found: false, name, glyph: null, chips: [], fresh, summary, facts: [], covariance: null, history: null, identity: null, high: false, highLine: null };
+  return { source, found: false, name, glyph: null, chips: [], fresh, summary, summaryTitle: null, facts: [], covariance: null, history: null, identity: null, high: false, highLine: null };
 }
 
 /** What the Custodians fact's value means, where a figure alone would not say. */
 const CUSTODY_TITLE = 'Drones holding it in custody, against the slots the drones give it (two when high priority or in a priority-2 area)';
 const HANDING_TITLE = 'No custodian yet: the drone handing it over watches until the next custodian reports (make-before-break)';
+const OVERLAP_TITLE =
+  "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
 
 /**
  * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):
@@ -99,11 +104,11 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const t = trackSnapshot(s.curr, id.origin, id.seq);
   const name = trackName(id, t.found ? t.number : numberIndex(s.events).at(id, tick));
   if (!t.found) return absent('station', name, null, 'Not in the operator picture at the time shown.');
-  const held = t.holders.length + t.handing.length > 0;
-  const stale = t.age > FRESH_S;
-  const short = t.holders.length > 0 && t.holders.length < t.slots;
-  // One condition chip, as the row's status reads it (Task 4): unheld, else stale, else short of its slots.
-  const condition = !held ? 'UNHELD' : stale ? 'STALE' : short ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
+  const stale = isStale(t.age);
+  const cls = custodyClass({ custody: t.holders, handover: t.handing }, t.slots);
+  const held = cls !== 'unheld';
+  // One condition chip, as the label and the row read it (ruling 3): unheld, else stale, else short of its slots.
+  const condition = cls === 'unheld' ? 'UNHELD' : stale ? 'STALE' : cls === 'short' ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
   const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
   // The custodian's own filter: the drone the selection's poller asks, its answer once it is usable at the tick shown.
   const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, s.curr.links) : null;
@@ -113,8 +118,9 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const facts: Fact[] = [
     positionFact(t.e, t.n, frame, s.coordFormat),
     { label: 'Speed', value: motionText(t.speed, t.heading) },
-    // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows.
-    { label: 'Custodians', value: custodyText(t), warn: !handingOnly && t.holders.length < t.slots, title: handingOnly ? HANDING_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
+    // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows. Warned
+    // by the one custody rule: unheld or short, never a track only a handover reaches (`custodyClass`).
+    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : custodiansPastSlots(t.holding, t.slots) > 0 ? OVERLAP_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
     { label: 'Uncertainty', value: u.text },
     { label: 'Last measured', value: agoFact(t.age) },
     { label: 'From GS', value: fromGsText(gs, t) },
@@ -124,14 +130,19 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     { label: 'Origin', value: originText(id) },
   ];
   if (s.lens === 'truth') facts.push({ label: 'Evaluator', value: (s.curr && vehicleHeldBy(s.curr.vehicles, id.origin, id.seq)) ?? 'no vehicle' });
+  // Since when it has been held without a break, as of the tick shown, by the alarms' on-delay (Task 12d fix I2).
+  const since = heldSince(s.events, t.number, tick, session.tickHz);
   return {
     source: 'station',
     found: true,
     name,
-    glyph: { cell: trackCell(held, stale, t.high), age: t.age },
+    // Its attention mark by the one rule (`needsMark`), its custody entry's included, read at the tick shown as the map's
+    // symbol and the list row read it (F44; C5): the readers agree on the short triangle.
+    glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, t.number > 0 && custodyOpenAt(alertLog(s.events, session.tickHz), t.number, tick)) }), age: t.age },
     chips,
     fresh: `measured ${agoFact(t.age)}`,
-    summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),
+    summary: trackSummary({ ...t, handover: t.handing }, since, session.tickHz),
+    summaryTitle: trackSummaryTitle(t.holders, since),
     facts,
     covariance: { cee: t.cee, cen: t.cen, cnn: t.cnn, major: u.major, minor: u.minor },
     history: trackHistory(s.events, t.number, 6, tick),
@@ -149,9 +160,11 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
   if (!view || view.id !== s.viewDrone) return absent('own', name, 'asking…', null);
   const r: ViewTrack | undefined = view.tracks.find((t) => t.confirmed && t.id.origin === id.origin && t.id.seq === id.seq);
   if (!r) return absent('own', name, null, `Not in D${view.id}'s picture at the time shown.`);
-  // As the View-as stage draws it (`advanceView`): moved on by its own velocity from the query's tick, never back, and aged.
-  const ahead = Math.max(0, ((s.curr?.tick ?? view.tick) - view.tick) / session.tickHz);
-  const [e, n, age] = [r.e + r.ve * ahead, r.n + r.vn * ahead, Math.floor((r.age_s + ahead) * 10) / 10];
+  // As the View-as stage draws it (`advanceView`): moved on by its own velocity from the query's tick, never back, and aged
+  // in whole ticks (`viewAgeAt`), so its glyph steps to stale on the tick the map's symbol does (Task 2 review m-5).
+  const ticks = Math.max(0, (s.curr?.tick ?? view.tick) - view.tick);
+  const ahead = ticks / session.tickHz;
+  const [e, n, age] = [r.e + r.ve * ahead, r.n + r.vn * ahead, viewAgeAt(r.age_s, ticks, 1 / session.tickHz)];
   const speed = Math.hypot(r.ve, r.vn);
   const heading = ((Math.atan2(r.ve, r.vn) * 180) / Math.PI + 360) % 360;
   // The claims it knows on the track, by drone, in the order it holds them; HIGH as its own copy of the intent says.
@@ -163,10 +176,12 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
     source: 'own',
     found: true,
     name,
-    glyph: { cell: trackCell(claimed.length > 0, age > FRESH_S, high), age },
+    // The drone's own record: no station entry, so no short mark.
+    glyph: { cell: trackCell({ held: claimed.length > 0, high, mark: needsMark(claimed.length > 0, isStale(age), false) }), age },
     chips: high ? [{ text: 'HIGH', tone: 'neutral' }] : [],
     fresh: `measured ${agoFact(age)}`,
     summary: `In D${view.id}'s record, ${claimed.length > 0 ? `claimed by ${named(claimed).replace(/, (?=D\d+$)/, ' and ')}` : 'unclaimed'}. ${motion}`,
+    summaryTitle: null,
     facts: [
       positionFact(e, n, frame, s.coordFormat),
       { label: 'Speed', value: motionText(speed, heading) },

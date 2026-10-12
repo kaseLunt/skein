@@ -1,3 +1,4 @@
+import { FLEET, FLEET_STRIDE } from '../transport/frame';
 import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, TrackId, Vec2 } from '../transport/types';
 import { ownName } from './trackNames';
 
@@ -101,12 +102,27 @@ export function speedText(info: Pick<DroneInfo, 'pos' | 'vel' | 'command'> & { r
 
 /** Whether `p` lies inside `polygon` (even–odd rule, as `MissionArea::contains`). */
 export function contains(polygon: Vec2[], p: Vec2): boolean {
+  return containsAt(polygon, p.e, p.n);
+}
+
+/** Whether (e, n) lies inside `polygon` (even–odd rule, as `MissionArea::contains`). Allocates nothing. */
+export function containsAt(polygon: Vec2[], e: number, n: number): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i];
     const b = polygon[j];
-    if (a.n > p.n !== b.n > p.n && p.e < a.e + ((p.n - a.n) * (b.e - a.e)) / (b.n - a.n)) inside = !inside;
+    if (a.n > n !== b.n > n && e < a.e + ((n - a.n) * (b.e - a.e)) / (b.n - a.n)) inside = !inside;
   }
+  return inside;
+}
+
+/**
+ * How many of the first `count` fleet entries (`FLEET_STRIDE` each) stand inside `polygon`: the Areas list's count
+ * (`areaModel`) and the rank of the areas' labels (`addAreaLabels`; OD42 1), one rule. Allocates nothing.
+ */
+export function dronesInside(polygon: Vec2[], fleet: Float32Array, count: number): number {
+  let inside = 0;
+  for (let k = 0; k < count; k++) if (containsAt(polygon, fleet[k * FLEET_STRIDE + FLEET.e], fleet[k * FLEET_STRIDE + FLEET.n])) inside++;
   return inside;
 }
 
@@ -190,9 +206,9 @@ export function choiceOf(record: DecisionRecord, name: TrackNamer = ownName): Ch
 }
 
 /**
- * Another drone that holds `alt`'s slot, by the claims the drone knows: an option it can take only
+ * Another drone that claims `alt`'s slot, by the claims the drone knows: an option it can take only
  * by outbidding that drone beyond the switching margin. Null for a search cell, and for a slot it
- * holds itself or no drone holds.
+ * claims itself or no drone it knows of claims.
  */
 export function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
   if (!('Hold' in alt)) return null;
@@ -200,6 +216,19 @@ export function heldBy(alt: Alternative, claims: Claim[], me: number): number | 
   const c = claims.find((k) => k.slot !== null && sameSlot(k.slot, s));
   return c && c.holder !== me ? c.holder : null;
 }
+
+/**
+ * The words beside an option another drone claims (`heldBy`): `claimed by D11`, a claim the drone knows of, matched by its
+ * own slot identity, never the station's fact of who holds the track. Where the drone's picture disagrees with the
+ * station's (D39 at T+06:23: its (27, 1) is the station's T012 vehicle, D11's (27, 1) the T008 one), "held by" read as the
+ * station's custody (Task 12e item 2; Task 12f). Pure.
+ */
+export function claimedByText(drone: number): string {
+  return `claimed by D${drone}`;
+}
+
+/** The caption over the options other drones claim (`whyRows`' `held`): claims as the drone knows them (Task 12f). */
+export const CLAIMED_CAPTION = 'Claimed by another drone, as it knows: taken only by outbidding it';
 
 /** The compass points, clockwise from north. */
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -227,7 +256,7 @@ export interface WhyRow {
   score: number;
   /** The option the drone chose (`choiceOf`). */
   chosen: boolean;
-  /** Another drone holding its slot (`heldBy`), or null. */
+  /** Another drone claiming its slot, as the drone knows (`heldBy`), or null. */
   heldBy: number | null;
 }
 
@@ -240,8 +269,8 @@ export interface CellPlace {
 
 /**
  * The WHY list (spec §7.4, cold visitor #3), in the order an operator reads it: the option the drone
- * chose first, then the rest best first; the options another drone holds (`heldBy`) apart, since the
- * drone takes one only by outbidding its holder, which it may not, whatever the score. The chosen
+ * chose first, then the rest best first; the options another drone claims (`heldBy`) apart, since the
+ * drone takes one only by outbidding that claim, which it may not, whatever the score. The chosen
  * option stays on top even when another drone now claims its slot (a drone handing over). Search
  * rows that would read the same, the same area, name what tells them apart: where the cell lies from
  * the drone and how stale it is (`search · Junction watch · 680 m N, 157 s stale`).

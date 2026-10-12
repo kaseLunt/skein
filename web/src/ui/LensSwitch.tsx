@@ -1,5 +1,4 @@
-import { FRESH_S } from '../scene/palette';
-import { COVERAGE_FADE_S } from '../scene/terrainMaterial';
+import { COVERAGE_FADE_S, COVERAGE_FRESH_S } from '../scene/terrainMaterial';
 import { type Lens, useStore } from '../state/store';
 import type { QueryResults } from '../transport/types';
 import { seekWatch, usePolledQuery } from './useSelectionQuery';
@@ -24,12 +23,12 @@ function useViewQuery(): void {
 /**
  * The View-as legend (cold visitor #5): what the lighter ground under View as means, in the wash's
  * own terms (`coverageFreshness`): each search cell is lightened by how recently the viewed drone
- * knows it was observed, by itself or by a teammate that told it, in full under `FRESH_S` and
+ * knows it was observed, by itself or by a teammate that told it, in full under `COVERAGE_FRESH_S` and
  * fading to nothing at `COVERAGE_FADE_S`; a cell it has no fresher news of is left as it is.
  */
 export function coverageLegend(drone: number | null): string {
   const fade = COVERAGE_FADE_S % 60 === 0 ? `${COVERAGE_FADE_S / 60} min` : `${COVERAGE_FADE_S} s`;
-  return `Lighter ground: cells D${drone} knows were observed, lightest within ${FRESH_S} s, fading out by ${fade}`;
+  return `Lighter ground: cells D${drone} knows were observed, lightest within ${COVERAGE_FRESH_S} s, fading out by ${fade}`;
 }
 
 /** The lens tag's words: the viewer always knows which lens is on. */
@@ -42,7 +41,9 @@ export function lensTag(lens: Lens, drone: number | null): string {
 /**
  * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
  * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
- * as takes the selected drone, and is disabled without one or while a watch area is drawn.
+ * as takes the selected drone, and is unavailable without one or while a watch area is drawn: `aria-disabled`, never
+ * `disabled`, so a focus on it stays when it becomes unavailable (R1; Task 9 review I-1), and a press, Enter or Space then
+ * goes to the store, which refuses it and says why (`setLens`).
  */
 export function LensSwitch() {
   const lens = useStore((s) => s.lens);
@@ -63,12 +64,14 @@ export function LensSwitch() {
       </button>
       <button
         type="button"
+        data-testid="lens-view-as"
         aria-pressed={lens === 'view'}
-        disabled={drone === null || drawing}
+        aria-disabled={drone === null || drawing || undefined}
         onClick={() => setLens('view')}
         title={drawing ? 'View as is off while drawing a watch area (Esc cancels it)' : 'View as the selected drone (3)'}
       >
-        View as {drone === null ? '—' : `D${drone}`}
+        {/* Its words fade while it is unavailable, never the button, whose focus ring stays whole (the zoom pair's look). */}
+        <span>View as {drone === null ? '—' : `D${drone}`}</span>
       </button>
     </div>
   );

@@ -1,10 +1,25 @@
 import { type Camera, type PerspectiveCamera, Vector3 } from 'three';
+import type { ViewMode } from '../state/store';
 import { tierOf } from '../ui/labels';
 import type { StageRect } from '../ui/layout';
 import { FIT_INSET, distanceForMpp, easeOutQuart } from './cameraMath';
 
 /** An operator-requested camera move lasts at most this long, ms, eased out (design §4.12, F33; main §9 rule 8). */
 export const FLY_MS = 400;
+/** Map → 3D is an arrival; 3D → map a soft return (design direction §8). Their whole lengths, ms. */
+const TO_3D_MS = 400;
+const TO_MAP_MS = 350;
+
+/**
+ * How long a camera move the rig runs lasts, ms, before reduced motion cuts it: the fly (`flyTo`), or the switch to `'3d'`
+ * or to `'map'`, which takes `share` of its whole length (`moveShare`) and never more. The rig takes every move's length
+ * from here, so each is held to main §9 rule 8's 400 ms by value (`flight.test.ts`).
+ */
+export function moveMs(move: 'fly' | ViewMode, share = 1): number {
+  if (move === 'fly') return FLY_MS;
+  return (move === '3d' ? TO_3D_MS : TO_MAP_MS) * Math.min(1, share);
+}
+
 /** A drone left to a badge (the far tier) is flown to at this scale, m/px: the middle tier (`tierOf`: 5 < mpp ≤ 16). */
 export const MID_TIER_MPP = 12;
 /** Each zoom button's step (F16). */
@@ -19,6 +34,15 @@ export type FlyGoal =
   | { kind: 'box'; e0: number; n0: number; e1: number; n1: number }
   | { kind: 'fit' }
   | { kind: 'zoom'; factor: number };
+
+/**
+ * The box a fly frames for a polygon (an area's row, an area order's card, a jump to an area input): its bounds, written
+ * once (D5).
+ */
+export function boxOf(polygon: readonly { e: number; n: number }[]): Extract<FlyGoal, { kind: 'box' }> {
+  const [es, ns] = [polygon.map((v) => v.e), polygon.map((v) => v.n)];
+  return { kind: 'box', e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+}
 
 /** Screen px per metre at a ground point: (∂x/∂e, ∂y/∂e, ∂x/∂n, ∂y/∂n). Exact on the map; the tangent in 3D. */
 export type Jacobian = [number, number, number, number];

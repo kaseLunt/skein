@@ -2,21 +2,24 @@ import * as THREE from 'three';
 import { MASK_INK } from './palette';
 import { BOX_PX, HALO_PX, SYMBOLS, type Shape, type SymbolSpec } from './symbolGeometry';
 
-/** Atlas cells are rasterized at this many pixels per CSS pixel: crisp up to a 2× display. */
-const SCALE = 2;
+/** Atlas cells are rasterized at this many pixels per CSS pixel: crisp up to a 2× display; the readability suite reads the cells at it. */
+export const ATLAS_SCALE = 2;
 /** Cells per atlas row. */
 export const ATLAS_COLS = 4;
-/** A dashed frame's dash and gap, CSS px: the atlas's, and a list row's glyph drawn from the same shapes (`SymbolGlyph`). */
+/**
+ * A dashed shape's dash and gap, CSS px: the atlas's, and a list row's glyph drawn from the same shapes (`SymbolGlyph`). None
+ * is dashed today: a dashed 2525D frame is status 1, planned, which no symbol here is (TR1; `SIDC`).
+ */
 export const DASH_PX = [4, 3];
 
 /**
  * Bake every symbol once into a texture: red is the frame's coverage (drawn in the instance's
- * tint), green its halo (drawn in the background colour) and blue the attention mark (drawn in
- * the attention colour). Each channel is painted in `MASK_INK` and only its coverage is kept, so
- * no colour is baked in. Built once at startup; the frame loop only indexes cells.
+ * tint), green its halo (drawn in the background color) and blue the attention mark (drawn in
+ * the attention color). Each channel is painted in `MASK_INK` and only its coverage is kept, so
+ * no color is baked in. Built once at startup; the frame loop only indexes cells.
  */
 export function buildSymbolAtlas(): THREE.DataTexture {
-  const cell = BOX_PX * SCALE;
+  const cell = BOX_PX * ATLAS_SCALE;
   const rows = Math.ceil(SYMBOLS.length / ATLAS_COLS);
   const width = cell * ATLAS_COLS;
   const height = cell * rows;
@@ -26,7 +29,7 @@ export function buildSymbolAtlas(): THREE.DataTexture {
   canvas.height = cell;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('no 2D canvas for the symbol atlas');
-  ctx.scale(SCALE, SCALE);
+  ctx.scale(ATLAS_SCALE, ATLAS_SCALE);
 
   const coverage = (draw: () => void): Uint8ClampedArray => {
     ctx.clearRect(0, 0, BOX_PX, BOX_PX);
@@ -51,6 +54,9 @@ export function buildSymbolAtlas(): THREE.DataTexture {
       }
       ctx.globalAlpha = 1;
       ctx.setLineDash(s.dashed && extra === 0 ? DASH_PX : []);
+      // The arch's legs and a badge's strokes end round (ruling 1). An open shape's `fill()` above closes it, so the held
+      // fill and the backing close the arch along its base while no stroke does.
+      ctx.lineCap = s.closed ? 'butt' : 'round';
       ctx.lineWidth = s.width + 2 * extra;
       ctx.stroke();
     }

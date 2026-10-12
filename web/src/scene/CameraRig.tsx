@@ -33,16 +33,12 @@ import {
   standardLens,
 } from './cameraMath';
 import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls, whenMoved } from './controls';
-import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
+import { type Square, clampToRing, contextRange, ringMaxMpp, ringSlack, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
-import { FLY_MS, type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, scaleAt, stageTarget } from './flight';
+import { type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, moveMs, scaleAt, stageTarget } from './flight';
 import { findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
-
-/** Map → 3D is an arrival; 3D → map a soft return (design direction §8). */
-const TO_3D_MS = 500;
-const TO_MAP_MS = 350;
 
 /** What the camera shows, published every frame for the DOM overlays. Never React state. */
 export const view = {
@@ -52,6 +48,13 @@ export const view = {
   moving: false,
   /** Metres per CSS pixel at the focus: exact on the map, at the orbit target in perspective. */
   mpp: 10,
+  /**
+   * The farthest zoom-out of the pose on screen, m per px at the focus: in 3D (and while a switch runs) the controls' own,
+   * the context ring across the canvas's longer side (R5); on the map that, or less where the ring clamp stops a turned or
+   * tilted map first (`ringSlack`; Task 8 review I-1). The closest is `MIN_MPP`. The zoom buttons read both
+   * (`zoomAvailable`), and a fly's scale keeps within them.
+   */
+  maxMpp: Infinity,
   /** The view's azimuth (see `Pose.azimuth`): north on screen stands this many radians clockwise from up. */
   azimuth: 0,
   /** The camera drawing; null until the rig has framed the stage, and the other fields mean nothing until then. */
@@ -127,7 +130,7 @@ function begin(move: Move, end: ViewMode, share: number): void {
   move.start = performance.now();
   move.end = end;
   move.ease = end === '3d' ? easeOutQuart : easeInOutCubic;
-  move.ms = reducedMotion() ? 0 : (end === '3d' ? TO_3D_MS : TO_MAP_MS) * share;
+  move.ms = reducedMotion() ? 0 : moveMs(end, share);
 }
 
 /** The rig's cameras, controls and moves, made once per mount: the frame loop reads everything from here. */
@@ -402,6 +405,8 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       view.mpp = mppAtDistance(orbit.getDistance(), height);
       view.azimuth = orbit.getAzimuthalAngle();
     }
+    // On the map, the farthest the clamp above lets this pose zoom out: north up, `rig.maxMpp` itself; turned or tilted, less.
+    view.maxMpp = onMap && rig.ring ? Math.min(rig.maxMpp, view.mpp * ringSlack(view.footprint, rig.ring)) : rig.maxMpp;
     view.camera = camera;
     view.width = width;
     view.height = height;
@@ -474,12 +479,14 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
       asked: null,
       goal,
       start: performance.now(),
-      ms: reducedMotion() ? 0 : FLY_MS,
+      ms: reducedMotion() ? 0 : moveMs('fly'),
       fromE: te,
       fromN: tn,
       fromU: target.y,
       fromMpp: mpp,
-      toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: rig.maxMpp }),
+      // Never past the pose's farthest (`view.maxMpp`, the last frame's): on a turned map a step out lands where the clamp
+      // would stop it, rather than flying into the clamp (Task 8 review I-1).
+      toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: onMap ? Math.min(rig.maxMpp, view.maxMpp) : rig.maxMpp }),
       pointE: point.e,
       pointN: point.n,
       pointU: goal.kind === 'fit' ? ground.height(centre.e, centre.n) : target.y,

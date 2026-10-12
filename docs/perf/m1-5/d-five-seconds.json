@@ -1,0 +1,23 @@
+{
+  "scenario": "valley-watch",
+  "seed": 1,
+  "answers": {
+    "0100": {
+      "custody": "5/12 held · 7 untracked",
+      "trouble": "nothing flagged",
+      "swarm": [
+        "Highway corridor",
+        "North road"
+      ]
+    },
+    "0510": {
+      "custody": "11/12 held · 1 untracked",
+      "trouble": "nothing flagged",
+      "swarm": [
+        "Highway corridor",
+        "North road",
+        "Northwest spur"
+      ]
+    }
+  }
+}

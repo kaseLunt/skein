@@ -102,6 +102,16 @@ const DRAWN: (keyof SkeinState)[] = [
   'hover',
   // The drones a jump names: their labels at every tier, and their pulse (M1.5b Task 10, R13; H3).
   'named',
+  // The acknowledged alert entries (M1.5c Task 6; notes §3.2): the map's lost marks go when acknowledged (Task 8).
+  'acks',
+  // The red toast (M1.5c Task 8; design §4.9), as `toast`: stage furniture, which the labels keep clear of.
+  'alertToast',
+  // The Layers panel's toggles (M1.5c Task 13; C13): each layer reads its own in its frame loop, so a toggle draws one frame.
+  'layers',
+  // The basemap and its loaded drape (M1.5d Task 3; design §4.4 F14): the terrain draws a frame for a switch and for the
+  // drape's arrival.
+  'basemap',
+  'imagery',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;
@@ -153,7 +163,7 @@ describe('which store changes redraw the canvas', () => {
       const value = k in fresh ? fresh[k] : { changed: k };
       expect(changed({ [k]: value } as Partial<SkeinState>), k).toBe(true);
     }
-    const quiet: Record<string, unknown> = { rate: 160, horizon: 99, jumpNote: 'Jumped', jumpSeq: 4, pendingSeq: 7, keysOpen: true, nisSamples: [1], nisTick: 5, coordFormat: 'latlon', seeks: 3, landed: 12, seekSince: 50, error: 'x', transport: {} };
+    const quiet: Record<string, unknown> = { rate: 160, horizon: 99, jumpNote: 'Jumped', jumpSeq: 4, pendingSeq: 7, keysOpen: true, nisSamples: [1], nisTick: 5, coordFormat: 'latlon', seeks: 3, landed: 12, seekSince: 50, error: 'x', transport: {}, epochMs: 7, epochIgnored: true, landedFrame: {}, alertFocus: 'lost:41:400', attentionNote: 'Needs attention: T006, unheld for 0:10', attentionNoteSeq: 3, orders: [{}] };
     for (const k of QUIET_KEYS) expect(changed({ [k]: k in quiet ? quiet[k] : { changed: k } } as Partial<SkeinState>), k).toBe(false);
     // A test that swaps an action (the notices held, the probe timing the store) draws nothing new.
     expect(changed({ showToast: () => {} })).toBe(false);

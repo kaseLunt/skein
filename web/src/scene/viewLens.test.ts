@@ -1,5 +1,11 @@
+import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
+import { alertLog } from '../ui/alerts';
+import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
+import { MARK, marks } from './marks';
+import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
+import { SymbolWriter } from './symbolWriter';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
@@ -13,7 +19,7 @@ import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } 
 import { trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
 import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
-import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewLayers } from './viewLens';
+import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewAgeAt, viewLayers } from './viewLens';
 import { wideLines } from './wideLines';
 
 /** A 2 × 2 tile of 10 km cells, level at 50 m: the ground under every track is 50 m. */
@@ -75,7 +81,7 @@ describe('the View-as lens (spec §7.3)', () => {
     // Its own activity, from the query, as the frame layer's code (custody 3).
     expect(out.activity).toBe(3);
 
-    advanceView(out, 120, 0.1, terrain);
+    advanceView(out, 120, 120, 0.1, terrain);
     // 20 ticks (2 s) later, (5, 1) has moved 20 m east by its own estimate, and aged 2 s.
     const o = TRACK_STRIDE;
     expect(out.tracks[o + TRACK.e]).toBeCloseTo(1020, 4);
@@ -85,11 +91,21 @@ describe('the View-as lens (spec §7.3)', () => {
     expect(out.fleetCount).toBe(1);
     expect(Array.from(out.fleet)).toEqual([2, 302, 396, 850, 0]);
 
+    // Between two frames it moves on by the display tick, and ages by the newer frame's whole ticks (Task 2 review I-1):
+    // the age is a step, as the station's frame carries it.
+    advanceView(out, 119.5, 120, 0.1, terrain);
+    expect(out.tracks[o + TRACK.e]).toBeCloseTo(1019.5, 4);
+    expect(out.tracks[o + TRACK.age]).toBe(Math.fround(2.5));
+
     // A display tick before the query's holds the query as it is: knowledge is never predicted back.
-    advanceView(out, 95, 0.1, terrain);
+    advanceView(out, 95, 95, 0.1, terrain);
     expect(out.tracks[o + TRACK.e]).toBe(1000);
     expect(out.tracks[o + TRACK.age]).toBe(0.5);
     expect(Array.from(out.fleet)).toEqual([2, 300, 400, 850, 0]);
+  });
+
+  test("a track's age in View as is whole ticks from the query's, as the engine counts an age, an f32-carried one included (Task 2 review m-5)", () => {
+    expect([viewAgeAt(0.5, 20, 0.1), viewAgeAt(99 * 0.1, 1, 0.1), viewAgeAt(Math.fround(9.9), 1, 0.1), viewAgeAt(0.5, -5, 0.1)]).toEqual([2.5, 10, 10, 0.5]);
   });
 
   test('a new query replaces the last: tracks and links it no longer knows are gone', () => {
@@ -152,8 +168,59 @@ function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selecti
   const prev = seek ?? edit(poisoned(99));
   const curr = seek ?? edit(poisoned(100));
   displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
+  // Stamped with the lens it was filled for, as the frame driver stamps it (`driveFrame`): what the alert marks read.
+  c.lens = lens;
+  c.viewDrone = lens === 'view' ? (viewResult?.view.id ?? null) : null;
   return { c, f };
 }
+
+/** An orthographic camera at 1 m per px on an 800 × 600 px stage, looking straight down (as `Symbols.test.ts`'s). */
+function camera(): THREE.OrthographicCamera {
+  const cam = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 5000);
+  cam.position.set(0, 1000, 0);
+  cam.up.set(0, 0, -1);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+  return cam;
+}
+
+describe("the map's alert marks follow the lens the display frame was filled for (the Lenses constraint; Task 8)", () => {
+  test('a display frame filled for View as draws no lost mark and no triangle from an entry, even with the alert log handed in (the Lenses constraint)', () => {
+    const drop = { tick: 95, kind: { TrackDropped: { track: { origin: 5, seq: 1 }, number: 777, last_measured: { e: S[0], n: S[1], tick: 60 }, neighbor: null } } } as SimEvent;
+    const short = { tick: 0, kind: { CustodyShort: { track: { origin: 5, seq: 1 }, number: 777, held: 1, slots: 2 } } } as SimEvent;
+    const alerts = { log: alertLog([short, drop], 10), acks: new Map<string, number>(), ground: () => 0 };
+    const lostMarks = (lens: Lens) => {
+      const { c } = show(lens, lens === 'view' ? result : null, lens === 'view' ? { kind: 'drone', id: 2 } : null);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      return Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === MARK.lost).length;
+    };
+    // The positive control: the operator's lenses draw the poisoned loss.
+    expect([lostMarks('picture'), lostMarks('truth'), lostMarks('view')]).toEqual([1, 1, 0]);
+  });
+
+  test("no entry's triangle under View as even should a station number reach its frame; the same frame stamped Picture draws it", () => {
+    // Number 777's custody entry, short since tick 0, open from 100 (the on-delay), still open at the frame's tick 100.
+    const short = { tick: 0, kind: { CustodyShort: { track: { origin: 5, seq: 1 }, number: 777, held: 1, slots: 2 } } } as SimEvent;
+    const alerts = { log: alertLog([short], 10), acks: new Map<string, number>(), ground: () => 0 };
+    const { c } = show('view', result);
+    // The drone's own (2, 7), held by D9 and fresh, given number 777 by hand: a leak no path makes.
+    expect([c.tracks[TRACK.origin], c.tracks[TRACK.seq]]).toEqual([2, 7]);
+    c.tracks[TRACK.number] = 777;
+    const cellOf27 = () => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.track && marks.a[i] === 2 && marks.b[i] === 7) return marks.cell[i];
+      return -1;
+    };
+    expect(cellOf27()).toBe(trackCell({ held: true, high: true, mark: false }));
+    c.lens = 'picture';
+    expect(cellOf27()).toBe(trackCell({ held: true, high: true, mark: true }));
+  });
+});
 
 describe('the View-as frame path reads the drone query and nothing else (D1)', () => {
   test('no station or truth value reaches the tracks, fleet, links, drones or focus the layers read', () => {
@@ -417,8 +484,12 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
   function lists(lens: Lens, viewResult: DroneViewResult | null, readAs: Lens = lens, edit?: (f: Frame) => Frame): ListModel[] {
     const viewDrone = lens === 'view' ? 2 : null;
     const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
-    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame() };
-    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
+    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame(), acks: new Map<string, number>() };
+    // The Areas rows come from the area figures' one owner (Task 12d fix I1): the areas the stage draws in the lens, from the
+    // store's sources as `Areas` publishes them, with the drones of this display frame inside each.
+    const figures = newAreaFigures();
+    stepAreaFigures(figures, true, stageAreas(listSession.scenario.areas, areaSources(s)), `${c.lens}:${c.viewDrone}`, null, 0, c.fleet, c.fleetCount);
+    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c, figures));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
 
@@ -426,12 +497,14 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     const [tracks, drones, areas] = lists('view', heard);
     // No sentinel, no station number (a T name) and no vehicle (a V) in any field of any row.
     expect(JSON.stringify([tracks, drones, areas])).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}|"V\d/);
+    // No lost row: the log's drop of 778.1 is the station's knowledge, whatever its words (M1.5c Task 6; the Lenses rule).
+    expect(JSON.stringify(tracks)).not.toMatch(/"status":"lost /);
     // What they hold instead. Its own tracks by its own names, and who it knows claims them. Itself alone, at its
     // navigation solution, holding its own track by its own name: no teammate, whose place is the station's. No guard,
     // its own in the log included: the engine logs a guard from the world's kinematics, and the drone's query holds none
     // (review I-1). The scenario's areas and its own copy of the operator's, with itself inside.
     expect(rowsOf(tracks)).toEqual([['Known to D2', ['D2·#7 claimed by D9 0 s', 'D5·#1 claimed by D2 0 s']]]);
-    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m']]]);
+    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m AGL']]]);
     expect(drones.count).toBe(1);
     expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
   });
@@ -441,9 +514,11 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // The station's numbers, its fleet picture, its log's guards, its log's watch area and the operator's pending one.
     expect(text).toMatch(/\bT\d{3}/);
     expect(text).toMatch(/"name":"D3"/);
-    expect(text).toMatch(/"status":"guard 0 s ago · /);
+    expect(text).toMatch(/"status":"guard 0:00 · /);
     expect(text).toMatch(/777 station log/);
     expect(text).toMatch(/778 pending/);
+    // The log's drop of 778.1 at tick 94, unacknowledged: a lost row in Needs attention, 6 ticks on (M1.5c Task 6).
+    expect(text).toMatch(/"name":"T778","mono":true,"status":"lost 0:00"/);
   });
 
   test("under Picture the display frame holds no truth for a row to show, and poisoned truth changes no row; Truth's does (a positive control)", () => {
@@ -622,18 +697,18 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
       ['From GS', '1.0 km · 084° grid'],
     ]);
     expect([c.chips, c.history, c.identity, c.highLine]).toEqual([[], null, null, null]);
-    expect(c.glyph).toEqual({ cell: trackCell(true, false, false), age: 0.5 });
+    expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: false, mark: false }), age: 0.5 });
     // The track its copy of the intent holds HIGH, claimed by a teammate it has heard of, which the station holds by no link:
     // its symbol is held and HIGH by the drone's own knowledge.
     const high = card('view', { origin: 2, seq: 7 });
     expect([high.chips, high.summary]).toEqual([[{ text: 'HIGH', tone: 'neutral' }], "In D2's record, claimed by D9. Last measured 0.5 s ago, stationary."]);
-    expect(high.glyph).toEqual({ cell: trackCell(true, false, true), age: 0.5 });
+    expect(high.glyph).toEqual({ cell: trackCell({ held: true, high: true, mark: false }), age: 0.5 });
     expect(JSON.stringify(high)).not.toMatch(LEAK);
     // A track it knows no claim on, though the station links D3 to it and its estimate there is fresher: unclaimed, at its
     // own place and age, its symbol unheld (review m-1).
     const lone = card('view', { origin: 3, seq: 4 });
     expect(JSON.stringify(lone)).not.toMatch(LEAK);
-    expect([lone.name, lone.summary, lone.glyph]).toEqual(['D3·#4', "In D2's record, unclaimed. Last measured 0.5 s ago, stationary.", { cell: trackCell(false, false, false), age: 0.5 }]);
+    expect([lone.name, lone.summary, lone.glyph]).toEqual(['D3·#4', "In D2's record, unclaimed. Last measured 0.5 s ago, stationary.", { cell: trackCell({ held: false, high: false, mark: true }), age: 0.5 }]);
     expect(lone.facts.map((f) => [f.label, f.value]).slice(0, 3)).toEqual([
       ['Position', 'E 800 m N 100 m'],
       ['Speed', '0 m/s'],
@@ -656,7 +731,7 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
     for (const lens of ['picture', 'truth'] as const) {
       const c = card(lens);
       expect([c.source, c.name]).toEqual(['station', 'T777']);
-      expect(c.summary).toMatch(/^Held by D3 since T\+00:09, 1 of its 123456\.75 slots\. /);
+      expect(c.summary).toMatch(/^Held since T\+00:09, now by D3, 1 of its 123456\.75 slots\. /);
       expect(c.facts.find((f) => f.label === 'Filter')?.value).toBe('NIS 98765.3 at D3 · 95 % bound 5.99');
       expect(c.identity).toEqual([{ tick: 93, text: 'T778 merged in' }]);
     }

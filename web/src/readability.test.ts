@@ -3,17 +3,22 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { areaStyle } from './scene/Areas';
+import { CONTOUR_ON_LIT, FLOOR, LIT, TRACK_AGES as AGES, lensTagGrounds, linearMix, mapGrounds, trackInkAt } from './mapGrounds';
+import { areaStyle, showAreas } from './scene/Areas';
 import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
-import { LINK_STYLES } from './scene/Links';
-import { ROAD_STYLE } from './scene/Roads';
-import { TRACK_STYLES } from './scene/Tracks';
+import { GRID_STYLE } from './scene/grid';
+import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
+import { ROAD_STYLE, showRoads } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, TRACK_FILL_ALPHA, dimInto, premixed } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
-import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
-import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
+import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
+import { trailAlpha } from './scene/trailMath';
+import { staticWideLines } from './scene/wideLines';
+import type { TerrainHeader } from './transport/types';
+import { type Rgb, contrast, luminance, over, parseHex, toHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
+import { readoutText, utmFrameOf } from './ui/mgrs';
 
 /*
  * The automated readability checks of spec §9 that need no browser: colour discipline, contrast
@@ -53,14 +58,6 @@ const body = (path: string) => (path === STYLESHEET ? cssTokens().rest : read(pa
 
 const hex = (name: keyof typeof COLORS) => parseHex(COLORS[name]);
 
-/** `a` mixed toward `b` by `t` on linear channels, as the terrain shader mixes, back in sRGB. */
-function linearMix(a: Rgb, b: Rgb, t: number): Rgb {
-  const from = new THREE.Color().setRGB(a.r, a.g, a.b, THREE.SRGBColorSpace);
-  const to = new THREE.Color().setRGB(b.r, b.g, b.b, THREE.SRGBColorSpace);
-  const c = from.lerp(to, t).convertLinearToSRGB();
-  return { r: c.r, g: c.g, b: c.b };
-}
-
 /** Hue in degrees (HSL), NaN for a grey. */
 function hue({ r, g, b }: Rgb): number {
   const max = Math.max(r, g, b);
@@ -69,9 +66,6 @@ function hue({ r, g, b }: Rgb): number {
   const h = max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
 }
-
-/** The terrain shader's shade of level ground, the valley floor: its normal (+Y) · the light. */
-const FLOOR_SHADE = (terrainMaterial().uniforms.uLight.value as THREE.Vector3).y;
 
 // ---------------------------------------------------------------------------------------------
 // Colour literals
@@ -112,6 +106,89 @@ function colourLiterals(text: string, script: boolean): string[] {
     }
   }
   return found;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Muted text on --line (ruling 7; Task 5 review m-6)
+
+/** `text` cut at each character `sep` matches at its top level: never inside (), [] or a quoted string. */
+function splitTop(text: string, sep: RegExp): string[] {
+  const parts: string[] = [];
+  let [depth, quote, start] = [0, '', 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && sep.test(c)) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter((p) => p !== '');
+}
+
+/** A selector as its compounds, the subject last; each compound the set of its simple selectors (tag, class, attribute, pseudo). */
+type Compounds = Set<string>[];
+const SIMPLE = /::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?|\.[\w-]+|#[\w-]+|\[[^\]]*\]|\*|[a-zA-Z][\w-]*/g;
+const compounds = (selector: string): Compounds => splitTop(selector, /[\s>+~]/).map((c) => new Set(c.match(SIMPLE) ?? []));
+const within = (a: Set<string>, b: Set<string>) => [...a].every((s) => b.has(s));
+/** Whether a rule on `rule` reaches an element in the context `context`: its subject within the context's, its ancestors in order. */
+function reaches(rule: Compounds, context: Compounds): boolean {
+  if (!within(rule[rule.length - 1], context[context.length - 1])) return false;
+  let j = context.length - 2;
+  for (let i = rule.length - 2; i >= 0; i--) {
+    while (j >= 0 && !within(rule[i], context[j])) j--;
+    if (j < 0) return false;
+    j--;
+  }
+  return true;
+}
+
+/**
+ * Each selector context in `css` whose text is muted (`color: var(--muted)`) on a `--line` ground, as the cascade reads
+ * them: the most specific rule that reaches the context (its simple selectors counted, the later one on a tie) sets its
+ * ink and its ground; no ink, or `inherit`, takes the enclosing context's, and no ground, `none` or `transparent` shows
+ * the enclosing context's. Its limit: an element that joins two rules' classes no selector names is not seen, which
+ * the a11y suite's live page covers in the states it visits.
+ */
+function mutedOnLine(css: string): string[] {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, head, block], order) => {
+    const decls = new Map<string, string>();
+    for (const d of splitTop(block, /;/)) {
+      const at = d.indexOf(':');
+      if (at > 0) decls.set(d.slice(0, at).trim(), d.slice(at + 1).trim());
+    }
+    return { selectors: splitTop(head, /,/).map(compounds), decls, order };
+  });
+  const winner = (context: Compounds, props: string[]): string | null => {
+    let best: { weight: number; order: number; value: string } | null = null;
+    for (const r of rules) {
+      const prop = props.find((p) => r.decls.has(p));
+      if (!prop) continue;
+      for (const s of r.selectors) {
+        if (!reaches(s, context)) continue;
+        const weight = s.reduce((n, c) => n + c.size, 0);
+        if (!best || weight > best.weight || (weight === best.weight && r.order >= best.order)) best = { weight, order: r.order, value: r.decls.get(prop)! };
+      }
+    }
+    return best?.value ?? null;
+  };
+  const ink = (context: Compounds): string => {
+    const v = winner(context, ['color']);
+    if (v !== null && v !== 'inherit') return v;
+    return context.length > 1 ? ink(context.slice(0, -1)) : 'var(--text)';
+  };
+  const ground = (context: Compounds): string => {
+    const v = winner(context, ['background', 'background-color']);
+    if (v !== null && v !== 'none' && v !== 'transparent') return v;
+    return context.length > 1 ? ground(context.slice(0, -1)) : 'var(--bg)';
+  };
+  const named = (context: Compounds) => context.map((c) => [...c].join('')).join(' ');
+  return rules.flatMap((r) => r.selectors).filter((c) => ink(c).includes('var(--muted)') && ground(c).includes('var(--line)')).map(named);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,10 +319,13 @@ const tooSmall = ({ px }: { px: number | null }) => px !== null && !(px >= MIN_T
 /** `text` without comments, so a commented-out attribute cannot pass a check. */
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 
-/** The opening tag of every `<Canvas` element, up to the first `>` outside braces. */
+/**
+ * The opening tag of every `<Canvas` or `<SkeinCanvas` element (the scene's own, which hands `flat` to r3f's root: Task
+ * 7a), up to the first `>` outside braces.
+ */
 function canvasTags(text: string): string[] {
   const tags: string[] = [];
-  for (const m of text.matchAll(/<Canvas\b/g)) {
+  for (const m of text.matchAll(/<(?:Skein)?Canvas\b/g)) {
     let depth = 0;
     let i = m.index;
     for (; i < text.length; i++) {
@@ -376,7 +456,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
   });
 
   test('the flat check finds every canvas and ignores comments and flat={false}', () => {
-    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>'];
+    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>', '<SkeinCanvas className="scene" flat>'];
     for (const text of flat) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([true]);
     const toneMapped = [
       '<Canvas>',
@@ -385,9 +465,10 @@ describe('colour discipline (spec §9 rule 1)', () => {
       '<Canvas>{/* flat */}',
       '<Canvas\n  // flat\n  dpr={1}\n>',
       '<Canvas className="scene" /* flat */>',
+      '<SkeinCanvas\n  // flat\n  dpr={1}\n>',
     ];
     for (const text of toneMapped) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([false]);
-    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>')).toHaveLength(2);
+    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>\n<SkeinCanvas flat>')).toHaveLength(3);
   });
 
   test('every canvas draws the tokens as written: flat, without tone mapping', () => {
@@ -405,9 +486,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   const { tokens } = cssTokens();
   const panel = parseHex(tokens.panel);
   const bg = hex('background');
-  const lit = hex('terrainLit');
-  const floor = linearMix(hex('terrainBase'), lit, FLOOR_SHADE);
-  const contourOnLit = linearMix(lit, hex('contour'), CONTOUR_ALPHA);
+  // The lit terrain, the valley floor and a contour on the lit terrain, as the grounds' inventory takes them (`mapGrounds.ts`).
+  const [lit, floor, contourOnLit] = [LIT, FLOOR, CONTOUR_ON_LIT];
   const pill = (() => {
     const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(tokens.pill);
     if (!m) throw new Error(`--pill is not rgba(): ${tokens.pill}`);
@@ -420,6 +500,39 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       expect(contrast(parseHex(tokens[name]), panel), name).toBeGreaterThanOrEqual(4.5);
       expect(contrast(parseHex(tokens[name]), bg), name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('muted text reaches 1472H’s 6:1 on the panel and the raised ground, a step under the text ink (ruling 7)', () => {
+    expect(tokens.muted).toBe('#95a4b3');
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.panel))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens['panel-raised']))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.text), parseHex(tokens.muted))).toBeGreaterThan(1.5);
+    expect(COLORS.boundary).toBe(tokens.muted);
+  });
+
+  test('the muted-on-line check reads the cascade: a rule, a state of it, a descendant and an inherited ink are caught; another context, or a state with its own ink or ground, passes (Task 5 review m-6)', () => {
+    const caught = [
+      '.a { background: var(--line); color: var(--muted); }',
+      '.a { color: var(--muted); } .a:hover { background: var(--line); }',
+      '.a { color: var(--muted); } .a.b { background: var(--line); }',
+      '.a { background-color: var(--line); } .a .b { color: var(--muted); }',
+      '.a { color: var(--muted); } .a .c:focus { background: var(--line); }',
+      '.a { color: var(--muted); } @media (max-width: 1499px) { .a { background: var(--line); } }',
+    ];
+    for (const css of caught) expect(mutedOnLine(css), css).not.toEqual([]);
+    const passed = [
+      '.a { background: var(--line); color: var(--text); }',
+      '.a { color: var(--muted); } .a.b { color: var(--text); } .a.b:hover { background: var(--line); }',
+      '.x button { color: var(--muted); } .y button { background: var(--line); }',
+      '.a { background: var(--line); } .a .b { background: var(--panel); color: var(--muted); }',
+      '.a { color: var(--muted); background: var(--panel); } .b:not(.a, .c) { background: var(--line); }',
+    ];
+    for (const css of passed) expect(mutedOnLine(css), css).toEqual([]);
+  });
+
+  test('no muted text sits on --line, where it reads 5.19:1, under 1472H’s 6:1 (ruling 7; Task 5 review m-6)', () => {
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.line))).toBeLessThan(6);
+    expect(mutedOnLine(read(STYLESHEET))).toEqual([]);
   });
 
   test('the fleet bar: each segment reaches 3:1 against the panel, the only colour it borders (WCAG 1.4.11)', () => {
@@ -478,44 +591,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(users).toEqual(['.banner']);
   });
 
-  /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
-  const ramp = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
-  const AGES = [0, 10, 20, STALE_S];
-
-  /**
-   * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
-   * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
-   * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
-   * track's ellipse fill, outline and velocity leader along the staleness ramp.
-   */
-  const mapGrounds = (): Record<string, Rgb> => {
-    const link = (opacity: number) => over(hex('friendly'), opacity, lit);
-    const grounds: Record<string, Rgb> = {
-      terrainBase: hex('terrainBase'),
-      floor,
-      lit,
-      contourOnLit,
-      areaWeight1: parseHex(areaStyle(1).color),
-      areaWeight2: parseHex(areaStyle(2).color),
-      roadAsDrawn: over(hex('road'), ROAD_STYLE.opacity, lit),
-      roadFull: hex('road'),
-      custodyLink: link(LINK_STYLES.custody.opacity),
-      custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
-      handoverLink: link(LINK_STYLES.handover.opacity),
-      boundary: hex('boundary'),
-      // The selected drone's footprint (F19): its cells' fill over the lit terrain, and its outline and ring, each drawn
-      // opaque in its premixed ink.
-      footprintFill: over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit),
-      footprintOutline: parseHex(FOOTPRINT_STYLES.outline.color),
-      footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
-    };
-    for (const age of AGES) {
-      grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
-      grounds[`ellipseOutline${age}`] = over(ramp(age), TRACK_STYLES.outline.opacity, lit);
-      grounds[`leader${age}`] = over(ramp(age), TRACK_STYLES.leader.opacity, lit);
-    }
-    return grounds;
-  };
+  // A track's inks by age (`trackInkAt`, `AGES`) and every ground a label's pill can stand over (`mapGrounds`): the grounds'
+  // inventory, `mapGrounds.ts`, shared with the readability suite's MIL-STD-1472H block (M1.5d Task 5 review I-1).
 
   test('label text reaches 4.5:1 on its pill over any ground the map draws, lines included', () => {
     const inks: Record<string, Rgb> = {
@@ -524,7 +601,6 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       intent: hex('intent'),
       truth: hex('truth'),
       selection: hex('selection'),
-      ...Object.fromEntries(AGES.map((age) => [`ramp${age}`, ramp(age)])),
     };
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -535,6 +611,15 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       }
     }
     expect(short).toEqual([]);
+  });
+
+  test("the attention words on a label's pill reach 1472H's 6:1 over every ground the map draws, a fresh track's ellipse outline the hardest; the pill's opacity alone rose for it, no new token or hue (Q21 item 4; the readability suite's 1472H block gates the same pair)", () => {
+    const words = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('attention'), over(pill.c, pill.a, ground))] as const);
+    const [hardest, least] = words.reduce((m, p) => (p[1] < m[1] ? p : m));
+    expect(hardest).toBe('ellipseOutline0');
+    expect(least, `over ${hardest}`).toBeGreaterThanOrEqual(6);
+    // The pill is the background ink, more opaque: its hue unchanged.
+    expect(toHex(pill.c)).toBe(tokens.bg);
   });
 
   test("a dimmed label's pill occludes the map as a full pill does: its dimmed words reach 4.5:1 over the worst line beneath (D3b)", () => {
@@ -550,11 +635,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
     expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
     // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
-    // line. Alert and age words keep their full ink, and a truth ghost's name never dims.
+    // line. Alert words (a stale track's age among them) keep their full ink. A truth ghost's label is never dimmed at all
+    // (design §4.5: `LabelLayer`'s ghost branch, `LabelLayer.test.ts`), so no rule needs to spare its name.
     expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
     expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
     const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
-    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention):not(.ramp)']);
+    expect(dimming).toEqual(['.label.dim .l1', '.label.dim .l2:not(.attention)']);
     // The dimmed words, on the full pill, over every ground and line the map draws.
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -563,16 +649,29 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       if (c < 4.5) short.push(`dimmed words over ${g}: ${c.toFixed(2)}`);
     }
     expect(short).toEqual([]);
+    // A ghost's words, undimmed in the truth ink on the full pill, reach 4.5:1 over every ground: D3's pinned 4.17:1 for a
+    // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.83:1 over the lit terrain; the least, 4.74:1,
+    // over a fresh track's ellipse outline, at the pill the attention words set (`--pill`).
+    const ghostWords = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('truth'), over(pill.c, pill.a, ground))] as const);
+    expect(ghostWords.filter(([, c]) => c < 4.5).map(([g, c]) => `ghost words over ${g}: ${c.toFixed(2)}`)).toEqual([]);
+    const round = (c: number) => Math.round(c * 100) / 100;
+    expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.83, 4.74]);
   });
 
-  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
-    const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
+  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens; Truth\'s count beside it takes the truth ink', () => {
+    const grounds = Object.values(lensTagGrounds());
     // Picture, Truth and View as.
     const inks = [parseHex(tokens.muted), hex('truth'), hex('friendly')];
     for (const ground of grounds) {
       const behind = over(pill.c, pill.a, ground);
       for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
     }
+    // Truth's `not in picture` count (design §4.5), on the same pill: the evaluator's ink, as the Truth tag's, never a hue
+    // kept for attention (spec §9 rule 1). Its contrast is the truth ink's above.
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const count = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s.trim() === '.untracked-count').map(([, , d]) => d);
+    expect(count).toHaveLength(1);
+    expect([...count[0].matchAll(/(?:^|;)\s*color:\s*([^;]+)/g)].map((m) => m[1].trim())).toEqual(['var(--truth)']);
   });
 
   test('label leader lines draw whole pixels of the label ink, at least 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
@@ -590,60 +689,195 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
-    const ramp = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return { r: c.r, g: c.g, b: c.b };
-    });
-    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...ramp];
+    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
     }
+    // The stale ink, the darker of a track's two (ruling 3): 5.59:1 on its halo and 3.16:1 on the lit terrain as written
+    // (`#a78d31`; the unrounded 48 % ink measures 5.61 and 3.18).
+    expect(contrast(hex('trackStale'), halo)).toBeGreaterThanOrEqual(3);
+    expect(contrast(hex('trackStale'), lit)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
+  test("a stale trail at its 0.15 floor on lit terrain, and a stale trail's newest part against a fresh one's mid-fade: recorded (Task 8 review concern 4)", () => {
+    const hex = (c: THREE.Color) => `#${c.getHexString()}`;
+    const floor = hex(dimInto(new THREE.Color(COLORS.trackStale), trailAlpha(60)));
+    const freshMid = hex(dimInto(new THREE.Color(COLORS.trackFresh), trailAlpha(30)));
+    const lit = parseHex(COLORS.terrainLit);
+    console.log(`stale trail at its floor on lit terrain ${contrast(parseHex(floor), lit).toFixed(2)}:1; stale newest against fresh mid-fade ${contrast(parseHex(COLORS.trackStale), parseHex(freshMid)).toFixed(2)}:1`);
+    // The one gate the rulings set: the stale ink itself at 3:1 on lit terrain (ruling 3).
+    expect(contrast(parseHex(COLORS.trackStale), lit)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter, the ring 3:1 on the terrain too (F19, R15; D11)', () => {
     const chroma = ({ r, g, b }: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
     const fill = over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit);
     const [outline, ring] = [parseHex(FOOTPRINT_STYLES.outline.color), parseHex(FOOTPRINT_STYLES.ring.color)];
-    // The selection's white at 60 % and 40 % over the background, as `premixed` mixes it, and the fill at 8 %: named tokens.
+    // The selection's white at 60 % and 40 % over the lit terrain they are drawn on, as `premixed` mixes it (D11), and the
+    // fill at 8 %: named tokens.
     expect([FOOTPRINT_STYLES.outline.color, FOOTPRINT_STYLES.ring.color]).toEqual([
-      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'),
-      premixed('selection', FOOTPRINT_RING_ALPHA, 'background'),
+      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'terrainLit'),
+      premixed('selection', FOOTPRINT_RING_ALPHA, 'terrainLit'),
     ]);
     expect([FOOTPRINT_FILL_ALPHA, FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA]).toEqual([0.08, 0.6, 0.4]);
-    // No hue of its own (design §4.6): the white has none, and what it is mixed over only greys it.
+    // No hue of its own (design §4.6): the white has none; mixed over the lit terrain, each line and the fill grey it.
     expect(chroma(hex('selection'))).toBe(0);
     expect(chroma(fill)).toBeLessThan(chroma(lit));
-    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(bg));
+    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(lit));
     // Solid and opaque: a footprint line that is drawn is present (design §4.6).
     for (const style of [FOOTPRINT_STYLES.outline, FOOTPRINT_STYLES.ring]) expect([style.dash, style.opacity, style.widthPx]).toEqual([undefined, 1, LINE_PX.footprint]);
-    // The outline reads against the terrain (WCAG 1.4.11); the ring is told apart from it by its fainter ink (L15), its 40 %
-    // awaiting M1.5d's review (R15).
+    // The outline reads against the terrain (4.85:1); the ring at 3:1 on the terrain too (3.09:1, WCAG 1.4.11), told apart
+    // from the outline by its fainter ink, 1.5:1 or more apart (L15; 1.57:1).
     for (const ground of [lit, floor]) expect(contrast(outline, ground)).toBeGreaterThanOrEqual(3);
+    expect(contrast(ring, lit)).toBeGreaterThanOrEqual(3);
     expect(contrast(ring, lit)).toBeLessThan(contrast(outline, lit));
     expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
+    // The figures the comment above and `Footprint.tsx` cite, of the inks as written (`premixed` rounds each to a byte, as
+    // drawn): D11's 4.87, 3.07 and 1.58 are the unrounded mix's.
+    const round = (c: number) => Math.round(c * 100) / 100;
+    expect([contrast(outline, lit), contrast(ring, lit), contrast(outline, ring)].map(round)).toEqual([4.85, 3.09, 1.57]);
+    // Over the footprint's own fill, where the cells seen reach past the flat-ground ring (rising ground), the ring reads
+    // 2.43:1: recorded, not gated, as the stale trail's floor is (Task 8 review m-1). The outline there reads 3.82:1.
+    expect([contrast(ring, fill), contrast(outline, fill)].map(round)).toEqual([2.43, 3.82]);
     // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
     const halo = over(bg, HALO_ALPHA, fill);
-    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(ramp)]) {
+    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)]) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
   });
 
-  test("the truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
-    // Spec §9 rule 2: every symbol carries a dark halo, the ghost too (hollow, so not backed).
-    const ghost = SYMBOLS[cellOf('ghost')];
-    expect([ghost.halo, ghost.backed]).toEqual([true, false]);
-    // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
-    // beneath (the dashed stroke's gaps show it too); the stroke is the truth ink at full strength.
-    // A ghost sits on the terrain, or inside the ellipse of the track that follows its vehicle,
-    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh to stale.
-    const fills = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return over({ r: c.r, g: c.g, b: c.b }, TRACK_FILL_ALPHA, lit);
-    });
-    for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
-      expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground))).toBeGreaterThanOrEqual(3);
+  test('every line that lies on the ground follows the camera: drawn in paint order on the map, so no draped piece dips under a ridge (CD7; M1.5a carry)', () => {
+    // Each layer's code, its comments aside: as many calls of `followView` as it builds line objects, at least one. The grid's
+    // lines are built in `MgrsGrid.tsx` and drawn by `grid.ts`'s `showGrid`, which follows.
+    for (const files of [['scene/Boundary.tsx'], ['scene/Roads.tsx'], ['scene/Areas.tsx'], ['scene/MgrsGrid.tsx', 'scene/grid.ts']]) {
+      const src = stripComments(files.map(read).join('\n'));
+      const built = (src.match(/staticWideLines\(|wideLines\(/g) ?? []).length;
+      expect([files[0], (src.match(/followView\(/g) ?? []).length >= Math.max(1, built)]).toEqual([files[0], true]);
     }
+    // And each frame step on every line it draws, a pending area's dashed outline among them: on the map no depth test and no
+    // offset, in 3D both.
+    const segment = () => new Float32Array([0, 0, 0, 10, 0, 0]);
+    const roads = staticWideLines(segment(), ROAD_STYLE);
+    const areas = [staticWideLines(segment(), areaStyle(1)), staticWideLines(segment(), areaStyle(2, true))];
+    const lines = [roads, ...areas];
+    const flags = () => lines.map((w) => [w.material.depthTest, w.material.polygonOffset]);
+    const step = (camera: THREE.Camera) => {
+      showRoads(roads, true, camera, 800, 600);
+      showAreas(areas, camera, 800, 600, 10);
+    };
+    step(new THREE.OrthographicCamera());
+    expect(flags(), 'on the map').toEqual(lines.map(() => [false, false]));
+    step(new THREE.PerspectiveCamera());
+    expect(flags(), 'in 3D').toEqual(lines.map(() => [true, true]));
+    // The pending outline keeps its dashes their size on screen, and the roads their toggle.
+    expect([areas[1].material.dashed, areas[1].material.dashScale]).toEqual([true, 1 / 10]);
+    expect([showRoads(roads, false, new THREE.OrthographicCamera(), 800, 600), showRoads(roads, true, new THREE.OrthographicCamera(), 800, 600)]).toEqual([0, roads.capacity]);
+  });
+
+  /**
+   * The ink a pressed state shows itself by, resolved through `:root`, and the pressed fill it is drawn on: its inset bar's
+   * colour (`box-shadow: inset …`), else its border's, else its ground's, the first the selector's rules set (the
+   * `.btn.quiet` test's parsing, generalized). A bar or a border stands on the pressed fill as well as beside the ground.
+   */
+  const pressedIndicator = (css: string, selector: string): { ink: Rgb; fill: Rgb | null } => {
+    const declarations = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(selector))
+      .map(([, , d]) => d)
+      .join(';');
+    const color = (m: RegExpExecArray | null) => (m && /^#/.test(tokens[m[1]] ?? '') ? parseHex(tokens[m[1]]) : null);
+    const fill = color(/background(?:-color)?:\s*var\(--([\w-]+)\)/.exec(declarations));
+    const drawn = color(/box-shadow:\s*inset\b[^;]*var\(--([\w-]+)\)/.exec(declarations)) ?? color(/border(?:-color)?:[^;]*var\(--([\w-]+)\)/.exec(declarations));
+    if (drawn) return { ink: drawn, fill };
+    if (fill) return { ink: fill, fill: null };
+    throw new Error(`no pressed indicator on ${selector}: ${declarations}`);
+  };
+
+  test('a pressed segment and a pressed rail button show their state by an indicator 3:1 against the ground each stands on (WCAG 1.4.11; M1.5b carry)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    // Each pressed state's indicator against the ground of each place it stands, and against the pressed fill it is drawn on:
+    // a segment on the stage's pill (`--pill` over the lit terrain: the View switch, and the lens bar, itself a pill), on the
+    // lit terrain bare (the hardest map ground), or on a pill over the panel (the timeline's rates, Layers' Basemap, the draw
+    // tool's priority); a rail button on the panel.
+    for (const [selector, grounds] of [
+      [".segmented button[aria-pressed='true']", [over(pill.c, pill.a, lit), lit, over(pill.c, pill.a, panel)]],
+      [".rail-button[aria-pressed='true']", [panel]],
+    ] as const) {
+      const { ink, fill } = pressedIndicator(css, selector);
+      [...grounds, ...(fill ? [fill] : [])].forEach((ground, i) => expect([selector, i, contrast(ink, ground) >= 3]).toEqual([selector, i, true]));
+    }
+  });
+
+  test("the laptop's rate menu has a border 3:1 against the panel (WCAG 1.4.11; M1.5a carry)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.rate-menu\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const border = /border:\s*var\(--line-rule\)\s+solid\s+var\(--([\w-]+)\)/.exec(rule);
+    if (!border) throw new Error(`no border on the rate menu: ${rule}`);
+    expect(contrast(parseHex(tokens[border[1]]), panel)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a zoom button's focus ring is the icon buttons', drawn inside it, where the pair's clip cannot cut it, 3:1 against the pill and the terrain beside it; a spent button fades its icon, never its ring (WCAG 1.4.11, 2.4.7; Task 8 review m-2)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const ring = /\.zoom button:focus-visible\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const outline = /outline:\s*var\(--line-rule\)\s+solid\s+var\(--([\w-]+)\)/.exec(ring);
+    const offset = /outline-offset:\s*-(\d+)px/.exec(ring);
+    if (!outline || !offset) throw new Error(`no focus ring inside the zoom buttons: ${ring}`);
+    // Inside the button by at least its own width: `.zoom`'s `overflow: hidden` clips whatever stands outside.
+    expect(Number(offset[1])).toBeGreaterThanOrEqual(Number.parseFloat(tokens['line-rule']));
+    for (const ground of [over(pill.c, pill.a, lit), lit]) expect(contrast(parseHex(tokens[outline[1]]), ground)).toBeGreaterThanOrEqual(3);
+    // Spent, the icon fades and the button does not, so neither does the ring drawn with it.
+    const spent = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s.trim() === ".zoom button[aria-disabled='true']").map(([, , d]) => d);
+    expect(spent.length).toBeGreaterThan(0);
+    expect(spent.join(';')).not.toMatch(/opacity/);
+    expect(css).toMatch(/\.zoom button\[aria-disabled='true'\] svg\s*{[^}]*opacity:\s*0\.5/);
+  });
+
+  test("the cursor readout holds the width of its longest words, latitude and longitude with a four-figure elevation and its datum, so a click moves nothing (Task 8 review m-4)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.timeline > \.cursor-readout\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const reserve = Number(/min-width:\s*([\d.]+)px/.exec(rule)?.[1]);
+    const padding = /padding:\s*[\d.]+px\s+([\d.]+)px/.exec(rule);
+    // The ring's south-west corner, the farthest west and south, at the tile's peak height and more (1,133.8 m).
+    const valley = JSON.parse(read('../../scenarios/tiles/valley-of-fire/tile.json')) as TerrainHeader;
+    const longest = readoutText(-10_225, -10_225, 1133.8, utmFrameOf(valley), 'latlon');
+    expect(longest).toMatch(/^\d{2}\.\d{5}° N \d{3}\.\d{5}° W · \d{4} m MSL$/);
+    // Plex Mono's advance is 600 of its 1,000 units: 7.2 px a character at the readout's 12 px.
+    expect(reserve, longest).toBeGreaterThanOrEqual(longest.length * 0.6 * 12 + 2 * Number(padding?.[1]));
+  });
+
+  test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
+    // Spec §9 rule 2: every symbol carries a dark halo, both ghosts too (hollow or translucent, so not backed): the tracked
+    // ghost and the untracked one (design §4.5), each solid, never dashed.
+    // Each as the figures below model it: one solid frame, its fill and its width (a change to either re-opens them).
+    const ghosts = [SYMBOLS[cellOf('ghost')], SYMBOLS[cellOf('ghost-untracked')]];
+    expect(ghosts.map((g) => [g.name, g.halo, g.backed, g.shapes.length, g.shapes[0].dashed, g.shapes[0].fill, g.shapes[0].width])).toEqual([
+      ['ghost', true, false, 1, false, 0, LINE_PX.symbolGhost],
+      ['ghost-untracked', true, false, 1, false, 0.3, LINE_PX.symbolGhostUntracked],
+    ]);
+    // As the sprite shader draws a ghost (`spriteMaterial`): its stroke is the truth ink at full strength; outside it, the
+    // halo, the background at HALO_ALPHA over whatever lies beneath; inside it, the band the halo's wider stroke covers,
+    // where the ghost's own fill (its coverage `fill`) mixes the truth ink into the halo on linear channels (three.js holds
+    // colors linear; read off the canvas, a custodian's 0.35 fill over its backing matches this mix, not one on sRGB values:
+    // Task 3 fix round), at alpha max(fill, HALO_ALPHA). A ghost sits on the terrain, or inside the ellipse of a track (the
+    // one that follows its vehicle, or another's), whose fill is the track's color at TRACK_FILL_ALPHA over the terrain.
+    const fills = AGES.map((age) => over(trackInkAt(age), TRACK_FILL_ALPHA, lit));
+    const grounds = [lit, floor, contourOnLit, hex('road'), ...fills];
+    const truth = hex('truth');
+    const sides = (fill: number) =>
+      grounds.map((ground) => ({
+        outside: contrast(truth, over(bg, HALO_ALPHA, ground)),
+        inside: contrast(truth, over(linearMix(bg, truth, fill), Math.max(fill, HALO_ALPHA), ground)),
+      }));
+    const [tracked, untracked] = ghosts.map((g) => sides(g.shapes[0].fill));
+    // The tracked ghost, hollow: 3:1 on both sides of its stroke, whatever the ground.
+    for (const s of tracked) expect([s.outside >= 3, s.inside >= 3]).toEqual([true, true]);
+    // The untracked ghost: 3:1 against its halo outside, its boundary against its surroundings, where the 3:1 rule applies
+    // (the contrast-scope ruling); inside, its 0.3 fill lifts the band to 2.24–2.57:1, a stroke against its own fill:
+    // recorded, not gated (design §4.5; the readability sweep reads both sides off the canvas, `ghostSides`). Recorded here,
+    // so a change to its fill moves them.
+    for (const s of untracked) expect(s.outside, 'ghost-untracked').toBeGreaterThanOrEqual(3);
+    const band = untracked.map((s) => s.inside);
+    expect([Math.min(...band), Math.max(...band)].map((v) => Math.round(v * 100) / 100)).toEqual([2.24, 2.57]);
   });
 
   test('mission area outlines keep the intent hue and reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
@@ -656,6 +890,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
+    // In 1472H's muted ink (ruling 7) it stands 4.01:1 on the lit terrain, still a quiet 2 px line; 3:1 is the floor.
     for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
     expect(LINE_PX.boundary).toBe(2);
   });
@@ -671,15 +906,26 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < grid < road < area of weight 1 <= weight 2; the exercise boundary between the two areas, its place recorded (Task 5 review m-9; D3)', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
+    // The MGRS grid between the contours and the roads (1472H §5.17.21.1.15: unobtrusive), and still a line: 1.67:1. Over
+    // Imagery, whose ground lies between the shadowed and the lit terrain, it stands out more, never less.
+    const grid = on(parseHex(GRID_STYLE.color));
+    expect([contour < grid, grid < road, grid >= 1.5]).toEqual([true, true, true]);
+    expect(contrast(parseHex(GRID_STYLE.color), hex('terrainBase'))).toBeGreaterThan(grid);
     const normal = on(parseHex(areaStyle(1).color));
     const high = on(parseHex(areaStyle(2).color));
     expect(contour).toBeLessThan(road);
     expect(road).toBeLessThan(normal);
     expect(normal).toBeLessThanOrEqual(high);
+    // Recorded, not ruled: in 1472H's muted ink (ruling 7) the boundary reads 4.01:1, above a weight-1 area outline's
+    // 3.39:1 and below a weight-2's. Whether it should out-contrast a mission area is M1.5d's question; a change to
+    // either figure, or to the order, shows here first.
+    const boundary = on(hex('boundary'));
+    expect([boundary, normal].map((v) => v.toFixed(2))).toEqual(['4.01', '3.39']);
+    expect([normal < boundary, boundary < high]).toEqual([true, true]);
   });
 
   test('the map stays below every symbol in luminance', () => {
@@ -691,7 +937,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const wash = terrainMaterial().uniforms.uWash.value as THREE.Color;
     const ink = wash.clone().convertLinearToSRGB();
     const white = { r: ink.r, g: ink.g, b: ink.b };
-    // No hue: the staleness ramp stays the one hue ramp (spec §9 rule 1).
+    // No hue: colour stays for meaning (spec §9 rule 1), and the wash is luminance only, as a track's age is (OD22).
     expect(Number.isNaN(hue(white))).toBe(true);
     // The freshest cell over the lit terrain, mixed as the shader mixes.
     const washed = linearMix(lit, white, COVERAGE_WASH);
@@ -699,6 +945,29 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(washed, lit)).toBeGreaterThanOrEqual(1.15);
     // A road drawn at its opacity over the freshest cell keeps at least 1.5:1 against it.
     expect(contrast(over(hex('road'), ROAD_STYLE.opacity, washed), washed)).toBeGreaterThanOrEqual(1.5);
+  });
+
+  test('the Imagery ground lies inside lit Relief\'s range, so no symbol loses contrast over it (design §4.4 F14; E1)', () => {
+    const { tone } = JSON.parse(readFileSync(join(SRC, '../../scenarios/tiles/valley-of-fire/imagery.json'), 'utf8')) as { tone: ImageryTone };
+    // three holds the uniforms in linear light and the shader mixes there: a linear mix's luminance lies between its ends.
+    const linear = (hex: string) => {
+      const { r, g, b } = parseHex(hex);
+      return [r, g, b].map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    };
+    const [base, lit] = [linear(COLORS.terrainBase), linear(COLORS.terrainLit)];
+    const y = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    for (let v = 0; v <= 255; v++) {
+      const t = imageryTone(v, tone);
+      const ground = base.map((b, i) => b + (lit[i] - b) * t);
+      expect(y(ground)).toBeLessThanOrEqual(y(lit) + 1e-12);
+      expect(y(ground)).toBeGreaterThanOrEqual(y(base) - 1e-12);
+    }
+    // The shader takes the same path: the drape's shade, then Relief's own mix.
+    const src = terrainMaterial().fragmentShader;
+    expect(src).toContain(IMAGERY_GLSL);
+    expect(src).toMatch(/uImageryOn > 0\.5 \? imageryShade\(vGround\) : clamp\(dot\(/);
+    expect(src).toContain('mix(uBase, uLit, shade)');
+    expect(contextMaterial.toString()).not.toMatch(/imagery/i);
   });
 });
 
@@ -822,8 +1091,14 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
   });
 });
 
-/** The one file that writes the figures' refresh rate (spec §9 rule 7), and the clock's. */
+/** The one file that writes every rate (spec §9 rule 7; D4): the text figures', the queries', the lists' and the clock's. */
 const CADENCE = 'ui/rates.ts';
+
+/** A source's code with its comments taken out: a name in a comment proves nothing of the code (Task 2 review m3). */
+const code = (path: string) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 /** The top-level arguments of each call of `name(` in `text`, as source strings. */
 function callArgs(text: string, name: string): string[][] {
@@ -853,18 +1128,127 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(callArgs('useSampled(() => useStore.getState().curr?.tick ?? 0, 2)', 'useSampled')).toEqual([['() => useStore.getState().curr?.tick ?? 0', '2']]);
   });
 
-  test('every figure that changes at 2 Hz takes its rate from one constant: no rate or interval is written as a number elsewhere', () => {
+  test('every rate takes its value from the one cadence file: text figures at 1 Hz, queries and furniture reads at 2 Hz, the clock at 4 Hz; no rate or interval is written as a number elsewhere (spec §9 rule 7; D4)', () => {
     const found: string[] = [];
     for (const path of sources().filter(isScript)) {
       const text = read(path);
       // A sampled figure's rate is a name, never a number.
       for (const args of callArgs(text, 'useSampled')) if (/^[\d.]+$/.test(args[1] ?? '')) found.push(`${path}: useSampled(…, ${args[1]})`);
       if (path === CADENCE) continue;
-      // Nor is a 2 Hz rate, its 500 ms refresh interval, or the clock's 4 Hz, defined anywhere but the one place.
-      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*[24]|REFRESH_MS\s*=\s*500)\s*;/g)) found.push(`${path}: ${m[0]}`);
+      // Nor is a 1, 2 or 4 Hz rate, or its 500 or 1000 ms refresh interval, defined anywhere but the one place.
+      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*[124]|REFRESH_MS\s*=\s*(?:500|1000))\s*;/g)) found.push(`${path}: ${m[0]}`);
     }
     expect(found).toEqual([]);
-    expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 2;/);
+    expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 1;/);
+    expect(read(CADENCE)).toMatch(/export const QUERY_HZ = 2;/);
     expect(read(CADENCE)).toMatch(/export const CLOCK_HZ = 4;/);
+  });
+
+  test("text figures read at FIGURE_HZ; the queries, the furniture reads and the simulated band at QUERY_HZ, each by its own call's argument (D4; Task 2 review m3, m5)", () => {
+    /** Each `useSampled(` call's rate and each `setInterval(` call's period in a file's code, in that order. */
+    const rates = (path: string) => {
+      const text = code(path);
+      return [...callArgs(text, 'useSampled').map((args) => `useSampled ${args[1]}`), ...callArgs(text, 'setInterval').map((args) => `setInterval ${args[1]}`)];
+    };
+    // The text figures: the strip's counts and message rate, the Alerts panel and the bell's and rail's badge, the Orders
+    // reading, the two cards.
+    const figures = ['ui/Hud.tsx', 'ui/AlertsPanel.tsx', 'ui/OrdersPanel.tsx', 'ui/DronePanel.tsx', 'ui/TrackPanel.tsx'];
+    expect(Object.fromEntries(figures.map((path) => [path, rates(path)]))).toEqual({
+      'ui/Hud.tsx': ['useSampled FIGURE_HZ'],
+      'ui/AlertsPanel.tsx': ['useSampled FIGURE_HZ', 'setInterval 1000 / FIGURE_HZ'],
+      'ui/OrdersPanel.tsx': ['setInterval FIGURE_MS'],
+      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ'],
+      'ui/TrackPanel.tsx': ['useSampled FIGURE_HZ'],
+    });
+    for (const path of figures) expect([path, /\bQUERY_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
+    // The queries, the furniture reads and the band: geometry and clearance, not words.
+    expect(rates('ui/EventStrip.tsx')).toEqual(['useSampled QUERY_HZ']);
+    expect(rates('ui/useSelectionQuery.ts')).toEqual(['setInterval 1000 / hz']);
+    expect(code('ui/useSelectionQuery.ts')).toMatch(/\n {2}hz = QUERY_HZ,\n/);
+    expect(code('ui/OffscreenChevron.tsx')).toMatch(/if \(now - readAt >= QUERY_MS\)/);
+    // Every drone query keeps that default: no caller passes a rate (the selection's, and View as's behind the coverage wash).
+    const polled = sources()
+      .filter(isScript)
+      .flatMap((path) => callArgs(code(path), 'usePolledQuery').map((args) => `${path}: ${args.length} arguments`));
+    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
+    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx'])
+      expect([path, /\bFIGURE_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
+  });
+
+  test("the label layer's driver reads the furniture before it refreshes the figures, and writes the Truth count after, on the figures' frame alone (Task 8b review C1; D7; Task 2 review m1, m6)", () => {
+    const text = code('ui/LabelLayer.tsx');
+    const start = text.indexOf('driver.update = (');
+    const driver = text.slice(start, text.indexOf('\n    };\n', start));
+    const furniture = driver.indexOf('readsFurniture(st.refreshedAt, chromeAt, now, ');
+    const collect = driver.indexOf('collectLabels(st, marks, ');
+    const written = driver.lastIndexOf('writeCount(now);');
+    // Read before the refresh, a refresh frame reads the furniture too (`readsFurniture`'s figure term); after it, never.
+    expect({ furniture: furniture > 0, beforeCollect: furniture < collect, countAfter: written > collect }).toEqual({ furniture: true, beforeCollect: true, countAfter: true });
+    // The count's own frame: the one whose `collectLabels` refreshed the figures (`refreshedAt` is that frame's `now`).
+    const calls = callArgs(text, 'countToWrite').filter((args) => !args[0].includes(':'));
+    expect(calls).toEqual([['st.shownUntracked', 'st.untrackedHidden', 'st.refreshedAt === now']]);
+  });
+
+  test("the cards read the drone query's answer with their figures at FIGURE_HZ, never live, and again at once when their answers change (D4; Task 2 review m4)", () => {
+    // Each card's key, exactly: the drone card counts its own drone's answer alone, the track card its custodian's, any drone.
+    // The drone card's answer goes through the one rule (`usableInfo`), the track card's through its stricter form (`cardInfo`:
+    // while playback stands still, only the answer for the tick shown; Task 12d B4).
+    const cards = {
+      'ui/DronePanel.tsx': { key: 'const answers = useStore((s) => answersKey(s, id));', resampledOn: 'answers', answer: /usableInfo\(s\.droneInfo, s\.curr\)/ },
+      'ui/TrackPanel.tsx': { key: 'const answers = useStore((s) => answersKey(s));', resampledOn: '`${liveHigh}:${answers}`', answer: /cardInfo\(s\.droneInfo, s\.curr, standsStill\(s\)\)/ },
+    };
+    for (const [path, want] of Object.entries(cards)) {
+      const text = code(path);
+      // No selector hands a card the answer live: the store's `droneInfo` reaches it through its sample alone.
+      const live = callArgs(text, 'useStore')
+        .map((args) => args[0])
+        .filter((selector) => /droneInfo|usableInfo|cardInfo/.test(selector));
+      const [sampled] = callArgs(text, 'useSampled');
+      expect({
+        path,
+        live,
+        sampledAnswer: want.answer.test(sampled?.[0] ?? ''),
+        rate: sampled?.[1],
+        resampledOn: sampled?.[3],
+        answersKey: text.includes(want.key),
+        keys: callArgs(text, 'answersKey').length,
+        shown: /const info = sampled\.info;/.test(text),
+      }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: want.resampledOn, answersKey: true, keys: 1, shown: true });
+    }
+  });
+
+  test("the browser tests wait out the labels' text read by FIGURE_MS, never by a number of the 2 Hz era (D4)", () => {
+    const e2e = (path: string) => readFileSync(join(SRC, '..', 'e2e', path), 'utf8');
+    const body = (text: string, head: string) => text.slice(text.indexOf(head), text.indexOf('\n}\n', text.indexOf(head)));
+    expect(e2e('readability.spec.ts')).toMatch(/\nconst SETTLE_MS = FIGURE_MS \+ \d+;/);
+    expect(body(e2e('capture-m1-5.spec.ts'), 'async function still(')).toMatch(/\}, FIGURE_MS \+ \d+\)/);
+    expect(body(e2e('frame.ts'), 'export async function framesSettled(')).toMatch(/Math\.max\(FIGURE_MS \+ \d+,/);
+    expect(body(e2e('smoke.spec.ts'), 'async function framesWhileStill(')).toMatch(/waitForTimeout\(FIGURE_MS \+/);
+  });
+});
+
+describe('render on demand (Task 8b, CD1)', () => {
+  test("no stage chrome runs its own animation-frame loop: the compass, the scale bar, the zoom pair, the hover chevron and the cursor readout step with the canvas's frames and the pointer (render on demand; M1.5a carry)", () => {
+    for (const file of ['ui/StageChrome.tsx', 'ui/CursorReadout.tsx', 'ui/HoverChevron.tsx']) {
+      const src = readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect([file, /requestAnimationFrame\(/.test(src)]).toEqual([file, false]);
+    }
+  });
+});
+
+describe('label keys', () => {
+  test("no source, unit test or browser test selects labels by a key prefix: a track's `1` also starts the MGRS grid's keys (`11…`) and M2a's (`10…`), so a kind is read by its key's span (`isKey`, `labelKeys`; Task 4 review m-4)", () => {
+    /** Every script and stylesheet under web/`dir`, the WASM package's aside, relative to web/ with `/`. */
+    const files = (dir: string): string[] =>
+      readdirSync(join(SRC, '..', dir)).flatMap((name) => {
+        const path = `${dir}/${name}`;
+        if (statSync(join(SRC, '..', path)).isDirectory()) return name === 'wasm' ? [] : files(path);
+        return /\.(ts|tsx|css|mjs|js)$/.test(name) ? [path] : [];
+      });
+    const scanned = [...files('src'), ...files('e2e')];
+    expect(scanned).toEqual(expect.arrayContaining(['src/ui/LabelLayer.tsx', 'src/ui/LabelLayer.test.ts', 'e2e/frame.ts', 'e2e/smoke.spec.ts', 'e2e/capture-m1d.spec.ts']));
+    // An attribute prefix selector on the key, comments included.
+    const prefix = /data-key\s*\^=/;
+    expect(scanned.filter((path) => prefix.test(readFileSync(join(SRC, '..', path), 'utf8')))).toEqual([]);
   });
 });

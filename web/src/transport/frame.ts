@@ -188,8 +188,9 @@ export function interpolateInto(
 /**
  * Interpolate the operator picture a→b into `out`, matching tracks by identity: both frames list
  * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied,
- * and so are the high-priority flag and the slot count. Returns the number of tracks written (those of `b`, up to the
- * capacity of `out`).
+ * and so are its age, the high-priority flag and the slot count. The age is a step, as a flag is: whole ticks, the newer
+ * frame's, so its stale step (`isStale`) lands in the map on the frame it lands in the card and the HUD, which read `b`
+ * (Task 2 review I-1). Returns the number of tracks written (those of `b`, up to the capacity of `out`).
  */
 export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Float32Array, t: number): number {
   const s = TRACK_STRIDE;
@@ -206,7 +207,7 @@ export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Flo
     out[ob] = origin;
     out[ob + 1] = seq;
     for (let k = 2; k < s; k++) {
-      out[ob + k] = match && k < TRACK.high ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+      out[ob + k] = match && k < TRACK.age ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
     }
   }
   return n;

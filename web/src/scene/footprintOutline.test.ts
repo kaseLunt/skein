@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Vec2 } from '../transport/types';
-import { CHAIKIN_PASSES, chaikin, drapeLoopsInto, newOutlineInputs, outlineDue, outlineLoops, smoothOutline } from './footprintOutline';
+import { CHAIKIN_PASSES, MIN_LOOP_CELLS, chaikin, drapeLoopsInto, newOutlineInputs, outlineDue, outlineLoops, smoothOutline } from './footprintOutline';
 
 const grid = { cell_m: 100, cols: 10, rows: 10 };
 const area = (l: { e: number; n: number }[]) => l.reduce((a, p, i) => a + (p.e * l[(i + 1) % l.length].n - l[(i + 1) % l.length].e * p.n), 0) / 2;
@@ -195,10 +195,34 @@ describe("chaikin: corner cutting on a closed loop (R15)", () => {
   });
 
   test('a hole stays a hole: smoothing keeps each loop turning its own way', () => {
-    const loops = smoothOutline([44, 45, 46, 54, 56, 64, 65, 66], grid).sort((a, b) => b.length - a.length);
+    // A 4 × 4 block round a 2 × 2 hole: a hole of four cells, past the outline's least (`MIN_LOOP_CELLS`).
+    const loops = smoothOutline([33, 34, 35, 36, 43, 46, 53, 56, 63, 64, 65, 66], grid).sort((a, b) => b.length - a.length);
     expect(CHAIKIN_PASSES).toBe(2);
-    expect(loops.map((l) => l.length)).toEqual([48, 16]);
+    expect(loops.map((l) => l.length)).toEqual([64, 32]);
     expect([area(loops[0]) > 0, area(loops[1]) < 0]).toEqual([true, true]);
+  });
+});
+
+describe("smoothOutline: a loop that would read as a point mark stays in the fill alone (Q3)", () => {
+  test('a loop round less than two cells is left out of the drawn outline, its cells still filled: a one-cell island, two cells side by side, a one-cell hole; three cells and more keep theirs', () => {
+    const cells = (l: Vec2[][]) => l.map((x) => Math.abs(area(x)) / grid.cell_m ** 2);
+    // A one-cell island: marching squares rings it (half a cell's area, its corners cut), a ring a few pixels across that
+    // would read as a point mark, so the drawn outline leaves it to the fill.
+    expect(cells(outlineLoops([55], grid))).toEqual([0.5]);
+    expect(smoothOutline([55], grid)).toEqual([]);
+    // Beside a larger area, the area keeps its outline and the island has none.
+    const beside = [11, 12, 13, 21, 22, 23, 31, 32, 33, 77];
+    expect(outlineLoops(beside, grid)).toHaveLength(2);
+    expect(smoothOutline(beside, grid)).toEqual([chaikin(outlineLoops(beside, grid)[0], CHAIKIN_PASSES)]);
+    // Two cells side by side ring 1.5 cells: under two, left out. Three in a row, or bent, ring 2.5: kept.
+    expect([smoothOutline([55, 56], grid), smoothOutline([55, 56, 57], grid).length, smoothOutline([55, 56, 66], grid).length]).toEqual([[], 1, 1]);
+    // A one-cell hole (a 3 × 3 block's centre missing), as most such small rings inside a footprint are: its ring, clockwise,
+    // is left out too, so the unseen cell shows only as a gap in the fill; the block keeps its outline.
+    const ring = [44, 45, 46, 54, 56, 64, 65, 66];
+    expect(cells(outlineLoops(ring, grid)).sort((a, b) => b - a)).toEqual([8.5, 0.5]);
+    expect(smoothOutline(ring, grid).map((l) => l.length)).toEqual([48]);
+    // The least, in cells of area, as the loop rings them.
+    expect(MIN_LOOP_CELLS).toBe(2);
   });
 });
 

@@ -331,8 +331,9 @@ each other first.
 takes a same-version copy whose refresh tick is newer.
 
 **Receipt.** Heartbeat versions tell the station who holds each order: Lattice's
-STATUS_MACHINE_RECEIPT ("the task has been received"), learned over the mesh. The operator sees
-`Applied at station → Received by N of M → done` (§9); a WILCO-like state is M3.
+STATUS_MACHINE_RECEIPT ("the task has been received"), learned over the mesh. The operator sees the
+order card's chips, `AT STATION` → `RECEIVED 31/50` → `DONE` (§9; M1.5 design §4.10); a WILCO-like
+state is M3.
 
 **Design bound after a heal.** A stale heartbeat reaches a holder within 1 s, its phase comes within
 1 s and delivery takes one tick: about 2.1 s. A drone that was deaf needs about 1 s more to hear the
@@ -755,7 +756,9 @@ step 1, and `StationView.operator_inputs` carries operator inputs only.
 control", and lists the jammers with site and power. A placed jammer draws on the map only in the
 Truth lens: in Picture the operator sees only what the team measures. Exercise inputs mark the
 timeline from the session's own input log, the viewer's actions, as operator-input marks do, so they
-are exempt from the Picture rule; scripted jammer windows are truth and are not marked.
+are exempt from the Picture rule; scripted jammer windows are truth and are not marked. The
+white-cell panel floats at the visible stage's bottom left, with its hatched frame, its lens-bar tag,
+its own log and the Exercise lane. It never appears in Alerts or Orders.
 
 ## 9. The operator view
 
@@ -771,7 +774,7 @@ no two drone states share a stroke or modifier.
 | Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
 | HUD | `Mesh 46/50 · 1 group out`: drones heard, over the fleet; "groups out" counts the display groups of silent drones. Amber while any drone has been silent ≥ 30 s | M2a |
 | Comms layer (`C`, off by default) | **M2a:** true links, in the Truth lens only (*proposed*, D1). **From M2c:** in Picture, station-known links from neighbor summaries and the station's own table. It draws weak links (station-known SINR below SINR_up + Δ = 19 dB, where packet error is non-zero) dotted, else solid; a link's station-known SINR is the listing end's reported received power minus that end's `noise_dbm`, the weaker direction for a two-way link; a one-way link with a chevron, a weak one-way link dotted with its chevron, and bridges at 3 px, else 1.5 px (M1.5 design §6, F41), plus the selected drone's neighbors (the station's copy in Picture, its own table in View as); the ~1,200 healthy links of a well-connected mesh are not drawn (*proposed*, D25). Station-known links in the neutral `--link` (6.3:1 on lit terrain), never drawn with Truth's true links; at the far zoom tier, links inside one count badge are omitted | M2a, M2c |
-| Pending orders | `Applied at station → Received by N of M → done`. N counts heartbeats at or above the order's version. Hover lists the drones not yet confirmed, with their last-heard ages. Neutral: nothing in M2 blocks on receipt | M2b |
+| Pending orders | The order card's chips, `AT STATION` → `RECEIVED N/M` (`RECEIVED 31/50`) → `DONE` (M1.5 design §4.10). N counts heartbeats at or above the order's version. Hover lists the drones not yet confirmed, with their last-heard ages. Neutral: nothing in M2 blocks on receipt | M2b |
 | Comms-degraded drone | A degraded modifier, distinct from the no-contact one, on a heard drone whose last heartbeat reports `jammed` or a `heard_station` more than 10 s old (deaf). Amber only if a held track depends on it (it is the sole heard custodian of an operator track) | M2c |
 | Interference (measured) | A hatched neutral outline of the raised cells (§6.5), labeled | M2c |
 | Relays | A relay modifier from the heartbeat's `Relay` activity, and a climbed modifier from its `climbed` flag. "Why?" shows the relay option and `RelayWon`, `Climbed` or `Bridge` | M2d |
@@ -785,6 +788,18 @@ keeps its amber: a status caution, not an identity (controller ruling, M2a Task 
 of `main` (2026-10-01),** the row's handover follows M1.5a's slot map: the north-west role modifier,
 with dashed marking no symbol, replacing this branch's "dashed stays handover", unless M1.5c's
 standards rulings change it.
+
+**Placed in the M1.5 frame (M1.5c).** Each element above takes the place M1.5 design §6 gives it:
+`Mesh` in the status strip's reserved slot, the *Out of contact* group in the Drones panel, the Comms
+layer as a Layers group with its `COMMS` lens-bar tag, the receipt chips on the order cards, and the
+white-cell panel at the visible stage's bottom left (§8). The M2 alert rows of M1.5 design §4.9 join
+the operator's queue as entries from outside the event log (`ExternalEntry`, the M1.5c plan's S7),
+named by drone, so they keep M1.5 design §5's Lenses rule: no lens hides them, and no station number
+shows under View as. A Search coverage (age) row joins the Layers panel's Picture group, fed by the
+station's merged coverage grid once a simulated second (10,609 `u16` cells: 21,218 B per send).
+M1.5c's standards rulings kept handover as the north-west role modifier (two opposed half-arrows;
+M1.5 design §4.5). Silent drones' tone stays the M2a UI part's own amendment (its plan's U3), and so
+do the drone-contact row's and §19's "staleness ramp" wording, which U3 rewrites.
 
 For a heard drone, the panel stays the drone's own record, as in M1c. It gains a radio section:
 when it last heard the station; from M2c, its level, classification and neighbor count; from M2d, its
@@ -806,8 +821,9 @@ positions enters any view.
 | `RelayPlan` | `LocalView`, via messages | M2d | Station-authored content |
 
 **Tests.** The M1c poison tests extend to the new layers: under Picture, poisoning the drone truth
-layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail and no
-list row (from M1.5). The named
+layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail, no
+alert and no list row (from M1.5; the queue reads the log alone, and under View as it names no station
+number). The named
 exception narrows to the selected drone's footprint and panel, and only while it is heard; a new
 poison case selects a silent drone, poisons its query and asserts that Picture draws nothing from it
 (D12). No view type can hold a jammer or an exercise input: their types live in `skein-engine`, which
@@ -937,7 +953,8 @@ M2a) gives the order that binds.
 
 **Standing gates** at every sub-milestone: the ideal Valley Watch gate (≥ 0.80); parity; the WASM
 tick (§12); `cargo test`, clippy, `check_boundary.py`, the web tests, smoke, the metrics check and the
-automated readability checks.
+automated readability checks. M2a, M2b, M2c and M2e each move their conditions from reserved to live
+in `scene/slotMaps.ts`, whose test then checks them (M1.5 design §4.5).
 
 **Fleet groups** (*proposed*, D23). A scenario's `fleet` may be a list of groups, each a count with
 its own launch center, radius and policy.

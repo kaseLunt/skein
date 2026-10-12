@@ -1,0 +1,178 @@
+{
+  "probe": "m1-5b-1",
+  "mode": "light",
+  "buildCommit": "94882e6",
+  "measuredAt": "2026-10-04T07:05:52.388Z",
+  "options": {
+    "lookAhead": true,
+    "snapshotBudgetBytes": null,
+    "coverWaitMs": 180000
+  },
+  "definitions": {
+    "firstFramePaintMs": "navigation start to the first paint after the first engine frame arrived, ms",
+    "timeToInteractiveMs": "after Lighthouse: from the first frame on, the end of the last long task before 5 s without one, ms from navigation start; null with no such 5 s within 20 s, or where the browser reports no long tasks (environment.entryTypes)",
+    "cumulativeLayoutShift": "Core Web Vitals' largest session window of layout shifts; null where the browser reports no layout shifts",
+    "contextRing": "the context ring (design §4.4) arriving after the first frame, set beside time to interactive: arrivedMs, when its build began, ms from navigation start; buildMs, its mesh, normals and material built on the main thread (the performance measure skein-ring-build); taskMs, the long task that held the build, with what else ran in it (the boundary on the ring, the zoom limits), null when that task stayed under 50 ms; laterTasksMs, the long tasks that began within 1 s after it (the first frame that draws the ring compiles its shader and uploads its buffers); interactiveAfter, whether time to interactive fell at or after its arrival, so that a long task from the ring on set it. Null when the ring had not arrived by the end of the load watch; the task figures empty where the browser reports no long tasks (longTasksObserved)",
+    "stateToScreen": "from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe. The canvas renders on demand and stops once the view reads the newest frame whole, a few microseconds after the probe reads it: at a pause, a last frame whole in that gap is never drawn again, so its sample is dropped, not counted late (at most one a pause, negligible)",
+    "frames": "the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh",
+    "droppedFrames": "the share of 16× playback's frame intervals above 1.5 × the interval at rest (throttle.idleFrameMs: the page's animation frames paused and still, where the canvas, rendering on demand, draws nothing, so the display's refresh under vsync): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)",
+    "frameWorkMs": "the main thread's work in each animation frame during 16× playback, ms: from the start of the canvas's animation-frame callback to the end of its frame (every useFrame callback and the render call)",
+    "labelUpdateMs": "the label layer's update in each frame of 16× playback, ms: up to 65536 updates timed (n), and labelUpdates counts them all",
+    "seeks": "from the seek to the paint after its first frame (previewMs: its preview, or its landing where a snapshot is the target) and to the paint after its landing frame (ms); simulated: the target lay within the ticks simulated when it was sent (the look-ahead’s reach), the only seeks spec §8.2 judges",
+    "loadSeek": "one seek to 0.91 × the run once the load watch ends (5 s after the first frame on a page without long tasks, later on one with some), playing, before the look-ahead has covered the run",
+    "runSimulated": "full probe: from the first frame (runSimulatedFromLoad) and from the last command’s input, which discards what the look-ahead simulated (runSimulatedAfterInput), until the run was simulated to its end, THE PROBE’S SEEKS INCLUDED: the load seek and the seek after the input step playback’s engine far ahead while the look-ahead waits, so these are not the look-ahead’s cover (see pace)",
+    "coverFromLoad": "light probe, MEASURED: from the first frame until the look-ahead had simulated the run to its end, with no seek past its reach (the probe waits for the reach, 30 s at most, and seeks within it); playback’s own ticks count",
+    "ended": "why each wait for the run's end ended: covered; input (not before the probe's first input); wait (past the wait, 3 min or ?coverWait); or stalled (the reach did not move for 10 s: the look-ahead off, or failed)",
+    "pace": "the look-ahead's own ticks per second, from the worker's reach read every 250 ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's first reading (the end less fromTick, the reach then) at that pace. Null, with the reason, under 4 such intervals or 1000 ms of them",
+    "throttle": "throttled only when the page was hidden while it was measured, or its frame interval at rest afterwards exceeded 1.5 × its interval at rest before: a slow run is a result, not a throttle",
+    "listHover": "full probe, five times, paused, the Tracks list open: from a pointer moving onto a list row to the paint after the canvas frame that draws its ring on the map, ms",
+    "cardOpen": "full probe, five times, nothing selected before: from a click on a list row to the paint after its card shows (the panel's data-selected), ms",
+    "jump": "full probe, five times from the full view's tick, the run simulated to its end: from `]` to the paint after the jump's notice shows (visible) and to the paint after the frame of the event's tick (landed), ms; jumps: each one's ticks, simulated when the target lay within the look-ahead's reach",
+    "fly": "full probe, five times, each from the fit with a drone's card open: from F, which centers the selection, to the paint after the first canvas frame that moved the camera (visible) and to the paint after the fly's last frame (ended; the move lasts 400 ms, design §4.12), ms"
+  },
+  "environment": {
+    "browser": {
+      "name": "Chromium",
+      "version": "153.0.8010.12"
+    },
+    "os": "Windows 10",
+    "model": null,
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "cpu": {
+      "cores": 20,
+      "architecture": "x86 64-bit"
+    },
+    "deviceMemoryGiB": 32,
+    "mobile": false,
+    "devicePixelRatio": 1.0000000149011612,
+    "viewport": {
+      "width": 1600,
+      "height": 900
+    },
+    "screen": {
+      "width": 1600,
+      "height": 900
+    },
+    "entryTypes": [
+      "element",
+      "event",
+      "first-input",
+      "interaction-contentful-paint",
+      "largest-contentful-paint",
+      "layout-shift",
+      "long-animation-frame",
+      "longtask",
+      "mark",
+      "measure",
+      "navigation",
+      "paint",
+      "resource",
+      "soft-navigation",
+      "visibility-state"
+    ]
+  },
+  "load": {
+    "firstFramePaintMs": 228.19999999925494,
+    "timeToInteractiveMs": 554.6000000014901,
+    "largestContentfulPaint": {
+      "ms": 156,
+      "element": "div.banner"
+    },
+    "cumulativeLayoutShift": 0.0006708586319444445,
+    "longTasks": 3,
+    "watchedMs": 5347.300000000745,
+    "contextRing": {
+      "arrivedMs": 500.1000000014901,
+      "buildMs": 38.79999999701977,
+      "longTasksObserved": true,
+      "taskMs": 55,
+      "laterTasksMs": [],
+      "interactiveAfter": true
+    }
+  },
+  "playback": {
+    "fromTick": 3000,
+    "frames": {
+      "n": 19869,
+      "p50": 0.4000000000014552,
+      "p95": 1,
+      "max": 9.100000001490116,
+      "mean": 0.5032965926821427,
+      "count": 19869
+    },
+    "droppedFrames": 0,
+    "frameWorkMs": {
+      "n": 19869,
+      "p50": 0.19999999925494194,
+      "p95": 0.30000000074505806,
+      "max": 0.8999999985098839,
+      "mean": 0.18607378327868726
+    },
+    "stepMs": {
+      "n": 562,
+      "p50": 1.7999999995032947,
+      "p95": 2.300000000745058,
+      "max": 3.100000001490116,
+      "mean": 1.8510379596687376
+    },
+    "reachedTick": 4595,
+    "costs": {
+      "receiveFrameMs": {
+        "n": 562,
+        "p50": 0.09999999776482582,
+        "p95": 0.19999999925494194,
+        "max": 0.29999999701976776,
+        "mean": 0.07758007108422785
+      },
+      "events": 106,
+      "labelUpdateMs": {
+        "n": 19869,
+        "p50": 0,
+        "p95": 0.10000000149011612,
+        "max": 0.5,
+        "mean": 0.028159443991576258
+      },
+      "labelUpdates": 19869,
+      "labelTextsMeasured": 16,
+      "labelMeasureMs": 1.800000000745058
+    }
+  },
+  "lookahead": {
+    "coverFromLoad": {
+      "ms": 34509.699999999255,
+      "ended": "covered"
+    },
+    "pace": {
+      "fromLoad": {
+        "intervals": 131,
+        "spanMs": 33658,
+        "ticks": 11675,
+        "fromTick": 193,
+        "ticksPerSecond": 346.8714718640442,
+        "coverEstimateMs": 34038.5444111349,
+        "reason": null
+      }
+    }
+  },
+  "memory": {
+    "tick": 4595,
+    "horizon": 4595,
+    "reach": 12000,
+    "snapshots": 121,
+    "snapshotBytes": 28355908,
+    "budgetBytes": 67108864,
+    "wasmBytes": 27590656
+  },
+  "framesWithoutTime": 0,
+  "cumulativeLayoutShiftWholeRun": 0.007592815656250001,
+  "throttle": {
+    "idleFrameMs": 17,
+    "idleFrameAfterMs": 17,
+    "ratio": 1.5,
+    "visibilityChanges": 0,
+    "hiddenMs": 0,
+    "throttled": false,
+    "reasons": []
+  },
+  "heldToDisplay": false
+}

@@ -1,19 +1,27 @@
 import { describe, expect, test } from 'vitest';
+import type { ContextLoadState } from '../scene/contextRing';
 import {
+  NETWORK_REST_MS,
+  PROBE_CHUNK,
   type ReachSample,
   coverWait,
   cumulativeLayoutShift,
   droppedFrames,
+  fromCache,
   interactiveIfObserved,
   latencies,
   layoutShiftIfObserved,
   lookAheadPace,
+  networkRested,
+  pageFetches,
   percentile,
   probeOptions,
   ringLoad,
+  ringPending,
   summarize,
   throttling,
   timeToInteractive,
+  transferred,
 } from './measure';
 
 describe('the probe arithmetic', () => {
@@ -221,5 +229,76 @@ describe('a wait for the look-ahead to cover the run', () => {
     const moving = [0, 5000, 10_000].map((ms, i) => at(ms, 3000 + i));
     expect(coverWait(moving, END, 0, 10_000, 10_000)).toEqual({ at: null, ended: 'wait' });
     expect(coverWait(moving, END, 0, 9999, 10_000)).toBeNull();
+  });
+});
+
+describe('the default cold load', () => {
+  test("the cold load's bytes: every resource the page and the worker fetched until the network rests, by transfer size and by kind, present kinds only; the imagery none (design §7's ≤ 5 MB; E15)", () => {
+    // A resource from the cache transferred nothing, whatever its encoded size: it counts 0.
+    const page = [
+      { name: 'http://h/assets/index-a.js', transferSize: 300_000, encodedBodySize: 299_700 },
+      { name: 'http://h/fonts/plex.woff2', transferSize: 0, encodedBodySize: 24_000 },
+      { name: 'http://h/tiles/valley-of-fire/context.u16', transferSize: 1_179_648, encodedBodySize: 1_179_348 },
+    ];
+    // The worker's own resource timing: the WASM, the scenario, the tile and the roads load there (sim.worker.ts).
+    const worker = [
+      { name: 'http://h/assets/skein_wasm_bg-x.wasm', transferSize: 216_000 },
+      { name: 'http://h/valley-watch.json', transferSize: 4_000 },
+      { name: 'http://h/tiles/valley-of-fire/height.u16', transferSize: 2_097_152 },
+      { name: 'http://h/tiles/valley-of-fire/roads.json', transferSize: 17_822 },
+    ];
+    expect(transferred([...page, ...worker])).toEqual({ total: 3_814_622, byKind: { script: 300_000, font: 0, tile: 3_294_622, wasm: 216_000, scenario: 4_000 }, imagery: 0 });
+    expect(transferred([{ name: 'http://h/tiles/valley-of-fire/imagery-sw.jpg', transferSize: 360_000 }])).toEqual({ total: 360_000, byKind: {}, imagery: 360_000 });
+  });
+
+  test('each kind by its file: a stylesheet is a script, the tile and context headers are the tile, the imagery header is imagery, the page itself the document, a query string or an unknown file changes nothing', () => {
+    const files = ['a.css?v=2', 'tile.json', 'context.json', 'imagery.json', 'index.html', 'favicon.ico'].map((f, i) => ({ name: `http://h/x/${f}`, transferSize: 10 ** i }));
+    expect(transferred(files)).toEqual({ total: 111_111, byKind: { script: 1, tile: 110, document: 10_000, other: 100_000 }, imagery: 1000 });
+    // The page's navigation entry: its address, whatever its query (Task 10 review m-5).
+    expect(transferred([{ name: 'http://h/?seed=1&probe=1', transferSize: 1180 }])).toEqual({ total: 1180, byKind: { document: 1180 }, imagery: 0 });
+    expect(transferred([])).toEqual({ total: 0, byKind: {}, imagery: 0 });
+  });
+
+  test('a resource from the cache is counted apart: a transfer of 0 for a body with bytes; a 404 with no body, or a transfer, is not one (Task 10 review m-5)', () => {
+    const e = (transferSize: number, encodedBodySize: number) => ({ transferSize, encodedBodySize });
+    expect(fromCache([e(0, 24_000), e(300, 0), e(0, 0), e(1180, 880), e(0, 1)])).toBe(2);
+    expect(fromCache([])).toBe(0);
+  });
+
+  test("the page's entries move onto the epoch clock the worker's start on, and the probe's own chunk is left out and named (Task 10 review m-3)", () => {
+    const at = (name: string, startTime: number) => ({ name, transferSize: 100, encodedBodySize: 80, startTime });
+    const { kept, leftOut } = pageFetches([at('http://h/?seed=1&probe=1', 0), at('http://h/assets/index-a.js', 12.5), at('http://h/assets/ProbePanel-CoV7QFnQ.js', 400), at('http://h/assets/ProbePanelish.js', 401)], 1_700_000_000_000);
+    expect(kept.map((e) => [e.name.slice(9), e.startTime])).toEqual([
+      ['?seed=1&probe=1', 1_700_000_000_000],
+      ['assets/index-a.js', 1_700_000_000_012.5],
+      ['assets/ProbePanelish.js', 1_700_000_000_401],
+    ]);
+    expect(leftOut).toEqual(['ProbePanel-CoV7QFnQ.js']);
+    expect(PROBE_CHUNK.test('http://h/assets/ProbePanel-x.js?v=1')).toBe(true);
+  });
+
+  test("the ring holds the cold load open while its load has not begun or is under way, and once landed until it is built; none or failed lets it go (Task 10 review m-3, m-4)", () => {
+    const states: ContextLoadState[] = ['idle', 'loading', 'loaded', 'none', 'failed'];
+    expect(states.map((s) => [ringPending(s, false), ringPending(s, true)])).toEqual([
+      [true, true],
+      [true, true],
+      [true, false],
+      [false, false],
+      [false, false],
+    ]);
+  });
+
+  test("the network rests once neither side has started a resource for NETWORK_REST_MS, the ring settled: a late start in the worker, or a ring under way, keeps it waiting (Task 10 review m-3)", () => {
+    expect(NETWORK_REST_MS).toBe(2000);
+    const T = 1_700_000_000_000;
+    const page = [{ startTime: T + 100 }, { startTime: T + 650 }];
+    const worker = [{ startTime: T + 300 }];
+    expect(networkRested(page, worker, false, T + 2650)).toBe(true);
+    expect(networkRested(page, worker, false, T + 2649)).toBe(false);
+    // The worker's late fetch (its heights) is the latest: it holds the rest until 2 s after it.
+    const late = [...worker, { startTime: T + 1500 }];
+    expect([networkRested(page, late, false, T + 2650), networkRested(page, late, false, T + 3500)]).toEqual([false, true]);
+    // A ring still downloading holds it however quiet the network.
+    expect(networkRested(page, worker, true, T + 60_000)).toBe(false);
   });
 });

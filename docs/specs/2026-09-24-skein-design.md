@@ -187,7 +187,7 @@ UI thread (60 fps)                      Web Worker
 | Truth | Drone and vehicle true poses; from M2, true links, jammers and their true footprints | World state; shown only in the Truth lens |
 | Operator picture | Ground-station tracks: state, covariance, age, ID; from M1.5, station track numbers and each track's last 60 s at 1 Hz (M1.5 notes §2); coverage staleness; from M2, the fleet from heartbeats (contact, activity, out-of-contact groups), station-known links and the measured interference region (M2 spec §9) | Ground-station autonomy output |
 | Selected drone | Its tracks, coverage, claims, decision record | Fetched on demand through `query` |
-| Events | Detections, track confirm/drop, claims, handoffs, operator inputs; from M1.5, each track event carries its station number | Engine event stream |
+| Events | Detections, track confirm/drop, claims, handoffs, operator inputs; from M1.5, each track event carries its station number; transition events for alerts (custody short and met, stale and fresh); and a dropped track's last measured position and likely duplicate (M1.5 notes §3) | Engine event stream |
 
 **`SimTransport`** is the single seam between UI and simulation:
 
@@ -544,16 +544,20 @@ back control to the list.
   frame; the ground station uses the friendly installation frame. Glyphs are hand-built.
 - From M1.5 a frame's stroke keeps its 2525 meaning: solid is present, dashed is planned or
   proposed. No symbol is dashed: drones, tracks and Truth ghosts use the slot maps of M1.5 design
-  §4.5, which M1.5c builds; until then M1's dashed handover, stale-track and ghost frames stay. Only
-  previews and pending order geometry are dashed: the watch area being drawn, and one the ground
-  station has not applied yet.
+  §4.5. Only previews and pending order geometry are dashed: the watch area being drawn, and one the
+  ground station has not applied yet.
+- Symbols are drawn to MIL-STD-2525D: the friend-air arch open at its base, the installation block,
+  the unknown quatrefoil; each carries its SIDC. A lost track is a hollow red square at its last
+  measured position; a stale track's trail since its last measurement is dotted (2525D's
+  dead-reckoning trailer).
 - Drones show a height stalk to the ground and an altitude figure. Selected drones show their
   sensor footprint on the terrain.
-- Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age maps to one
-  staleness ramp used everywhere: fresh under 5 s, fading to amber by 30 s, removed when the
-  ground station drops the track. From M2 the same ramp ages drones by heartbeat age; drones are
+- Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age shows in two levels at
+  constant hue (OD22): fresh under 10 s, stale from it at 48 % of the fresh luminance, with
+  `STALE 0:12` and the attention mark; the ground station drops a track at 30 s. From M2 a silent
+  drone keeps its friendly hue at a darker tone (×0.78 in linear light) with `LAST 0:42`; drones are
   never removed.
-- From M1.5 (design §4.6): each operator track draws its last 60 s as a 1.5 px trail in its ramp
+- From M1.5 (design §4.6): each operator track draws its last 60 s as a 1.5 px trail in its age
   ink, fading with age and broken at a merge; View as draws none. The selected drone's footprint is
   a smoothed outline in the selection's white over a faint fill, inside a solid range ring;
   coverage takes no hue.
@@ -564,10 +568,14 @@ back control to the list.
   depth-tests it. Beyond it lies display-only context terrain: a 30.72 km square of 40 m heights at
   half luminance, with no contours, roads or labels, loaded after the first frame. The map never
   shows past it.
+- From M1.5d (design §4.4): two basemaps. Relief, the hillshade and contours, is the default; Imagery
+  is USDA NAIP 2022 as luminance only, its fixed stretch drawn inside Relief's range so every symbol
+  keeps its contrast, contours off by default; `B` switches. An MGRS grid (1 km, 100 m when close) is
+  optional on the map, off by default. Neither reaches the engine.
 - From M2 (M2 spec §9):
-  - Drone symbols: silent drones fade on the ramp with a `last 0:42` label and a no-contact modifier,
-    and handover is the north-west role modifier (M1.5 design §4.5). A degraded modifier marks deaf
-    or jammed drones, and relay and climbed modifiers mark helpers.
+  - Drone symbols: silent drones take the darker tone above, with a `LAST 0:42` label and a
+    no-contact modifier, and handover is the north-west role modifier (M1.5 design §4.5). A degraded
+    modifier marks deaf or jammed drones, and relay and climbed modifiers mark helpers.
   - Custody links are drawn only while the drone is heard.
   - Out-of-contact group outlines, the hatched "Interference (measured)" outline and the Comms layer
     (on `C`) join the map.
@@ -587,7 +595,9 @@ back control to the list.
   frames stay around the visible stage.
 - The lenses drive the lists and the card as they drive the map (M1.5 design §5, F37). Truth adds
   the evaluator's column and the vehicles not in the picture; View as lists the drone's own tracks
-  by its own names, never a station number.
+  by its own names, never a station number. The alert queue, its count and the red toast stay the
+  operator's in every lens, so no alarm is hidden by the view; under View as they name tracks by
+  identity, and no station number shows (M1.5c).
 
 ### 7.4 Selection and inspection
 
@@ -614,21 +624,31 @@ From M1.5 (design §4.3, F9, F12, F45):
   show one clock, in Plex Mono.
 - A time chip says `AT HEAD`, `REPLAY · head T+07:40` (a click returns to the head, which the slider
   marks) or, once the playhead and the simulated head both reach the run's end, `RUN COMPLETE`. The
-  clock, the chip and the head mark read one sample, so they never disagree.
+  clock, the chip and the head mark read one sample, so they never disagree. From M1.5d nothing shows
+  the run playing at its end: the play control shows Play and is off, Space does nothing, the rate
+  chip shows paused, and Set high priority is off as Watch area is, each saying why (owner decision
+  OD43).
 - One notice line under the slider holds one text at a time: the jump notice or the branch notice.
   The strip's hover tip takes the same line in turn.
 - Other operator feedback is a neutral notice at the top center of the visible stage, stepped clear
   of the stage furniture.
 - The cursor readout gives the ground under the pointer as MGRS to 10 m, truncated, or as latitude
-  and longitude after a click, with its elevation above sea level: `11S QA 2231 3450 · 612 m`. A
-  tile with no UTM frame reads its own meters, `E 1270 m N 645 m`.
+  and longitude after a click, with its elevation above mean sea level:
+  `11S QA 2231 3450 · 612 m MSL`, the datum the drone card names too. A tile with no UTM frame reads
+  its own meters, `E 1270 m N 645 m`. From M1.5d a grid reference typed into a list's search offers a
+  Go to that centers its square, or frames a square of 1 km or more, and marks nothing on the map.
 - `[`, `]` and a mark on the strip jump to an event: playback pauses, the event's track (or
   drone) is selected, and the drones it names are labelled and pulse once (M1.5 design §5, F34).
+- Three lanes above the slider: Tracks, Custody, Orders. Below 720 px tall they fold into one strip
+  (M1.5 design §4.3).
+- The Orders panel shows each input's chips, `SENT` → `AT STATION`, `REFUSED`, `ENDED` (M1.5 design
+  §4.10). From M1.5d, while paused, an input the station has not yet applied says it applies on play,
+  on its card and on the priority button (owner decision OD43).
 
 From M2:
 - Intent reaches the drones by anti-entropy (M2 spec §4.2).
-- An input's pending readout becomes `Applied at station → Received by N of M → done`, with a hover
-  listing the drones not yet confirmed.
+- An order card's chips go on from `AT STATION` to `RECEIVED 31/50` → `DONE`, with a hover listing
+  the drones not yet confirmed (M2 spec §4.2).
 - Exercise inputs (M2 spec §8) mark the timeline. The exercise-control panel opens on `X` and is not
   an operator control.
 
@@ -642,12 +662,17 @@ holds:
 - the wordmark and the exercise;
 - the mission clock with its play state, rate and time chip;
 - the custody figure;
-- the fleet and the message rate;
-- the keys.
+- the fleet and the message rate.
 
-M1.5c adds the alerts bell; M2 and M3 fill their reserved slots. The keys list is a modal dialog:
-while it is open, only `?` and Esc act. `KEY_PLAN` (`web/src/ui/keys.ts`) reserves `C` and `X` for
-M2 and `A` and `D` for M3 (M1.5 design §5).
+M1.5c adds the alerts bell; M2 and M3 fill their reserved slots. When the strip lacks room its parts
+give way in one order (M1.5 design §3.2): the exercise name first, then the message rate, then M2a's
+Mesh readout, and below the name's floor the name leaves for the wordmark's tooltip; the bell, `T+`
+and the date-time group never drop. From M1.5d the Keys button stands at the tool rail's foot at
+every width (owner decision OD42). From M1.5d Space plays and pauses on a focused list row or event
+mark too, which select or jump with Enter or a click (owner decision OD44); text fields keep Space
+for typing, and a native control the keyboard reached keeps it as its press (M1.5 design §5). A
+held Space toggles once. The keys list is a modal dialog: while it is open, only `?` and Esc act. `KEY_PLAN`
+(`web/src/ui/keys.ts`) reserves `C` and `X` for M2 and `A` and `D` for M3 (M1.5 design §5).
 
 ## 8. Quality
 
@@ -658,10 +683,11 @@ M2 and `A` and `D` for M3 (M1.5 design §5).
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
 | Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis. From M2, heal convergence and relay non-oscillation (M2 spec §13) |
 | Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥ 95 % of 100 seeds, as defined in §13 (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated; owner ruling OD39, 2026-10-03). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
-| Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
+| Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate). From M1.5c, the display events are restore-invariant: a run restored at a snapshot emits the events a straight run does (`display_events_regenerate_identically_after_a_restore`) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
-| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows |
-| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture |
+| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`). From M1.5d, the imagery header test (`budgets.test.ts`: one gray component, its size, its checksums) |
+| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture. From M1.5d, the focus audit (`@heavy`: content that leaves under the focus never drops it to the page); the swarm gate (at the five-second test's two ticks every area with three or more drones inside is named at the fit, and every area label reads its Areas list row's figure, on every animation frame, playing, after a seek, under View as and while an area pends) |
+| Readability (Playwright, opt-in) | `READABILITY=1`: the reference scenes, and from M1.5d the Imagery scenes and the MIL-STD-1472H block (reported; one pair gated, the attention words on a label's pill at 6:1) |
 | Accessibility | axe contrast checks on the running app |
 
 Byte-exact comparisons are limited to native/WASM parity and replay. Everything else asserts
@@ -681,9 +707,10 @@ Sources: [Anduril C2](https://www.anduril.com/command-and-control/),
 [Menace edge software](https://defensescoop.com/2025/05/07/anduril-palantir-partnership-menace-edge-software/),
 [RAIL](https://web.dev/articles/rail), [Core Web Vitals](https://web.dev/articles/vitals).
 
-Reference hardware: the owner's desktop; a mid-range laptop with integrated graphics (the machine a
-hiring manager is likely to use); a current mid-range phone. Laptop and phone rows are measured from
-M1c on.
+Reference hardware: the owner's desktop; a mid-to-high-end 2026 laptop, the machine a hiring manager
+or an engineer is likely to use (owner decision OD35, 2026-10-02); a current mid-range phone. Laptop
+and phone rows are measured from M1c on. The budgets are unchanged, and the laptop's rows are
+reported, never gated (OD5; M1.5 design §7).
 
 | Budget | Target |
 |---|---|
@@ -699,6 +726,10 @@ M1c on.
 | Seek to any simulated tick | ≤ 500 ms, with a visible preview ≤ 100 ms. Seeking beyond the simulated horizon is bounded by simulation speed and shows its progress; the time for the look-ahead to cover the run is measured and reported per machine (owner decision, 2026-09-28) |
 | Layout at a laptop's size (from M1.5) | Gated by smoke checks at emulated 1366 × 768 and 1366 × 630 viewports, a 1366 × 768 screen less its taskbar and browser chrome, with a capture of each (M1.5 design §3.2). The laptop's performance is reported only if the owner runs the probe (owner decision OD5) |
 | Fonts; context terrain (from M1.5) | ≤ 250 KB of IBM Plex files committed (111,888 B at M1.5a); ≤ 1.2 MB of context heights (1,179,648 B), loaded after the first frame (M1.5 design §7; `web/src/budgets.test.ts`) |
+| Render frame time in Imagery, p95, desktop (from M1.5d) | ≤ 16.7 ms at 16×, as in Relief. Met at M1.5d: 0.9 ms uncapped, and no frame dropped at the display's 60 Hz (`docs/perf/m1-5/d-desktop-uncapped.json`, `d-desktop.json`) |
+| Long animation frames, desktop (from M1.5d) | None over 50 ms during 16× playback, in Relief and in Imagery. Met at M1.5d: none in either, in both probe runs (`d-measurements.md`) |
+| Imagery (from M1.5d) | ≤ 1.6 MB, fetched only on a switch to Imagery. Met at M1.5d: 1,473,124 B, none fetched at load (`budgets.test.ts`; the probe's `load.transferredBytes.imagery` 0) |
+| Default cold load (from M1.5d) | ≤ 5 MB transferred, the worker's fetches included. Met at M1.5d: 3,689,342 B (`d-desktop.json`) |
 | Scale probe (headless, 200 and 500 drones) | Reported, not gated |
 
 ### 8.3 CI
@@ -716,31 +747,57 @@ claims cite a test or benchmark.
 ## 9. Readability rules
 
 1. Color is reserved for meaning. Dark desaturated base map; relief through light, not hue.
-   Blue friendly, yellow unknown, amber/red only for attention. One staleness ramp everywhere.
-   Imagery is luminance only; the banner's green is a marking, not a state; controls use the
-   neutral `--control`.
+   Blue friendly, yellow unknown, amber/red only for attention. Track age in two levels at constant
+   hue (OD22). Imagery is luminance only; the banner's green is a marking, not a state; controls use
+   the neutral `--control`.
 2. Symbols are screen-space: constant pixel size, dark halo for contrast over any terrain.
    Altitude is a stalk and a number, never perspective shrinkage.
 3. The tactical map is the default operating view; 3D perspective is one keypress away.
-4. Labels never overlap: collision-aware placement prioritized selected > high priority >
-   alerts > others; low priority hides first; displaced labels get leader lines. Tested: zero
-   overlaps in reference scenes.
+4. Labels never overlap: collision-aware placement prioritized selected > high priority > alerts >
+   others; low priority hides first; displaced labels get leader lines. Tested: zero overlaps in
+   reference scenes. From M1.5d an area's label may stand by points along its own outline (each
+   side's middle, then its quarter points) as well as its vertex mean, just inside first, else just
+   outside, never in a neighbor (a place is refused where the box's center or a corner lies inside
+   another area that does not also hold the label's own point), a far place with a leader that meets
+   the outline across; area labels rank by the drones inside, then P1 above P2, between searching
+   drones and held tracks and drones (owner decision OD42). Each area's label reads its name, its
+   priority and the drones inside, `Highway corridor · P2 · 44` (a pending area's `· pending ·` in
+   place of its priority): the Areas list's figure from the same count, changing at the text
+   figures' rate (rule 7), but for a new list of areas (below), and on the same frame as the list's
+   row. Where the lens shows the list no count the label shows none; under View as both count the
+   viewed drone alone (owner decision OD43). A landing is read at once only when the figures were
+   last read a quiet second or more before, else at the next figure tick, so a dragged timeline
+   changes them at most once a second; after a paused seek they can show the previous reading for up
+   to a second while the track labels' names show the landed tick. Under View as they show none only
+   after a switch, until the first figure tick after the viewed drone's answer (but for an area new
+   to the lens, below); within the lens a frame without the answer reads nothing, so the figures
+   last read stand, never zeros, and a drag changes them at most once a second there too. Under View
+   as a new list of areas keeps each area's figure as last read, an area that left with the viewed
+   drone's answer and came back included, and an area new to the lens (the drone's own watch area
+   when its answer first lands) is given its own figure at once, kept until the figure tick; in the
+   operator's lenses a new list (an area drawn or applied) reads every figure at once, off the
+   figure clock.
 5. Detail follows zoom: aggregated badges ("6 searching") when zoomed out, individuals zoomed in.
 6. Focus and context: selection highlights related entities and dims others to ~40%.
 7. One type family, IBM Plex: Sans, with Mono for identifiers, clocks and coordinates; tabular
    figures; ≥12 px; WCAG AA contrast. Text uses only characters the Plex files draw, and symbols
-   such as ▶, ◆ and ✓ are icons, not text. Changing values update at a limited rate so they do not
-   jitter.
+   such as ▶, ▲ and ✓ are icons, not text. Changing values update at a limited rate so they do not
+   jitter: text figures once a second, the clock four times a second; the views that move geometry
+   or keep labels clear refresh twice a second. A name is not a figure: the first frame that shows a
+   seek's landing names every track by the landed tick's station number, while its figures wait for
+   their tick.
 8. Motion means something: entities move because they move; the only other animation is a brief
-   pulse on a state change or alert, and an operator-requested camera move, or one that brings a
-   new selection into sight, of at most 400 ms.
+   pulse on a state change, an alert, or what an event jump reveals (the drones it names, the alert
+   row or order card it opens), and an operator-requested camera move, or one that brings a new
+   selection into sight, of at most 400 ms: the fly and the switch between the map and 3D either
+   way (`moveMs`, held by value in `flight.test.ts`).
 9. Video-safe: lines ≥ 1.5 px, no hairlines.
 
-Validation: automated contrast, overlap and symbol-size checks, and from M2 a check that no two
-drone states share a stroke or modifier; the five-second test at each milestone (from one
-screenshot, a newcomer can say how many vehicles are held, which one is in trouble and, from M1.5,
-where the swarm is working, and from M2 which drones are out of contact); the `readability-auditor`
-agent (§11).
+Validation: automated contrast, overlap and symbol-size checks, from M1.5 the slot maps for every
+symbol, and from M2 a check that no two drone states share a stroke or modifier; the five-second
+test at each milestone (from one screenshot, a newcomer can say how many vehicles are held, which
+one is in trouble and, from M1.5, where the swarm is working, and from M2 which drones are out of
+contact); the `readability-auditor` agent (§11).
 
 ## 10. Dependencies
 
@@ -757,7 +814,8 @@ agent (§11).
 | Web dev | `vite`, `typescript`, `vitest`, `@playwright/test`, `@axe-core/playwright`, `eslint` | Build and test |
 | Terrain tool | Python, `rasterio`, `numpy` | Tile preparation; not shipped |
 
-Data: USGS 3DEP elevation and US Census TIGER/Line roads (public domain). Type: IBM Plex Sans and
+Data: USGS 3DEP elevation, US Census TIGER/Line roads and USDA NAIP 2022 imagery (public domain;
+the imagery from M1.5d, display only). Type: IBM Plex Sans and
 Plex Mono, self-hosted font files under the SIL Open Font License, no package (owner decision OD11,
 2026-09-29; M1.5 design §4.2). Adding a dependency beyond this list requires owner approval.
 

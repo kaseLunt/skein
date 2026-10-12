@@ -1,6 +1,7 @@
-import { FRESH_S } from '../scene/palette';
+import { isStale } from '../scene/trackState';
 import { droneState } from '../transport/frame';
-import { trackName } from './trackNames';
+import { formatClock } from './format';
+import { numberName, trackName } from './trackNames';
 
 /*
  * What each label says and how much it matters (spec §9 rules 4, 5 and 7; design direction §3).
@@ -20,6 +21,8 @@ export function tierOf(mpp: number): Tier {
 export const PRIORITY = {
   selected: 10,
   high: 8,
+  /** An untracked ghost (design §4.5): just below a selected or HIGH label, hidden last among the rest. */
+  untracked: 7,
   alert: 6,
   /** An area the operator just drew, pending at the ground station: its name is on its label alone. */
   areaPending: 5,
@@ -29,67 +32,119 @@ export const PRIORITY = {
   search: 2,
   ghost: 1,
   /**
-   * The exercise boundary's label: the lowest, so it hides first (design §4.4 F15). Below a label the selection dims too:
-   * the label layer takes 2 off those (a dimmed ghost's stands at −1), and the boundary's is never dimmed.
+   * The exercise boundary's label: below every label but the grid's, so it hides first among them (design §4.4 F15). Below
+   * a label the selection dims too: the label layer takes 2 off those (a dimmed search label's stands at 0), and the
+   * boundary's is never dimmed.
    */
   boundary: -2,
+  /** The MGRS grid's figures (D3): below the boundary's label, so they hide first, never dimmed. */
+  grid: -3,
 } as const;
 
 /**
- * How a label is inked: line 2 in the attention colour, the staleness ramp or plain text, or the
- * whole label in truth grey (a truth ghost's: the evaluator's view).
+ * How a label is inked: line 2 in the attention colour or plain text, or the whole label in truth grey (a truth ghost's:
+ * the evaluator's view). No label is drawn in a track's ink: a stale track's words take the attention colour (ruling 3).
  */
-export type Tone = 'attention' | 'ramp' | 'plain' | 'truth';
+export type Tone = 'attention' | 'plain' | 'truth';
 
 export interface LabelText {
   line1: string;
   line2: string;
   tone: Tone;
   priority: number;
-  /** The ramp tone's age, s: line 2 takes the staleness ramp's colour at this age, as the symbol does. */
-  rampS?: number;
   /** Line 1 is an identifier, set in Plex Mono (design §4.2, F8): a drone, track, ghost or the station. */
   mono?: boolean;
-}
-
-/** Whole seconds, so a stale figure changes at most once a second. */
-function seconds(s: number): string {
-  return `${Math.floor(s)} s`;
+  /**
+   * Words a screen reader hears straight after line 1, never shown (`visually-hidden`): an area label's figure in words,
+   * ` drones inside`, so `Highway corridor · P2 · 44` is heard as `… 44 drones inside` (OD43).
+   */
+  heard?: string;
 }
 
 /**
- * A track: named by its station number, `T039` (F38), or by its own identity, `D12·#3`, when it has none (`number` 0, a
- * drone's own track under View as).
+ * A mission area's map label (OD43): its name and priority as the stage gives them (`areaLabel`: `Highway corridor · P2`,
+ * `Junction west · pending`), then the drones inside it, `inside`, the figure the Areas list shows as `44 inside`, from the
+ * same count (`dronesInside`): `Highway corridor · P2 · 44`, `Junction watch · P1 · 0`. A pending area reads the same, its
+ * figure as its pending row in the Areas list shows it, at its own rank. Heard in words: `44 drones inside`. With none yet
+ * (null: under View as, before the frame holds the viewed drone's answer, Task 12e), its name and priority alone.
  */
-export function trackLabel(number: number, origin: number, seq: number, ageS: number, held: boolean, high: boolean): LabelText {
+export function areaLabelText(text: string, inside: number | null, pending: boolean): LabelText {
+  const priority = pending ? PRIORITY.areaPending : PRIORITY.area;
+  if (inside === null) return { line1: text, line2: '', tone: 'plain', priority };
+  return { line1: `${text} · ${inside}`, line2: '', tone: 'plain', priority, heard: inside === 1 ? ' drone inside' : ' drones inside' };
+}
+
+/** A time since, `0:12` or `12:05`: whole seconds, minutes unbounded, so it changes at most once a second (rule 7). */
+export function ageClock(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+/** A drone's altitude amplifier on the map (2525D field X): its height above the ground, to 10 m, with its datum. */
+export function altitudeAmplifier(aglM: number): string {
+  return `${Math.max(0, Math.round(aglM / 10) * 10)} M AGL`;
+}
+
+/**
+ * A track: named by its station number, `T039` (F38), or by its own identity, `D12·#3`, with none (under View as). Line 2
+ * names one condition, the worst (ruling 3): unheld, else stale (from 10 s), else short of its slots, in the attention ink,
+ * with `HIGH` after it where set. `1 OF 2` is exact: short means at least one custodian of at most 2 slots.
+ */
+export function trackLabel(number: number, origin: number, seq: number, ageS: number, held: boolean, high: boolean, short = false): LabelText {
   const line1 = trackName({ origin, seq }, number);
   const priority = high ? PRIORITY.high : PRIORITY.alert;
-  if (!held) return { line1, mono: true, line2: high ? 'unheld · HIGH' : 'unheld', tone: 'attention', priority };
-  if (ageS > FRESH_S) {
-    const stale = `stale ${seconds(ageS)}`;
-    return { line1, mono: true, line2: high ? `${stale} · HIGH` : stale, tone: 'ramp', priority, rampS: ageS };
-  }
+  const tail = high ? ' · HIGH' : '';
+  if (!held) return { line1, mono: true, line2: `UNHELD${tail}`, tone: 'attention', priority };
+  if (isStale(ageS)) return { line1, mono: true, line2: `STALE ${ageClock(ageS)}${tail}`, tone: 'attention', priority };
+  if (short) return { line1, mono: true, line2: `1 OF 2${tail}`, tone: 'attention', priority };
   if (high) return { line1, mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high };
   return { line1, mono: true, line2: '', tone: 'plain', priority: PRIORITY.held };
 }
 
 /**
- * A truth ghost's label (spec §7.3): the vehicle's number in the truth layer (its index from 1), in
- * truth grey at the lowest priority, so it gives way to every label of the operator picture.
+ * A truth ghost's label (spec §7.3; design §4.5): `V4`, the vehicle's number in the truth layer (its index from 1), in the
+ * evaluator's ink at the lowest priority, so it gives way to every label of the operator picture; untracked (no operator
+ * track holds it), `V8` / `NOT IN PICTURE` at `PRIORITY.untracked`, hidden last.
  */
-export function ghostLabel(vehicle: number): LabelText {
-  return { line1: `V${vehicle + 1}`, mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost };
+export function ghostLabel(vehicle: number, untracked = false): LabelText {
+  return { line1: `V${vehicle + 1}`, mono: true, line2: untracked ? 'NOT IN PICTURE' : '', tone: 'truth', priority: untracked ? PRIORITY.untracked : PRIORITY.ghost };
 }
 
-/** A drone's altitude figure (spec §7.2): its height above the ground under it, to the nearest 10 m. */
+/**
+ * The lens bar's count of the untracked vehicles no label shows (design §4.5): `2 not in picture`, and nothing at none. The
+ * one form of its words: the bar reserves its box with the longest it can read (`StageChrome`), the label layer writes it.
+ */
+export function notInPictureText(n: number): string {
+  return n > 0 ? `${n} not in picture` : '';
+}
+
+/**
+ * A lost track's label (ruling 4): its number, and `LOST · LAST MEASURED T+04:40` in the text ink (the red is the square's
+ * alone: red words on a pill are 5.9:1, under 1472H's 6:1), at the alert priority. Only the operator's lenses draw it.
+ */
+export function lostLabel(number: number, measuredTick: number, hz: number): LabelText {
+  return { line1: numberName(number), mono: true, line2: `LOST · LAST MEASURED ${formatClock(measuredTick, hz)}`, tone: 'plain', priority: PRIORITY.alert };
+}
+
+/**
+ * An MGRS grid line's label (design §4.4 F16; D3): its figure, `22` or `223` (`gridFigure`), a coordinate, so in Plex Mono,
+ * at the grid's priority, the lowest. Map structure: the label layer never dims it.
+ */
+export const gridLabelText = (figure: string): LabelText => ({ line1: figure, line2: '', tone: 'plain', priority: PRIORITY.grid, mono: true });
+
+/**
+ * A drone's altitude figure (spec §7.2) in the lists: its height above the ground under it, to the nearest 10 m, its datum
+ * named, `250 m AGL`, as every height the frame shows names one (the map's `250 M AGL`, the card's `249 m AGL · 861 m MSL`,
+ * the readout's `612 m MSL`; Task 8 review m-6).
+ */
 export function altitudeText(aglM: number): string {
-  return `${Math.max(0, Math.round(aglM / 10) * 10)} m`;
+  return `${Math.max(0, Math.round(aglM / 10) * 10)} m AGL`;
 }
 
 /**
  * A drone's label, or `null` when its tier leaves it to a badge: at the far tier every drone is
  * badged; at the middle tier those not holding custody are. At the near tier every drone label
- * carries the altitude figure, the only altitude cue on the top-down map, where stalks collapse.
+ * carries the altitude amplifier (`250 M AGL`), the only altitude cue on the top-down map, where stalks collapse.
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
  */
 export function droneLabel(id: number, activity: number, aglM: number, tier: Tier): LabelText | null {
@@ -98,23 +153,23 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   const holding = state === 'custody' || state === 'handover';
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;
   const line1 = `D${id}`;
-  const altitude = tier === 'near' ? altitudeText(aglM) : '';
+  const altitude = tier === 'near' ? altitudeAmplifier(aglM) : '';
   if (state === 'handover') {
-    return { line1, mono: true, line2: altitude ? `handover · ${altitude}` : 'handover', tone: 'plain', priority: PRIORITY.alert };
+    return { line1, mono: true, line2: altitude ? `HANDOVER · ${altitude}` : 'HANDOVER', tone: 'plain', priority: PRIORITY.alert };
   }
   return { line1, mono: true, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
 }
 
 /**
- * The badge that stands for a cluster of drones: `6 searching`, `4 custody · 2 searching`. Custody
- * counts handovers (still watching, make-before-break); searching counts patrols (M0's brain works
- * its area the same way); idle drones have not decided yet.
+ * The badge that stands for a cluster of drones, a map amplifier in upper case (C14): `6 SEARCHING`,
+ * `4 CUSTODY · 2 SEARCHING`. Custody counts handovers (still watching, make-before-break); searching
+ * counts patrols (M0's brain works its area the same way); idle drones have not decided yet.
  */
 export function badgeText(custody: number, searching: number, idle = 0): string {
   const parts: string[] = [];
-  if (custody > 0) parts.push(`${custody} custody`);
-  if (searching > 0) parts.push(`${searching} searching`);
-  if (idle > 0) parts.push(`${idle} idle`);
+  if (custody > 0) parts.push(`${custody} CUSTODY`);
+  if (searching > 0) parts.push(`${searching} SEARCHING`);
+  if (idle > 0) parts.push(`${idle} IDLE`);
   return parts.join(' · ');
 }
 

@@ -202,8 +202,8 @@ describe('the message rate', () => {
   });
 
   test('keeps a baseline when samples are sparse (16×): the latest sample at or before the window start', () => {
-    // 2 Hz samples at 16× land about 80 ticks apart; a late one leaves no other sample within 100
-    // ticks of the newest. The baseline is then the sample before the window: 105 ticks back.
+    // Samples at the figures' 1 Hz land about 160 ticks apart at 16×, more than the 100-tick window, so no other sample
+    // lies within it of the newest (here 80 and 185). The baseline is then the sample before the window: 105 ticks back.
     const sparse = [
       { tick: 0, messages: 0 },
       { tick: 80, messages: 400 },

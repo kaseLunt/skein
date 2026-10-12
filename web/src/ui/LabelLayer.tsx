@@ -8,16 +8,21 @@ import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
+import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
-import { DIM, trackColorInto } from '../scene/palette';
+import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
-import { droneState } from '../transport/frame';
-import type { SessionInfo } from '../transport/types';
+import { type Frame, droneState } from '../transport/frame';
+import type { SessionInfo, TerrainHeader } from '../transport/types';
+import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFiguresFrom } from './areaFigures';
+import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
-import { KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
-import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
+import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
+import { boxInside, evenOdd, standsIn } from './areaPlaces';
+import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -25,14 +30,21 @@ import {
   PRIORITY,
   type Tier,
   type Tone,
+  areaLabelText,
   badgeText,
   droneLabel,
   ghostLabel,
+  gridLabelText,
+  lostLabel,
+  notInPictureText,
   tierOf,
   trackLabel,
 } from './labels';
 import { type StageRect, stageBounds, watchChrome } from './layout';
-import { FIGURE_MS } from './rates';
+import { type UtmFrame, utmFrameOf } from './mgrs';
+import { QUERY_MS } from './rates';
+import { dronesInside } from './reasonText';
+import { trackName } from './trackNames';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
 const LINE_H = 16;
@@ -56,8 +68,22 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  */
 const TEXT_TIER: Record<Tier, number> = { far: 1e8, mid: 2e8, near: 3e8 };
 const TEXT_SELECTED = 5e8;
+/**
+ * A track text's state in its cache key (Review Focus 2): held, high, short and stale, 0 to 15, times this, above the
+ * identity. Origin ≤ `MAX_DRONES` (512), so the identity is under 512 × `TRACK_ORIGIN` = 5.12e8 < 6e8, and the largest key,
+ * 15 × 6e8 + 5.13e8 ≈ 9.51e9, stays under `KEY_SPAN` (1e10): no two tracks or states share a key, nor reach the next kind.
+ */
+const TEXT_TRACK_STATE = 6e8;
+/** The stale bit of a track text's state, above its flags (`TRACK_HELD | TRACK_HIGH | TRACK_SHORT`, 7). */
+const TEXT_STALE = 8;
+/**
+ * An untracked ghost's text key adds this to its label's key, so a vehicle a track takes up or lets go reads its new words
+ * on that frame, while its remembered slot follows the vehicle. Above any vehicle index (`MAX_VEHICLES`, 256), far under
+ * `KEY_SPAN`: still the ghost's range.
+ */
+const TEXT_UNTRACKED = 1e8;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
-const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp', truth: 'l2' };
+const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', truth: 'l2' };
 
 /** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
 const RING = cellOf('selection') * 4;
@@ -71,7 +97,10 @@ export interface LabelState {
   /** Each label's priority before the selection dims it, and 1 where it is dimmed. */
   base: Float32Array;
   dim: Uint8Array;
-  /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge), and at once for a new lens. */
+  /**
+   * Texts by text key, recomputed at most every `FIGURE_MS`, once a second (the figure clock, `figureClock`; null: a drone left
+   * to a badge), and at once for a new lens.
+   */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
   /**
@@ -79,11 +108,24 @@ export interface LabelState {
    * which View as never shows, so a switch drops them (M4).
    */
   drawn: string;
+  /**
+   * The landing whose track names were read (`collectLabels`' `landing`, `landingShown`'s frame), so each landing names them
+   * once (Task 12e); null before the first.
+   */
+  landing: object | null;
+  /** The station number each cached track text names, by its text key: a landing makes again the names it no longer holds. */
+  numbers: Map<number, number>;
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
-  /** Labels of alert priority or more the buffers had no room for this frame. */
+  /** Labels the buffers had no room for this frame that count as hidden alerts (`countsHidden`). */
   dropped: number;
+  /** The untracked ghosts among this frame's marks, on the stage or off it (design §4.5). */
+  untracked: number;
+  /** Of those, how many no label shows this frame (`writeLabels`): the lens bar's `not in picture` count. */
+  untrackedHidden: number;
+  /** The count the layer's driver last wrote into the lens bar (`[data-untracked-count]`); −1 for none yet. */
+  shownUntracked: number;
   /** The badge buckets this frame, across and down the stage (`BADGE_BUCKET_PX` each). */
   cols: number;
   rows: number;
@@ -100,16 +142,33 @@ export interface LabelState {
   station: LabelText;
   /** The area anchors the labels below were made from: made again only when the stage publishes new ones. */
   areaSource: AreaAnchor[] | null;
-  areas: { label: LabelText; x: number; y: number; z: number }[];
+  /**
+   * The version of the area figures (`AreaFigures`) the cached area texts were made from: a new one drops them, so an area's
+   * words change on the frame its figure does, and only then (Task 12d fix I1); −1 before the first.
+   */
+  areaVersion: number;
+  areas: AreaLabel[];
+  /**
+   * Every area's outline on screen this frame (`addAreaLabels`): its corners, (x, y px, 1 in front of the camera) each, area
+   * `k`'s from corner `outlineStart[k]` to `outlineStart[k + 1]`; whether all of them stand in front (`outlineShown`), and
+   * their bounding box (x0, y0, x1, y1). Sized when the stage publishes new areas.
+   */
+  outline: Float64Array;
+  outlineStart: Int32Array;
+  outlineShown: Uint8Array;
+  outlineBox: Float64Array;
+  /** Scratch: an area's points along its outline, (x, y px, NaN off the stage; its edge's side inside the outline; the side outside) each. */
+  areaAlt: Float64Array;
   /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
   chrome: Float32Array;
   chromeCount: number;
   /** What the host's data attributes say now, so they are written only on change. */
   shownTier: string;
   shownHiddenHigh: number;
-  color: THREE.Color;
   v: THREE.Vector3;
   leader: Float64Array;
+  /** The session's ticks per second, for a lost track's `LAST MEASURED T+04:40` (`lostLabel`): 10 until the layer sets it. */
+  hz: number;
 }
 
 export function newLabelState(measure: (text: string, mono: boolean) => number): LabelState {
@@ -123,9 +182,14 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     cache: new Map(),
     refreshedAt: -Infinity,
     drawn: '',
+    landing: null,
+    numbers: new Map(),
     measure,
     memory: new SlotMemory(),
     dropped: 0,
+    untracked: 0,
+    untrackedHidden: 0,
+    shownUntracked: -1,
     cols: 1,
     rows: 1,
     custody: new Uint16Array(cells),
@@ -138,14 +202,20 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     by1: new Float32Array(cells),
     station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
+    areaVersion: -1,
     areas: [],
+    outline: new Float64Array(0),
+    outlineStart: new Int32Array(1),
+    outlineShown: new Uint8Array(0),
+    outlineBox: new Float64Array(0),
+    areaAlt: new Float64Array((MAX_LABEL_ALTS >> 1) * 4),
     chrome: new Float32Array(MAX_CHROME * 4),
     chromeCount: 0,
     shownTier: '',
     shownHiddenHigh: -1,
-    color: new THREE.Color(),
     v: new THREE.Vector3(),
     leader: new Float64Array(4),
+    hz: 10,
   };
 }
 
@@ -169,7 +239,9 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * Add one label to the solver's input: anchored at (ax, ay), clear of the box (x0, y0)–(x1, y1),
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
  * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
- * outranks it; a label of alert priority or more left out, dimmed or not, is counted in `dropped`.
+ * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
+ * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor, until its caller
+ * says otherwise (`addAreaLabels`, `addGridLabels`).
  */
 function add(
   st: LabelState,
@@ -184,7 +256,7 @@ function add(
   y1: number,
   own: number,
   dim = false,
-): void {
+): number {
   const b = st.b;
   const placed = dim ? priority - DIMMED_PENALTY : priority;
   let i = b.count;
@@ -192,10 +264,10 @@ function add(
     let low = 0;
     for (let j = 1; j < MAX_LABELS; j++) if (b.priority[j] <= b.priority[low]) low = j;
     if (b.priority[low] >= placed) {
-      if (priority >= PRIORITY.alert) st.dropped++;
-      return;
+      if (countsHidden(priority)) st.dropped++;
+      return -1;
     }
-    if (st.base[low] >= PRIORITY.alert) st.dropped++;
+    if (countsHidden(st.base[low])) st.dropped++;
     i = low;
   } else {
     b.count = i + 1;
@@ -210,11 +282,24 @@ function add(
   b.ref[i * 4 + 1] = y0;
   b.ref[i * 4 + 2] = x1;
   b.ref[i * 4 + 3] = y1;
-  b.w[i] = Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
-  b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
+  b.w[i] = labelWidth(st, text);
+  b.h[i] = labelHeight(text);
   b.priority[i] = placed;
   b.own[i] = own;
   b.prev[i] = st.memory.recall(key);
+  b.ownMask[i] = EVERY_SLOT;
+  b.altCount[i] = 0;
+  return i;
+}
+
+/** A label's pill width, px: its wider line and the padding either side (`.label`). */
+function labelWidth(st: LabelState, text: LabelText): number {
+  return Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
+}
+
+/** A label's pill height, px: its lines and the padding above and below (`.label`). */
+function labelHeight(text: LabelText): number {
+  return (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
 }
 
 /** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
@@ -239,17 +324,24 @@ const NO_DRONES: readonly number[] = [];
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
  * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones, the ground
- * station and truth ghosts are labelled as the tier allows; drones the tier leaves unlabelled count
+ * station and tracked truth ghosts are labelled as the tier allows, a lost track's square and an untracked ghost at every
+ * tier (`lostLabel`, `ghostLabel`, never dimmed); every untracked ghost is counted, on the stage or off it (`untracked`),
+ * so one no label shows is counted in the lens bar (design §4.5); drones the tier leaves unlabelled count
  * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
- * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
- * the track holding its vehicle is not (spec §9 rule 6). Texts come
- * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7); `drawn` names the lens the marks were drawn for
+ * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6); a ghost's name never
+ * dims (design §4.5, which closes D3's limit). Texts come
+ * from a cache refreshed every `FIGURE_MS` (the figure clock's period, `figureClock.ms`, which only a browser test changes;
+ * each refresh a tick it counts), so figures (ages, altitudes, badge counts)
+ * change at most once a second (spec §9 rule 7; D4), while a track's state (held, high, short, stale) is in its text's key,
+ * so a step shows on its frame (Review Focus 2); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
  * neither obstacles nor labelled. The drones the last jump named (`named`, F34, R13) are labeled as the selected drone
  * is, with their altitude at every tier, at `PRIORITY.high` and never dimmed; only a drone the marks hold, so under View
- * as the viewed drone alone. Allocates nothing but the texts it makes on a tick or for a new label.
+ * as the viewed drone alone. A landing is a new scene (Task 12e): on the first frame that shows one (`landing`, as
+ * `landingShown` reads it, each landing once), a track whose cached text names a station number it no longer holds is named
+ * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Allocates
+ * nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
  */
 export function collectLabels(
   st: LabelState,
@@ -262,6 +354,7 @@ export function collectLabels(
   inside: StageRect = EVERYWHERE,
   drawn = '',
   named: readonly number[] = NO_DRONES,
+  landing: object | null = null,
 ): void {
   const b = st.b;
   const selection = f.selection;
@@ -269,14 +362,21 @@ export function collectLabels(
   if (drawn !== st.drawn) {
     st.drawn = drawn;
     st.cache.clear();
+    st.numbers.clear();
   }
-  if (now - st.refreshedAt >= FIGURE_MS) {
+  if (now - st.refreshedAt >= figureClock.ms) {
     st.refreshedAt = now;
+    figureClock.ticks++;
     st.cache.clear();
+    st.numbers.clear();
   }
+  const newLanding = landing !== null && landing !== st.landing;
+  if (newLanding) st.landing = landing;
   b.count = 0;
+  b.alts = 0;
   b.obstacles = 0;
   st.dropped = 0;
+  st.untracked = 0;
   const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
   const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
   const cells = cols * rows;
@@ -292,8 +392,10 @@ export function collectLabels(
   st.by1.fill(-Infinity, 0, cells);
 
   for (let k = 0; k < m.count; k++) {
-    if (!m.visible[k]) continue;
     const kind = m.kind[k];
+    // Every untracked ghost is counted wherever it stands, so the one no label shows is the lens bar's (design §4.5).
+    if (kind === MARK.ghost && (m.state[k] & GHOST_UNTRACKED) !== 0) st.untracked++;
+    if (!m.visible[k]) continue;
     const a = m.a[k];
     const x = m.x[k];
     const y = m.y[k];
@@ -306,11 +408,22 @@ export function collectLabels(
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
-      let text = st.cache.get(key);
+      // Its text under a key that carries its state, so a step shows on its frame and its age figure keeps the figures' 1 Hz; the
+      // label's own key, which its remembered slot follows, is the identity's.
+      const flags = m.state[k];
+      const state = (flags & (TRACK_HELD | TRACK_HIGH | TRACK_SHORT)) | (isStale(m.value[k]) ? TEXT_STALE : 0);
+      const textKey = key + state * TEXT_TRACK_STATE;
+      const num = m.num[k];
+      let text = st.cache.get(textKey);
       if (!text) {
-        const flags = m.state[k];
-        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
-        st.cache.set(key, text);
+        text = trackLabel(num, a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0, (flags & TRACK_SHORT) !== 0);
+        st.cache.set(textKey, text);
+        st.numbers.set(textKey, num);
+      } else if (newLanding && st.numbers.get(textKey) !== num) {
+        // The landed tick's name for it (Task 12e): a number from another moment never labels it; line 2's figure waits.
+        text = { ...text, line1: trackName({ origin: a, seq }, num) };
+        st.cache.set(textKey, text);
+        st.numbers.set(textKey, num);
       }
       // At the far tier only the tracks that need the operator keep a label.
       if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
@@ -353,16 +466,29 @@ export function collectLabels(
     } else if (kind === MARK.station) {
       addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
     } else if (kind === MARK.ghost) {
-      // A truth ghost; at the far tier only the operator picture's alerts keep a label.
-      if (tier === 'far') continue;
+      // A truth ghost. Tracked, it leaves the far tier to the operator picture's alerts; untracked (no operator track holds
+      // its vehicle), it keeps its label there, just below a selected or HIGH label (design §4.5).
+      const untracked = (m.state[k] & GHOST_UNTRACKED) !== 0;
+      if (tier === 'far' && !untracked) continue;
       const key = KEY.ghost + a;
+      const textKey = key + (untracked ? TEXT_UNTRACKED : 0);
+      let text = st.cache.get(textKey);
+      if (!text) {
+        text = ghostLabel(a, untracked);
+        st.cache.set(textKey, text);
+      }
+      // Never dimmed: a ghost's name keeps the evaluator's ink at full strength whatever is selected (design §4.5; D3).
+      addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.lost) {
+      // A lost track's square (ruling 4), its number in `a` and its last measured tick in `value`: an alert, labeled at
+      // every tier and never dimmed. Only the operator's lenses draw it (`writeSymbols`).
+      const key = KEY.lost + a;
       let text = st.cache.get(key);
       if (!text) {
-        text = ghostLabel(a);
+        text = lostLabel(a, m.value[k], st.hz);
         st.cache.set(key, text);
       }
-      // Related through the track that holds its vehicle (the mark's state).
-      addFor(st, key, text, text.priority, x, y, own, focused && m.state[k] === 0);
+      addFor(st, key, text, text.priority, x, y, own, false);
     }
   }
 
@@ -396,28 +522,243 @@ export function collectLabels(
   }
 }
 
+/** An area's label as the layer keeps it between the stage's lists (`addAreaLabels`): its text, anchors and rank's inputs. */
+interface AreaLabel {
+  /** Its name and priority (`Highway corridor · P2`), as the stage gives them; its label adds the drones inside (`areaLabelText`). */
+  text: string;
+  /** Its vertex mean on the ground, three.js axes. */
+  x: number;
+  y: number;
+  z: number;
+  pending: boolean;
+  weight: number;
+  polygon: AreaAnchor['polygon'];
+  corners: Float32Array;
+  along: Float32Array;
+  /** The drones inside it this frame. */
+  inside: number;
+}
+
+/** Most corners of one area's outline the layer reads on screen; an edge from a corner past it offers no point. */
+const MAX_AREA_CORNERS = 256;
 /**
- * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its
- * area's centre as `camera` sees it now. Their texts are made when the stage publishes a new list,
- * which it does only when the areas drawn change, so nothing is made per frame.
+ * The slots on each side of a point along an area's outline (OD42 1), the near slot and the far one behind it: above,
+ * below, right, left. Beside a level edge a point offers above and below, with an upright leader from a far place; beside
+ * an upright one, right and left, with a level leader. So the label stands just inside or just outside the outline, and a
+ * leader meets it across, never along it.
  */
-export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number): void {
+export const SIDE_ABOVE = (1 << 2) | (1 << 6);
+export const SIDE_BELOW = (1 << 3) | (1 << 7);
+export const SIDE_RIGHT = (1 << 0) | (1 << 4);
+export const SIDE_LEFT = (1 << 1) | (1 << 5);
+
+/** Whether area `a`, the `j`th, ranks before area `b`, the `k`th: more drones inside, then P1 above P2, then the stage's order (OD42 1). */
+function areaBefore(a: AreaLabel, j: number, b: AreaLabel, k: number): boolean {
+  return a.inside !== b.inside ? a.inside > b.inside : a.weight !== b.weight ? a.weight > b.weight : j < k;
+}
+
+/**
+ * The priority an applied area's label is placed at, ranked `rank` (0 first) of `count` (OD42 1): `PRIORITY.area` for the
+ * first, then a step down for each, all above a searching drone's (`PRIORITY.search`), so the area with the fewest drones
+ * inside gives way first and none outranks a held track or drone; never near an alert's (`COVER_PRIORITY`), so none covers
+ * a symbol. A pending area keeps its own rank (`PRIORITY.areaPending`). The step is a power of two, at most half of 1 over
+ * the count, so every rank is a float32 the solver holds exactly and the last stays above `PRIORITY.area - 0.5`.
+ */
+export function areaPriority(rank: number, count: number): number {
+  return PRIORITY.area - rank / 2 ** Math.ceil(Math.log2(2 * Math.max(1, count)));
+}
+
+/** Scratch: a slot's top-left corner (`slotCorner`). */
+const slotAt = new Float64Array(2);
+
+/**
+ * Whether the box (x0, y0)–(x1, y1) of area `k`'s label, standing by its point (px, py), stands in a neighbour (`standsIn`):
+ * another area's outline, wholly in front of the camera, holds the box's centre or a corner but not the point.
+ */
+function inNeighbour(st: LabelState, k: number, x0: number, y0: number, x1: number, y1: number, px: number, py: number): boolean {
+  const box = st.outlineBox;
+  for (let j = 0; j < st.areas.length; j++) {
+    const o = j * 4;
+    if (j === k || st.outlineShown[j] === 0 || x1 <= box[o] || x0 >= box[o + 2] || y1 <= box[o + 1] || y0 >= box[o + 3]) continue;
+    const from = st.outlineStart[j];
+    if (standsIn(st.outline, from, st.outlineStart[j + 1] - from, x0, y0, x1, y1, px, py)) return true;
+  }
+  return false;
+}
+
+/**
+ * Of the slots in `mask` about the point (px, py), those label `i` of area `k` may take (Task 12b review I1): none whose box
+ * stands in a neighbour (`inNeighbour`), and with `inside`, none whose box does not lie wholly inside its own outline
+ * (`boxInside`), which then must stand wholly in front of the camera. 0 for a NaN point. Allocates nothing.
+ */
+function allowedSlots(st: LabelState, k: number, i: number, px: number, py: number, mask: number, inside: boolean): number {
+  if (Number.isNaN(px) || Number.isNaN(py)) return 0;
+  const w = st.b.w[i];
+  const h = st.b.h[i];
+  const from = st.outlineStart[k];
+  const count = st.outlineStart[k + 1] - from;
+  let allowed = 0;
+  for (let s = 0; s < SLOTS; s++) {
+    if ((mask & (1 << s)) === 0) continue;
+    slotCorner(px, py, px, py, px, py, w, h, s, slotAt);
+    const x0 = slotAt[0];
+    const y0 = slotAt[1];
+    if (inside && (st.outlineShown[k] === 0 || !boxInside(st.outline, from, count, x0, y0, x0 + w, y0 + h))) continue;
+    if (inNeighbour(st, k, x0, y0, x0 + w, y0 + h, px, py)) continue;
+    allowed |= 1 << s;
+  }
+  return allowed;
+}
+
+/**
+ * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its area's vertex mean as
+ * `camera` sees it now, and, where that has no room, at the points along its own outline (`alongOutline`; OD42 1), just
+ * inside it where its whole box fits inside and else just outside (`SIDE_ABOVE` to `SIDE_LEFT`), a leader across to the
+ * outline from a far place. No place, the vertex mean's included, stands in a neighbour: a box whose centre or corner lies
+ * inside another area that does not also hold the label's own point is refused (`allowedSlots`; Task 12b review I1). Ranked
+ * among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each, then P1 above
+ * P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label. Each label reads
+ * its name, its priority and its figure in `figures` (`areaLabelText`, OD43: `Highway corridor · P2 · 44`): the drones inside
+ * as the one owner read them for the label and the Areas list both (`stepAreaFigures`, in `anchors`' order; Task 12d fix I1),
+ * its text made again only when they have a new version, or the list is new, never per frame and never from the frame read
+ * now; the rank, the outlines and the points on screen are read each frame, allocating nothing. A figure that changes keeps
+ * the label's remembered place while the place stays free and allowed; one more digit widens the box by one figure's width,
+ * away from the point it stands by (centred across for a place above or below), and the place is tried again at that width.
+ */
+export function addAreaLabels(
+  st: LabelState,
+  anchors: AreaAnchor[],
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  fleet: { fleet: Float32Array; fleetCount: number },
+  figures: Pick<AreaFigures, 'counts' | 'version'>,
+): void {
   if (anchors !== st.areaSource) {
+    // Each area's words are cached under its place in the list: a new list makes them all again at once, never another's.
+    for (let k = Math.max(st.areas.length, anchors.length) - 1; k >= 0; k--) st.cache.delete(KEY.area + k);
     st.areaSource = anchors;
     st.areas = anchors.map((a) => ({
-      label: { line1: a.text, line2: '', tone: 'plain', priority: a.pending ? PRIORITY.areaPending : PRIORITY.area },
+      text: a.text,
       x: a.e,
       y: a.u,
       z: -a.n,
+      pending: a.pending,
+      weight: a.weight,
+      polygon: a.polygon,
+      corners: a.corners,
+      along: a.along,
+      inside: 0,
     }));
+    st.outlineStart = new Int32Array(anchors.length + 1);
+    for (let k = 0; k < anchors.length; k++) st.outlineStart[k + 1] = st.outlineStart[k] + Math.min(anchors[k].corners.length / 3, MAX_AREA_CORNERS);
+    st.outline = new Float64Array(st.outlineStart[anchors.length] * 3);
+    st.outlineShown = new Uint8Array(anchors.length);
+    st.outlineBox = new Float64Array(anchors.length * 4);
   }
-  for (let k = 0; k < st.areas.length; k++) {
+  const count = st.areas.length;
+  // New figures: every area's words made again from them (`figures`), on this frame and no other.
+  if (figures.version !== st.areaVersion) {
+    for (let k = count - 1; k >= 0; k--) st.cache.delete(KEY.area + k);
+    st.areaVersion = figures.version;
+  }
+  for (let k = 0; k < count; k++) st.areas[k].inside = dronesInside(st.areas[k].polygon, fleet.fleet, fleet.fleetCount);
+  // Every outline's corners on the stage, px, each with whether it stands in front of the camera, and the box round them.
+  const corner = st.outline;
+  for (let k = 0; k < count; k++) {
     const area = st.areas[k];
+    const from = st.outlineStart[k];
+    const corners = st.outlineStart[k + 1] - from;
+    let front = corners >= 3;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let q = 0; q < corners; q++) {
+      const c = st.v.set(area.corners[q * 3], area.corners[q * 3 + 1], area.corners[q * 3 + 2]).project(camera);
+      const o = (from + q) * 3;
+      corner[o] = ((c.x + 1) / 2) * width;
+      corner[o + 1] = ((1 - c.y) / 2) * height;
+      corner[o + 2] = Math.abs(c.z) <= 1 ? 1 : 0;
+      front &&= corner[o + 2] === 1;
+      x0 = Math.min(x0, corner[o]);
+      y0 = Math.min(y0, corner[o + 1]);
+      x1 = Math.max(x1, corner[o]);
+      y1 = Math.max(y1, corner[o + 1]);
+    }
+    st.outlineShown[k] = front ? 1 : 0;
+    st.outlineBox[k * 4] = x0;
+    st.outlineBox[k * 4 + 1] = y0;
+    st.outlineBox[k * 4 + 2] = x1;
+    st.outlineBox[k * 4 + 3] = y1;
+  }
+  const b = st.b;
+  const alt = st.areaAlt;
+  for (let k = 0; k < count; k++) {
+    const area = st.areas[k];
+    let rank = 0;
+    for (let j = 0; j < count; j++) if (j !== k && areaBefore(st.areas[j], j, area, k)) rank++;
+    // Its vertex mean, NaN off the stage, where it never places.
     const v = st.v.set(area.x, area.y, area.z).project(camera);
-    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) continue;
-    const x = ((v.x + 1) / 2) * width;
-    const y = ((1 - v.y) / 2) * height;
-    add(st, KEY.area + k, area.label, area.label.priority, x, y, x, y, x, y, -1);
+    const shown = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1;
+    const x = shown ? ((v.x + 1) / 2) * width : NaN;
+    const y = shown ? ((1 - v.y) / 2) * height : NaN;
+    const first = st.outlineStart[k];
+    const corners = st.outlineStart[k + 1] - first;
+    // The points along it, each on the stage or NaN, so each keeps its place in the list (the label's remembered anchor);
+    // each with the side of its edge that lies inside the outline and the side outside.
+    const points = Math.min(area.along.length / 4, MAX_LABEL_ALTS >> 1);
+    let usable = 0;
+    for (let t = 0; t < points; t++) {
+      const o = t * 4;
+      const edge = area.along[o + 3];
+      const from = (first + edge) * 3;
+      const to = (first + ((edge + 1) % corners)) * 3;
+      const p = st.v.set(area.along[o], area.along[o + 1], area.along[o + 2]).project(camera);
+      const ok = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1 && edge < corners && corner[from + 2] === 1 && corner[to + 2] === 1;
+      const px = ok ? ((p.x + 1) / 2) * width : NaN;
+      const py = ok ? ((1 - p.y) / 2) * height : NaN;
+      // Level when its edge runs more across the stage than up it: then above and below, else right and left. Which side
+      // of the edge is inside, read a pixel off it there; whether a place there counts as inside is the box's (below).
+      const level = Math.abs(corner[to] - corner[from]) >= Math.abs(corner[to + 1] - corner[from + 1]);
+      const firstInside = level ? evenOdd(corner, first, corners, px, py - 1) : evenOdd(corner, first, corners, px + 1, py);
+      alt[o] = px;
+      alt[o + 1] = py;
+      alt[o + 2] = level ? (firstInside ? SIDE_ABOVE : SIDE_BELOW) : firstInside ? SIDE_RIGHT : SIDE_LEFT;
+      alt[o + 3] = level ? (firstInside ? SIDE_BELOW : SIDE_ABOVE) : firstInside ? SIDE_LEFT : SIDE_RIGHT;
+      if (ok) usable++;
+    }
+    if (!shown && usable === 0) continue;
+    // Its words with the drones inside (OD43), the figure the Areas list shows for it (`figures`, Task 12d fix I1): made when the
+    // figures have a new version, at the owner's tick or at once for a new list, lens, landing or View-as answer (none yet before
+    // it, its name alone: Task 12e), never from this frame's count,
+    // so the label and its row change on the same frame (D4). Its key is its label's, so its remembered place holds.
+    const key = KEY.area + k;
+    let text = st.cache.get(key);
+    if (!text) {
+      text = areaLabelText(area.text, figures.counts[k], area.pending);
+      st.cache.set(key, text);
+    }
+    const i = add(st, key, text, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
+    if (i < 0) continue;
+    // The vertex mean's slots, none in a neighbour.
+    b.ownMask[i] = allowedSlots(st, k, i, x, y, EVERY_SLOT, false);
+    // Every point's inside, in order, then every point's outside: the solver tries each anchor's near slots in turn, then their
+    // far slots, so the label stands wholly inside its outline wherever it can, and just outside only where it cannot. A
+    // place whose box would straddle the outline counts as neither, and none stands in a neighbour.
+    const offered = Math.min(points, (MAX_ALTS - b.alts) >> 1);
+    b.altStart[i] = b.alts;
+    b.altCount[i] = 2 * offered;
+    for (let side = 0; side < 2; side++) {
+      for (let t = 0; t < offered; t++) {
+        const px = alt[t * 4];
+        const py = alt[t * 4 + 1];
+        b.altX[b.alts] = px;
+        b.altY[b.alts] = py;
+        b.altMask[b.alts] = allowedSlots(st, k, i, px, py, alt[t * 4 + 2 + side], side === 0);
+        b.alts++;
+      }
+    }
   }
 }
 
@@ -443,6 +784,153 @@ export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera:
   add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
 }
 
+/** One MGRS grid line as the label layer places its figure (`gridLabels`). */
+interface GridLabelLine {
+  /** `KEY.grid` and the line's UTM easting, or its northing plus `GRID_NORTHING`: its remembered slot follows the line. */
+  key: number;
+  text: LabelText;
+  /** Its axis: an easting (`e`, a line running north) or a northing (`n`): its figures keep to one edge pair (Q18). */
+  axis: 'e' | 'n';
+  /** The line as the map draws it: its samples on the ground, three.js axes (`gridSamples`). */
+  pts: Float32Array;
+}
+
+/** A step's grid lines as the label layer places their figures, made the first time the step is shown. */
+export interface GridLabels {
+  lines: GridLabelLine[];
+  /** The highest sample less the lowest, m: the most a tilt can carry a line off the straight line between its ends. */
+  relief: number;
+  /** Scratch: one line's samples on the screen, (x, y) px each, room for the longest. */
+  xy: Float64Array;
+}
+
+/** The figures of the grid's lines every `step` m on `tile` (`gridLines`), with `gridLabelText`'s words, and each line's samples. */
+export function gridLabels(tile: TerrainHeader, heights: Uint16Array, frame: UtmFrame, step: number): GridLabels {
+  const { e, n } = gridLines(tile, frame, step);
+  const line =
+    (axis: 'e' | 'n') =>
+    (l: GridLine): GridLabelLine => ({
+      key: KEY.grid + (axis === 'n' ? GRID_NORTHING : 0) + l.utm,
+      text: gridLabelText(gridFigure(l.utm, step)),
+      axis,
+      pts: gridSamples(tile, heights, axis, l.at),
+    });
+  const lines = [...e.map(line('e')), ...n.map(line('n'))];
+  let [lo, hi, longest] = [Infinity, -Infinity, 0];
+  for (const l of lines) {
+    for (let k = 1; k < l.pts.length; k += 3) {
+      lo = Math.min(lo, l.pts[k]);
+      hi = Math.max(hi, l.pts[k]);
+    }
+    longest = Math.max(longest, l.pts.length / 3);
+  }
+  return { lines, relief: lines.length > 0 ? hi - lo : 0, xy: new Float64Array(longest * 2) };
+}
+
+/** The camera's projection times its view, made once a frame for the grid's points (`addGridLabels`). */
+const gridMatrix = new THREE.Matrix4();
+/** Scratch: where a grid figure's centre stands, and the edge it stands at (`gridFigureAt`, `gridFigureFrom`). */
+const gridAt: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+/** Scratch: the anchor a grid figure's one slot stands off (`gridAnchorInto`), px. */
+const gridAnchor = new Float64Array(2);
+/** Scratch: a point on the ground and the points a kilometre north and east of it, on the screen, px: each axis's direction. */
+const gridDir = new Float64Array(6);
+/** The near slots, as a mask: the four that stand a slot's gap off the anchor. */
+const NEAR_SLOTS = (1 << FAR_SLOT) - 1;
+/**
+ * The slot that centres a figure on its line, as a mask, by the edge it stands at: the near half of the side it stands on,
+ * below the anchor from the top, above it from the bottom, right of it from the left, left of it from the right.
+ */
+const INTO: Readonly<Record<GridEdge, number>> = {
+  top: SIDE_BELOW & NEAR_SLOTS,
+  bottom: SIDE_ABOVE & NEAR_SLOTS,
+  left: SIDE_RIGHT & NEAR_SLOTS,
+  right: SIDE_LEFT & NEAR_SLOTS,
+};
+
+/**
+ * The anchor whose slot `INTO[at.edge]` centres a figure on `at`, its centre: `back` px from it toward the edge it stands
+ * at (a slot's gap and half the figure across that edge), into `gridAnchor`.
+ */
+function gridAnchorInto(at: { x: number; y: number; edge: GridEdge }, back: number): void {
+  gridAnchor[0] = at.edge === 'left' ? at.x - back : at.edge === 'right' ? at.x + back : at.x;
+  gridAnchor[1] = at.edge === 'top' ? at.y - back : at.edge === 'bottom' ? at.y + back : at.y;
+}
+
+/** Point (x, y, z), three.js axes, on a `width × height` stage through `m`, a camera's projection times its view, px, into `out` at `o`. */
+function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, width: number, height: number, out: Float64Array, o: number): void {
+  const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  out[o] = (((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) / 2) * width;
+  out[o + 1] = ((1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2) * height;
+}
+
+/**
+ * Add the MGRS grid's figures (design §4.4 F16; D3; E7; Q18): each line of `grid` labelled where it comes into the visible
+ * stage `inside` as `camera`, the map's, draws it, the figure centred on its line (`gridFigureAt`), its near side
+ * `GRID_LABEL_INSET_PX` and a slot's gap in. Each axis keeps to the edge pair its lines cross nearest to a right angle
+ * (`gridUprightAxis`), so no edge carries both axes: north up, the eastings along the top and the northings down the left;
+ * a line that comes in by neither edge of its pair has no figure. The figure takes the one slot that centres it there
+ * (`INTO`, `LabelBuffers.ownMask`); that place taken, the one that centres it at its pair's other edge, where its line comes
+ * in there too (an other anchor, `gridFigureFrom`; Task 12c review I1); else it hides. Seen straight down, a line draped
+ * over any ground is drawn straight between its ends, and those two are all it reads; tilted, a line rides over the ridges
+ * it crosses, so its samples are read and the figure stands on the line as drawn (Review Focus 3). At the grid's priority,
+ * the lowest: placed after every other label, so it displaces none and hides first; never dimmed, being the map's
+ * structure, as the boundary's label is. Allocates nothing.
+ */
+export function addGridLabels(st: LabelState, grid: GridLabels, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  if (grid.lines.length === 0) return;
+  const m = gridMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+  // How far a meter of height moves a point on the screen, px: nothing on a map seen straight down.
+  const hx = (m[4] * width) / 2;
+  const hy = (m[5] * height) / 2;
+  const tilted = Math.sqrt(hx * hx + hy * hy) * grid.relief >= 0.5;
+  // Each axis's direction on the screen: an easting runs north (three.js −z), a northing east (+x).
+  const o = grid.lines[0].pts;
+  screenInto(m, o[0], o[1], o[2], width, height, gridDir, 0);
+  screenInto(m, o[0], o[1], o[2] - 1000, width, height, gridDir, 2);
+  screenInto(m, o[0] + 1000, o[1], o[2], width, height, gridDir, 4);
+  const upright = gridUprightAxis(gridDir[2] - gridDir[0], gridDir[3] - gridDir[1], gridDir[4] - gridDir[0], gridDir[5] - gridDir[1]);
+  const xy = grid.xy;
+  for (let k = 0; k < grid.lines.length; k++) {
+    const line = grid.lines[k];
+    const p = line.pts;
+    const tb = line.axis === upright;
+    // From the figure's centre back to the anchor its slot stands off: a slot's gap and half the figure, across the edge.
+    const back = NEAR_GAP_PX + (tb ? labelHeight(line.text) : labelWidth(st, line.text)) / 2;
+    let count = p.length / 3;
+    if (tilted) {
+      for (let s = 0; s < count; s++) screenInto(m, p[s * 3], p[s * 3 + 1], p[s * 3 + 2], width, height, xy, s * 2);
+    } else {
+      const last = (count - 1) * 3;
+      screenInto(m, p[0], p[1], p[2], width, height, xy, 0);
+      screenInto(m, p[last], p[last + 1], p[last + 2], width, height, xy, 2);
+      count = 2;
+    }
+    const pair = tb ? 'tb' : 'lr';
+    const depth = GRID_LABEL_INSET_PX + back;
+    if (!gridFigureAt(xy, count, inside, pair, depth, gridAt)) continue;
+    const first = gridAt.edge;
+    gridAnchorInto(gridAt, back);
+    const ax = gridAnchor[0];
+    const ay = gridAnchor[1];
+    const i = add(st, line.key, line.text, PRIORITY.grid, ax, ay, ax, ay, ax, ay, -1);
+    if (i < 0) continue;
+    const b = st.b;
+    b.ownMask[i] = INTO[first];
+    // Its pair's other edge, where the line comes in there too: one other place, centred on the line, should the first be
+    // taken (Task 12c review I1). A figure already at the other edge (its line not in by the first) has none.
+    const other = GRID_PAIR_EDGES[pair][1];
+    if (first === other || b.alts >= MAX_ALTS || !gridFigureFrom(xy, count, inside, other, depth, gridAt)) continue;
+    gridAnchorInto(gridAt, back);
+    b.altStart[i] = b.alts;
+    b.altCount[i] = 1;
+    b.altX[b.alts] = gridAnchor[0];
+    b.altY[b.alts] = gridAnchor[1];
+    b.altMask[b.alts] = INTO[other];
+    b.alts++;
+  }
+}
+
 /**
  * A switch for the browser tests (`window.__skeinLabelSwitches`), never turned in the app: `cover`
  * off keeps alerts from covering symbols (`COVER_PRIORITY`), so the readability suite can measure
@@ -457,7 +945,7 @@ export const labelSwitches = { cover: true };
 export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
   solveLabels(b, width, height, labelSwitches.cover, inside);
-  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
+  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], placeOf(b, i));
   st.memory.commit();
 }
 
@@ -466,6 +954,8 @@ export interface Pooled {
   el: HTMLDivElement;
   l1: HTMLSpanElement;
   l2: HTMLSpanElement;
+  /** Line 1's unseen words (`LabelText.heard`), inside line 1 after its words while it has any, so they are heard as one line. */
+  heard: HTMLSpanElement;
   line: SVGLineElement;
   shown: boolean;
   /** The key of the label shown (`data-key`), so a test can follow one label from frame to frame. */
@@ -474,9 +964,10 @@ export interface Pooled {
   /** Line 1 set in Plex Mono (the `mono` class): an identifier's. */
   mono: boolean;
   line2: string;
+  /** The unseen words written into `heard`, and whether it stands in line 1 now. */
+  heardText: string;
+  heardIn: boolean;
   tone: Tone;
-  /** The ramp colour's age, s (NaN for none). */
-  ramp: number;
   priority: number;
   selected: boolean;
   /** Drawn at `DIM`: the selection does not relate to it. */
@@ -493,26 +984,29 @@ export interface Pooled {
 }
 
 /** Wrap a label's elements for the pool, hidden until placed. */
-export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElement, line: SVGLineElement): Pooled {
+export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElement, line: SVGLineElement, heard: HTMLSpanElement): Pooled {
   el.className = 'label';
   el.hidden = true;
   l1.className = 'l1';
   l2.className = TONE_CLASS.plain;
   l2.hidden = true;
+  heard.className = 'visually-hidden';
   line.setAttribute('stroke-width', String(LINE_PX.labelLeader));
   line.style.display = 'none';
   return {
     el,
     l1,
     l2,
+    heard,
     line,
     shown: false,
     key: NaN,
     line1: '',
     mono: false,
     line2: '',
+    heardText: '',
+    heardIn: false,
     tone: 'plain',
-    ramp: NaN,
     priority: NaN,
     selected: false,
     dim: false,
@@ -548,12 +1042,32 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.el.hidden = false;
   }
   if (p.key !== st.keys[i]) {
+    // The MGRS grid's figures stay out of the accessibility tree (Task 4 review m-8): 20 to 30 bare numbers among the
+    // track names would only bury them, and the cursor readout and the glossary say what a figure is.
+    const grid = isKey(st.keys[i], 'grid');
+    if (grid !== isKey(p.key, 'grid')) {
+      if (grid) p.el.setAttribute('aria-hidden', 'true');
+      else p.el.removeAttribute('aria-hidden');
+    }
     p.key = st.keys[i];
     p.el.dataset.key = String(p.key);
   }
   if (p.line1 !== text.line1) {
     p.line1 = text.line1;
+    // New words replace all line 1 holds, its unseen words too: put back below.
     p.l1.textContent = text.line1;
+    p.heardIn = false;
+  }
+  // An area label's figure in words (OD43), heard straight after line 1's own and never shown.
+  const heard = text.heard ?? '';
+  if (p.heardText !== heard) {
+    p.heardText = heard;
+    p.heard.textContent = heard;
+  }
+  if (p.heardIn !== (heard !== '')) {
+    p.heardIn = heard !== '';
+    if (p.heardIn) p.l1.append(p.heard);
+    else p.heard.remove();
   }
   const mono = text.mono === true;
   if (p.mono !== mono) {
@@ -569,12 +1083,6 @@ function show(st: LabelState, p: Pooled, i: number): void {
     if ((p.tone === 'truth') !== (text.tone === 'truth')) p.el.classList.toggle('truth', text.tone === 'truth');
     p.tone = text.tone;
     p.l2.className = TONE_CLASS[text.tone];
-  }
-  // A stale track's line 2 takes the staleness ramp's colour at its age, as its symbol does.
-  const ramp = text.tone === 'ramp' ? (text.rampS ?? 0) : NaN;
-  if (!Object.is(p.ramp, ramp)) {
-    p.ramp = ramp;
-    p.l2.style.color = Number.isNaN(ramp) ? '' : trackColorInto(st.color, ramp).getStyle();
   }
   const priority = b.priority[i];
   if (p.priority !== priority) {
@@ -632,23 +1140,36 @@ function show(st: LabelState, p: Pooled, i: number): void {
 }
 
 /**
+ * Whether a label left out counts as a hidden alert: alert priority or more, but an untracked ghost, which the lens bar
+ * counts instead (design §4.5). The one rule for what `dropped` and `data-hidden-high` count.
+ */
+export function countsHidden(priority: number): boolean {
+  return priority >= PRIORITY.alert && priority !== PRIORITY.untracked;
+}
+
+/**
  * Show each placed label in its pooled element and hide the rest, writing only what changed. The
- * host publishes the tier (`data-tier`) and how many labels of alert priority or more found no
- * place this frame (`data-hidden-high`), and each shown label its key (`data-key`), for the tests.
+ * host publishes the tier (`data-tier`) and how many labels that count as hidden alerts found no
+ * place this frame (`data-hidden-high`, `countsHidden`), and each shown label its key (`data-key`), for the tests. How
+ * many untracked ghosts no label shows goes to `st.untrackedHidden`, for the lens bar: no document is touched for it here.
  */
 export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, tier: Tier): void {
   const b = st.b;
   let hiddenHigh = st.dropped;
+  let untrackedShown = 0;
   for (let i = 0; i < pool.length; i++) {
     const p = pool[i];
     if (i < b.count && b.slot[i] >= 0) {
       show(st, p, i);
+      // No other label stands at the untracked ghost's priority (`labels.test.ts`).
+      if (st.base[i] === PRIORITY.untracked) untrackedShown++;
       continue;
     }
     // A dimmed alert that found no place is still an alert out of sight.
-    if (i < b.count && st.base[i] >= PRIORITY.alert) hiddenHigh++;
+    if (i < b.count && countsHidden(st.base[i])) hiddenHigh++;
     hide(p);
   }
+  st.untrackedHidden = st.untracked - untrackedShown;
   if (st.shownTier !== tier) {
     st.shownTier = tier;
     host.dataset.tier = tier;
@@ -660,26 +1181,40 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
 }
 
 /**
- * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed and
- * the furniture read at most every `FIGURE_MS` (last at `refreshedAt` and `chromeAt`), so a frame that did not read one of
- * them leaves it for a frame at or after its next read. The canvas renders on demand (Task 8b) and may draw no such frame
- * of its own: a paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both
- * owes nothing.
+ * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed at most
+ * every `FIGURE_MS` (last at `refreshedAt`; the figure clock's period, `figureClock.ms`) and the furniture read at most every
+ * `QUERY_MS` (last at `chromeAt`), two rates (D4), so a frame that did not read one of them leaves it for a frame at or after
+ * its next read, the earlier of the two. The canvas renders on demand (Task 8b) and may draw no such frame of its own: a
+ * paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both owes nothing;
+ * nor is a frame owed for the figures while a browser test holds the clock (`Infinity`).
  */
 export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number): number | null {
-  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + FIGURE_MS : Infinity);
+  const due = Math.min(refreshedAt < now ? refreshedAt + figureClock.ms : Infinity, chromeAt < now ? chromeAt + QUERY_MS : Infinity);
   return due === Infinity ? null : due;
 }
 
 /**
  * Whether a label frame at `now` reads the stage furniture again: whenever it refreshes the figures (last at `refreshedAt`,
- * every `FIGURE_MS`), every `FIGURE_MS` besides (last read at `chromeAt`), and at once when the visible stage moved (a
- * panel opened or closed, a resize). Read with the figures, the two never keep apart: a stage change read off the
- * figures' tick is read again at their next one, so the canvas, rendering on demand, owes one frame at most
- * (`labelFrameDue`), not one to each by turns for as long as it is paused (Task 8b review C1).
+ * every `FIGURE_MS`, the figure clock's period), every `QUERY_MS` besides (last read at `chromeAt`), so labels clear a notice
+ * within half a second, and at once when the visible stage moved (a panel opened or closed, a resize). Read with every figure
+ * refresh, the two never keep apart for long: a stage change read off the figures' tick is read again at most once at
+ * `QUERY_MS`, and again with the figures at their next tick, which reads both. So a paused canvas, rendering on demand, owes
+ * at most two frames after a change (`labelFrameDue`: one furniture read, one figure refresh), then none, never one to each
+ * by turns for as long as it is paused (Task 8b review C1).
  */
 export function readsFurniture(refreshedAt: number, chromeAt: number, now: number, stageMoved: boolean): boolean {
-  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= FIGURE_MS || stageMoved;
+  return now - refreshedAt >= figureClock.ms || now - chromeAt >= QUERY_MS || stageMoved;
+}
+
+/**
+ * The Truth count to write this frame (D7): the hidden count (`hidden`), on a frame that refreshed the figures
+ * (`refreshed`), when it differs from the one shown (`shown`); else null. So the lens bar's `not in picture` changes at most
+ * once a second at any speed, as the labels' figures do (spec §9 rule 7), and a change while paused shows at the figures'
+ * owed frame. A count that shows nothing yet (`shown` −1: a lens switch has just mounted it) reads at once, as a lens
+ * switch makes the labels' words anew at once.
+ */
+export function countToWrite(shown: number, hidden: number, refreshed: boolean): number | null {
+  return (refreshed || shown < 0) && hidden !== shown ? hidden : null;
 }
 
 /** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
@@ -776,15 +1311,37 @@ function selectionOf(m: Marks, i: number): Selection {
  * drawn under the pointer (`pickUnder`), so a label never takes a click meant for a symbol it covers
  * (an alert's label may cover symbols, `COVER_PRIORITY`); then what a label under the pointer names
  * (`labelTarget`, with the layer's state `st`, null while none is mounted); then the drone or track
- * within `radius` px (`pick`). Null for none: the click clears the selection.
+ * within `radius` px (`pick`). Null for none: the click clears the selection. A lost track's square drawn under the pointer
+ * selects nothing, never a bogus track: the stage asks `alertTarget` first, which opens its entry (C7).
  */
 export function clickTarget(st: LabelState | null, m: Marks, x: number, y: number, radius: number): Selection | null {
   const under = pickUnder(m, x, y);
-  if (under >= 0) return selectionOf(m, under);
+  if (under >= 0) return m.kind[under] === MARK.lost ? null : selectionOf(m, under);
   const named = st ? labelTarget(st, m, x, y) : null;
   if (named) return named;
   const near = pick(m, x, y, radius);
   return near >= 0 ? selectionOf(m, near) : null;
+}
+
+/**
+ * The alert entry a click at (x, y), stage px, opens (C7): a lost track's square drawn under the pointer, or a lost
+ * square's label under it, by its entry's key (`lost:41:500`, the number and the drop's tick the mark carries); null for
+ * anything else, a symbol drawn over the square included (P8). The stage asks this before `clickTarget`, behind its input
+ * gate (a tool that owns the map, today the draw tool, takes the click first).
+ */
+export function alertTarget(st: LabelState | null, m: Marks, x: number, y: number): string | null {
+  const under = pickUnder(m, x, y);
+  if (under >= 0) return m.kind[under] === MARK.lost ? `lost:${m.a[under]}:${m.b[under]}` : null;
+  if (!st) return null;
+  const b = st.b;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0 || x < b.x[i] || x > b.x[i] + b.w[i] || y < b.y[i] || y > b.y[i] + b.h[i]) continue;
+    if (!isKey(st.keys[i], 'lost')) return null;
+    const number = st.keys[i] - KEY.lost;
+    for (let k = 0; k < m.count; k++) if (m.kind[k] === MARK.lost && m.a[k] === number) return `lost:${number}:${m.b[k]}`;
+    return null;
+  }
+  return null;
 }
 
 /** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
@@ -875,7 +1432,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       host.append(el);
       const line = document.createElementNS(SVG_NS, 'line');
       svg.append(line);
-      pool.push(pooled(el, l1, l2, line));
+      pool.push(pooled(el, l1, l2, line, document.createElement('span')));
     }
     // Widths in the labels' own faces, measured again once a face loads: a width taken in the
     // metric-matched fallback never outlives it (build notes §6). The canvas renders on demand, so
@@ -888,6 +1445,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     document.fonts.addEventListener('loadingdone', remeasure);
     void document.fonts.ready.then(remeasure);
     const st = newLabelState(widths.measure);
+    st.hz = session.tickHz;
     labelHits.st = st;
     // The exercise boundary's label, over the tile's north-west corner (design §4.4 F15).
     const { header, heights } = session.terrain;
@@ -898,6 +1456,12 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       y: heightAt(header, heights, 0, north) + LIFT_M,
       z: -north,
     };
+    // The MGRS grid's figures (D3; E7), on a tile with a UTM frame: each step's lines made the first time it is shown.
+    const gridFrame = utmFrameOf(header);
+    let gridKm: GridLabels | null = null;
+    let gridFine: GridLabels | null = null;
+    const gridFor = (step: number, frame: UtmFrame): GridLabels =>
+      step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
@@ -921,18 +1485,56 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let drawnLens: string | null = null;
     let drawnDrone: number | null = null;
     let drawn = '';
+    // The lens bar's `not in picture` count (design §4.5), written only on a frame that refreshed the figures, and only when
+    // it changes (`countToWrite`, D7): at most once a second at any speed. Its element is Truth's alone (`StageChrome`), so
+    // it is looked up only on a frame filled for Truth, and again only once the one held has left the page (a lens switch
+    // mounts a new one, which shows nothing until written, and is written at once).
+    let countEl: HTMLElement | null = null;
+    const writeCount = (now: number) => {
+      if (countEl === null || !countEl.isConnected) {
+        countEl = frameCache.lens === 'truth' && stage ? stage.querySelector<HTMLElement>('[data-untracked-count]') : null;
+        st.shownUntracked = -1;
+        if (countEl === null) return;
+      }
+      const write = countToWrite(st.shownUntracked, st.untrackedHidden, st.refreshedAt === now);
+      if (write === null) return;
+      st.shownUntracked = write;
+      countEl.textContent = notInPictureText(write);
+    };
+    // The area figures' one owner (`stepAreaFigures`; Task 12d fix I1): read at this layer's figure tick (`tick`), and at once
+    // for a new list of areas and the first frame drawn for a lens, whether or not a label stands, so the Areas list follows
+    // them with no label drawn; a new version is published to the list. The first frame that shows a landing (`landingShown`)
+    // reads them at once only a quiet `FIGURE_MS` after their last reading, else the figure tick this layer owes itself does,
+    // so a drag's landings change them at most once a second (Task 12f). None yet only at a switch to a frame that cannot give
+    // them (`figuresReady`: under View as, before the viewed drone's answer; Task 12e); within the lens such a frame (a
+    // landing's, the answer dropped with the old tick) reads nothing, and the answer is read as a landing (Task 12e+12f I1).
+    // The fleet and its readiness come from the one display frame (`stepAreaFiguresFrom`; Task 12e+12f review m4).
+    const readFigures = (tick: boolean, landing: Frame | null, now: number) => {
+      if (stepAreaFiguresFrom(areaFigures, tick, areaLabels.shown, drawn, landing, now, frameCache)) publishAreaFigures();
+    };
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
       const camera = view.camera;
-      // A start or seek frame gets no refresh of its own: its figures show at the next 500 ms text
-      // tick, like any change, so however fast the timeline is dragged they change at most twice
-      // a second (spec §9 rule 7).
+      if (frameCache.lens !== drawnLens || frameCache.viewDrone !== drawnDrone) {
+        [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
+        drawn = `${drawnLens}:${drawnDrone}`;
+      }
+      // A start or seek frame gets no refresh of its own: its figures show at the next text tick
+      // (`FIGURE_MS`), like any change, so however fast the timeline is dragged they change at most
+      // once a second (spec §9 rule 7). What a landing changes at once, on the first frame that shows it (`landingShown`):
+      // the tracks' names, so no label names a track by a number the landed tick does not give it (Task 12e;
+      // `collectLabels`), and the area figures, the label and its Areas row together, but only a quiet second after their last
+      // reading (`readFigures`; Task 12f).
+      const landing = landingShown(frameCache, useStore.getState());
       if (!camera) {
-        // Nothing is placed until the camera rig has framed the stage.
+        // Nothing is placed until the camera rig has framed the stage; the area figures are read for the list all the same.
         st.b.count = 0;
         st.dropped = 0;
+        st.untracked = 0;
         writeLabels(st, pool, host, tier);
+        writeCount(now);
+        readFigures(false, landing, now);
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -940,15 +1542,15 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      if (frameCache.lens !== drawnLens || frameCache.viewDrone !== drawnDrone) {
-        [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
-        drawn = `${drawnLens}:${drawnDrone}`;
-      }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
-      addAreaLabels(st, areaLabels.anchors, camera, width, height);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing);
+      readFigures(st.refreshedAt === now, landing, now);
+      addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);
+      // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
+      if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
+      writeCount(now);
       owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;

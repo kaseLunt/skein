@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RING_FADE_M } from './contextRing';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, FRESH_S } from './palette';
+import { IMAGERY_GLSL } from './imagery';
+import { LINE_PX } from './lineWidths';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
 
 /**
@@ -9,18 +11,28 @@ import { CELL_UV_GLSL } from './searchGrid';
  * over it (`readability.test.ts` holds both).
  */
 export const COVERAGE_WASH = 0.025;
+/**
+ * A cell the viewed drone knows was observed within this many seconds is washed in full: the View-as wash's own (M1d F8),
+ * apart from a track's age (`trackState.ts`'s `FRESH_S`).
+ */
+export const COVERAGE_FRESH_S = 5;
 /** The wash fades out over this age, s: a cell last observed two minutes ago reads as unobserved. */
 export const COVERAGE_FADE_S = 120;
 /** The terrain's light, shared by the tile and the context ring, so both shade alike. */
 const LIGHT = new THREE.Vector3(-0.5, 0.8, 0.35).normalize();
 
+/** `px` as a GLSL float literal: a whole width keeps its point (`2.0`), so the shader compiles whatever the width. */
+const glslFloat = (px: number) => (Number.isInteger(px) ? px.toFixed(1) : String(px));
+
 /**
  * Dark tactical terrain: hillshade from the surface normal plus contour lines every `interval`
- * meters. Relief comes through light, not hue (spec §9 rule 1), and the lit side stays below
+ * meters, each falling off over `LINE_PX.contour` px, the width the Layers panel's swatch draws
+ * (design §4.11). Relief comes through light, not hue (spec §9 rule 1), and the lit side stays below
  * every symbol in luminance. Under the View-as lens (`uCoverageOn`), `uCoverage` (one byte of
  * freshness per search cell, `uGrid` cells of `uCellM` m, set from the engine's resolved grid)
  * washes each cell toward white by how recently the viewed drone knows it was observed: luminance
- * only, so the staleness ramp stays the one hue ramp.
+ * only, as a track's age is (OD22), so color keeps to meaning. With the Imagery basemap the shade is the drape's luma
+ * through its tone (`IMAGERY_GLSL`), in the same range: relief through light, never hue.
  */
 export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -38,6 +50,12 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       uCellM: { value: 1 },
       uWash: { value: new THREE.Color(COLORS.selection) },
       uWashAlpha: { value: COVERAGE_WASH },
+      // The Imagery drape (`Terrain` sets them from the store's loaded drape); off, and unread, until it lands.
+      uImagery: { value: [null, null, null, null] as (THREE.Texture | null)[] },
+      uImageryOn: { value: 0 },
+      uTone: { value: new THREE.Vector3(0, 255, 1) },
+      uImageryOrigin: { value: new THREE.Vector2(0, 0) },
+      uImageryHalf: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -66,15 +84,16 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       varying float vHeight;
       varying vec2 vGround;
       ${CELL_UV_GLSL}
+      ${IMAGERY_GLSL}
       void main() {
-        float shade = clamp(dot(normalize(vNormal), uLight), 0.0, 1.0);
+        float shade = uImageryOn > 0.5 ? imageryShade(vGround) : clamp(dot(normalize(vNormal), uLight), 0.0, 1.0);
         vec3 color = mix(uBase, uLit, shade);
         if (uCoverageOn > 0.5) {
           float fresh = texture2D(uCoverage, cellUv(vGround, uGrid, uCellM)).r;
           color = mix(color, uWash, uWashAlpha * fresh);
         }
         float f = vHeight / uInterval;
-        float line = 1.0 - smoothstep(0.0, 1.5 * fwidth(f), abs(fract(f - 0.5) - 0.5));
+        float line = 1.0 - smoothstep(0.0, ${glslFloat(LINE_PX.contour)} * fwidth(f), abs(fract(f - 0.5) - 0.5));
         gl_FragColor = vec4(mix(color, uContour, line * uContourAlpha), 1.0);
         #include <colorspace_fragment>
       }`,
@@ -137,9 +156,9 @@ export function contextMaterial(normals: THREE.Texture, ring: { e0: number; n0: 
 
 /**
  * The wash's strength for a cell last observed `ageS` seconds ago: full while fresh (under
- * `FRESH_S`, the staleness ramp's fresh), fading to nothing at `COVERAGE_FADE_S`. A cell never
+ * `COVERAGE_FRESH_S`), fading to nothing at `COVERAGE_FADE_S`. A cell never
  * observed has the largest age the query reports, so it washes nothing.
  */
 export function coverageFreshness(ageS: number): number {
-  return Math.min(1, Math.max(0, (COVERAGE_FADE_S - ageS) / (COVERAGE_FADE_S - FRESH_S)));
+  return Math.min(1, Math.max(0, (COVERAGE_FADE_S - ageS) / (COVERAGE_FADE_S - COVERAGE_FRESH_S)));
 }

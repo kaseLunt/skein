@@ -1,18 +1,23 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
+import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
 import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
+import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
-import type { ListPanel } from '../ui/lists';
+import { LAYER_DEFAULTS, type LayerToggle } from '../ui/layerToggles';
+import { cardInSlot } from '../ui/layout';
+import type { SlotPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
+import type { OrderRecord } from '../ui/orders';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
-import { numberIndex, ownName, trackName } from '../ui/trackNames';
+import { lensName, numberIndex } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { sameSelection, selectionKey } from './selection';
+import { sameHover, selectionKey } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -20,8 +25,18 @@ export const RATES = [10, 20, 40, 80, 160] as const;
 /** The tactical map (default) or 3D perspective (spec §7.2). */
 export type ViewMode = 'map' | '3d';
 
+/** The ground the terrain draws (design §4.4, §4.11): Relief's hillshade, or the Imagery drape. */
+export type Basemap = 'relief' | 'imagery';
+
 /** What the operator selected: a drone by id, or an operator track by identity. */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
+/**
+ * What a list row's hover or focus rings (E9): an entity it would select, a vehicle not in the picture by its index in the
+ * display frame (Truth's ghost; no selection, so the selection stays two-kind), or an area by its place among the areas the
+ * map draws (`stageAreas`), whose outline brightens.
+ */
+export type Hover = Selection | { kind: 'vehicle'; v: number } | { kind: 'area'; i: number };
 
 /**
  * The lens (spec §7.3), an information boundary: the operator picture (what the ground station
@@ -29,7 +44,7 @@ export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin:
  */
 export type Lens = 'picture' | 'truth' | 'view';
 
-/** The NIS trace keeps this many samples (at most two a second: the panel's query rate). */
+/** The NIS trace keeps this many samples (at most two a second: the queries' rate, `QUERY_HZ`). */
 export const MAX_NIS_SAMPLES = 60;
 
 /**
@@ -41,6 +56,29 @@ function follow(selection: Selection | null, events: SimEvent[], from: number | 
   if (selection?.kind !== 'track' || from === undefined || to <= from) return selection;
   const id = followRenames(events, selection, from, to);
   return id === selection ? selection : { kind: 'track', origin: id.origin, seq: id.seq };
+}
+
+/**
+ * A loss on the red toast (design §4.9): its entry's keys (the panel's row, `focusAlert`, and its acknowledgment), its
+ * station number and the identity the drop named (its name in each lens, `lensName`), and where it was last measured (Go to).
+ */
+export interface AlertToastEntry {
+  ackKey: string;
+  key: string;
+  number: number;
+  track: TrackId;
+  e: number;
+  n: number;
+}
+
+/**
+ * The red toast shown: its losses, the first one's onset (the grouping rule's, `TOAST_GROUP_S`), and its raise's count
+ * (`seq`), counted on across closes: a grown toast is a new raise, an acknowledgment that leaves entries is not.
+ */
+export interface AlertToastState {
+  entries: AlertToastEntry[];
+  onset: number;
+  seq: number;
 }
 
 export interface SkeinState {
@@ -86,11 +124,18 @@ export interface SkeinState {
    * refuses it.
    */
   pending: Pending[];
-  /** Counts the inputs sent, naming each pending one. */
+  /** Counts the inputs sent, naming each pending one and its order. Never reset, so an old session's late answer finds nothing. */
   pendingSeq: number;
   /**
+   * Every input sent this session, oldest first, with what became of it: the Orders panel's record (C12). Each takes its
+   * pending entry's id, its tick when the worker schedules it, or the engine's reason as the engine gave it when refused
+   * (worded when read, in the lens it is read in); a branch discards those scheduled after it. The map draws pending geometry
+   * from `pending`, so the canvas never reads this.
+   */
+  orders: OrderRecord[];
+  /**
    * Send an operator input through the transport (spec §7.5), pending until the ground station
-   * applies it. A refusal shows the engine's reason as a notice (`Watch area refused: …`).
+   * applies it, and kept as an order (`orders`). A refusal shows the engine's reason as a notice (`Watch area refused: …`).
    */
   sendInput(input: OperatorInput): Promise<void>;
   /** Drawing a priority watch area on the map (`DrawTool`). */
@@ -120,6 +165,27 @@ export interface SkeinState {
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
   toggleFootprint(): void;
+  /**
+   * The Layers panel's toggles (design §4.11; C13): what each layer that may hide shows, all on at the start and in a new
+   * session (`LAYER_DEFAULTS`). Drawn, so a toggle draws one frame: each layer reads its own in its frame loop.
+   */
+  layers: Readonly<Record<LayerToggle, boolean>>;
+  /** Show layer `id` or hide it (the Layers panel's checkbox): a new record, the rest as they were. */
+  toggleLayer(id: LayerToggle): void;
+  /** The basemap (design §4.4, §4.11): Relief, or the Imagery drape (`B`). Drawn: the terrain draws a frame on a switch. */
+  basemap: Basemap;
+  /** The loaded drape, once the first switch fetched it (E5); kept for the session's tile. Drawn: its arrival draws. */
+  imagery: Imagery | null;
+  /** The drape's load (quiet): the Layers row's words. `failed` lets the next switch try again. */
+  imageryState: 'idle' | 'loading' | 'failed';
+  /** Each basemap's last contours choice (quiet): on in Relief, off in Imagery by default (E6). */
+  contourMemory: Readonly<Record<Basemap, boolean>>;
+  /**
+   * Switch the basemap (`B`, the Layers panel's Basemap control). The first switch to Imagery fetches the drape (E5); the map
+   * shows Relief, with Relief's contours, until it lands, and a failure returns to Relief with a toast that says why. Nothing
+   * without a session.
+   */
+  setBasemap(b: Basemap): void;
   /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
   coordFormat: CoordFormat;
   toggleCoordFormat(): void;
@@ -150,6 +216,31 @@ export interface SkeinState {
    */
   landed: number | null;
   /**
+   * The latest frame that was not a seek's preview, the frame at `landed`: the alert queue's frame (notes §3.2); M2a's comms
+   * rows read it (S7). Null at the start and in a new session.
+   */
+  landedFrame: Frame | null;
+  /**
+   * The acknowledged annunciations, each `ackKey` (`stale:13:4463@4563`) with the tick it names: they survive seeks; a branch
+   * clears those annunciated after it, since a new future can make the same key mean another event (notes §3.2).
+   */
+  acks: ReadonlyMap<string, number>;
+  /**
+   * Acknowledge an alert entry's annunciation by its `ackKey`, which names its tick (`ackTick`), so no caller can keep it
+   * past a branch made before it; one acknowledged already changes nothing. An entry on the red toast leaves it, and the
+   * toast closes when none is left (notes §3.2; D7).
+   */
+  ackAlert(ackKey: string): void;
+  /**
+   * The red toast (design §4.9): the losses playback crossed (`watchAlertToasts`), each entry's identity naming it under View
+   * as, and the first one's onset; `seq` counts the toasts raised, across closes, so the live region announces each raise
+   * and nothing else. Null at the start and in a new session. A lens switch leaves it up: an alarm is annunciated in every view (the Lenses constraint), and its
+   * words follow the lens. The canvas draws it, as the neutral toast: stage furniture the labels keep clear of.
+   */
+  alertToast: AlertToastState | null;
+  /** Raise the red toast, counted on from the one showing (`seq`), or close it (null). */
+  showAlertToast(t: { entries: AlertToastEntry[]; onset: number } | null): void;
+  /**
    * The target of the seek on its way, until it lands: where the timeline shows the playhead. Past
    * the run's end it is the last tick, where the worker lands.
    */
@@ -159,9 +250,27 @@ export interface SkeinState {
    * later seek that takes it over keeps the time. Null with `seekTo`.
    */
   seekSince: number | null;
-  /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
+  /**
+   * A branch at `tick` discarded the events after it (and the horizon), the inputs scheduled after it, pending and as orders,
+   * the orders refused after it (`branchDiscards`), and the alert acknowledgments of annunciations after it (`acks`), with the
+   * red toast's losses after it (`alertToast`): one at or before it is the same event in every future, and stays.
+   */
   resetEvents(events: SimEvent[], tick: number): void;
-  setSession(transport: SimTransport, session: SessionInfo): void;
+  /**
+   * The session's start, ms since the Unix epoch, UTC: the strip's DTG counts from it (C11). Set by `setSession` alone, so
+   * a seek, a branch or a replay never moves it.
+   */
+  epochMs: number;
+  /**
+   * Whether the URL gave an `?epoch=` that was refused, so the session's start is its own (`sessionEpoch`): the DTG's
+   * tooltip says so (Task 5 review m-1). Set by `setSession` alone, with `epochMs`.
+   */
+  epochIgnored: boolean;
+  /**
+   * A new session, started at `epochMs` (UTC, ms): by default the moment it starts, or the URL's `?epoch=` (`sessionEpoch`);
+   * `epochIgnored` when the URL's was refused.
+   */
+  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number, epochIgnored?: boolean): void;
   setError(message: string): void;
   play(): void;
   pause(): void;
@@ -188,16 +297,59 @@ export interface SkeinState {
    * The list slot's panel (design §3.1, §4.8): `'tracks'` at the start, null collapsed. Below 1500 px a card takes the slot
    * while it shows (F3), and the panel comes back when it closes.
    */
-  listPanel: ListPanel | null;
-  /** Open a panel in the list slot, or collapse it (null); a new panel starts with no search. */
-  setListPanel(listPanel: ListPanel | null): void;
+  listPanel: SlotPanel | null;
+  /**
+   * Open a panel in the list slot, or collapse it (null); a new panel starts with no search, and any panel but Alerts drops
+   * an entry's focus request (`alertFocus`), so a request whose row never came is never answered on a later open.
+   */
+  setListPanel(listPanel: SlotPanel | null): void;
+  /**
+   * The entry the Alerts panel brings into view, by its key (`lost:41:400`): a click on a lost mark, the red toast's Go to, a
+   * jump to a drop (C7, C16); the panel clears it once it has. Null for none. The panel alone reads it; the canvas draws none
+   * of it.
+   */
+  alertFocus: string | null;
+  /**
+   * Whether the panel moves the keyboard's focus to that entry: true for a deliberate move into the panel (a lost square
+   * clicked, the toast's Go to), false for a jump, which shows the entry, marked, and leaves the focus on the mark or button
+   * pressed (F34; the controller's ruling on Task 10 review I-2). True again once the request is answered or dropped.
+   */
+  alertFocusTakes: boolean;
+  /**
+   * Ask the Alerts panel to bring entry `key` into view and focus it, opening the panel (a new panel starts with no search);
+   * below 1500 px a card in the list slot gives way first (the one rule, `cardInSlot`), a plain deselect. `take: false` (a
+   * jump) brings it into view and marks it, the focus left where it was. Null clears the request and leaves the panel and the
+   * selection as they are.
+   */
+  focusAlert(key: string | null, opts?: { take?: boolean }): void;
+  /**
+   * The order card the Orders panel brings into view and marks, by its order's id: a jump to an area input (C16; Task 10
+   * review m-4), which never takes the focus (F34). The panel clears it once it has; any other panel and a new session drop
+   * it. Null for none. The panel alone reads it.
+   */
+  orderReveal: number | null;
+  /** Ask the Orders panel to bring order `id`'s card into view and mark it (it does not open the panel: `openPanel` does). */
+  revealOrder(id: number | null): void;
+  /**
+   * A new Attention entry said politely to assistive technology (Task 7 review m-9; WCAG 4.1.3), by its name and message
+   * (`attentionNote` in `AlertsPanel.tsx`): the toast's live region speaks it, and nothing on screen shows it. Null for none.
+   * It clears after `NOTICE_MS`, and a switch of lens or a new session drops it, since its words name tracks as the lens it
+   * was made in does. Read by the live region alone; the canvas draws none of it.
+   */
+  attentionNote: string | null;
+  /** Counts the notes said, so the same words said again are read again. */
+  attentionNoteSeq: number;
+  showAttentionNote(text: string | null): void;
   /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
   listQuery: string;
   setListQuery(query: string): void;
-  /** What a list row's hover or focus rings on the map (R8), never selected: the entity the operator is looking at. */
-  hover: Selection | null;
-  /** Ring another entity, or none; the same entity again changes nothing, so the canvas draws only for a new one. */
-  setHover(hover: Selection | null): void;
+  /**
+   * What a list row's hover or focus rings on the map (R8, E9), never selected: the entity the operator is looking at, a
+   * ghost in Truth, or an area's outline.
+   */
+  hover: Hover | null;
+  /** Ring another, or none; the same again (`sameHover`) changes nothing, so the canvas draws only for a new one. */
+  setHover(hover: Hover | null): void;
   /**
    * Whether a card's WHY shows its math (design §4.7, F21; R14): "Show factors" stays open per entity type for the session
    * (design §5), so the next drone's card opens as the last one was left. Read by the card alone; the canvas draws none of it.
@@ -213,6 +365,15 @@ export interface SkeinState {
   /** Name the drones a jump landed on, at most `MAX_NAMED`; none clears the names. */
   nameDrones(ids: number[]): void;
 }
+
+/**
+ * The red toasts raised since the app loaded (`AlertToastState.seq`): never reset, by a close or a session, so each raise is
+ * new to the live region, and a toast raised after one closed is never taken for it (Task 8 review m-2).
+ */
+let toastsRaised = 0;
+
+/** Each basemap's contours at the start and in a new session (design §4.11; E6): on in Relief, off in Imagery. */
+const CONTOUR_MEMORY: Readonly<Record<Basemap, boolean>> = { relief: true, imagery: false };
 
 export const useStore = create<SkeinState>()((set, get) => ({
   transport: null,
@@ -236,25 +397,30 @@ export const useStore = create<SkeinState>()((set, get) => ({
   jumpSeq: 0,
   pending: [],
   pendingSeq: 0,
+  orders: [],
   sendInput: async (input) => {
-    const { transport, pending, pendingSeq, curr } = get();
+    const { transport, pending, pendingSeq, curr, orders } = get();
     if (!transport) return;
     const id = pendingSeq + 1;
-    set({ pending: [...pending, { id, sent: curr?.tick ?? 0, tick: null, input }], pendingSeq: id });
+    const sent = curr?.tick ?? 0;
+    // An order beside its pending entry, by the same id: a new session clears both, and an old answer then finds neither.
+    set({ pending: [...pending, { id, sent, tick: null, input }], pendingSeq: id, orders: [...orders, { id, input, sent, tick: null, refused: null }] });
     try {
       const tick = await transport.send(input);
       // Scheduled: from now its own event in the log clears it (one already there too).
       const mine = get().pending.map((p) => (p.id === id ? { ...p, tick } : p));
-      set({ pending: stillPending(mine, get().events) });
+      set({ pending: stillPending(mine, get().events), orders: get().orders.map((o) => (o.id === id ? { ...o, tick } : o)) });
     } catch (e) {
       // A new session dropped it already, and its old transport's refusal is no news.
       if (!get().pending.some((p) => p.id === id)) return;
-      set({ pending: get().pending.filter((p) => p.id !== id) });
+      // The order keeps the engine's reason as it came: worded once, it would keep the lens it was refused in.
+      const reason = e instanceof Error ? e.message : String(e);
+      set({ pending: get().pending.filter((p) => p.id !== id), orders: get().orders.map((o) => (o.id === id ? { ...o, refused: reason } : o)) });
       // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
       // operator names it, by the station number the log gave it (F38), or by its own identity under View as (m-1).
       const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
       const name = track ? noticeTrackName(get(), track) : undefined;
-      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e), name)}`);
+      get().showToast(`${inputName(input)} refused: ${refusalText(reason, name)}`);
     }
   },
   drawing: false,
@@ -291,6 +457,36 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  layers: LAYER_DEFAULTS,
+  toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } }),
+  basemap: 'relief',
+  imagery: null,
+  imageryState: 'idle',
+  contourMemory: CONTOUR_MEMORY,
+  setBasemap: (to) => {
+    const s = get();
+    if (!s.session || to === s.basemap) return;
+    set({ basemap: to, ...contoursFor(s, { basemap: to, imagery: s.imagery }) });
+    if (to !== 'imagery' || s.imagery !== null || s.imageryState === 'loading') return;
+    const session = s.session;
+    set({ imageryState: 'loading' });
+    void imageryLoader.load(session.terrain.url, session.terrain.header).then((r) => {
+      // A new session came while it loaded: the drape is the old tile's, and the new session's own switch loads its own.
+      if (get().session !== session) return;
+      const now = get();
+      if ('imagery' in r) {
+        // The contours switch with the map, in the update that lands the drape (E6).
+        set({ imagery: r.imagery, imageryState: 'idle', ...contoursFor(now, { basemap: now.basemap, imagery: r.imagery }) });
+        return;
+      }
+      set({ imageryState: 'failed', basemap: 'relief', ...contoursFor(now, { basemap: 'relief', imagery: now.imagery }) });
+      // Said only while Imagery is the chosen basemap: Relief chosen again during the load hears nothing of it (the final
+      // review's m-5); the Basemap caption says it could not be loaded.
+      if (now.basemap === 'imagery')
+        now.showToast(r.problem === 'none' ? 'This terrain has no imagery: the map stays on Relief' : 'Imagery could not be loaded: the map stays on Relief');
+      console.warn(`imagery not loaded: ${r.why}`);
+    });
+  },
   coordFormat: 'mgrs',
   toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
   context: null,
@@ -320,6 +516,24 @@ export const useStore = create<SkeinState>()((set, get) => ({
   setViewResult: (viewResult) => set({ viewResult }),
   seeks: 0,
   landed: null,
+  landedFrame: null,
+  acks: new Map(),
+  ackAlert: (ackKey) => {
+    const { acks, alertToast } = get();
+    // Its entry leaves the red toast, which closes when none is left; its `seq` kept, so the live region, whose words were
+    // taken at the raise, says nothing new. An entry acknowledged already leaves it too, so the toast's own Acknowledge
+    // always closes it (Task 8 review I-1). The toast itself when the key is none of its entries, so it draws nothing for it.
+    const left = alertToast?.entries.filter((x) => x.ackKey !== ackKey) ?? [];
+    const toast = alertToast === null || left.length === alertToast.entries.length ? {} : { alertToast: left.length > 0 ? { ...alertToast, entries: left } : null };
+    // The same map when it holds the key already, so acknowledging twice draws nothing.
+    if (acks.has(ackKey)) {
+      if ('alertToast' in toast) set(toast);
+      return;
+    }
+    set({ acks: new Map(acks).set(ackKey, ackTick(ackKey)), ...toast });
+  },
+  alertToast: null,
+  showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: ++toastsRaised } }),
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {
@@ -340,6 +554,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       horizon: frame.stats.horizon,
       selection: frame.stats.preview ? selection : follow(selection, log, landed ?? undefined, frame.tick),
       landed: frame.stats.preview ? landed : frame.tick,
+      landedFrame: frame.stats.preview ? get().landedFrame : frame,
       // Its own event arrives after the worker answered its send (the worker answers first), and
       // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
       pending: stillPending(pending, frame.events),
@@ -360,12 +575,35 @@ export const useStore = create<SkeinState>()((set, get) => ({
       get().showToast(refusedAtEnd('Watch area'));
     }
   },
-  resetEvents: (events, tick) =>
-    // The branch discards the inputs scheduled after it with the rest of that future; the input
-    // that branched is not scheduled yet.
-    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
-  setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
+  resetEvents: (events, tick) => {
+    const s = get();
+    // A new future can make an acknowledged key mean another event: those annunciated after the branch go, by one rule.
+    // The same map when nothing goes, so a branch draws nothing for it.
+    const left = new Map([...s.acks].filter(([, at]) => at <= tick));
+    const kept = left.size === s.acks.size ? s.acks : left;
+    // The red toast's losses go by the same rule, so its Acknowledge can store no key past the branch, and a loss the new
+    // future holds at the same tick arrives unacknowledged (final review m-1). It closes when none is left; it stays itself
+    // when none goes (an input sent as the run plays branches at the tick shown, past the losses it names), drawing nothing.
+    const toast = s.alertToast;
+    const losses = toast?.entries.filter((x) => ackTick(x.ackKey) <= tick) ?? [];
+    const alertToast = toast === null || losses.length === toast.entries.length ? toast : losses.length > 0 ? { ...toast, entries: losses } : null;
+    // The branch discards the inputs scheduled after it with the rest of that future, pending and as orders, and the orders
+    // refused after it; the input that branched is not scheduled yet (`branchDiscards`).
+    set({ events, horizon: tick, pending: s.pending.filter((p) => !branchDiscards(p, tick)), orders: s.orders.filter((o) => !branchDiscards(o, tick)), acks: kept, alertToast });
+  },
+  epochMs: 0,
+  epochIgnored: false,
+  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) => {
+    // The drape belongs to its tile: kept for a session on the same tile, else freed, its textures and the decoded bitmaps
+    // they keep for a context restore (the store owns them).
+    const was = get().imagery;
+    const imagery = was !== null && was.tileUrl === session.terrain?.url ? was : null;
+    if (was !== null && imagery === null) {
+      for (const t of was.textures) t.dispose();
+      closeImages(was.textures.map((t) => t.image));
+    }
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+  },
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -406,13 +644,28 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
-  setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
+  // A request goes with its panel: another panel, or the slot collapsed, never answers it later.
+  setListPanel: (listPanel) =>
+    set({ listPanel, listQuery: '', ...(listPanel === 'alerts' ? {} : { alertFocus: null, alertFocusTakes: true }), ...(listPanel === 'orders' ? {} : { orderReveal: null }) }),
+  alertFocus: null,
+  alertFocusTakes: true,
+  focusAlert: (alertFocus, opts) => {
+    const alertFocusTakes = alertFocus === null || (opts?.take ?? true);
+    if (alertFocus !== null && cardInSlot(get().selection)) get().select(null);
+    if (alertFocus === null || get().listPanel === 'alerts') set({ alertFocus, alertFocusTakes });
+    else set({ alertFocus, alertFocusTakes, listPanel: 'alerts', listQuery: '', orderReveal: null });
+  },
+  orderReveal: null,
+  revealOrder: (orderReveal) => set({ orderReveal }),
+  attentionNote: null,
+  attentionNoteSeq: 0,
+  showAttentionNote: (attentionNote) => set({ attentionNote, attentionNoteSeq: get().attentionNoteSeq + 1 }),
   listQuery: '',
   setListQuery: (listQuery) => set({ listQuery }),
   hover: null,
   setHover: (hover) => {
     const was = get().hover;
-    if (hover === was || (hover !== null && sameSelection(hover, was))) return;
+    if (hover === was || (hover !== null && sameHover(hover, was))) return;
     set({ hover });
   },
   factorsOpen: { drone: false },
@@ -424,23 +677,51 @@ export const useStore = create<SkeinState>()((set, get) => ({
 /**
  * What a switch to `lens` viewing `viewDrone` clears (Task 10 review I-1): the notice line and the drones the last jump
  * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as); and
- * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1). Cleared
+ * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1), and a new
+ * Attention entry's note for assistive technology, for the same reason (M1.5c Task 7 review m-9). Cleared
  * directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too. Nothing when
- * nothing switches, or nothing shows.
+ * nothing switches, or nothing shows. The red toast (`alertToast`) stays: an alarm is annunciated in every view, and its
+ * words, made from the identities it holds, follow the lens (the Lenses constraint; M1.5c Task 8).
  */
 function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<SkeinState> {
   const switched = lens !== s.lens || viewDrone !== s.viewDrone;
   if (!switched) return {};
   const line = s.jumpNote !== null || s.named !== null ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
-  return s.toast !== null ? { ...line, toast: null } : line;
+  // The toast and an Attention entry's note name tracks as the lens left does (Task 7 review m-9): both go.
+  const toast = s.toast !== null ? { ...line, toast: null } : line;
+  return s.attentionNote !== null ? { ...toast, attentionNote: null } : toast;
+}
+
+/** The basemap the map shows: Imagery only once its drape is loaded (E6). */
+export const shownBasemap = (s: Pick<SkeinState, 'basemap' | 'imagery'>): Basemap => (s.basemap === 'imagery' && s.imagery !== null ? 'imagery' : 'relief');
+
+/**
+ * Whether the drape's loading cue shows (`Loading imagery…`, Q17): while an Imagery load runs and Imagery is the chosen
+ * basemap. A load that Relief was chosen again during runs on in the background and says nothing; its failure raises no
+ * toast either (`setBasemap`), the Basemap caption alone telling (the final review's m-5). Pure.
+ */
+export function imageryLoading(s: Pick<SkeinState, 'basemap' | 'imageryState'>): boolean {
+  return s.imageryState === 'loading' && s.basemap === 'imagery';
+}
+
+/** `next`'s contours, for the basemap it shows, the last shown one's choice remembered (E6); unchanged when the map shows the same. */
+function contoursFor(prev: SkeinState, next: Pick<SkeinState, 'basemap' | 'imagery'>): Pick<SkeinState, 'layers' | 'contourMemory'> {
+  const [from, to] = [shownBasemap(prev), shownBasemap(next)];
+  if (from === to) return { layers: prev.layers, contourMemory: prev.contourMemory };
+  const contourMemory = { ...prev.contourMemory, [from]: prev.layers.contours };
+  return { contourMemory, layers: { ...prev.layers, contours: contourMemory[to] } };
 }
 
 /**
  * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by the station number the log gave
  * it by the tick shown, else its own identity; under View as by its own identity alone, as everything there names a track.
+ * The one lens-aware namer (`lensName`, D2), wrapped: it reads the store, and looks the number up at the tick shown, which
+ * the pure derivations cannot.
  */
 export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
-  return s.lens === 'view' ? ownName(id) : trackName(id, numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+  const own = s.lens === 'view';
+  // Under View as no number is looked up: the lens names the identity alone.
+  return lensName(own)(id, own ? null : numberIndex(s.events).at(id, s.curr?.tick ?? 0));
 }
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */
@@ -490,7 +771,8 @@ export function refusedAtEnd(what: string): string {
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
  * log and the horizon go back to `tick`, and the notice line says the earlier future is discarded
- * (design §4.3: the branch notice is chrome). The worker branches only for an input behind the
+ * (design §4.3: the branch notice is chrome), with the orders it held (notes §4.1: `…, with 2 orders`;
+ * nothing of orders when none). The worker branches only for an input behind the
  * horizon (`InputLog.beginLiveInput`), so an input at it (after a seek to it, or after playing past
  * the old horizon) sends no reset; the check here stays, so a reset at the horizon would still show
  * nothing.
@@ -498,6 +780,19 @@ export function refusedAtEnd(what: string): string {
 export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();
   const discarded = tick < s.horizon;
+  // The orders the branch discards, counted before the reset drops them, by the one rule it drops them by (notes §4.1).
+  const orders = s.orders.filter((o) => branchDiscards(o, tick)).length;
   s.resetEvents(events, tick);
-  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+  const tail = orders === 0 ? '' : `, with ${orders} order${orders === 1 ? '' : 's'}`;
+  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded${tail}`);
+}
+
+/**
+ * Whether a branch at `tick` discards an input sent (a pending entry or an order): one scheduled for a tick after it, or an
+ * order refused when sent after it, belongs to the future the branch discards (notes §4.1: "a branch discards the orders
+ * after it"; Task 9 review m-1). One not yet scheduled (the input that branched, whose answer comes after the reset) stays,
+ * as does a refusal sent at or before the branch's tick, in the timeline kept.
+ */
+function branchDiscards(x: { tick: number | null; sent: number; refused?: string | null }, tick: number): boolean {
+  return x.tick !== null ? x.tick > tick : (x.refused ?? null) !== null && x.sent > tick;
 }
