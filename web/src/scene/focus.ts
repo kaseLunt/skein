@@ -23,7 +23,7 @@ export type Focus = ReturnType<typeof newFocus>;
  * Focus and context (spec §7.4, §9 rule 6): the selection and what is related to it stay at full
  * strength, everything else is drawn at `DIM`. Related to a drone: the tracks its custody links
  * reach; to a track: every drone linked to it, handovers included. The relations follow the display
- * frame's links: drone state in the Picture and Truth lenses (plan departure 5), and under View as
+ * frame's links: the station's in Picture and Truth (`Sim::custody_holders`), and under View as
  * the claims the viewed drone knows. Recomputed from those links before any layer draws
  * (`FrameDriver`, after the lens has filled the frame); the symbols, links, lines and labels all
  * read it. Never React state.

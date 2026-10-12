@@ -1,12 +1,17 @@
 import { useFrame } from '@react-three/fiber';
 import { type Lens, type SkeinState, useStore } from '../state/store';
 import {
+  CONTACT,
+  CONTACT_CODE,
+  CONTACT_STRIDE,
   DRONE,
   DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
   type Frame,
   HEADING_OFFSET,
+  HELD_KIND,
+  MESH_STRIDE,
   TRACK_STRIDE,
   VEHICLE,
   VEHICLE_STRIDE,
@@ -45,10 +50,9 @@ export function newFrameCache() {
     lens: 'picture' as Lens,
     viewDrone: null as number | null,
     /**
-     * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
-     * the Picture and Truth lenses take the symbol state from here (plan departure 5). Under View
-     * as it holds the viewed drone's row alone, from its query: its navigation solution and its own
-     * activity.
+     * The drones' true state (pose and activity codes), in id order: world truth, which only the Truth lens holds
+     * (`displayFrame` counts none in Picture, and none under View as). No symbol, label, list or figure reads a drone's
+     * state here: that is the station's knowledge, CONTACT's (`contact`; M2 §9, departure 5 retired).
      */
     drones: new Float32Array(MAX_DRONES * DRONE_STRIDE),
     droneCount: 0,
@@ -58,6 +62,11 @@ export function newFrameCache() {
      */
     fleet: new Float32Array(MAX_DRONES * FLEET_STRIDE),
     fleetCount: 0,
+    /** The station's knowledge of each fleet row (CONTACT, in `fleet`'s order), the newer frame's codes; under View as one heard row. */
+    contact: new Float32Array(MAX_DRONES * CONTACT_STRIDE),
+    contactCount: 0,
+    /** The mesh row (MESH), the newer frame's; zeros under View as. */
+    mesh: new Float32Array(MESH_STRIDE),
     /** The terrain height under each fleet entry, m, indexed like `fleet`: where its stalk meets the ground. */
     fleetGround: new Float32Array(MAX_DRONES),
     /**
@@ -73,8 +82,9 @@ export function newFrameCache() {
     vehicles: new Float32Array(MAX_VEHICLES * VEHICLE_STRIDE),
     vehicleCount: 0,
     /**
-     * The newer frame's custody links (drone, origin, seq, kind), not interpolated. Under View as,
-     * every winning claim the viewed drone knows.
+     * The newer frame's custody links (drone, origin, seq, kind), not interpolated: in Picture and Truth the station's
+     * (`Sim::custody_holders`: the drones it hears, by their last heartbeat). Under View as, every winning claim the viewed
+     * drone knows.
      */
     links: new Float32Array(0) as Float32Array,
     /**
@@ -125,6 +135,10 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
     c.fleetGround[i] = ground;
     c.fleetAgl[i] = c.fleet[o + FLEET.u] - ground;
   }
+  // Codes, the newer frame's, never blended: CONTACT has a row per FLEET row of the same frame, in the same order.
+  c.contactCount = Math.min(c.fleetCount, Math.floor(curr.contact.length / CONTACT_STRIDE));
+  c.contact.set(curr.contact.subarray(0, c.contactCount * CONTACT_STRIDE));
+  if (curr.mesh.length === MESH_STRIDE) c.mesh.set(curr.mesh);
   c.trackCount = interpolateTracksInto(c.tracks, prev.tracks, curr.tracks, t);
   interpolateInto(c.vehicles, prev.vehicles, curr.vehicles, VEHICLE_STRIDE, HEADING_OFFSET, t, VEHICLE.holderOrigin);
   c.vehicleCount = Math.min(MAX_VEHICLES, Math.floor(curr.vehicles.length / VEHICLE_STRIDE));
@@ -136,11 +150,11 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
 /**
  * Fill `c` with drone `v`'s own knowledge in place of the operator picture (spec §7.3, "View as
  * Dnn"), at the display time `t` of the way from `prev` to `curr`: its tracks (HIGH as its copy of
- * the intent says), itself, its activity, the claims it knows and its coverage grid, all from the
- * drone query (`result`, loaded when it is a new one). Nothing of the frame is copied but its
- * tick: not the station's picture, not truth, not the drone layer. A query newer than the newest
- * frame is not drawn (knowledge from another tick, as after a seek back: `usableView`), and neither
- * is anything before a first query.
+ * the intent says), itself, its activity (its one CONTACT row, heard), the claims it knows and its
+ * coverage grid, all from the drone query (`result`, loaded when it is a new one). Nothing of the
+ * frame is copied but its tick: not the station's picture, contact or mesh, not truth, not the drone
+ * layer. A query newer than the newest frame is not drawn (knowledge from another tick, as after a
+ * seek back: `usableView`), and neither is anything before a first query.
  */
 function updateViewFrame(
   c: FrameCache,
@@ -166,6 +180,17 @@ function updateViewFrame(
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
+  // The viewed drone knows itself: one heard row, its own activity, no slot the station matched. Element by element: this
+  // runs every frame, and allocates nothing.
+  c.contactCount = v.fleetCount;
+  c.contact[CONTACT.id] = v.id;
+  c.contact[CONTACT.contact] = CONTACT_CODE.heard;
+  c.contact[CONTACT.activity] = v.activity;
+  c.contact[CONTACT.heldOrigin] = -1;
+  c.contact[CONTACT.heldSeq] = -1;
+  c.contact[CONTACT.heldKind] = HELD_KIND.none;
+  c.contact[CONTACT.group] = 0;
+  c.mesh.fill(0);
   if (v.fleetCount > 0 && v.id >= 1 && v.id <= MAX_DRONES) {
     const e = v.fleet[FLEET.e];
     const n = v.fleet[FLEET.n];
@@ -173,17 +198,6 @@ function updateViewFrame(
     const ground = heightAt(header, heights, e, n);
     c.fleetGround[0] = ground;
     c.fleetAgl[0] = u - ground;
-    // Rows below the viewed drone's stay empty: no layer reads a drone's row but by its id.
-    const d = (v.id - 1) * DRONE_STRIDE;
-    c.drones.fill(0, 0, d);
-    const speed = Math.hypot(v.vel[0], v.vel[1]);
-    c.drones[d + DRONE.e] = e;
-    c.drones[d + DRONE.n] = n;
-    c.drones[d + DRONE.u] = u;
-    c.drones[d + DRONE.heading] = speed > 0 ? Math.atan2(v.vel[0], v.vel[1]) : 0;
-    c.drones[d + DRONE.speed] = speed;
-    c.drones[d + DRONE.activity] = v.activity;
-    c.droneCount = v.id;
   }
   c.tick = curr.tick;
   c.version++;
@@ -195,8 +209,9 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
 /**
  * Fill display frame `c` for the lens (spec §7.3), then the selection's focus `f` from the links it
  * holds. This is where the lenses are kept to their sources:
- * - Picture: the ground station's tracks, fleet picture and custody links; no vehicle.
- * - Truth: the same, and the evaluator's vehicles with their holders.
+ * - Picture: the ground station's fleet picture, contact, mesh, tracks and custody links (M2 §9); no
+ *   truth: no vehicle, no drone layer.
+ * - Truth: the same, and the evaluator's vehicles with their holders and the drone layer.
  * - View as: drone `v`'s own knowledge from its query alone (`updateViewFrame`), its coverage grid
  *   for the terrain's wash included.
  * The symbols, links, stalks, tracks, labels, picking and the wash draw whatever `c` holds
@@ -228,7 +243,10 @@ export function displayFrame(
   } else {
     updateFrameCache(c, prev, curr, t, session.terrain);
     c.coverage = null;
-    if (s.lens !== 'truth') c.vehicleCount = 0;
+    if (s.lens !== 'truth') {
+      c.vehicleCount = 0;
+      c.droneCount = 0;
+    }
   }
   updateFocus(f, s.selection, c.links);
 }

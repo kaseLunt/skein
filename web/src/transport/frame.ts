@@ -41,9 +41,10 @@ export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
 
 /**
- * A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`):
- * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. Activity
- * codes are drone state, not station knowledge (plan departure 5).
+ * A decision record's activity as the drone layer and CONTACT code it (`activity_code` in `skein_engine::frame`):
+ * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. The views read
+ * a drone's activity from CONTACT, the station's in Picture and Truth (its last heartbeat's); under View as,
+ * the viewed drone's own.
  */
 export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
 
@@ -169,7 +170,7 @@ export interface Frame {
   fleet: Float32Array;
   /** The operator picture, in track-identity order. */
   tracks: Float32Array;
-  /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
+  /** Custody links, the station's (`Sim::custody_holders`): each drone it hears whose last heartbeat's slot matched an operator track, in drone order. */
   links: Float32Array;
   /** The station's knowledge of each fleet row (CONTACT), codes never interpolated. Picture and Truth. */
   contact: Float32Array;

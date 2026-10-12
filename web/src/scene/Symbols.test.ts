@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import { CONTACT, CONTACT_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent } from '../transport/types';
 import { type Hover, type Selection, useStore } from '../state/store';
 import { LOST_MARK_S, alertLog } from '../ui/alerts';
@@ -20,7 +20,7 @@ import { LIFT_M } from './Tracks';
 /** A display frame at its maxima: every drone 500 m above the ground, every track, custody on each, every vehicle. */
 function fullFrame(): FrameCache {
   const c = newFrameCache();
-  c.droneCount = MAX_DRONES;
+  c.contactCount = MAX_DRONES;
   c.fleetCount = MAX_DRONES;
   for (let i = 0; i < MAX_DRONES; i++) {
     const o = i * FLEET_STRIDE;
@@ -28,7 +28,7 @@ function fullFrame(): FrameCache {
     c.fleet[o + FLEET.e] = i;
     c.fleet[o + FLEET.u] = 500;
     c.fleetGround[i] = 0;
-    c.drones[i * DRONE_STRIDE + DRONE.activity] = 3;
+    c.contact[i * CONTACT_STRIDE + CONTACT.activity] = 3;
   }
   c.trackCount = MAX_TRACKS;
   for (let i = 0; i < MAX_TRACKS; i++) {
@@ -302,10 +302,10 @@ describe('writeSymbols', () => {
     const c = newFrameCache();
     c.trackCount = 1;
     [c.tracks[TRACK.origin], c.tracks[TRACK.seq]] = [1, 0];
-    c.droneCount = c.fleetCount = 2;
+    c.contactCount = c.fleetCount = 2;
     for (let i = 0; i < 2; i++) {
       [c.fleet[i * FLEET_STRIDE + FLEET.id], c.fleet[i * FLEET_STRIDE + FLEET.e], c.fleet[i * FLEET_STRIDE + FLEET.u]] = [i + 1, 100 * i, 500];
-      c.drones[i * DRONE_STRIDE + DRONE.activity] = 2;
+      c.contact[i * CONTACT_STRIDE + CONTACT.activity] = 2;
     }
     c.vehicleCount = 2;
     [c.vehicles[VEHICLE.holderOrigin], c.vehicles[VEHICLE.holderSeq]] = [1, 0];
@@ -331,6 +331,30 @@ describe('writeSymbols', () => {
     expect([bold, again[n - 2], again[n - 1]]).toEqual([n - 3, droneCell('search'), cellOf('selection')]);
   });
 
+  test("the selected drone's redraw takes its own fleet row's state: CONTACT's, read by row, not by id (M2 §9)", () => {
+    // Drones 2 and 5 in fleet rows 0 and 1, so no id is its row: D2 last heard in custody, D5 searching.
+    const c = newFrameCache();
+    c.fleetCount = c.contactCount = 2;
+    [
+      [2, 0],
+      [5, 100],
+    ].forEach(([id, e], i) => {
+      [c.fleet[i * FLEET_STRIDE + FLEET.id], c.fleet[i * FLEET_STRIDE + FLEET.e], c.fleet[i * FLEET_STRIDE + FLEET.u]] = [id, e, 500];
+      c.contact[i * CONTACT_STRIDE + CONTACT.id] = id;
+    });
+    c.contact[CONTACT.activity] = 3;
+    c.contact[CONTACT_STRIDE + CONTACT.activity] = 2;
+    const redraw = (id: number) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id }));
+      const n = w.finish();
+      return [w.cell.getX(n - 2), w.cell.getX(n - 1)];
+    };
+    expect(redraw(2)).toEqual([droneCell('custody'), cellOf('selection')]);
+    expect(redraw(5)).toEqual([droneCell('search'), cellOf('selection')]);
+  });
+
   test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {
     const c = newFrameCache();
     c.vehicleCount = 0;
@@ -346,7 +370,7 @@ describe('writeSymbols', () => {
 
   test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {
     const c = newFrameCache();
-    c.droneCount = 2;
+    c.contactCount = 2;
     c.fleetCount = 2;
     for (let i = 0; i < 2; i++) {
       const o = i * FLEET_STRIDE;
@@ -355,8 +379,9 @@ describe('writeSymbols', () => {
       c.fleetGround[i] = 90 + i;
       c.fleetAgl[i] = 310 - i;
     }
-    c.drones[DRONE.activity] = 3;
-    c.drones[DRONE_STRIDE + DRONE.activity] = 2;
+    // Each fleet row's state is its CONTACT row's: drone 1 last heard in custody, drone 2 searching.
+    c.contact[CONTACT.activity] = 3;
+    c.contact[CONTACT_STRIDE + CONTACT.activity] = 2;
     c.trackCount = 2;
     for (let i = 0; i < 2; i++) {
       const o = i * TRACK_STRIDE;
@@ -456,7 +481,7 @@ describe('writeSymbols', () => {
     expect(run(0.5, []).finish()).toBe(none);
     // Unrecorded, on a frame far from the marks' capacity, where a recorded ring would show (review m3).
     const small = newFrameCache();
-    small.droneCount = 2;
+    small.contactCount = 2;
     small.fleetCount = 2;
     for (let i = 0; i < 2; i++) small.fleet[i * FLEET_STRIDE + FLEET.id] = i + 1;
     const marked = (phase: number) => {
@@ -479,14 +504,14 @@ describe('writeSymbols', () => {
   });
   test('with a selection, what it does not relate to is drawn at 40 % in the same frame; it and its relations at full strength', () => {
     const c = newFrameCache();
-    c.droneCount = 3;
+    c.contactCount = 3;
     c.fleetCount = 3;
     for (let i = 0; i < 3; i++) {
       c.fleet[i * FLEET_STRIDE + FLEET.id] = i + 1;
       c.fleet[i * FLEET_STRIDE + FLEET.e] = 100 * i;
       c.fleet[i * FLEET_STRIDE + FLEET.u] = 400;
       c.fleet[i * FLEET_STRIDE + FLEET.n] = 50;
-      c.drones[i * DRONE_STRIDE + DRONE.activity] = 3;
+      c.contact[i * CONTACT_STRIDE + CONTACT.activity] = 3;
     }
     c.trackCount = 2;
     for (let i = 0; i < 2; i++) {

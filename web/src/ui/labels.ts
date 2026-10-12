@@ -148,7 +148,8 @@ export function altitudeText(aglM: number): string {
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
  */
 export function droneLabel(id: number, activity: number, aglM: number, tier: Tier): LabelText | null {
-  // The activity code is drone state, not station knowledge (plan departure 5), classed by `droneState`.
+  // The activity code is the station's, the drone's last-heard activity (CONTACT; under View as the viewed drone's own),
+  // classed by `droneState`.
   const state = droneState(activity);
   const holding = state === 'custody' || state === 'handover';
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;

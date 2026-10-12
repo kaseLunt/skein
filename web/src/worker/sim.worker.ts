@@ -67,6 +67,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     vehicles: s.vehicles(),
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
+    // The station's custody links (`Sim::custody_holders`): the drones it hears, by their last heartbeat (M2 §9).
     links: s.custodyLinks(),
     contact: s.contact(),
     radioLinks: s.radioLinks(),

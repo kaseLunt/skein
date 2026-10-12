@@ -6,7 +6,8 @@ import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
 import type { Hover, Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import { rowActivity } from '../scene/contact';
+import { type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
 import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from './alerts';
 import type { ShownArea } from './intent';
@@ -262,8 +263,9 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
   const groups: Record<'attention' | DroneState, ListRow[]> = { attention: [], custody: [], handover: [], search: [], idle: [] };
   for (let i = 0; i < c.fleetCount; i++) {
     const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
-    // Its activity is drone state (plan departure 5), classed as the map's symbol classes it; under View as, the query's.
-    const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
+    // Its activity is the station's last-heard one (its CONTACT row), classed as the map's symbol classes it; under View as,
+    // the query's.
+    const state = droneState(rowActivity(c, i));
     const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
     // The guard's age in the lists' clock form, `guard 0:05 · holding T039`, as `unheld 0:12` and `stale 0:12` read (Q6).

@@ -1,6 +1,6 @@
 import { heldInto } from '../scene/holders';
 import type { Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import { CONTACT, CONTACT_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { CustodyView, TrackId } from '../transport/types';
 import { formatClock } from './format';
 
@@ -19,8 +19,8 @@ function heldOf(tracks: Float32Array, links: Float32Array): Uint8Array {
  * The operator picture's custody figure: how many operator tracks are held, by the one holder rule the map and the lists
  * follow (`heldInto`: a custody link reaches them, custody or handover). More than the vehicles declared means duplicate
  * tracks; the count is not clamped to the declared vehicles.
- * The links are drone state, as in every lens (plan departure 5): the station does not keep the
- * drones' claims.
+ * The links are the station's in Picture and Truth (`Sim::custody_holders`: each drone it hears whose
+ * last heartbeat held a slot it matched); under View as, the claims the viewed drone knows.
  */
 export function heldTracks(tracks: Float32Array, links: Float32Array): number {
   return heldOf(tracks, links).reduce((n, h) => n + h, 0);
@@ -188,13 +188,13 @@ export interface FleetCounts {
 }
 
 /**
- * The fleet by activity (spec §7.6): custody, handing over, searching (patrol included) and idle,
- * classed by `droneState` as the map's symbols and badges are. Activity codes are drone state (plan
- * departure 5), not station knowledge.
+ * The fleet bar's counts from the station's knowledge (U11): each drone it has heard, by its last-heard activity. Classed by
+ * `droneState` as the map's symbols and badges are: custody, handing over, searching (patrol included) and idle. A drone
+ * the station never heard has no CONTACT row, so it is in no segment.
  */
-export function fleetCounts(drones: Float32Array): FleetCounts {
+export function fleetCounts(contact: Float32Array): FleetCounts {
   const c: FleetCounts = { custody: 0, handover: 0, search: 0, idle: 0 };
-  for (let o = 0; o + DRONE_STRIDE <= drones.length; o += DRONE_STRIDE) c[droneState(drones[o + DRONE.activity])]++;
+  for (let o = 0; o + CONTACT_STRIDE <= contact.length; o += CONTACT_STRIDE) c[droneState(contact[o + CONTACT.activity])]++;
   return c;
 }
 

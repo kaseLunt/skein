@@ -2,8 +2,6 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import {
-  DRONE,
-  DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
   TRACK,
@@ -18,6 +16,7 @@ import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
+import { rowActivity } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
@@ -64,21 +63,6 @@ export interface AlertMarks {
   acks: ReadonlyMap<string, number>;
   /** The terrain height at (e, n), m: where a lost track's square stands. */
   ground: (e: number, n: number) => number;
-}
-
-/**
- * Drone `id`'s activity code in the display frame (drones are listed in id order from 1): drone
- * state, not station knowledge, in the Picture and Truth lenses (plan departure 5); under View as,
- * the viewed drone's own activity from its query.
- */
-function activityOf(c: FrameCache, id: number): number {
-  const d = id - 1;
-  return d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0;
-}
-
-/** The atlas cell for drone `id`'s activity in the display frame (see `activityOf`). */
-function droneCellOf(c: FrameCache, id: number): number {
-  return droneCell(droneState(activityOf(c, id)));
 }
 
 /**
@@ -257,13 +241,13 @@ export function writeSymbols(
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
-  // navigation puts it); each symbol's state is the drone's own activity (`activityOf`), not
-  // station knowledge. The mark carries that activity and the height above ground, the label's
-  // altitude figure.
+  // navigation puts it); each symbol's state is the station's: its fleet row's CONTACT activity, as
+  // last heard (`rowActivity`; under View as, the viewed drone's own). The mark carries that activity
+  // and the height above ground, the label's altitude figure.
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
-    const activity = activityOf(c, id);
+    const activity = rowActivity(c, i);
     const cell = droneCell(droneState(activity));
     const alpha = focusAlpha(f, droneRelated(f, id));
     w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
@@ -296,7 +280,7 @@ export function writeSymbols(
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
   if (selection?.kind === 'drone' && row >= 0) {
-    w.put(at.x, at.y, at.z, droneCellOf(c, selection.id), s.friendly, 1, 0);
+    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row))), s.friendly, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);

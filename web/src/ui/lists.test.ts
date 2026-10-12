@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { type FrameCache, newFrameCache } from '../scene/frameCache';
 import { holdersOf } from '../scene/holders';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
-import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
+import { ACTIVITY_CODE, CONTACT_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent, SimEventKind } from '../transport/types';
 import { alertLog } from './alerts';
 import { insideCounts } from './areaFigures';
@@ -18,12 +18,15 @@ function cache(tracks: number[][], links: number[][] = [], vehicles: number[][] 
   return c;
 }
 
-/** The fleet picture's rows (`FLEET_STRIDE` each), their heights above the ground, and the drones' activity codes by id from 1. */
+/**
+ * The fleet picture's rows (`FLEET_STRIDE` each), their heights above the ground, and each row's CONTACT row (the station's
+ * knowledge: heard, no matched slot), its activity the code `activity` gives its drone, by id from 1.
+ */
 function setFleet(c: FrameCache, fleet: number[][], agl: number[], activity: number[]): void {
   fleet.forEach((f, i) => c.fleet.set(f, i * FLEET_STRIDE));
-  activity.forEach((a, i) => (c.drones[i * DRONE_STRIDE + DRONE.activity] = a));
+  fleet.forEach((f, i) => c.contact.set([f[0], 0, activity[f[0] - 1] ?? 0, -1, -1, 0, 0], i * CONTACT_STRIDE));
   c.fleetAgl.set(agl);
-  Object.assign(c, { fleetCount: fleet.length, droneCount: activity.length });
+  Object.assign(c, { fleetCount: fleet.length, contactCount: fleet.length });
 }
 
 /** A track row: (origin, seq), its station number, `age` s since measured, and its slots. */

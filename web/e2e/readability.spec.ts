@@ -70,10 +70,11 @@ type Mode = (typeof MODES)[number];
  */
 const ZOOM_3X_WHEEL = -2150;
 /**
- * The one-unheld scene's tick: T1.22, T010 on screen, is unheld from 2,596 to 2,604 (OD26;
- * docs/perf/m2a/unheld-scan.json).
+ * The one-unheld scene's tick: T1.13, T006 on screen, is unheld at 760, the tick it is confirmed,
+ * before the station hears its custodians: the first sampled tick with exactly one unheld track
+ * (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md).
  */
-const ONE_UNHELD_TICK = 2600;
+const ONE_UNHELD_TICK = 760;
 /** After a seek or a camera change: the camera's transition, then the labels' next text tick (`FIGURE_MS`). */
 const SETTLE_MS = FIGURE_MS + 400;
 /** The sweep's step, ticks. */
@@ -386,9 +387,9 @@ test('@readability the reference scenes', async ({ page }) => {
 
   // The one-unheld scene: exactly one unheld operator track, counted as the HUD counts it. Since
   // custodians keep station with their vehicles (M2a, OD17a), every operator track is held at the
-  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside the
-  // spell of T1.22 (T010 on screen) from 2,596 to 2,604, the longest on this seed (OD26;
-  // docs/perf/m2a/unheld-scan.json).
+  // five-second test's ticks, and an unheld track is rare and brief: this is tick 760, where T1.13
+  // (T006 on screen) is unheld the tick it is confirmed, the first sampled tick with one unheld track
+  // (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md).
   await open(page, 1600, 900);
   let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
     null;
@@ -458,7 +459,7 @@ test('@readability the reference scenes', async ({ page }) => {
   // Rule 2: a drone's symbol stays visible at every map zoom.
   expect(map.filter((s) => s.friendlyPx! < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
   expect(pinned, `exactly one unheld track at tick ${ONE_UNHELD_TICK}`).not.toBeNull();
-  expect(pinned!.track).toBe('T1.22');
+  expect(pinned!.track).toBe('T1.13');
 });
 
 test("@readability a jump's named drones at the far tier: their forced labels and every other clear of one another, of the visible stage's edges and of its furniture, at every viewport (F34, R13)", async ({ page }) => {

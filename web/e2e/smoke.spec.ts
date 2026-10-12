@@ -7,7 +7,7 @@ import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
 import { COLORS } from '../src/scene/palette';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
+import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent, TerrainHeader } from '../src/transport/types';
 import { HELD_SINCE_TITLE } from '../src/ui/cardText';
@@ -1094,13 +1094,15 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
       };
     }, LABEL_GAP_PX);
 
-  // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
+  // Tick 310, with a drone handing over; 760, with an unheld track; 3,100, the capture scene
   // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
   // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
-  // D21 hands over from 259 to 369, and T1.22 (T010 on screen) is unheld from 2,596 to 2,604, as long
-  // as any unheld spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
+  // D21 hands over from 260 to 379, and T1.13 (T006 on screen) is unheld at 760, the tick it is
+  // confirmed, before the station hears its custodians: the first sampled tick with one unheld track
+  // (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md). 4,200 and 6,000, the
+  // scenes before keep-station, show neither alert.
   const alerts: string[] = [];
-  for (const tick of [310, 2600, 3100]) {
+  for (const tick of [310, 760, 3100]) {
     await at(tick);
     const scene = await labels();
     expect(scene.tier, `tick ${tick}`).toBe('mid');
@@ -4658,13 +4660,38 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // R2's reference state (the Global Constraints' crowding rule), in which every width below is read: Valley Watch seed 1 at
   // T+04:20, replayed from T+04:21 (R2 measured it from T+04:50: the chip's tabular digits are as wide), in replay and short
   // of custody by the widest breakdown, the REPLAY chip. R2 read one entry counted there (M1.5c `3cae31b`); since custody's
-  // 10 s on-delay (`e8da7be`) the bell counts nothing, the track unheld for less than that (M1.5d Task 7).
+  // 10 s on-delay (`e8da7be`) the bell counts nothing (M1.5d Task 7), and the breakdown is injected (`unholdT010`).
+  /**
+   * The widest breakdown, `1 unheld · 1 untracked`, injected (M2a Task 5, the controller's ruling): the station's custody links
+   * (U6) give it on no sampled tick of seed 1 outside the match's known-limit spell at 3,150 (docs/perf/m2a-ui/unheld-scan.md),
+   * and the strip's rule is layout, so its input words are injected, not pinned to a seed's spell. Once the seek to `tick`
+   * has landed (its last frame: paused, with no look-ahead, no worker frame follows it), T010's custody links are taken out
+   * of the frame shown, as the lists test takes a track's out (review I-2); the breakdown then reads it on screen.
+   */
+  const unholdT010 = async (tick: number) => {
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await page.evaluate(
+      (k) => {
+        const st = window.__skeinStore.getState();
+        const c = st.curr!;
+        let id: [number, number] | null = null;
+        for (let o = 0; o + k.track <= c.tracks.length; o += k.track) if (c.tracks[o + k.number] === 10) id = [c.tracks[o + k.origin], c.tracks[o + k.seq]];
+        const links = c.links.filter((_, i) => {
+          const at = i - (i % k.link);
+          return id === null || !(c.links[at + k.lo] === id[0] && c.links[at + k.ls] === id[1]);
+        });
+        st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+      },
+      { track: TRACK_STRIDE, number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq, link: LINK_STRIDE, lo: LINK.origin, ls: LINK.seq },
+    );
+  };
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     await s.seek(2610);
     await s.seek(2600);
   });
   await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await unholdT010(2600);
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
@@ -4894,6 +4921,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   ] as const) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
     await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    if (tick === 2600) await unholdT010(tick);
     await expect(page.getByTestId('custody-breakdown')).toHaveText(words);
     await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
     expect((await settled(under)).form, `the exercise at ${under} px at tick ${tick}`).toBe(form);
@@ -4943,6 +4971,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     await s.seek(2600);
   });
   await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await unholdT010(2600);
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   await expect(exercise).toHaveText(RADIO);
   const radioCut = 1600 - (await settled(1600)).spacer;
@@ -7294,13 +7323,14 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(watched.counts.Position ?? 0, 'the position changed twice in the window').toBeGreaterThanOrEqual(2);
   for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.answers} answers and ${watched.clocked} reads of the card's clock`).toBeLessThanOrEqual(watched.clocked);
   // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
-  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
+  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld at 2,450, the tick it is
+  // confirmed, before the station hears its custodian (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md);
   // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
   // tick's (its custody history from T+04:05 under a clock at T+00:15).
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
-    await s.seek(2598);
+    await s.seek(2450);
     s.select({ kind: 'track', origin: 1, seq: 22 });
   });
   await expect(card.locator('[data-fact="Filter"] dd')).toHaveText('no custodian to ask', poll);

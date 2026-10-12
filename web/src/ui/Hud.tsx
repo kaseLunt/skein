@@ -41,7 +41,7 @@ const BAR_PX = 120;
 /** The fleet bar's searching drones: friendly, lighter, and 3:1 against the panel (`readability.test.ts`). */
 const SEARCH_INK = premixed('friendly', FLEET_SEARCH_ALPHA, 'panel');
 
-interface HudFigures extends FleetCounts {
+export interface HudFigures extends FleetCounts {
   tick: number;
   held: number;
   unheld: number;
@@ -57,21 +57,22 @@ const NO_FIGURES: HudFigures = { tick: 0, held: 0, unheld: 0, evaluator: 0, perD
  * read `curr` (the engine frame, the same in every lens) rather than the display frame, which under View
  * as holds one drone's knowledge. `history` gathers the drones' cumulative message count, one sample
  * per new tick played; a start or seek (`jumps` counts them) starts it afresh, and a seek's preview is
- * never recorded (`recordMessages`), so the rate invents no number across a jump (C7).
+ * never recorded (`recordMessages`), so the rate invents no number across a jump (C7). Exported for its test.
  */
-function readFigures(history: MessageHistory, jumps: number): HudFigures {
+export function readFigures(history: MessageHistory, jumps: number): HudFigures {
   const { curr: c, session } = useStore.getState();
   if (!c || !session) return NO_FIGURES;
   recordMessages(history, c, jumps);
   const rate = messageRate(history.samples, session.drones, session.tickHz);
   return {
     tick: c.tick,
-    // The custody links and the drones' activity codes are drone state (plan departure 5).
+    // The custody links and the fleet bar's counts are the station's: its heard fleet's links (`Sim::custody_holders`) and
+    // each heard drone's last-heard activity (CONTACT), the same in every lens.
     held: heldTracks(c.tracks, c.links),
     unheld: unheldTracks(c.tracks, c.links).length,
     evaluator: evaluatorHeld(c.vehicles),
     perDrone: rate === null ? null : Math.round(rate * 10) / 10,
-    ...fleetCounts(c.drones),
+    ...fleetCounts(c.contact),
   };
 }
 

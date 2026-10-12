@@ -7,7 +7,8 @@ import { QUERY_HZ } from './rates';
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
  * custodian (a drone handing it over when that is all that links to it), by the one holder rule
- * (`askedHolder`, `holders.ts`). The links are drone state in every lens (plan departure 5).
+ * (`askedHolder`, `holders.ts`). The links are the station's in Picture and Truth (`Sim::custody_holders`); under View
+ * as, the viewed drone's own claims.
  */
 export function queriedDrone(selection: Selection | null, links: Float32Array | undefined): number | null {
   if (!selection) return null;

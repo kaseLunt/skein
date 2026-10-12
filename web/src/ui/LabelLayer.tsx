@@ -430,8 +430,8 @@ export function collectLabels(
       const dim = focused && !selected && !trackRelated(f, a, seq);
       addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, dim);
     } else if (kind === MARK.drone) {
-      // The activity is the drone's own, not station knowledge: drone state (plan departure 5), or
-      // under View as the viewed drone's from its query.
+      // The activity is the station's in Picture and Truth (`Sim::custody_holders`, CONTACT's activity); under View as, the viewed drone's own, from
+      // its query (the symbol's mark carries it).
       const activity = m.state[k];
       const key = KEY.drone + a;
       // A drone the last jump named (F34, R13): labeled at every tier, high, never dimmed, until the notice clears.
@@ -444,8 +444,8 @@ export function collectLabels(
         text = droneLabel(a, activity, m.value[k], textTier);
         st.cache.set(textKey, text);
       }
-      // Related through the display frame's links: drone state (plan departure 5), or under View as
-      // the claims the viewed drone knows.
+      // Related through the display frame's links: the station's in Picture and Truth
+      // (`Sim::custody_holders`), or under View as the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
         addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related);

@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { useStore } from '../state/store';
-import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
-import { selectNextUnheld } from './Hud';
+import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
+import type { SessionInfo } from '../transport/types';
+import { readFigures, selectNextUnheld } from './Hud';
+import { newMessageHistory } from './hudMath';
 
 /** A frame at 3,100 whose operator picture holds tracks (2, 1) and (4, 0), neither held. */
 function unheldFrame(): Frame {
@@ -43,6 +45,17 @@ describe('a click on the short custody figure', () => {
     selectNextUnheld();
     expect([useStore.getState().lens, useStore.getState().selection]).toEqual(['truth', null]);
   });
+});
+
+test("the fleet bar's counts are the station's: each heard drone's last-heard activity, never the drone layer's truth (U11; M2a Task 5)", () => {
+  // Three drones, every one in custody by the drone layer (truth); the station has heard D1 searching and D2 handing over,
+  // and never D3, which is in no segment.
+  const { Custody, Handover, Search } = ACTIVITY_CODE;
+  const drones = new Float32Array(3 * DRONE_STRIDE).map((_, i) => (i % DRONE_STRIDE === DRONE.activity ? Custody : 0));
+  const contact = new Float32Array([1, 0, Search, -1, -1, 0, 0, 2, 0, Handover, -1, -1, 2, 0]);
+  useStore.setState({ curr: { ...unheldFrame(), drones, contact }, session: { drones: 3, tickHz: 10 } as SessionInfo });
+  const f = readFigures(newMessageHistory(), 0);
+  expect([f.custody, f.handover, f.search, f.idle]).toEqual([0, 1, 1, 0]);
 });
 
 // Task 5 review m-2: one clock, checked without timing. The strip's `T+`, its DTG and the DTG's tooltip take the one
