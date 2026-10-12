@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { useStore } from '../state/store';
 import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
-import { readFigures, selectNextUnheld } from './Hud';
+import { type HudFigures, type MeshForm, MeshContent, readFigures, selectNextUnheld } from './Hud';
+import { AttentionIcon, MeshIcon } from './icons';
 import { newMessageHistory } from './hudMath';
 
 /** A frame at 3,100 whose operator picture holds tracks (2, 1) and (4, 0), neither held. */
@@ -95,13 +98,42 @@ test("the Mesh readout is the operator's in every lens: the engine frame's MESH 
 });
 
 // Read in the source, as the clock's one identifier is: the strip renders in no test of its own here.
-test('the Mesh readout is a button that opens the Drones list and keeps it open, as the bell opens Alerts; in the form R2 gives it, no fixed part; its icon form named by its words (M2a Task 8)', () => {
+test('the Mesh readout is a button that opens the Drones list and keeps it open, as the bell opens Alerts; in the form R2 gives it, no fixed part; its tooltip the readout\'s title; its icon form named by its words (M2a Task 8)', () => {
   const source = readFileSync(new URL('./Hud.tsx', import.meta.url), 'utf8');
   const at = source.indexOf('data-testid="mesh"');
   const button = source.slice(source.lastIndexOf('<button', at), source.indexOf('<MeshContent', at));
   expect(button).toMatch(/onClick=\{\(\) => openPanel\('drones'\)\}/);
   expect(button).toMatch(/data-form=\{mesh\}/);
+  // The tooltip is the title's fuller words (heard over N, the groups out, the longest silent, the never heard), not the
+  // readout's own text (Task 8 review m-1).
+  expect(button).toMatch(/title=\{f\.meshTitle\}/);
   expect(button).toMatch(/aria-label=\{mesh === 'icon' \? f\.meshText : undefined\}/);
   expect(button).not.toMatch(/data-strip=/);
   expect(source).toMatch(/const mesh = crowding\?\.mesh \?\? 'full';/);
+  // The button and its measuring twins draw one markup, `MeshContent`, each in its form.
+  expect(source).toMatch(/<MeshContent form=\{mesh\} f=\{f\} \/>/);
+  expect(source).toMatch(/<MeshContent form=\{form\} f=\{f\} \/>/);
+});
+
+// Rendered, as `icons.test.ts` renders the icons: each form's markup from the figures (Task 8 review m-1).
+test('the Mesh readout in each form: the icon form the mesh glyph and the groups out, none at 0; the words with the attention triangle before them while amber, and without it otherwise (R2; U9)', () => {
+  const figures = (groups: number, attention: boolean): HudFigures => ({
+    ...readFigures(newMessageHistory(), 0),
+    meshText: groups === 1 ? 'Mesh 46/50 · 1 group out' : `Mesh 46/50 · ${groups} groups out`,
+    meshCompact: 'Mesh 46/50',
+    meshTitle: 'the tooltip',
+    meshAttention: attention,
+    meshGroups: groups,
+  });
+  const draw = (form: MeshForm, f: HudFigures) => renderToStaticMarkup(createElement(MeshContent, { form, f }));
+  const [glyph, triangle] = [renderToStaticMarkup(createElement(MeshIcon)), renderToStaticMarkup(createElement(AttentionIcon))];
+  expect(draw('icon', figures(1, true))).toBe(`${glyph}<span>1</span>`);
+  expect(draw('icon', figures(12, false))).toBe(`${glyph}<span>12</span>`);
+  expect(draw('icon', figures(0, true))).toBe(glyph);
+  expect(draw('full', figures(1, true))).toBe(`${triangle}<span>Mesh 46/50 · 1 group out</span>`);
+  expect(draw('compact', figures(1, true))).toBe(`${triangle}<span>Mesh 46/50</span>`);
+  expect(draw('full', figures(2, false))).toBe('<span>Mesh 46/50 · 2 groups out</span>');
+  expect(draw('compact', figures(2, false))).toBe('<span>Mesh 46/50</span>');
+  // The tooltip's words are the button's, never drawn in any form.
+  for (const form of ['full', 'compact', 'icon'] as const) expect(draw(form, figures(1, true))).not.toContain('the tooltip');
 });

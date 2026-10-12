@@ -111,15 +111,15 @@ export function readFigures(history: MessageHistory, jumps: number): HudFigures 
 }
 
 /** One of the Mesh readout's forms (R2): its full words, its compact words, or its icon form, the glyph and the groups out. */
-type MeshForm = 'full' | 'compact' | 'icon';
+export type MeshForm = 'full' | 'compact' | 'icon';
 
 /**
  * The Mesh readout's markup in `form`, the one the strip shows and its measuring twins hold (R2), so a group going out
  * changes the twins' widths with the readout's. The icon form (R2's fourth step): the mesh glyph and the groups out (none at
  * 0), its words on the button's tooltip and in its accessible name. The others: the attention triangle while amber, then the
- * words.
+ * words. Exported for its test.
  */
-function MeshContent({ form, f }: { form: MeshForm; f: HudFigures }) {
+export function MeshContent({ form, f }: { form: MeshForm; f: HudFigures }) {
   return form === 'icon' ? (
     <>
       <MeshIcon />

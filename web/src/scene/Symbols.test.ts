@@ -562,6 +562,19 @@ describe('writeSymbols', () => {
     const scenario = (mast?: { height_m: number; up_at_s: number }) => ({ ground_station: { e: 120, n: 80 }, ...(mast ? { mast } : {}) }) as SessionInfo['scenario'];
     expect(stationAnchor({ scenario: scenario({ height_m: 90, up_at_s: 481 }), terrain })).toEqual({ x: 120, y: 500 + LIFT_M, z: -80, mastM: 90 });
     expect(stationAnchor({ scenario: scenario(), terrain }).mastM).toBeNull();
+    // A height float32 cannot hold (fix round m-2): MESH's antenna, a float32 from the engine, reads 90.1 as
+    // `Math.fround(90.1)`, under the f64 90.1, so the anchor carries the float32 height and the mast stands up at it.
+    const odd = stationAnchor({ scenario: scenario({ height_m: 90.1, up_at_s: 0 }), terrain });
+    expect([Math.fround(90.1) < 90.1, odd.mastM]).toEqual([true, Math.fround(90.1)]);
+    const c = newFrameCache();
+    c.mesh[MESH.antenna] = 90.1;
+    expect(c.mesh[MESH.antenna]).toBe(Math.fround(90.1));
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { ...odd, x: 0, y: 0, z: 0 }, focusOn(c, null));
+    w.finish();
+    const k = markOf(MARK.station);
+    expect([SYMBOLS[w.cell.getX(0)].name, marks.value[k]]).toEqual(['ground-station-mast', Math.fround(90.1)]);
   });
 
   test("a list row's hover rings its entity in the control neutral, and adds nothing to the selection's own ring (R8)", () => {

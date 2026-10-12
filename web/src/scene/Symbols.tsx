@@ -132,7 +132,10 @@ export type StationAnchor = Anchor & { mastM: number | null };
 export function stationAnchor(session: Pick<SessionInfo, 'scenario' | 'terrain'>): StationAnchor {
   const { e, n } = session.scenario.ground_station;
   const { header, heights } = session.terrain;
-  return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n, mastM: session.scenario.mast?.height_m ?? null };
+  // The height as MESH's antenna carries it, a float32 (`frame.rs`): a height such as 90.1 m reads 90.0999985 m there, under
+  // the f64 the scenario gives, so the antenna compared with the f64 would never reach it.
+  const mast = session.scenario.mast;
+  return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n, mastM: mast ? Math.fround(mast.height_m) : null };
 }
 
 /**
