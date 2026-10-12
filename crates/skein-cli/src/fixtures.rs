@@ -12,15 +12,18 @@ use skein_engine::frame::{
 use skein_engine::query::{
     CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
 };
+use skein_engine::scenario::LinkCut;
 use skein_engine::sim::{
-    DroneInfo, Event, EventKind, LastMeasured, Neighbor, TRACK_STALE_S, TrackNumber,
+    DroneInfo, Event, EventKind, LastMeasured, Neighbor, Sim, TRACK_STALE_S, TrackNumber,
 };
+use skein_engine::testworld::radio_crossing_bundle;
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, Held, OperatorInput, PatrolArea, SlotId, TrackId};
 use skein_model::params::{CustodyParams, SearchParams, SensorParams};
 use skein_model::sensor::TARGET_HEIGHT_M;
 use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
+use std::sync::Arc;
 
 const T: TrackId = TrackId { origin: 12, seq: 3 };
 const U: TrackId = TrackId { origin: 7, seq: 1 };
@@ -449,6 +452,48 @@ fn station_drones() -> Vec<StationDroneInfo> {
     vec![silent, heard]
 }
 
+/// One engine run's CONTACT and MESH rows at one tick, beside the station's card for every CONTACT row's drone at that
+/// tick (M2a Task 4 review m-5). The web test reads each column by `frame.ts`'s offsets and checks it against a reading
+/// that does not depend on the column order: a CONTACT column against the card's named field for its drone, a MESH
+/// column against a count from the CONTACT rows and the cards, and the antenna against the world's setting. The world is
+/// the radio Crossing, seed 1, with drones 1 and 6 cut apart from 20 s to 50 s and a weak drone radio (2 dBm), so that at
+/// tick 300 the station hears four drones, the two silent ones form two groups, a silent drone reports a held slot and a
+/// heard one holds a matched track. Its 12 m station antenna keeps the MESH row's five values apart. The cards'
+/// footprints are left out: no column reads them.
+fn contact_layer() -> serde_json::Value {
+    let cut = |node| LinkCut {
+        nodes: vec![node],
+        from_s: 20.0,
+        to_s: 50.0,
+    };
+    let mut b = radio_crossing_bundle(vec![cut(1), cut(6)]);
+    b.scenario.radio.drone_tx_dbm = 2.0;
+    b.scenario.radio.station_antenna_m = 12.0;
+    let antenna = b.scenario.radio.station_antenna_m;
+    let mut sim = Sim::new(Arc::new(b), 1);
+    while sim.tick() < 300 {
+        sim.step();
+    }
+    let (mut contact, mut mesh) = (Vec::new(), Vec::new());
+    sim.write_contact(&mut contact);
+    sim.write_mesh(&mut mesh);
+    let station: Vec<StationDroneInfo> = (sim.station_fleet().keys())
+        .filter_map(|&id| sim.station_drone_info(id))
+        .map(|card| StationDroneInfo {
+            footprint: Vec::new(),
+            ..card
+        })
+        .collect();
+    serde_json::json!({
+        "tick": sim.tick(),
+        "tick_hz": sim.tick_hz(),
+        "station_antenna_m": antenna,
+        "contact": contact,
+        "mesh": mesh,
+        "station": station,
+    })
+}
+
 fn pretty<T: serde::Serialize>(value: &T) -> String {
     format!(
         "{}\n",
@@ -471,5 +516,6 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("trail-layer.json", pretty(&trail_layer())),
         ("frame-codes.json", pretty(&frame_codes())),
         ("station-drone.json", pretty(&station_drones())),
+        ("contact-layer.json", pretty(&contact_layer())),
     ]
 }
