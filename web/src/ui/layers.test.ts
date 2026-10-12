@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { PENDING_DASH_PX, areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
 import { GRID_STYLE, gridFigure } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
@@ -89,6 +90,8 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     ghost: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' },
     untracked: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' },
     errorLines: line(ERROR_LINE_STYLE),
+    // The true links as the Comms layer draws its solid ones (`COMMS_STYLE`, M2a Task 11).
+    comms: line(COMMS_STYLE),
     coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
   };
   expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
@@ -112,6 +115,7 @@ test('each swatch follows its constant: a style or width changed is the swatch c
     ['deadReckoned', DR_STYLE],
     ['footprint', FOOTPRINT_STYLES.outline],
     ['errorLines', ERROR_LINE_STYLE],
+    ['comms', COMMS_STYLE],
   ];
   for (const [id, style] of styles) {
     const was = { opacity: style.opacity, widthPx: style.widthPx };
@@ -160,7 +164,7 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
   const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
-  expect(toggled.sort()).toEqual(['basemap', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
+  expect(toggled.sort()).toEqual(['basemap', 'comms', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
@@ -172,20 +176,33 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`). The basemap is the
   // store's `basemap`, not a layer toggle.
   expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint' && id !== 'basemap').sort());
-  // Every layer on at the start but the MGRS grid, off by default (D3; design §4.4 F16).
-  expect(Object.entries(LAYER_DEFAULTS).filter(([, on]) => !on).map(([k]) => k)).toEqual(['grid']);
+  // Every layer on at the start but the MGRS grid and the Comms layer, each off by default (D3, design §4.4 F16; M2 §9).
+  expect(Object.entries(LAYER_DEFAULTS).filter(([, on]) => !on).map(([k]) => k)).toEqual(['grid', 'comms']);
   expect([LAYER_DEFAULTS.grid, rows('picture').get('grid')!.toggle, rows('picture').get('grid')!.caption]).toEqual([false, 'grid', 'on the map; 1 km, 100 m when close']);
+});
+
+test("the Comms layer's row closes the Truth group, its one lens (the design-lead's ruling (d)), and says what it draws and that the out-of-contact outlines give way to it (ruling (c); M2a Task 11)", () => {
+  const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
+  expect(truth.rows.map((r) => r.id).slice(-2)).toEqual(['errorLines', 'comms']);
+  const comms = truth.rows.at(-1)!;
+  expect([comms.label, comms.caption, comms.toggle]).toEqual([
+    'Comms (C)',
+    'True radio links: weak dotted, one-way with a chevron, cut by script broken; while on, the out-of-contact outlines are not drawn',
+    'comms',
+  ]);
+  // No other lens lists it: Picture and View as draw no true link.
+  expect([rows('picture').has('comms'), rows('view').has('comms')]).toEqual([false, false]);
 });
 
 test("the footprint's toggle follows the card's Footprint control by the map's own rule: off under View as, where no footprint is drawn (SYNC B7 (2))", () => {
   expect((['picture', 'truth', 'view'] as const).map((lens) => toggleOff('footprint', lens))).toEqual([false, false, true]);
   // Every other toggle acts in every lens.
-  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'grid'];
+  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'grid', 'comms'];
   expect(others.flatMap((t) => (['picture', 'truth', 'view'] as const).filter((lens) => toggleOff(t, lens)))).toEqual([]);
   // The grid's toggle does nothing on a terrain with no UTM frame (a synthetic test world, E7): its checkbox is off there,
   // and its row says why, as the footprint's does under View as.
   expect([toggleOff('grid', 'picture'), toggleOff('grid', 'picture', false), toggleOff('footprint', 'view')]).toEqual([false, true, true]);
-  expect((['contours', 'roads', 'context', 'trails', 'links', 'errorLines'] as const).filter((t) => toggleOff(t, 'picture', false))).toEqual([]);
+  expect((['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'comms'] as const).filter((t) => toggleOff(t, 'picture', false))).toEqual([]);
   expect(GRID_OFF).toBe('No grid on this terrain: it has no UTM frame');
 });
 
@@ -336,7 +353,7 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   expect(draw(r.get('badge')!.swatch)).toBe('<span class="swatch badge" aria-hidden="true">N</span>');
 });
 
-test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers and the MGRS grid", () => {
+test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers, the MGRS grid and the Comms layer, which the display frame reads and the outlines give way to", () => {
   const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
   const code = (f: string) => readFileSync(new URL(`../scene/${f}`, import.meta.url), 'utf8').replace(noise, ' ');
   const reads: [string, LayerToggle][] = [
@@ -347,6 +364,10 @@ test("each toggled layer reads its own toggle in its frame loop (C13): the terra
     ['TruthLens.tsx', 'errorLines'],
     ['Trails.tsx', 'trails'],
     ['MgrsGrid.tsx', 'grid'],
+    // The true links reach the display frame only in Truth with the layer on (`displayFrame`), and the out-of-contact outlines
+    // give way to them there (the design-lead's ruling (c), M2a Task 11).
+    ['frameCache.ts', 'comms'],
+    ['GroupOutlines.tsx', 'comms'],
   ];
   for (const [file, toggle] of reads) expect(code(file), file).toMatch(new RegExp(`\\blayers\\.${toggle}\\b`));
   // None writes the store: a layer reads, the panel's checkbox writes (`toggleLayer`).

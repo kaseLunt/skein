@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
 import { GRID_STYLE } from '../scene/grid';
 import { IMAGERY_CAPTION } from '../scene/imagery';
@@ -187,6 +188,15 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'ghost', label: 'Vehicle, held by a track', swatch: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' }, toggle: null },
         { id: 'untracked', label: 'Vehicle not in the picture', swatch: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' }, toggle: null },
         { id: 'errorLines', label: 'Error line: vehicle to its track', swatch: line(ERROR_LINE_STYLE), toggle: 'errorLines' },
+        // A row of Truth's group, its one lens in M2a (the design-lead's ruling (d)); while it is on, the out-of-contact
+        // outlines give way to the true links (ruling (c): `shownOutlinesInto`), and its caption says so.
+        {
+          id: 'comms',
+          label: 'Comms (C)',
+          caption: 'True radio links: weak dotted, one-way with a chevron, cut by script broken; while on, the out-of-contact outlines are not drawn',
+          swatch: line(COMMS_STYLE),
+          toggle: 'comms',
+        },
       ],
     });
   }

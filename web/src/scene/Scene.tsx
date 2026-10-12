@@ -9,6 +9,7 @@ import { Areas } from './Areas';
 import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
+import { Comms } from './Comms';
 import { ContextTerrain } from './ContextTerrain';
 import { loadContextTracked } from './contextRing';
 import { Footprint } from './Footprint';
@@ -64,8 +65,8 @@ export function mapClick(x: number, y: number): void {
  * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead; a click on a lost track's
  * square or its label opens its alert entry (`mapClick`, C7). The lens
  * (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's
- * coverage wash among them); the truth ghosts, the error lines (`TruthLens`), the footprint and the
- * trails (neither under View as) are the lens-specific layers.
+ * coverage wash among them); the truth ghosts, the error lines (`TruthLens`), the true links (`Comms`, Truth's alone), the
+ * footprint and the trails (neither under View as) are the lens-specific layers.
  *
  * Its one input is the session: a card that opens or closes, or a resize, re-renders the frame round
  * it but not the scene, whose render reconciles the whole canvas tree. The layout reaches it through
@@ -174,6 +175,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Boundary session={session} />
         <Footprint session={session} />
         <TruthLens />
+        {/* The Comms layer (C): the true radio links, in Truth with its toggle on alone (M2a Task 11). */}
+        <Comms session={session} />
         <Trails session={session} />
         <Tracks />
         <Links />

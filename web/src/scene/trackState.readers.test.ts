@@ -5,6 +5,7 @@ import type { DroneViewResult, TerrainHeader } from '../transport/types';
 import { collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
 import { alertLog } from '../ui/alerts';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { trackModel } from '../ui/lists';
 import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
@@ -57,7 +58,7 @@ const measure = (text: string) => 7 * text.length;
 /** The display frame of `f` in `lens`, as the frame driver fills it. */
 function shown(f: Frame, lens: 'picture' | 'view' = 'picture', viewResult: DroneViewResult | null = null): FrameCache {
   const c = newFrameCache();
-  displayFrame(c, newFocus(), viewLayers(), { prev: f, curr: f, selection: null, lens, viewResult }, 1, session);
+  displayFrame(c, newFocus(), viewLayers(), { prev: f, curr: f, selection: null, lens, viewResult, layers: LAYER_DEFAULTS }, 1, session);
   c.lens = lens;
   return c;
 }

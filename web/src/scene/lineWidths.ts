@@ -27,6 +27,8 @@ export const LINE_PX = {
   /** A stale track's dead-reckoned trail (ruling 4): dotted at the trail's weight. */
   deadReckoned: 1.5,
   errorLine: 1.5,
+  /** A true radio link in Truth's Comms layer (M2 §9, F41): solid, a weak one dotted, a cut one broken, at an error line's weight. */
+  radioLink: 1.5,
   /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
   sparkline: 1.5,
   /**

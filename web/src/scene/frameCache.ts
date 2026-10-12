@@ -32,6 +32,9 @@ export const MAX_DRONES = 512;
 /** Most true vehicles drawn (the Truth lens's ghosts). */
 export const MAX_VEHICLES = 256;
 
+/** No rows: the true links outside Truth, or with the Comms layer off. */
+const EMPTY = new Float32Array(0);
+
 /** The display frame's buffers, allocated once. */
 export function newFrameCache() {
   return {
@@ -91,6 +94,11 @@ export function newFrameCache() {
      * drone knows.
      */
     links: new Float32Array(0) as Float32Array,
+    /**
+     * The true radio links (RADIO_LINK), the newer frame's rows, not interpolated: world truth, which only Truth with the
+     * Comms layer on holds (`displayFrame`; M2 §9, §10, D1). Empty in Picture and under View as, whatever the frame carries.
+     */
+    radioLinks: EMPTY as Float32Array,
     /**
      * The coverage grid the terrain washes (seconds since each search cell was observed): under
      * View as, the viewed drone's own (`DroneViewResult.coverage`); null otherwise, and no wash.
@@ -207,15 +215,19 @@ function updateViewFrame(
   c.version++;
 }
 
-/** What the display frame is made from: the store's two latest frames, the selection and the lens. */
-export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'lens' | 'viewResult'>;
+/**
+ * What the display frame is made from: the store's two latest frames, the selection, the lens, and the Layers panel's toggles
+ * (`layers.comms`: whether Truth's frame holds the true links).
+ */
+export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'lens' | 'viewResult' | 'layers'>;
 
 /**
  * Fill display frame `c` for the lens (spec §7.3), then the selection's focus `f` from the links it
  * holds. This is where the lenses are kept to their sources:
  * - Picture: the ground station's fleet picture, contact, mesh, tracks and custody links (M2 §9); no
  *   truth: no vehicle, no drone layer.
- * - Truth: the same, and the evaluator's vehicles with their holders and the drone layer.
+ * - Truth: the same, and the evaluator's vehicles with their holders and the drone layer; and while the Comms layer is on
+ *   (`layers.comms`), the true radio links (`radioLinks`, M2a Task 11), which no other lens holds.
  * - View as: drone `v`'s own knowledge from its query alone (`updateViewFrame`), its coverage grid
  *   for the terrain's wash included.
  * The symbols, links, stalks, tracks, labels, picking and the wash draw whatever `c` holds
@@ -253,6 +265,8 @@ export function displayFrame(
       c.droneCount = 0;
     }
   }
+  // The true links, the newer frame's rows: Truth's alone, and only while the Comms layer is on (M2 §10, D1).
+  c.radioLinks = s.lens === 'truth' && s.layers.comms ? curr.radioLinks : EMPTY;
   // The out-of-contact groups, once per frame and before any layer draws, in every lens (under View as no row is silent, so
   // there are none): the outlines, the symbols and the labels count one set.
   collectGroups(c);

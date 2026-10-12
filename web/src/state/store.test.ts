@@ -780,6 +780,16 @@ test("the Layers panel's toggles (C13): toggleLayer flips one layer and leaves t
   expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
 });
 
+test('the Comms layer (C) is one of the toggles, off by default: toggleLayer flips it alone, and a new session turns it off again (M2 §9; M2a Task 11)', () => {
+  onTestFinished(() => useStore.setState({ layers: LAYER_DEFAULTS }));
+  expect(useStore.getState().layers.comms).toBe(false);
+  useStore.getState().toggleLayer('comms');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, comms: true });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
+  expect(LAYER_DEFAULTS.comms).toBe(false);
+});
+
 test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {
   onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', hover: null }));
   const s = useStore.getState();

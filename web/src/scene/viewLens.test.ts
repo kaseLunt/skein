@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { decodeStationDrone } from '../transport/decode';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { rosterCard, stationCard } from '../ui/stationCard';
 import { alertLog } from '../ui/alerts';
 import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
@@ -35,6 +36,7 @@ import { rowActivity, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
+import { shownOutlinesInto } from './GroupOutlines';
 import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { droneCell, trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
@@ -185,16 +187,17 @@ function leaks(a: ArrayLike<number>, n: number): number[] {
 
 /**
  * One display frame of `lens`, halfway between two poisoned frames (ticks 99 and 100), or on a seek
- * frame at tick `seekTo` (the store keeps a seek frame as both frames); each frame through `edit`.
+ * frame at tick `seekTo` (the store keeps a seek frame as both frames); each frame through `edit`; the Comms layer on or
+ * off (`comms`, the store's `layers.comms`).
  */
-function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number, edit = (f: Frame) => f) {
+function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number, edit = (f: Frame) => f, comms = false) {
   const c = newFrameCache();
   const f = newFocus();
   const v = viewLayers();
   const seek = seekTo === undefined ? null : edit(poisoned(seekTo, 0));
   const prev = seek ?? edit(poisoned(99));
   const curr = seek ?? edit(poisoned(100));
-  displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
+  displayFrame(c, f, v, { prev, curr, selection, lens, viewResult, layers: { ...LAYER_DEFAULTS, comms } }, 0.5, session);
   // Stamped with the lens it was filled for, as the frame driver stamps it (`driveFrame`): what the alert marks read.
   c.lens = lens;
   c.viewDrone = lens === 'view' ? (viewResult?.view.id ?? null) : null;
@@ -382,7 +385,7 @@ describe('trails show only in the lenses that hold the station picture (TR3, F18
    */
   const trailsOf = (c: FrameCache, lens: Lens, frames = station, edit: (c: FrameCache) => void = () => {}) => {
     const f = newFocus();
-    const s = { ...frames, prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+    const s = { ...frames, prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers: LAYER_DEFAULTS };
     driveFrame(c, f, viewLayers(), s, 150, session);
     edit(c);
     const rows = newTrailRows();
@@ -474,7 +477,7 @@ describe("the footprint shows only in the operator's lenses (F19; design §4.6)"
   test('a lens switch shows no stale footprint for one frame: the frame filled for View as hides it, whatever is drawn; the first back shows it', () => {
     const c = newFrameCache();
     const shows = (lens: Lens) => {
-      const s = { prev: poisoned(99), curr: poisoned(100), prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+      const s = { prev: poisoned(99), curr: poisoned(100), prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers: LAYER_DEFAULTS };
       driveFrame(c, newFocus(), viewLayers(), s, 150, session);
       return drawsFootprint(c.lens);
     };
@@ -897,7 +900,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
   test("a lens switch on one display frame leaves no station row or mesh under View as; the first frame back holds them again", () => {
     const c = newFrameCache();
     const fill = (lens: Lens) =>
-      displayFrame(c, newFocus(), viewLayers(), { prev: poisoned(99), curr: poisoned(100), selection: { kind: 'drone', id: 2 }, lens, viewResult: result }, 0.5, session);
+      displayFrame(c, newFocus(), viewLayers(), { prev: poisoned(99), curr: poisoned(100), selection: { kind: 'drone', id: 2 }, lens, viewResult: result, layers: LAYER_DEFAULTS }, 0.5, session);
     const read = () => [c.contactCount, ...c.contact.subarray(0, c.contactCount * CONTACT_STRIDE), ...c.mesh];
     fill('picture');
     const picture = read();
@@ -925,22 +928,23 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(drawn('view')).toEqual([[3, 0, droneCell('custody')]]);
   });
 
+  // D1 and D2 silent too, in D3's group, which all three now take from D1, their lowest id: labeled 1, three drones, so a
+  // label read as the size (or the size as the label) reads wrong. A silent row's slot is blanked, as the engine blanks it.
+  const threeOut = (f: Frame): Frame => {
+    const contact = f.contact.slice();
+    for (const row of [0, 1, 2]) {
+      contact[row * CONTACT_STRIDE + CONTACT.contact] = 1;
+      contact[row * CONTACT_STRIDE + CONTACT.group] = 1;
+    }
+    contact[CONTACT.heldOrigin] = -1;
+    contact[CONTACT.heldSeq] = -1;
+    return { ...f, contact };
+  };
+
   test("the out-of-contact groups follow the lens the frame was filled for (M2a Task 7): the station's silent D1, D2 and D3, one group, are gathered and anchored in Picture and Truth; none on a View-as frame, filled into the same buffers, and gathered again on the way back", () => {
-    // D1 and D2 silent too, in D3's group, which all three now take from D1, their lowest id: labeled 1, three drones, so a
-    // label read as the size (or the size as the label) reads wrong. A silent row's slot is blanked, as the engine blanks it.
-    const threeOut = (f: Frame): Frame => {
-      const contact = f.contact.slice();
-      for (const row of [0, 1, 2]) {
-        contact[row * CONTACT_STRIDE + CONTACT.contact] = 1;
-        contact[row * CONTACT_STRIDE + CONTACT.group] = 1;
-      }
-      contact[CONTACT.heldOrigin] = -1;
-      contact[CONTACT.heldSeq] = -1;
-      return { ...f, contact };
-    };
     const c = newFrameCache();
     const groupsOf = (lens: Lens) => {
-      displayFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), selection: null, lens, viewResult: result }, 0.5, session);
+      displayFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), selection: null, lens, viewResult: result, layers: LAYER_DEFAULTS }, 0.5, session);
       c.lens = lens;
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
@@ -959,6 +963,52 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     // The View-as frame holds one heard row: no group, no outline drawn, no `n OUT` anchor.
     expect(groupsOf('view')).toEqual({ groups: 0, labels: [], rows: [-1], anchors: [], outlined: false });
     expect(groupsOf('picture')).toEqual(operator);
+  });
+
+  test("in Truth the outlines give way to the true links while the Comms layer is on (M2a Task 11, the design-lead's ruling (c)): no outline segment, nothing else of the groups changed; Truth with Comms off, Picture and View as as they were", () => {
+    const c = newFrameCache();
+    const full = new Float32Array(6 * 64);
+    const dim = new Float32Array(6 * 64);
+    const drawn = (lens: Lens, comms: boolean) => {
+      const layers = { ...LAYER_DEFAULTS, comms };
+      driveFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), prevAt: 0, currAt: 100, selection: null, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers }, 150, session);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+      const anchors: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
+      // Sentinel-filled buffers: a gated frame writes none of them, so nothing is computed.
+      full.fill(-1);
+      dim.fill(-1);
+      // What the outline layer draws from the frame (`GroupOutlines`' frame loop, through `shownOutlinesInto`).
+      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0 }, c, newFocus(), 16, newOutlineScratch(8), layers);
+      const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
+      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, written };
+    };
+    // The positive controls: the group, its label and its outline, in Picture whatever the Comms layer, and in Truth with it off.
+    const outlined = drawn('picture', false);
+    expect(outlined.segments).toBeGreaterThan(0);
+    expect([outlined.groups, outlined.labels, outlined.anchors, outlined.written]).toEqual([1, [1], [[1, 3, S[1]]], true]);
+    expect(drawn('picture', true)).toEqual(outlined);
+    expect(drawn('truth', false)).toEqual(outlined);
+    // Truth with the Comms layer on: no outline segment and none written; the group and its `n OUT` anchor as they were.
+    expect(drawn('truth', true)).toEqual({ ...outlined, segments: 0, written: false });
+    // Under View as there is no group to outline, the layer on or off.
+    for (const comms of [false, true]) expect(drawn('view', comms)).toEqual({ groups: 0, labels: [], anchors: [], segments: 0, written: false });
+    // And back: Truth with the layer off outlines the group again.
+    expect(drawn('truth', false)).toEqual(outlined);
+  });
+});
+
+describe('the true links stay in Truth (M2 §10, D1)', () => {
+  test('Picture and View as hold none, whatever the frame carries; Truth with the Comms layer on holds them', () => {
+    expect(show('picture', null, null).c.radioLinks.length).toBe(0);
+    expect(show('view', result).c.radioLinks.length).toBe(0);
+    expect(leaks(show('truth', null, null, undefined, undefined, true).c.radioLinks, 5)).toEqual([S[0], S[1]]);
+    expect(show('truth', null, null, undefined, undefined, false).c.radioLinks.length).toBe(0);
+    // The layer on changes neither: the true links follow the lens the frame is filled for, not the toggle alone.
+    expect(show('picture', null, null, undefined, undefined, true).c.radioLinks.length).toBe(0);
+    expect(show('view', result, undefined, undefined, undefined, true).c.radioLinks.length).toBe(0);
   });
 });
 

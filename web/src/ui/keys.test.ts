@@ -188,7 +188,7 @@ describe('every key means one thing (design §5, F36)', () => {
     const keys = shortcuts().map((s) => s.key);
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
-    for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+    for (const k of ['x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
   test('B is bound once, to Relief or Imagery, which it switches through the store; the plan no longer reserves it (design §4.4 F14, §5; M1.5d Task 3)', () => {
@@ -204,6 +204,20 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(setBasemap.mock.calls).toEqual([['imagery'], ['relief']]);
     // With the keys list open it does nothing: a modal dialog.
     expect(shortcutFor('b', true)).toBeUndefined();
+  });
+
+  test('C is bound once, to the Comms layer, which it toggles through the store; the plan no longer reserves it (M2 §9; M2a Task 11)', () => {
+    expect(shortcuts().filter((k) => k.key === 'c').map((k) => k.label)).toEqual(['The Comms layer: true radio links (Truth)']);
+    expect('c' in KEY_PLAN).toBe(false);
+    const toggleLayer = vi.fn();
+    const real = useStore.getState().toggleLayer;
+    useStore.setState({ toggleLayer });
+    onTestFinished(() => useStore.setState({ toggleLayer: real }));
+    shortcutFor('C', false)!.run();
+    shortcutFor('c', false)!.run();
+    expect(toggleLayer.mock.calls).toEqual([['comms'], ['comms']]);
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('c', true)).toBeUndefined();
   });
 
   test('N is bound once, to the Alerts panel, and the plan no longer reserves it (design §5; M1.5c Task 7)', () => {
@@ -229,9 +243,9 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(shortcutFor('o', true)).toBeUndefined();
   });
 
-  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
+  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
     expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
-    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'c', 'd', 'x']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'd', 'x']);
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
     onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
     shortcutFor('L', false)!.run();

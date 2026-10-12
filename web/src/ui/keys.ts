@@ -35,6 +35,7 @@ export function shortcuts(): Shortcut[] {
     { key: 'o', label: 'The Orders panel', run: () => togglePanel('orders') },
     { key: 'l', label: 'The Layers panel: the legend', run: () => togglePanel('layers') },
     { key: 'b', label: 'Relief or Imagery', run: () => s.setBasemap(s.basemap === 'relief' ? 'imagery' : 'relief') },
+    { key: 'c', label: 'The Comms layer: true radio links (Truth)', run: () => s.toggleLayer('comms') },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -65,7 +66,6 @@ function centerOn(s: SkeinState): void {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  c: 'M2: the Comms layer',
   x: 'M2: exercise control',
   a: 'M3: answer a decision',
   d: 'M3: answer a decision',

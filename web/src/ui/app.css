@@ -513,6 +513,15 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .untracked-count { display: inline-grid; font-size: 12px; line-height: 16px; color: var(--truth); font-variant-numeric: tabular-nums; }
 .untracked-count > span { grid-area: 1 / 1; white-space: nowrap; }
 .untracked-count .reserve { visibility: hidden; }
+/*
+ * While the Comms layer is on, what it shows (M2a Task 11, U7): in the lens tag's type, muted, and in Truth the evaluator's
+ * ink, as the tag. Its spans share one grid cell, as the untracked count's do, so the box keeps the width of its longest
+ * words whatever the count reads.
+ */
+.comms-count { display: inline-grid; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.comms-count.truth { color: var(--truth); }
+.comms-count > span { grid-area: 1 / 1; white-space: nowrap; }
+.comms-count .reserve { visibility: hidden; }
 /* Under the lens bar, in its pill's style, until the Layers panel takes it (M1.5c): what View as's lighter ground means. */
 .coverage-legend { position: absolute; top: 52px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--text); pointer-events: none; }
 .lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }

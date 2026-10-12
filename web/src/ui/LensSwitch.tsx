@@ -39,6 +39,17 @@ export function lensTag(lens: Lens, drone: number | null): string {
 }
 
 /**
+ * What the lens bar says of the Comms layer (U7), after the lens tag: in Truth, `COMMS` and how many links a script cuts
+ * (an exercise script, not physics); in Picture and View as, that the true links are Truth's alone (the station knows no
+ * link until M2b's neighbor tables). Empty while the layer is off. Map-amplifier case, as the tag's.
+ */
+export function commsTag(lens: Lens, comms: boolean, cut: number): string {
+  if (!comms) return '';
+  if (lens !== 'truth') return 'COMMS · true links in Truth only';
+  return cut > 0 ? `COMMS · ${cut} links cut by script` : 'COMMS';
+}
+
+/**
  * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
  * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
  * as takes the selected drone, and is unavailable without one or while a watch area is drawn: `aria-disabled`, never

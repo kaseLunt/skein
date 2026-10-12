@@ -5,9 +5,10 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
-import { SETTLE_AT, imageryLoading, useStore } from '../state/store';
+import { cutCount } from '../scene/radioLinks';
+import { type Lens, SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
-import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
+import { LensSwitch, commsTag, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
@@ -15,6 +16,8 @@ import { zoomAvailable } from './furniture';
 import { HoverChevron, hoverChevron } from './HoverChevron';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
 import { notInPictureText } from './labels';
+import { FIGURE_HZ } from './rates';
+import { useSampled } from './useSampled';
 
 /** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`): its pill is stage furniture. */
 const ProbePanel = lazy(() => import('../probe/ProbePanel'));
@@ -67,6 +70,36 @@ function SettleStatus() {
   );
 }
 
+/** No rows: the cut count before the first frame. */
+const NO_LINKS = new Float32Array(0);
+
+/**
+ * The lens bar's Comms words (U7; `commsTag`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links a
+ * script cuts in the landed engine frame (`curr`, every row, whatever the selection: the map draws a cut link only at the
+ * selected drone, and the count says how many it does not); in Picture and View as, that the true links are Truth's alone.
+ * The operator's words in every lens, a number in Truth only. The count is a chrome-only sampler at `FIGURE_HZ`
+ * (`useSampled`), which re-renders these words and never the canvas. Its box keeps the width of the longest it can read, the
+ * most links a mesh of the session's drones and the station holds (every pair), so no count resizes the lens bar and the
+ * furniture watcher never fires from it.
+ */
+function CommsCount({ lens }: { lens: Lens }) {
+  const maxLinks = useStore((s) => {
+    const n = (s.session?.drones ?? 0) + 1;
+    return (n * (n - 1)) / 2;
+  });
+  const cut = useSampled(() => cutCount(useStore.getState().curr?.radioLinks ?? NO_LINKS), FIGURE_HZ);
+  return (
+    <span className={`comms-count ${lens}`}>
+      {/* The longest the words can read, unseen: the box keeps its width whatever the count reads. */}
+      <span className="reserve" aria-hidden="true">{`COMMS · ${maxLinks} links cut by script`}</span>
+      <span className="reserve" aria-hidden="true">
+        COMMS · true links in Truth only
+      </span>
+      <span data-testid="comms-count">{commsTag(lens, true, cut)}</span>
+    </span>
+  );
+}
+
 /** A drape still loading after this long, ms, says so (spec §7: a visible response within 100 ms of an action). */
 const IMAGERY_CUE_MS = 100;
 /** The words of the drape's loading cue: neutral, as a long seek's status. */
@@ -113,8 +146,9 @@ function ImageryStatus() {
  * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
  *   vehicles no label shows (`2 not in picture`, design §4.5), which the label layer writes into `[data-untracked-count]`,
  *   its box as wide as the longest it can read, so it never resizes with its words (no label solve moves the furniture);
- *   under View as, the legend of its coverage shading (`coverageLegend`), repeated in the Layers panel's View-as group
- *   (M1.5c). The two
+ *   while the Comms layer is on, in every lens, its words (`CommsCount`: the links cut by script in Truth, Truth-only
+ *   elsewhere; M2a Task 11), in a box of the same kind; under View as, the legend of its coverage shading
+ *   (`coverageLegend`), repeated in the Layers panel's View-as group (M1.5c). The two
  *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown; at its limit a button is
@@ -137,6 +171,7 @@ export function StageChrome() {
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  const comms = useStore((s) => s.layers.comms);
   // Every vehicle the scenario declares: the most the count can name, so the longest it can read.
   const declared = useStore((s) => s.session?.scenario.vehicles.count ?? 0);
   const [probe] = useState(() => probeRequested(window.location.search));
@@ -202,6 +237,7 @@ export function StageChrome() {
             <span data-untracked-count data-testid="untracked-count" />
           </span>
         )}
+        {comms && <CommsCount lens={lens} />}
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>

@@ -6,6 +6,7 @@ import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, SimEvent, TerrainHeader } from '../transport/types';
 import { alertLog } from '../ui/alerts';
 import { unheldTracks } from '../ui/hudMath';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { type LabelState, collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
 import { type ListRow, trackModel } from '../ui/lists';
@@ -172,7 +173,7 @@ const session = { tickHz: 10, scenario: { ground_station: { e: 0, n: 0 } }, terr
 /** The display frame of `prev → curr` at `t` in `lens`, filled as the frame driver fills it (`displayFrame`). */
 function shown(prev: Frame, curr: Frame, t: number, lens: Lens = 'picture', viewResult: DroneViewResult | null = null): FrameCache {
   const c = newFrameCache();
-  displayFrame(c, newFocus(), viewLayers(), { prev, curr, selection: null, lens, viewResult }, t, session);
+  displayFrame(c, newFocus(), viewLayers(), { prev, curr, selection: null, lens, viewResult, layers: LAYER_DEFAULTS }, t, session);
   c.lens = lens;
   return c;
 }

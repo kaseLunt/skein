@@ -15,7 +15,9 @@
  * vehicles' and the silent drones' (M2a Task 10, U1), full and dimmed; `imageryOn`, 1 while the terrain shader draws the Imagery
  * drape, else 0 (M1.5d Task 3, the Basemap control); `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
  * 3D or not yet built (M1.5d Task 4), only those in view (culled to the canvas's ground: M1.5d Task 10), and `gridStep`,
- * their step, 100 or 1000 m, 0 while none is drawn. The trails' are `trailSegments` and `drSegments`.
+ * their step, 100 or 1000 m, 0 while none is drawn; `commsSegments`, Truth's true links, what the Comms layer's three sets
+ * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid), 0 while it is off or outside Truth. The
+ * trails' are `trailSegments` and `drSegments`.
  */
 export const sceneStats = {
   trailSegments: 0,
@@ -34,4 +36,5 @@ export const sceneStats = {
   imageryOn: 0,
   gridSegments: 0,
   gridStep: 0,
+  commsSegments: 0,
 };
