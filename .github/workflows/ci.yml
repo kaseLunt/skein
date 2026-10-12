@@ -96,7 +96,10 @@ jobs:
   # tests split in three. Predicted by those times, the shards' tests take 11.3, 8.3, 13.0, 11.2 and 12.3 min and their
   # jobs 12.9, 13.9, 14.6, 12.8 and 14.0 min, against 18.5 min for the four-shard matrix by the same times; with each test
   # at the slower of its two runs, the jobs take 15.0, 14.3, 15.0, 13.0 and 14.4 min. Shard 2, its tests the lightest,
-  # keeps the unit checks and `after`.
+  # keeps the unit checks and `after`. Measured on that PR's first run (38205462460): 15 min 4 s, 10 min 51 s, 9 min 52 s,
+  # 8 min 58 s and 11 min 59 s, the longest web job 4 min shorter than PR #10's 19 min 4 s; shard 1, the shard whose time
+  # followed its runner by 1.47× across PR #10's runs, the slowest, as its slower-run prediction (15.0 min) said. The
+  # parity job (16 min 28 s) is now the run's longest.
   # Every check still runs: the unit checks once, and every browser test in exactly one shard, since a test is @heavy or
   # not (`--grep` and `--grep-invert` part them) and `--shard` parts each side. The list reporter logs each test's time,
   # for the next rebalance.
