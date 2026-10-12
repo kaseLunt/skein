@@ -29,7 +29,11 @@ export function rowGroup(c: ContactLayer, i: number): number {
   return i < c.contactCount ? c.contact[i * CONTACT_STRIDE + CONTACT.group] : 0;
 }
 
-/** Drone `id`'s contact in a CONTACT layer (ascending by id): heard, silent, or never heard (no row). */
+/**
+ * Drone `id`'s contact in a CONTACT layer (ascending by id): heard, silent, or never heard (no row). It takes an exact-length
+ * CONTACT array, the landed frame's rows (`contactCount` rows and no more), and reads every row it holds: it ignores any count,
+ * so the display frame's buffer (`MAX_DRONES` rows, those past `contactCount` stale) would answer from stale rows.
+ */
 export function contactOf(contact: Float32Array, id: number): 'heard' | 'silent' | 'never' {
   for (let o = 0; o + CONTACT_STRIDE <= contact.length; o += CONTACT_STRIDE) {
     if (contact[o + CONTACT.id] !== id) continue;

@@ -353,6 +353,20 @@ describe('writeSymbols', () => {
     };
     expect(redraw(2)).toEqual([droneCell('custody'), cellOf('selection')]);
     expect(redraw(5)).toEqual([droneCell('search'), cellOf('selection')]);
+    // The fleet loop reads the same rows: each drone's mark carries its own row's activity and cell, never a row found by
+    // its id (web fix round 1, M10: read by id, D2 would take D5's row and D5 a row past the count, idle).
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    w.finish();
+    const drone = (id: number) => {
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.drone && marks.a[i] === id) return [marks.state[i], marks.cell[i]];
+      return null;
+    };
+    expect([drone(2), drone(5)]).toEqual([
+      [3, droneCell('custody')],
+      [2, droneCell('search')],
+    ]);
   });
 
   test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {
