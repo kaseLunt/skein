@@ -3,7 +3,7 @@ import type { ContextTerrain } from '../scene/contextRing';
 import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
 import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
@@ -164,6 +164,12 @@ export interface SkeinState {
   /** Whether the selected drone's sensor footprint is drawn (spec §7.2). */
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
+  /**
+   * The station's card for the selected drone (the `station` query, 2 Hz, Picture and Truth): what it last heard from it
+   * (M2 §9, D12). Drawn only by `answersFor`; a seek frame and a new selection drop it.
+   */
+  stationInfo: StationDroneInfo | null;
+  setStationInfo(info: StationDroneInfo | null): void;
   toggleFootprint(): void;
   /**
    * The Layers panel's toggles (design §4.11; C13): what each layer that may hide shows, all on at the start and in a new
@@ -456,6 +462,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
+  stationInfo: null,
+  setStationInfo: (stationInfo) => set({ stationInfo }),
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
   layers: LAYER_DEFAULTS,
   toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } }),
@@ -564,8 +572,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // has sent shows the run the answer comes from, at or before the answer's tick: an answer is
       // never drawn with a frame older than its tick. One answered while a seek settles is drawn only
       // with a frame at or after its tick, and the next preview or the landing frame drops it. So
-      // only a frame that is no preview counts as a seek, for both pollers to ask again at once.
-      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1 } : {}),
+      // only a frame that is no preview counts as a seek, for both pollers to ask again at once. The station's card of the
+      // selected drone answers for a tick too, and goes with them (M2a Task 9).
+      ...(snap ? { viewResult: null, droneInfo: null, stationInfo: null, nisSamples: [], nisTick: -1 } : {}),
       ...(snap && !frame.stats.preview ? { seeks: seeks + 1 } : {}),
     });
     // The run reached its end while a watch area was being drawn: nothing drawn now could be applied,
@@ -602,7 +611,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       for (const t of was.textures) t.dispose();
       closeImages(was.textures.map((t) => t.image));
     }
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
   },
   setError: (message) => set({ error: message }),
   play: () => {
@@ -635,7 +644,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   selectSeq: 0,
-  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
+  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, stationInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
   returnTo: null,
   closeCard: () => {
     const was = get().selection;

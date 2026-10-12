@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { flyTo } from '../scene/CameraRig';
-import { useStore } from '../state/store';
+import { type SkeinState, useStore } from '../state/store';
 import { cardInSlot } from './layout';
-import { isListPanel } from './lists';
+import { isListPanel, noPosition } from './lists';
 import { stepEvent, stepRate, togglePlay } from './Timeline';
 import { togglePanel } from './ToolRail';
 import { toggleHighPriority } from './TrackPanel';
@@ -20,7 +20,7 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
-    { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
+    { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => centerOn(s) },
     // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the card. A search the card
     // hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it. Closing the
     // card hands the focus back to where it came from, its list row at the laptop (`closeCard`; F3, R10).
@@ -47,6 +47,20 @@ export function shortcuts(): Shortcut[] {
     { key: 'h', label: 'Set or clear high priority on the selected track', run: () => toggleHighPriority() },
     { key: '?', label: 'This list of keys', run: () => s.setKeysOpen(!s.keysOpen) },
   ];
+}
+
+const EMPTY = new Float32Array(0);
+
+/**
+ * `F` (F35): center on the selection, or fit the exercise area with none. A drone the station never heard has no position
+ * (OD28, `noPosition`, by the landed frame's CONTACT): the notice says so and nothing flies.
+ */
+function centerOn(s: SkeinState): void {
+  if (s.selection?.kind === 'drone' && noPosition(s.selection, s.lens, s.curr?.contact ?? EMPTY)) {
+    s.showToast(`D${s.selection.id}: no position reported`);
+    return;
+  }
+  flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' });
 }
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */

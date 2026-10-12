@@ -300,8 +300,6 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
-      // The drone card's Position fact (`mono: true`), a coordinate (above), which the card's facts set in Mono.
-      'ui/DronePanel.tsx': 1,
       // The time chip's head, the clock and the Zulu date-time group beside it, and the bell's count (digits; M1.5c Task 7).
       'ui/Hud.tsx': 4,
       // A label's first line, and the probe that measures it; the station's label moved to `labels.ts` (`stationLabel`, M2a
@@ -314,15 +312,17 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       // The Alerts button's badge count (digits; M1.5c Task 7), and the Orders button's count in progress (digits; M1.5c Task 9).
       'ui/ToolRail.tsx': 2,
       'ui/app.css': 1,
+      // Every card's Position fact (`positionFact`, `mono: true`): the drone card's, the track card's in every lens, and the
+      // station card's of a silent drone (M2a Task 9), a coordinate (above), which the card's facts set in Mono.
+      'ui/cardText.ts': 1,
       // The drone, track and ghost labels' first lines (a silent drone's `D12` among them, M2a Task 6; a track's in each of its
       // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), the MGRS grid's figures (M1.5d Task 4),
       // and the ground station's `GS` (`stationLabel`, from `LabelLayer.tsx`; M2a Task 8).
       'ui/labels.ts': 12,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
-      // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
-      'ui/lists.ts': 4,
-      // The track card's Position fact (`mono: true`), a coordinate (above), in every lens.
-      'ui/trackCard.ts': 1,
+      // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), and a drone the
+      // station never heard, its `NO REPORT` row in Out of contact (`D44`, the same form; M2a Task 9), in the texts above.
+      'ui/lists.ts': 5,
     });
   });
 

@@ -1,0 +1,31 @@
+{
+  "fleet": [
+    {
+      "count": 3,
+      "launch_center": {
+        "e": 5115.0,
+        "n": 5115.0
+      },
+      "launch_radius": 300.0,
+      "policy": "custody"
+    },
+    {
+      "count": 2,
+      "launch_center": {
+        "e": 5115.0,
+        "n": 5115.0
+      },
+      "launch_radius": 300.0,
+      "policy": "patrol"
+    }
+  ],
+  "groups": [
+    null,
+    0,
+    0,
+    0,
+    1,
+    1,
+    null
+  ]
+}

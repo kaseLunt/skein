@@ -12,7 +12,7 @@ use skein_engine::frame::{
 use skein_engine::query::{
     CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
 };
-use skein_engine::scenario::LinkCut;
+use skein_engine::scenario::{Fleet, FleetSpec, LinkCut, Policy};
 use skein_engine::sim::{
     DroneInfo, Event, EventKind, LastMeasured, Neighbor, Sim, TRACK_STALE_S, TrackNumber,
 };
@@ -494,6 +494,22 @@ fn contact_layer() -> serde_json::Value {
     })
 }
 
+/// Fleet groups (D23): a two-group fleet and each id's group by `Fleet::group_of`, ids 0 to N + 1 (`None` outside the
+/// fleet). The web's `fleetGroupOf`, which the roster card's tasking reads, is held to it.
+fn fleet_groups() -> serde_json::Value {
+    let group = |count: u32, policy: Policy| FleetSpec {
+        count,
+        launch_center: Vec2::new(5115.0, 5115.0),
+        launch_radius: 300.0,
+        policy,
+    };
+    let fleet = Fleet::Groups(vec![group(3, Policy::Custody), group(2, Policy::Patrol)]);
+    let groups: Vec<Option<usize>> = (0..=fleet.count() + 1)
+        .map(|id| fleet.group_of(id))
+        .collect();
+    serde_json::json!({ "fleet": fleet, "groups": groups })
+}
+
 fn pretty<T: serde::Serialize>(value: &T) -> String {
     format!(
         "{}\n",
@@ -517,5 +533,6 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("frame-codes.json", pretty(&frame_codes())),
         ("station-drone.json", pretty(&station_drones())),
         ("contact-layer.json", pretty(&contact_layer())),
+        ("fleet-groups.json", pretty(&fleet_groups())),
     ]
 }

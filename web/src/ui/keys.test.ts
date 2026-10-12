@@ -246,12 +246,29 @@ describe('every key means one thing (design §5, F36)', () => {
     onTestFinished(() => {
       flight.asked = null;
     });
-    useStore.setState({ selection: null });
+    // The station hears D3 (its CONTACT row): a drone with a position to center on.
+    useStore.setState({ selection: null, lens: 'picture', curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'fit' });
     useStore.setState({ selection: { kind: 'drone', id: 3 } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'selection' });
+  });
+
+  test('F on a drone the station never heard says it has no position and flies nowhere; under View as it centers (OD28)', () => {
+    onTestFinished(() => {
+      flight.asked = null;
+      useStore.setState({ lens: 'picture', viewDrone: null, toast: null });
+    });
+    flight.asked = null;
+    // CONTACT holds D3 alone: D4 has no row, so the station never heard it.
+    useStore.setState({ selection: { kind: 'drone', id: 4 }, lens: 'picture', toast: null, curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
+    press('f');
+    expect([useStore.getState().toast, flight.asked]).toEqual(['D4: no position reported', null]);
+    // Under View as the viewed drone knows itself: its own record has a position.
+    useStore.setState({ lens: 'view', viewDrone: 4, toast: null });
+    press('f');
+    expect([useStore.getState().toast, flight.asked]).toEqual([null, { kind: 'selection' }]);
   });
 
   test("every key a control's title names is bound", () => {

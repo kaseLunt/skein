@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Imagery, type ImageryHeader, imageryLoader } from '../scene/imagery';
+import { drawnChange } from '../scene/pace';
+import { decodeStationDrone } from '../transport/decode';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo } from '../transport/types';
 import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { ordersNow } from '../ui/orders';
 import { LAYER_DEFAULTS } from '../ui/layers';
@@ -44,6 +46,13 @@ function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview 
   const none = new Float32Array(0);
   return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, contact: none, radioLinks: none, mesh: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
 }
+
+/** The engine's silent station card (`station-drone.json`'s first), as the station's answer about drone `id` for `tick`. */
+const stationFixture = (id: number, tick: number): StationDroneInfo => ({
+  ...decodeStationDrone((JSON.parse(readFileSync(new URL('../transport/fixtures/station-drone.json', import.meta.url), 'utf8')) as unknown[])[0]),
+  id,
+  tick,
+});
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
   tick,
@@ -263,6 +272,21 @@ describe('the store', () => {
     // The landing frame drops it and counts the seek, so the pollers ask again at once.
     s.receiveFrame(frame(1077, [], 0), 200);
     expect([useStore.getState().droneInfo, useStore.getState().seeks]).toEqual([null, seeks + 1]);
+  });
+
+  test("the station card is dropped by a seek frame and a new selection, and an answer again for the same drone and tick draws nothing", () => {
+    const s = useStore.getState();
+    s.setStationInfo(stationFixture(37, 3600));
+    s.receiveFrame(frame(3700, [], 0), 0);
+    expect(useStore.getState().stationInfo).toBeNull();
+    s.setStationInfo(stationFixture(37, 3700));
+    s.select({ kind: 'drone', id: 5 });
+    expect(useStore.getState().stationInfo).toBeNull();
+    const prev = useStore.getState();
+    const next = { ...prev, stationInfo: stationFixture(5, 3700) };
+    const again = { ...next, stationInfo: stationFixture(5, 3700) };
+    expect(drawnChange(next as SkeinState, prev)).toBe(true);
+    expect(drawnChange(again as SkeinState, next as SkeinState)).toBe(false);
   });
 
   test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {

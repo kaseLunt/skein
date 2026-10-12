@@ -106,7 +106,7 @@ export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario:
 export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache, figures: Pick<AreaFigures, 'shown' | 'counts'> = areaFigures): ListModel {
   const tick = s.curr?.tick ?? 0;
   if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles, { log: alertLog(s.events, session.tickHz), acks: s.acks });
-  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
+  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz, s.lens);
   return areaModel(figures.shown, figures.counts);
 }
 
@@ -440,10 +440,11 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
 
 /**
  * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
- * a click or Enter selects it and flies to it. Space plays and pauses here, as everywhere outside a text field, and selects
- * nothing: the play key prevents the button's own press (`useShortcuts`, `routeKey`; the owner's ruling, 2026-10-09). A track
- * row's age says what it measures to the pointer (its `title`) and, as the row's description, to the keyboard and a screen
- * reader (`AGE_ID`; Task 12e+12f review m7).
+ * a click or Enter selects it and flies to it; a row with nothing to fly to (a drone the station never heard, OD28) selects
+ * without flying, its tooltip saying why (`flyNote`), and its chip (`NO REPORT`) stands in the status's place. Space plays
+ * and pauses here, as everywhere outside a text field, and selects nothing: the play key prevents the button's own press
+ * (`useShortcuts`, `routeKey`; the owner's ruling, 2026-10-09). A track row's age says what it measures to the pointer (its
+ * `title`) and, as the row's description, to the keyboard and a screen reader (`AGE_ID`; Task 12e+12f review m7).
  */
 function Row({
   row,
@@ -471,9 +472,10 @@ function Row({
       aria-selected={selected}
       aria-describedby={row.asideTitle === TRACK_AGE_TITLE ? AGE_ID : undefined}
       tabIndex={tabStop ? 0 : -1}
+      title={row.flyNote}
       onClick={() => {
         if (row.select) select(row.select);
-        flyTo(row.select ? { kind: 'selection' } : row.go);
+        if (row.go !== null) flyTo(row.select ? { kind: 'selection' } : row.go);
       }}
       onPointerEnter={() => onPointer(true)}
       onPointerLeave={() => onPointer(false)}
@@ -485,10 +487,17 @@ function Row({
       {/*
        * A guard's reason comes first, so the narrow list cuts the task the glyph also shows. An attention row carries its
        * whole status as a title: the pointer's tooltip, and the line a keyboard focus shows below a Drones row (review m-2).
+       * A chip (`NO REPORT`) stands in the status's place.
        */}
-      <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
-        {row.status}
-      </span>
+      {row.chip !== undefined ? (
+        <span className="chip neutral" data-testid="row-chip">
+          {row.chip}
+        </span>
+      ) : (
+        <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
+          {row.status}
+        </span>
+      )}
       {row.truth !== null && <span className="evaluator">{row.truth}</span>}
       <span className="aside" title={row.asideTitle}>
         {row.aside}

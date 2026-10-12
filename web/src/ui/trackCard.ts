@@ -6,8 +6,8 @@ import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
 import { alertLog, custodyOpenAt } from './alerts';
 import type { Fact } from './Card';
-import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary, trackSummaryTitle } from './cardText';
-import { type CoordFormat, type UtmFrame, gridText, localText, utmFrameOf } from './mgrs';
+import { agoFact, fromGsText, heldSince, measuredText, motionText, positionFact, trackSummary, trackSummaryTitle } from './cardText';
+import { type UtmFrame, utmFrameOf } from './mgrs';
 import { NIS_95, nisTitle } from './nis';
 import { type HistoryLine, identityHistory, trackHistory } from './trackHistory';
 import { numberIndex, originText, ownName, trackName } from './trackNames';
@@ -63,11 +63,6 @@ export interface TrackCard {
 /** `2 slots`, `1 slot`. */
 const slotsText = (n: number) => `${n} slot${n === 1 ? '' : 's'}`;
 const named = (ids: number[]) => ids.map((d) => `D${d}`).join(', ');
-
-/** The Position fact, a coordinate set in Plex Mono (design §4.2, F8): MGRS or latitude and longitude, else the tile's own. */
-function positionFact(e: number, n: number, frame: UtmFrame | null, format: CoordFormat): Fact {
-  return { label: 'Position', value: frame ? gridText(e, n, frame, format) : localText(e, n), mono: true };
-}
 
 /** The 2σ semi-axes of a position covariance, rounded to the meter: `24 × 9 m (2σ)`. */
 function uncertainty(cee: number, cen: number, cnn: number): { text: string; major: number; minor: number } {

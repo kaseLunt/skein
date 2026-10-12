@@ -1183,7 +1183,8 @@ describe('figure cadence (spec §9 rule 7)', () => {
       'ui/Hud.tsx': ['useSampled FIGURE_HZ'],
       'ui/AlertsPanel.tsx': ['useSampled FIGURE_HZ', 'setInterval 1000 / FIGURE_HZ'],
       'ui/OrdersPanel.tsx': ['setInterval FIGURE_MS'],
-      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ'],
+      // The drone card's, then the station card's (a silent drone's, M2a Task 9): the first in the file is the drone card's.
+      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ', 'useSampled FIGURE_HZ'],
       'ui/TrackPanel.tsx': ['useSampled FIGURE_HZ'],
     });
     for (const path of figures) expect([path, /\bQUERY_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
@@ -1192,11 +1193,12 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(rates('ui/useSelectionQuery.ts')).toEqual(['setInterval 1000 / hz']);
     expect(code('ui/useSelectionQuery.ts')).toMatch(/\n {2}hz = QUERY_HZ,\n/);
     expect(code('ui/OffscreenChevron.tsx')).toMatch(/if \(now - readAt >= QUERY_MS\)/);
-    // Every drone query keeps that default: no caller passes a rate (the selection's, and View as's behind the coverage wash).
+    // Every drone query keeps that default: no caller passes a rate (the selection's, View as's behind the coverage wash, and
+    // the station card's, M2a Task 9).
     const polled = sources()
       .filter(isScript)
       .flatMap((path) => callArgs(code(path), 'usePolledQuery').map((args) => `${path}: ${args.length} arguments`));
-    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
+    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
     for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx'])
       expect([path, /\bFIGURE_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
   });
@@ -1225,10 +1227,11 @@ describe('figure cadence (spec §9 rule 7)', () => {
     };
     for (const [path, want] of Object.entries(cards)) {
       const text = code(path);
-      // No selector hands a card the answer live: the store's `droneInfo` reaches it through its sample alone.
+      // No selector hands a card the answer live: the store's `droneInfo`, and the station's record of a silent drone
+      // (`stationInfo`, M2a Task 9), reach it through its sample alone.
       const live = callArgs(text, 'useStore')
         .map((args) => args[0])
-        .filter((selector) => /droneInfo|usableInfo|cardInfo/.test(selector));
+        .filter((selector) => /stationInfo|droneInfo|usableInfo|cardInfo/.test(selector));
       const [sampled] = callArgs(text, 'useSampled');
       expect({
         path,
@@ -1241,6 +1244,22 @@ describe('figure cadence (spec §9 rule 7)', () => {
         shown: /const info = sampled\.info;/.test(text),
       }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: want.resampledOn, answersKey: true, keys: 1, shown: true });
     }
+  });
+
+  test("the station card reads the station's answer with its words at FIGURE_HZ, never live, and again at once when the answer changes (D4; M2a Task 9)", () => {
+    const text = code('ui/DronePanel.tsx');
+    // The second sample in the file is the silent drone's card: the station's answer about its drone, drawn by the one rule.
+    const [, station] = callArgs(text, 'useSampled');
+    expect({
+      answer: /s\.stationInfo\?\.id === id && answersFor\(s\.stationInfo\.tick, s\.curr\) \? s\.stationInfo : null/.test(station?.[0] ?? ''),
+      rate: station?.[1],
+      resampledOn: station?.[3],
+      key: text.includes('const answers = useStore((s) => stationAnswersKey(s, id));'),
+      keys: callArgs(text, 'stationAnswersKey').length,
+    }).toEqual({ answer: true, rate: 'FIGURE_HZ', resampledOn: 'answers', key: true, keys: 1 });
+    // The heard drone's Radio section takes the station's answer through the drone card's own sample, by the same rule.
+    const [heard] = callArgs(text, 'useSampled');
+    expect(/station: s\.stationInfo\?\.id === id && answersFor\(s\.stationInfo\.tick, s\.curr\) \? s\.stationInfo : null/.test(heard?.[0] ?? '')).toBe(true);
   });
 
   test("the browser tests wait out the labels' text read by FIGURE_MS, never by a number of the 2 Hz era (D4)", () => {

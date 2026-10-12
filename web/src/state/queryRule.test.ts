@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { usableView } from '../scene/viewLens';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, DroneViewResult } from '../transport/types';
-import { type AnswersState, answersFor, answersKey, cardInfo, standsStill, usableInfo } from './queryRule';
+import type { DroneInfo, DroneViewResult, StationDroneInfo } from '../transport/types';
+import { type AnswersState, answersFor, answersKey, cardInfo, standsStill, stationAnswersKey, usableInfo } from './queryRule';
 
 const at = (tick: number) => ({ tick }) as Frame;
 
@@ -101,5 +101,38 @@ describe("a card's answers key (D4): its figures at FIGURE_HZ, read again at onc
     expect(answersKey({ ...unheld, curr: at(150), seeks: 4 }, 4)).not.toBe(answersKey(unheld, 4));
     // A frame played on, or a seek's preview, counts no landing: the figures wait for their tick.
     expect(answersKey({ ...unheld, curr: at(3101) })).toBe(answersKey(unheld));
+  });
+});
+
+describe("the station card's answers key (D4, as `answersKey` is the drone card's): its words at FIGURE_HZ, read again at once when its answer changes", () => {
+  const station = (id: number, tick: number) => ({ id, tick }) as StationDroneInfo;
+  const base = { lens: 'picture', curr: at(3700), seeks: 3, playing: true, landed: 3700, session: { durationTicks: 7200 }, stationInfo: station(37, 3700) };
+  const none = { ...base, stationInfo: null };
+
+  test("the station's first answer for D37 that may be drawn changes it; one not yet drawable (from a later tick) counts as none", () => {
+    expect(stationAnswersKey(base, 37)).not.toBe(stationAnswersKey(none, 37));
+    expect(stationAnswersKey({ ...base, stationInfo: station(37, 3800) }, 37)).toBe(stationAnswersKey(none, 37));
+    expect(stationAnswersKey({ ...base, stationInfo: station(37, 3800), curr: at(3800) }, 37)).not.toBe(stationAnswersKey({ ...none, curr: at(3800) }, 37));
+  });
+
+  test("another drone's answer counts as none for D37; a landed seek and a lens switch each change it", () => {
+    expect(stationAnswersKey({ ...base, stationInfo: station(5, 3700) }, 37)).toBe(stationAnswersKey(none, 37));
+    expect(stationAnswersKey({ ...base, seeks: 4 }, 37)).not.toBe(stationAnswersKey(base, 37));
+    expect(stationAnswersKey({ ...base, lens: 'truth' }, 37)).not.toBe(stationAnswersKey(base, 37));
+  });
+
+  test('playing, a later answer about the same drone changes nothing: its words wait for the next read', () => {
+    expect(stationAnswersKey({ ...base, stationInfo: station(37, 3705), curr: at(3706) }, 37)).toBe(stationAnswersKey(base, 37));
+  });
+
+  test('standing still, the pause, a frame landing after it and the answer for the tick shown each change it (Task 12d B4)', () => {
+    const playing = { ...base, stationInfo: station(37, 3698), curr: at(3700) };
+    const paused = { ...playing, playing: false };
+    expect(stationAnswersKey(paused, 37)).not.toBe(stationAnswersKey(playing, 37));
+    expect(stationAnswersKey({ ...paused, curr: at(3701), landed: 3701 }, 37)).not.toBe(stationAnswersKey(paused, 37));
+    const settled = { ...paused, stationInfo: station(37, 3700) };
+    expect(stationAnswersKey(settled, 37)).not.toBe(stationAnswersKey(paused, 37));
+    // Asked again while paused, the same tick's answer keeps it: nothing more to read.
+    expect(stationAnswersKey({ ...settled, stationInfo: station(37, 3700) }, 37)).toBe(stationAnswersKey(settled, 37));
   });
 });

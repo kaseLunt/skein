@@ -1,22 +1,24 @@
 import { flyTo } from '../scene/CameraRig';
+import { lensContact } from '../scene/contact';
 import { findFleet } from '../scene/frameCache';
 import { cellCenter } from '../scene/searchGrid';
 import { droneCell } from '../scene/symbolGeometry';
-import { answersKey, usableInfo } from '../state/queryRule';
+import { answersFor, answersKey, stationAnswersKey, usableInfo } from '../state/queryRule';
 import { type SkeinState, useStore } from '../state/store';
 import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneState } from '../transport/frame';
 import type { Activity, DroneInfo, SessionInfo, TerrainHeader } from '../transport/types';
 import { CardActions, CardHead, CardSection, type Fact, Facts } from './Card';
-import { agoFact, altitudeFact, droneSummary, fromGsText, motionText } from './cardText';
+import { agoFact, altitudeFact, droneSummary, fromGsText, motionText, positionFact } from './cardText';
 import { formatClock } from './format';
 import { ChosenEarlierIcon, ChosenIcon, CenterOnIcon } from './icons';
 import { appliedAreas, areaSources, stageAreas } from './intent';
-import { heldName, taskText } from './lists';
-import { gridText, localText, utmFrameOf } from './mgrs';
+import { NO_POSITION, heldName, taskText } from './lists';
+import { utmFrameOf } from './mgrs';
 import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { CLAIMED_CAPTION, type WhyRow, agoText, areaAt, choiceOf, claimedByText, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
+import { radioFacts, rosterCard, stationCard } from './stationCard';
 import { SymbolGlyph } from './SymbolGlyph';
 import { droneCardNames, ownName } from './trackNames';
 import { shallowEqual, useSampled } from './useSampled';
@@ -109,7 +111,7 @@ export function droneCard(info: DroneInfo, s: DroneCardStore, session: DroneCard
   const heading = (Math.atan2(info.vel.e, info.vel.n) * 180) / Math.PI;
   const frame = utmFrameOf(session.terrain.header);
   const facts: Fact[] = [
-    { label: 'Position', value: frame ? gridText(info.pos.e, info.pos.n, frame, s.coordFormat) : localText(info.pos.e, info.pos.n), mono: true },
+    positionFact(info.pos.e, info.pos.n, frame, s.coordFormat),
     { label: 'Altitude', value: altitudeFact(info.agl, info.pos.u) },
     { label: 'Speed', value: speed.title === null ? motionText(ground, heading) : speed.text, title: speed.title ?? undefined, testId: 'speed' },
     { label: 'Task', value: taskText(droneState(ACTIVITY_CODE[r.activity]), holds) },
@@ -154,17 +156,36 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
 }
 
 /**
- * A drone's card (design §4.7, F20; spec §6.7, §7.4): its header (the map's symbol, `D12`, its activity, how fresh its
+ * A drone's card (design §4.7, F20; M2 §9, D12, OD28), chosen by the landed engine frame's contact for the drone as the lens
+ * shows it (`lensContact`): a heard drone's live card (`HeardCard`; under View as always, the viewed drone's own record), a
+ * silent drone's station card, frozen at its last heartbeat (`SilentCard`), or a never-heard drone's roster card
+ * (`RosterCard`). The contact is read as a string, so a frame re-renders the panel only when it changes. Each card is a
+ * component of its own, so no hook is called conditionally; a frame that turns the drone silent (or heard) swaps one for the
+ * other, and a focused action that goes with it hands the focus to the card's heading (`rescuesFocus`, S2). The panel's
+ * caption, the slot and the back control are `Panel`'s, unchanged.
+ */
+export function DronePanel({ id }: { id: number }) {
+  const contact = useStore((s) => (s.curr ? lensContact(s.lens, s.curr.contact, id) : 'heard'));
+  if (contact === 'silent') return <SilentCard id={id} />;
+  if (contact === 'never') return <RosterCard id={id} />;
+  return <HeardCard id={id} />;
+}
+
+/**
+ * A heard drone's card (design §4.7, F20; spec §6.7, §7.4): its header (the map's symbol, `D12`, its activity, how fresh its
  * report is), a summary that says plainly what it does and why, six facts, then WHY (F21): the reason for its last change,
  * and the options it weighed at its latest allocation round, its choice first and marked, the rest best first, those another
  * drone claims, as it knows, apart (`whyRows`, cold visitor #3); each option's math under Show factors, which stays open for
- * the next drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Center on,
+ * the next drone (R14). Then the claims it knows, its filter's NIS since the selection, in Picture and Truth its Radio
+ * section once the station answers for it (when it last heard the station, M2a), and its actions: View as, Center on,
  * Footprint.
  * Its words and facts come from `droneCard`, as the lens allows; its figures change once a second (`FIGURE_HZ`, D4), those
  * its drone's query answers (position, altitude, speed, From GS, the options, the NIS figure) among them, though the query
  * lands twice a second: the footprint and the NIS trace, graphics, follow every answer, while words wait for their tick.
+ * The station's answer comes through the same sample, never a live selector. Under the radio its WHY can name cells by
+ * areas the drone has not received yet; the note that would say so is carried to M2c (U8).
  */
-export function DronePanel({ id }: { id: number }) {
+function HeardCard({ id }: { id: number }) {
   // Which answers the card shows (`answersKey`): a change reads its figures again at once, so "asking…" ends as the first
   // answer lands, paused too, and a landed seek shows at once; a later answer about the same drone waits for the next read.
   const answers = useStore((s) => answersKey(s, id));
@@ -182,11 +203,19 @@ export function DronePanel({ id }: { id: number }) {
   // The frame, the log, the View-as query and the drone's own query once a second: a frame carrying events, or an answer
   // about the same drone, does not re-render the card. The drone's answer only at the tick it answers for (`usableInfo`);
   // after a seek, "asking…" until it lands. The lens and the drone it shows are read live and sampled anew at a switch, so
-  // no word of the lens before outlives it.
+  // no word of the lens before outlives it. The station's answer about it (its Radio section) by the same rule
+  // (`answersFor`): a text figure, shown by the first read after it lands.
   const sampled = useSampled(
     () => {
       const s = useStore.getState();
-      return { curr: s.curr, events: s.events, pending: s.pending, viewResult: s.viewResult, info: s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null };
+      return {
+        curr: s.curr,
+        events: s.events,
+        pending: s.pending,
+        viewResult: s.viewResult,
+        info: s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null,
+        station: s.stationInfo?.id === id && answersFor(s.stationInfo.tick, s.curr) ? s.stationInfo : null,
+      };
     },
     FIGURE_HZ,
     shallowEqual,
@@ -266,6 +295,12 @@ export function DronePanel({ id }: { id: number }) {
           {nisBoundText()}
         </p>
       </CardSection>
+      {/* When it last heard the station, as its last heartbeat reported (M2a): the station's knowledge, Picture and Truth only. */}
+      {!viewing && sampled.station && (
+        <CardSection title="Radio">
+          <Facts facts={radioFacts(sampled.station, session.tickHz)} testId="radio-facts" />
+        </CardSection>
+      )}
       {/* Sensing and supervision only: see as the drone sees, bring it into view, show what its sensor covers. None sends an input. */}
       <CardActions>
         <button type="button" className="btn quiet" aria-pressed={viewingThis} data-testid="view-as" title="Its own knowledge on the stage (3)" onClick={() => setLens(viewingThis ? 'picture' : 'view')}>
@@ -288,6 +323,117 @@ export function DronePanel({ id }: { id: number }) {
           data-testid="show-footprint"
           onClick={() => !viewing && toggleFootprint()}
         >
+          Footprint
+        </button>
+      </CardActions>
+    </>
+  );
+}
+
+/**
+ * A silent drone's card (M2 §9, D12, U8), Picture and Truth: the station's record, frozen at its last heartbeat (`stationCard`),
+ * under the banner `Out of contact · last 0:42 — as last heard at the station`. Its words and facts read once a second as the
+ * drone card's do (D4), the station's answer reaching it through that sample alone, never a live selector; until the first
+ * answer, `asking the station…`. Its head: the map's silent glyph (the friendly hue at its silent tone), the `OUT OF
+ * CONTACT` chip and what it was doing, both in the text ink, so the only blue on the head is the glyph's (OD22). No WHY,
+ * KNOWS or FILTER: the live record is View as's alone (`factorsOpen` untouched). Its actions are M1.5b's three: View as,
+ * Center on (to the symbol where the station holds it), Footprint (the station's cells, `footprintAnswer`).
+ */
+function SilentCard({ id }: { id: number }) {
+  // Which station answer the card shows (`stationAnswersKey`): its first, a landed seek and a lens switch read it at once.
+  const answers = useStore((s) => stationAnswersKey(s, id));
+  const session = useStore((s) => s.session)!;
+  const coordFormat = useStore((s) => s.coordFormat);
+  const showFootprint = useStore((s) => s.showFootprint);
+  const toggleFootprint = useStore((s) => s.toggleFootprint);
+  const setLens = useStore((s) => s.setLens);
+  const sampled = useSampled(
+    () => {
+      const s = useStore.getState();
+      return { info: s.stationInfo?.id === id && answersFor(s.stationInfo.tick, s.curr) ? s.stationInfo : null };
+    },
+    FIGURE_HZ,
+    shallowEqual,
+    answers,
+  );
+  const info = sampled.info;
+  if (!info) return <CardHead glyph={null} name={`D${id}`} eyebrow={EYEBROW} fresh="asking the station…" />;
+  const card = stationCard(info, { coordFormat }, session);
+  return (
+    <>
+      <CardHead
+        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), true)} ink="friendly-silent" size={28} />}
+        name={`D${id}`}
+        eyebrow={EYEBROW}
+        chips={
+          <>
+            <span className="chip neutral" data-testid="contact-chip">
+              OUT OF CONTACT
+            </span>
+            <span className="chip neutral" data-testid="activity">
+              {CHIP[card.activity]}
+            </span>
+          </>
+        }
+        fresh={`last report ${formatClock(info.reported_tick, session.tickHz)}`}
+      />
+      <p className="card-banner" data-testid="contact-banner">
+        {card.banner}
+      </p>
+      <p className="card-summary" data-testid="summary">
+        {card.summary}
+      </p>
+      <Facts facts={card.facts} />
+      {/* Sensing and supervision only, as the heard drone's card: none sends an input. */}
+      <CardActions>
+        <button type="button" className="btn quiet" aria-pressed={false} data-testid="view-as" title="Its own knowledge on the stage (3)" onClick={() => setLens('view')}>
+          View as D{id}
+        </button>
+        <button type="button" className="btn quiet" data-testid="center-on" aria-label={`Center on D${id}`} title={`Center the view on D${id} (F)`} onClick={() => flyTo({ kind: 'selection' })}>
+          <CenterOnIcon /> Center on
+        </button>
+        <button type="button" className="btn quiet" aria-pressed={showFootprint} title="What its sensor could observe from where the station holds it" data-testid="show-footprint" onClick={() => toggleFootprint()}>
+          Footprint
+        </button>
+      </CardActions>
+    </>
+  );
+}
+
+/**
+ * A never-heard drone's card (OD28), Picture and Truth: roster facts alone (`rosterCard`), no record to date, so no `fresh`
+ * line. Center on and Footprint cannot act, with no position reported: M1.5b's pattern for a control that cannot act
+ * (`aria-disabled`, never `disabled`, which would drop the focus to the page and show no tooltip in most browsers; the final
+ * review's I-1), so pressed, each does nothing and keeps the focus. View as is M1.5b's: the drone's own record has a place.
+ */
+function RosterCard({ id }: { id: number }) {
+  const session = useStore((s) => s.session)!;
+  const setLens = useStore((s) => s.setLens);
+  const card = rosterCard(id, session);
+  return (
+    <>
+      <CardHead
+        glyph={<SymbolGlyph cell={droneCell('search', true)} ink="friendly-silent" size={28} />}
+        name={`D${id}`}
+        eyebrow={EYEBROW}
+        chips={
+          <span className="chip neutral" data-testid="contact-chip">
+            NO REPORT
+          </span>
+        }
+      />
+      <p className="card-summary" data-testid="summary">
+        {card.summary}
+      </p>
+      <Facts facts={card.facts} />
+      <CardActions>
+        <button type="button" className="btn quiet" aria-pressed={false} data-testid="view-as" title="Its own knowledge on the stage (3)" onClick={() => setLens('view')}>
+          View as D{id}
+        </button>
+        <button type="button" className="btn quiet" data-testid="center-on" aria-disabled={true} aria-label={`Center on D${id}: no position reported`} title={NO_POSITION} onClick={() => {}}>
+          <CenterOnIcon /> Center on
+        </button>
+        <button type="button" className="btn quiet" data-testid="show-footprint" aria-disabled={true} aria-pressed={false} title={NO_POSITION} onClick={() => {}}>
           Footprint
         </button>
       </CardActions>

@@ -2,12 +2,31 @@ import { describe, expect, test } from 'vitest';
 import { useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
 import type { QueryKind } from '../transport/types';
-import { QueryPoller, queriedDrone, selectionWatch } from './useSelectionQuery';
+import { QueryPoller, queriedDrone, selectedDrone, selectionWatch, stationSubject } from './useSelectionQuery';
 
 // Links (drone, origin, seq, kind): drone 4 hands (1, 0) over to drone 3; drone 6 alone hands (2, 7) over.
 const links = new Float32Array([3, 1, 0, 0, 4, 1, 0, 1, 6, 2, 7, 1]);
 
 describe('the drone the panel queries', () => {
+  test("a selected drone's live record is asked only while the station hears it, outside View as (D12: the named exception only while heard)", () => {
+    const none = new Float32Array(0);
+    // CONTACT: D1 heard, D2 silent; D4 has no row (never heard).
+    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    const curr: Frame = { tick: 100, drones: none, vehicles: none, fleet: none, tracks: none, links: none, contact, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 100 } };
+    const asked = (id: number, lens: 'picture' | 'truth' | 'view') => {
+      useStore.setState({ curr, selection: { kind: 'drone', id }, lens });
+      return [selectedDrone(), stationSubject()];
+    };
+    // The live query: a silent drone's record never enters the store outside View as; under View as it is the record shown.
+    // The station's card: asked for the selected drone in Picture and Truth whatever its contact; none under View as.
+    expect([asked(2, 'picture'), asked(2, 'truth'), asked(2, 'view')]).toEqual([[null, 2], [null, 2], [2, null]]);
+    expect([asked(4, 'picture'), asked(1, 'picture'), asked(1, 'truth')]).toEqual([[null, 4], [1, 1], [1, 1]]);
+    // A selected track's custodian comes from the station's links: heard by construction, as before.
+    useStore.setState({ curr: { ...curr, links }, selection: { kind: 'track', origin: 1, seq: 0 }, lens: 'picture' });
+    expect([selectedDrone(), stationSubject()]).toEqual([3, null]);
+    useStore.setState({ curr: null, selection: null, lens: 'picture' });
+  });
+
   test('is the selected drone, or the custodian of the selected track', () => {
     expect(queriedDrone(null, links)).toBeNull();
     expect(queriedDrone({ kind: 'drone', id: 12 }, links)).toBe(12);

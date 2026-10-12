@@ -1,3 +1,4 @@
+import type { Lens } from '../state/store';
 import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE } from '../transport/frame';
 
 /*
@@ -103,4 +104,14 @@ export function contactOf(contact: Float32Array, id: number): 'heard' | 'silent'
     return contact[o + CONTACT.contact] === CONTACT_CODE.silent ? 'silent' : 'heard';
   }
   return 'never';
+}
+
+/**
+ * Drone `id`'s contact as the lens shows it (D12, OD28): the station's (`contactOf`) in Picture and Truth; under View as
+ * the viewed drone knows itself, so `heard`. Pure. The one rule the Drones list's `noPosition`, the live query
+ * (`selectedDrone`), the drone panel's choice of card and the footprint (`footprintAnswer`) read; `contact` is the landed
+ * engine frame's (`curr.contact`), exactly its rows.
+ */
+export function lensContact(lens: Lens, contact: Float32Array, id: number): 'heard' | 'silent' | 'never' {
+  return lens === 'view' ? 'heard' : contactOf(contact, id);
 }

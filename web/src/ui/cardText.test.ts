@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { DecisionRecord, SimEvent } from '../transport/types';
 import { ON_DELAY_S, alertLog } from './alerts';
-import { agoFact, altitudeFact, droneSummary, fromGsText, heldSince, motionText, trackSummary } from './cardText';
+import { agoFact, altitudeFact, droneSummary, fromGsText, heldSince, motionText, positionFact, trackSummary } from './cardText';
 import { ownName } from './trackNames';
 
 const slot = { track: { origin: 12, seq: 3 }, index: 0 };
@@ -135,5 +135,9 @@ describe('the summaries say it plainly before the math (design §4.7, F20)', () 
     expect(altitudeFact(249.4, 861.2)).toBe('249 m AGL · 861 m MSL');
     expect([motionText(8.2, 44.6), motionText(0.2, 44)]).toEqual(['8 m/s · 045° grid', '0 m/s']);
     expect(agoFact(0.46)).toBe('0.4 s ago');
+  });
+
+  test("every card's Position fact comes from one function, a coordinate set in Plex Mono: without a UTM frame, the tile's own meters", () => {
+    expect(positionFact(10230, 10230, null, 'mgrs')).toEqual({ label: 'Position', value: 'E 10230 m N 10230 m', mono: true });
   });
 });

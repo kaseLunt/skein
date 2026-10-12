@@ -95,6 +95,16 @@ const contactLayer = (raw: unknown) => {
   };
 };
 
+/**
+ * Fleet groups (D23): a two-group fleet and each id's group by `Fleet::group_of`, ids 0 to N + 1. The app decodes no
+ * such file: the roster card's `fleetGroupOf` is held to it (`stationCard.test.ts`).
+ */
+const fleetGroups = (raw: unknown) => {
+  const r = raw as { fleet: unknown; groups: unknown };
+  if (!Array.isArray(r.fleet) || !Array.isArray(r.groups)) throw new Error('fleet-groups: expected a list of groups and a group per id');
+  return { fleet: r.fleet, groups: r.groups };
+};
+
 /** Every fixture file and the decoder the app runs over it. */
 const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'activities.json': each(decodeActivity),
@@ -104,6 +114,7 @@ const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'drone-info.json': decodeDroneInfo,
   'drone-view.json': decodeDroneView,
   'events.json': decodeEvents,
+  'fleet-groups.json': fleetGroups,
   'frame-codes.json': frameCodes,
   'inputs.json': each(decodeInput),
   'reasons.json': each(decodeReason),

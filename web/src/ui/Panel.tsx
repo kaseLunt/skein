@@ -9,7 +9,7 @@ import { MOVE_KEYS, TITLES, modelOf, railButtonOf } from './ListPanel';
 import { type ListPanel, type SlotPanel, stepRows } from './lists';
 import { filterGroups } from './search';
 import { TrackPanel } from './TrackPanel';
-import { useSelectionQuery } from './useSelectionQuery';
+import { useSelectionQuery, useStationQuery } from './useSelectionQuery';
 
 /**
  * Whose knowledge the card shows, by lens (Task 6 review m-4): under View as the card is the drone's own record (`D12's own
@@ -115,7 +115,7 @@ function handBack(key: string, listPanel: SlotPanel | null): void {
  *   the panel's rail button (`handBack`); the card's heading takes the
  *   focus as the operator selects (never at a rename the store follows, review I-2); and ↑ ↓ Home End step through the
  *   card's own list, Drones for a drone and Tracks for a track (review m-5), as the open list's search filters it, selecting
- *   each and flying to it (F3).
+ *   each and flying to it (F3); a drone the station never heard, which has no position, is selected alone (OD28).
  * - At either size, a focused control that goes away while the card stays (the drone card asking again after a seek, a
  *   track card whose track left the picture) hands the focus to the card's heading, never to the page (`rescuesFocus`; the
  *   final review's I-1).
@@ -133,6 +133,8 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const aside = useRef<HTMLElement>(null);
   const seen = useRef({ seq: selectSeq, slot });
   useSelectionQuery();
+  // The station's card of the selected drone (M2 §9, D12): a silent drone's card and footprint, a heard one's Radio section.
+  useStationQuery();
   const key = selection ? selectionKey(selection) : null;
   useEffect(() => noteSelections(() => aside.current), []);
   // The card's heading takes the focus as `headingTakesFocus` says: the operator's selections at the laptop, and at either
@@ -191,7 +193,8 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
     e.preventDefault();
     if (selectionKey(to.select) === key) return;
     s.select(to.select);
-    flyTo({ kind: 'selection' });
+    // A drone the station never heard has no position to fly to (OD28): stepping onto its row selects it alone.
+    if (to.go !== null) flyTo({ kind: 'selection' });
   };
   const back = () => {
     // Back goes to the list, at the row of what the card showed (design §3.2), never to the control it was opened from,

@@ -1,15 +1,20 @@
 import { describe, expect, test } from 'vitest';
+import { lensContact } from '../scene/contact';
 import { type FrameCache, newFrameCache } from '../scene/frameCache';
 import { holdersOf } from '../scene/holders';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import type { Lens } from '../state/store';
 import { ACTIVITY_CODE, CONTACT_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent, SimEventKind } from '../transport/types';
 import { alertLog } from './alerts';
 import { insideCounts } from './areaFigures';
 import { heldTracks, unheldTracks } from './hudMath';
-import { type ListModel, TRACK_AGE_TITLE, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
+import { type ListModel, NO_POSITION, TRACK_AGE_TITLE, areaModel, droneModel, focusAfter, noPosition, stepRows, trackModel } from './lists';
 
-/** A display frame of `tracks` (each a frame row), custody `links` and truth `vehicles`. */
+/**
+ * A display frame of `tracks` (each a frame row), custody `links` and truth `vehicles`. Its CONTACT rows and its MESH row
+ * (`contact`, `contactCount`, `mesh`) are the frame cache's own, set by `setFleet` or by a test; MESH zeros until then.
+ */
 function cache(tracks: number[][], links: number[][] = [], vehicles: number[][] = []): FrameCache {
   const c = newFrameCache();
   tracks.forEach((t, i) => c.tracks.set(t, i * TRACK_STRIDE));
@@ -229,6 +234,66 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     expect(m.groups[0].rows[1].icon).toEqual({ cell: droneCell('handover'), ink: 'friendly' });
     // The map, the HUD and the Tracks list read the same links: each drone is among its track's holders.
     expect([holdersOf(c.links, 2, 0), holdersOf(c.links, 7, 2)]).toEqual([{ custody: [1], handover: [4] }, { custody: [5], handover: [] }]);
+  });
+
+  test('Out of contact comes first: each silent drone by group, how long since heard and what it was doing; then each drone never heard, NO REPORT, with nothing to fly to (OD28)', () => {
+    const c = cache([]);
+    setFleet(c, [[1, 100, 100, 400, 0.3], [2, 900, 900, 400, 42], [3, 950, 950, 300, 12]], [250, 250, 150], [0, 0, 0]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
+    c.contactCount = 3;
+    c.mesh.set([1, 5, 1, 42, 2]);
+    const m = droneModel(c, [], 1000, 10, 'picture');
+    const out = m.groups[0];
+    expect(out.title).toBe('Out of contact');
+    expect(out.rows.map((r) => `${r.name} ${r.chip ?? r.status} ${r.attention}`)).toEqual(['D2 last 0:42 · was holding true', 'D3 last 0:12 · was searching false', 'D4 NO REPORT false', 'D5 NO REPORT false']);
+    expect(out.rows.map((r) => r.icon)).toEqual([
+      { cell: droneCell('custody', true), ink: 'friendly-silent' },
+      { cell: droneCell('search', true), ink: 'friendly-silent' },
+      { cell: droneCell('search', true), ink: 'friendly-silent' },
+      { cell: droneCell('search', true), ink: 'friendly-silent' },
+    ]);
+    expect(out.rows.slice(2).map((r) => [r.go, r.flyNote, r.aside, r.select])).toEqual([
+      [null, NO_POSITION, '', { kind: 'drone', id: 4 }],
+      [null, NO_POSITION, '', { kind: 'drone', id: 5 }],
+    ]);
+    expect(out.rows.slice(0, 2).every((r) => r.go !== null)).toBe(true);
+    expect([m.count, m.note]).toEqual([5, null]);
+  });
+
+  test('silent drones are ordered by their display group, then id; amber from 30 s, as the Mesh readout is; under View as no NO REPORT row is listed', () => {
+    const c = cache([]);
+    setFleet(c, [[2, 900, 900, 400, 30], [3, 950, 950, 300, 29.9], [7, 100, 100, 400, 50]], [250, 150, 250], [0, 0, 0]);
+    // D2 and D3 silent in the group labeled 2, D7 silent in the group labeled 7 listed after them though its row is first
+    // here; D1, D4 to D6 and D8 never heard.
+    c.contact.set([7, 1, 2, -1, -1, 0, 7, 3, 1, 2, -1, -1, 0, 2, 2, 1, 2, -1, -1, 0, 2]);
+    c.fleet.set([7, 100, 100, 400, 50, 3, 950, 950, 300, 29.9, 2, 900, 900, 400, 30]);
+    c.mesh.set([0, 8, 2, 50, 2]);
+    const out = droneModel(c, [], 1000, 10, 'picture').groups[0];
+    expect(out.rows.map((r) => `${r.name} ${r.attention}`)).toEqual(['D2 true', 'D3 false', 'D7 true', 'D1 false', 'D4 false', 'D5 false', 'D6 false', 'D8 false']);
+    // Under View as the display frame holds the viewed drone alone, heard (`updateViewFrame`), and the roster is the station's.
+    // Its MESH row is zeros there; a station row is left in it here, so the lens rule alone keeps the roster out.
+    const view = cache([]);
+    setFleet(view, [[2, 900, 900, 400, 0]], [250], [0, 2]);
+    view.mesh.set([0, 8, 2, 50, 2]);
+    const viewed = droneModel(view, [], 1000, 10, 'view');
+    expect([viewed.groups.flatMap((g) => g.rows).map((r) => r.chip ?? r.name), viewed.count]).toEqual([['D2'], 1]);
+  });
+
+  test("in a run's first contact time no drone is listed NO REPORT: MESH counts none silent yet (L-15)", () => {
+    const c = cache([]);
+    c.contactCount = 0;
+    c.mesh.set([0, 5, 0, 0, 2]);
+    const rows = droneModel(c, [], 5, 10, 'picture').groups.flatMap((g) => g.rows);
+    expect(rows.filter((r) => r.chip === 'NO REPORT')).toEqual([]);
+  });
+
+  test('only a drone the station never heard has no position to center on, and only outside View as (OD28)', () => {
+    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    const at = (id: number, lens: Lens) => noPosition({ kind: 'drone', id }, lens, contact);
+    expect([at(4, 'picture'), at(4, 'truth'), at(2, 'picture'), at(1, 'truth'), at(4, 'view'), noPosition(null, 'picture', contact)]).toEqual([true, true, false, false, false, false]);
+    // The one contact-by-lens rule beneath it, the cards', the footprint's and the live query's: the station's outside
+    // View as, `heard` under it (the viewed drone knows itself).
+    expect([lensContact('picture', contact, 2), lensContact('truth', contact, 1), lensContact('picture', contact, 4), lensContact('view', contact, 2), lensContact('view', contact, 4)]).toEqual(['silent', 'heard', 'never', 'heard', 'heard']);
   });
 
   test("areas: the operator's newest first, then the scenario's, with their rank, the drones inside, and a box to fly to", () => {

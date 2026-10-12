@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
+import { decodeStationDrone } from '../transport/decode';
+import { rosterCard, stationCard } from '../ui/stationCard';
 import { alertLog } from '../ui/alerts';
 import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
 import { DRONE_SILENT, MARK, marks } from './marks';
@@ -22,14 +25,14 @@ import {
   TRAIL_STRIDE,
   VEHICLE_STRIDE,
 } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, StationDroneInfo, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import { type ListModel, droneModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
 import { rowActivity, rowGroup, rowSilent } from './contact';
-import { type FootprintState, drawsFootprint, footprintAnswer } from './Footprint';
+import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
 import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
@@ -448,6 +451,7 @@ describe("the footprint shows only in the operator's lenses (F19; design §4.6)"
     selection: { kind: 'drone', id: 2 },
     showFootprint: true,
     droneInfo: poisonedInfo(2, 100),
+    stationInfo: null,
     curr: poisoned(100),
     ...edit,
   });
@@ -628,7 +632,12 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
   const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: box('778 pending', 2000, 3) } }];
   // Drone 2 has heard of one operator area: its own copy of the intent.
   const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [] } } };
-  const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 } }, terrain };
+  // Two fleet groups, as the roster card reads the scenario's (OD28): 36 custody drones, then 14 patrolling.
+  const fleet = [
+    { count: 36, launch_center: { e: 5115, n: 5115 }, launch_radius: 300, policy: 'custody' as const },
+    { count: 14, launch_center: { e: 2000, n: 8000 }, launch_radius: 150 },
+  ];
+  const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 }, fleet }, terrain };
   /** Drone 2's card as `DronePanel` reads it under `lens`, View as showing `viewDrone`. */
   // The station's links put drone 3 on 2.7 too, where drone 2's claims say D9 (LINK_STRIDE: drone, origin, seq, kind).
   const curr = (): Frame => ({ ...poisoned(100), links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1, 3, 2, 7, 0]) });
@@ -685,6 +694,44 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
       // Never an area still pending: the drone cannot have weighed one the station has not applied.
       expect(JSON.stringify(c)).not.toMatch(/778 pending/);
     }
+  });
+
+  describe("a silent drone's card and footprint come from the station's record alone (M2 §10, D12)", () => {
+    const silentCurr = (): Frame => ({ ...poisoned(100), contact: new Float32Array([1, 0, 3, 777, 1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 0, 2, -1, -1, 0, 0]) });
+    // Its live record at the frame's tick, every place a sentinel.
+    const live = { ...info, id: 2, tick: 100, pos: { e: S[0], n: S[1], u: S[2] }, footprint: [777, 778] };
+    const silentFixture = decodeStationDrone((JSON.parse(readFileSync(new URL('../transport/fixtures/station-drone.json', import.meta.url), 'utf8')) as unknown[])[0]);
+    const { header } = cardSession.terrain;
+    const stationSession = { ...cardSession, terrain: { header, heights: new Uint16Array(header.cols * header.rows) } };
+    const answer = (lens: Lens, curr: Frame, droneInfo: DroneInfo | null, stationInfo: StationDroneInfo | null, id = 2, showFootprint = true) =>
+      footprintAnswer({ lens, selection: { kind: 'drone', id }, showFootprint, droneInfo, stationInfo, curr });
+
+    test('its live record, poisoned, reaches neither the card nor the footprint in Picture or Truth', () => {
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      for (const lens of ['picture', 'truth'] as const) expect(answer(lens, silentCurr(), live, station)?.footprint).toEqual([41, 42]);
+      // The store's own record, so `useStore(footprintAnswer)` sees one identity per answer, and its ring stands where the
+      // station holds the drone (`picture_pos`), never at the live record's sentinel position.
+      const drawn = answer('picture', silentCurr(), live, station)!;
+      expect([drawn === station, isStationRecord(drawn), footprintCenter(drawn, stationSession.terrain).e]).toEqual([true, true, station.picture_pos.e]);
+      expect(JSON.stringify(stationCard(station, { coordFormat: 'mgrs' }, stationSession))).not.toMatch(/123456|65432|98765|777/);
+    });
+
+    test('a hidden footprint is drawn for no drone, silent or heard: the showFootprint gate stands', () => {
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      expect(answer('picture', silentCurr(), live, station, 2, false)).toBeNull();
+      expect(answer('picture', { ...silentCurr(), contact: new Float32Array([2, 0, 3, 777, 1, 1, 0]) }, live, null, 2, false)).toBeNull();
+    });
+
+    test("a never-heard drone's card reads no record at all, and it has no footprint (OD28)", () => {
+      expect(answer('picture', silentCurr(), { ...live, id: 9 }, null, 9)).toBeNull();
+      expect(JSON.stringify(rosterCard(9, stationSession))).not.toMatch(/123456|65432|98765|777/);
+    });
+
+    test('a heard drone keeps its live footprint (the named exception, while heard); View as draws none', () => {
+      const heardCurr = { ...silentCurr(), contact: new Float32Array([2, 0, 3, 777, 1, 1, 0]) };
+      expect(answer('picture', heardCurr, live, null)?.footprint).toEqual([777, 778]);
+      expect(answer('view', heardCurr, live, null)).toBeNull();
+    });
   });
 });
 

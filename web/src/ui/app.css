@@ -245,6 +245,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .list-row[aria-selected='true'] { background: var(--panel-raised); box-shadow: inset var(--line-rule) 0 0 var(--selection); }
 .list-row .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .list-row .status.attention { color: var(--attention); }
+/* A status chip in the status's place (`NO REPORT`, OD28): 20 px tall in the 28 px row, at its start, never wrapped. */
+.list-row .chip { justify-self: start; line-height: 16px; white-space: nowrap; }
 /*
  * A Drones row in Needs attention, focused from the keyboard, shows its whole status on a line below it (review m-2): the
  * guard's reason and the task the column cut. Its alt text is empty, since the row's accessible name holds the words.
@@ -401,6 +403,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .card-head .eyebrow, .card-head .fresh { grid-column: 2 / -1; margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
 .card-head .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
 .panel .card-summary { margin: 16px 0 0; }
+/* A silent drone's card's banner (M2 §9, D12): the words in the text ink; the amber edge is the cue (ruling 6 keeps severity inks off words). */
+.card-banner { margin: 16px 0 0; padding: 8px; border-left: var(--line-rule) solid var(--attention); background: var(--panel-raised); }
 .facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 16px 0 0; }
 .facts-grid .fact { min-width: 0; }
 .facts-grid dt { font-size: 12px; line-height: 16px; color: var(--muted); }
