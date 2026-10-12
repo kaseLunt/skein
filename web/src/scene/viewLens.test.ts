@@ -32,6 +32,7 @@ import { rowActivity, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
+import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { droneCell, trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
 import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
@@ -851,6 +852,38 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     for (const lens of ['picture', 'truth'] as const) expect(drawn(lens).find(([id]) => id === 3), lens).toEqual([3, DRONE_SILENT, droneCell('custody', true)]);
     // Under View as: its own activity (custody), heard, no flag, no badge.
     expect(drawn('view')).toEqual([[3, 0, droneCell('custody')]]);
+  });
+
+  test("the out-of-contact groups follow the lens the frame was filled for (M2a Task 7): the station's silent D2 and D3, one group, are gathered and anchored in Picture and Truth; none on a View-as frame, filled into the same buffers, and gathered again on the way back", () => {
+    // D2 silent too, in D3's group, which both now take from D2, their lowest id.
+    const twoOut = (f: Frame): Frame => {
+      const contact = f.contact.slice();
+      contact[CONTACT_STRIDE + CONTACT.contact] = 1;
+      contact[CONTACT_STRIDE + CONTACT.group] = 2;
+      contact[2 * CONTACT_STRIDE + CONTACT.group] = 2;
+      return { ...f, contact };
+    };
+    const c = newFrameCache();
+    const groupsOf = (lens: Lens) => {
+      displayFrame(c, newFocus(), viewLayers(), { prev: twoOut(poisoned(99)), curr: twoOut(poisoned(100)), selection: null, lens, viewResult: result }, 0.5, session);
+      c.lens = lens;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus());
+      const anchors: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
+      // What the outline layer draws from the same frame (`GroupOutlines`, through `outlinesInto`).
+      const n = outlinesInto(new Float32Array(6 * 64), new Float32Array(6 * 64), { full: 0, dim: 0 }, c, newFocus(), 16, newOutlineScratch(8));
+      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], rows: [...c.rowGroupIndex.subarray(0, c.fleetCount)], anchors, outlined: n.full + n.dim > 0 };
+    };
+    // The positive control: one group of two, labeled 2, its newest heartbeat the lesser of its rows' ages (D2's sentinel),
+    // anchored and outlined.
+    const operator = { groups: 1, labels: [2], rows: [-1, 0, 0], anchors: [[2, 2, S[1]]], outlined: true };
+    expect(groupsOf('picture')).toEqual(operator);
+    expect(groupsOf('truth')).toEqual(operator);
+    // The View-as frame holds one heard row: no group, no outline drawn, no `n OUT` anchor.
+    expect(groupsOf('view')).toEqual({ groups: 0, labels: [], rows: [-1], anchors: [], outlined: false });
+    expect(groupsOf('picture')).toEqual(operator);
   });
 });
 

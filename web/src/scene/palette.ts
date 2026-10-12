@@ -33,6 +33,11 @@ export const COLORS = {
   road: '#6e7681',
   /** True vehicle positions: the evaluator's view, deliberately neutral. */
   truth: '#8a939e',
+  /**
+   * M2's neutral comms geometry (design §4.1 reserved it for M2): out-of-contact outlines (M2a), station-known links (M2b).
+   * Structure, never an identity hue.
+   */
+  link: '#c3ccd6',
   /** The stage background, and the halo every symbol carries. */
   background: '#0b0f14',
   /** The HUD, the selection panel and the timeline: the instruments' ground. */

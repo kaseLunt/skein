@@ -1,4 +1,4 @@
-import { CONTACT, CONTACT_CODE, CONTACT_STRIDE } from '../transport/frame';
+import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE } from '../transport/frame';
 
 /*
  * The station's knowledge of each drone the display frame holds: CONTACT, one row per fleet row (M2 §9; departure 5
@@ -27,6 +27,69 @@ export function rowSilent(c: ContactLayer, i: number): boolean {
 /** Fleet row `i`'s display group while silent (its lowest member's id); 0 while heard. */
 export function rowGroup(c: ContactLayer, i: number): number {
   return i < c.contactCount ? c.contact[i * CONTACT_STRIDE + CONTACT.group] : 0;
+}
+
+/** The rows a gather of silent groups reads: CONTACT and FLEET, one row each per drone, in the same order. */
+export interface ContactRows extends ContactLayer {
+  fleet: Float32Array;
+  fleetCount: number;
+}
+
+/** Most out-of-contact groups gathered: a group is at least one silent drone. A further group is neither outlined nor alerted. */
+export const MAX_GROUPS = 128;
+
+/**
+ * The display groups of silent drones (`collectGroups`): how many, each one's label, size and newest heartbeat age, s,
+ * where its label anchors (the northmost member, e, n, u), and each fleet row's group index (−1 heard).
+ */
+export interface SilentGroups {
+  groups: number;
+  groupLabel: Int32Array;
+  groupSize: Uint16Array;
+  groupAge: Float32Array;
+  groupTop: Float32Array;
+  rowGroupIndex: Int16Array;
+}
+
+/** Buffers for `MAX_GROUPS` groups over `rows` fleet rows. */
+export function newSilentGroups(rows: number): SilentGroups {
+  return {
+    groups: 0,
+    groupLabel: new Int32Array(MAX_GROUPS),
+    groupSize: new Uint16Array(MAX_GROUPS),
+    groupAge: new Float32Array(MAX_GROUPS),
+    groupTop: new Float32Array(MAX_GROUPS * 3),
+    rowGroupIndex: new Int16Array(rows),
+  };
+}
+
+/** Gather `c`'s display groups of silent drones (CONTACT's group column), in order of first row. Allocates nothing. */
+export function collectGroups(c: ContactRows & SilentGroups): void {
+  c.groups = 0;
+  for (let i = 0; i < c.fleetCount; i++) {
+    c.rowGroupIndex[i] = -1;
+    if (!rowSilent(c, i)) continue;
+    const label = rowGroup(c, i);
+    let g = 0;
+    while (g < c.groups && c.groupLabel[g] !== label) g++;
+    if (g === c.groups) {
+      if (g >= MAX_GROUPS) continue;
+      c.groups++;
+      c.groupLabel[g] = label;
+      c.groupSize[g] = 0;
+      c.groupAge[g] = Infinity;
+      c.groupTop[g * 3 + 1] = -Infinity;
+    }
+    const o = i * FLEET_STRIDE;
+    c.rowGroupIndex[i] = g;
+    c.groupSize[g]++;
+    c.groupAge[g] = Math.min(c.groupAge[g], c.fleet[o + FLEET.age]);
+    if (c.fleet[o + FLEET.n] > c.groupTop[g * 3 + 1]) {
+      c.groupTop[g * 3] = c.fleet[o + FLEET.e];
+      c.groupTop[g * 3 + 1] = c.fleet[o + FLEET.n];
+      c.groupTop[g * 3 + 2] = c.fleet[o + FLEET.u];
+    }
+  }
 }
 
 /**

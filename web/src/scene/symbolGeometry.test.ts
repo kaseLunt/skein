@@ -45,8 +45,9 @@ function reach(spec: SymbolSpec): number {
 describe('symbols (spec §9 rule 2)', () => {
   test('every frame is at least 14 px across, stroked at least 1.5 px, and fits its cell with its halo', () => {
     for (const spec of SYMBOLS) {
-      // The stalk's foot: a 4 px dot, not a frame; the lost mark: a 10 px point, not a frame (ruling 4).
-      if (spec.name === 'foot' || spec.name === 'lost') continue;
+      // The stalk's foot: a 4 px dot, not a frame; the lost mark: a 10 px point, not a frame (ruling 4); a cell with no
+      // shapes, the group anchor (M2a), draws nothing to measure.
+      if (spec.name === 'foot' || spec.name === 'lost' || spec.shapes.length === 0) continue;
       const { width, height } = frameSize(spec);
       expect(Math.max(width, height), spec.name).toBeGreaterThanOrEqual(14);
     }
@@ -197,8 +198,11 @@ describe('symbols (spec §9 rule 2)', () => {
     close('ghost', [-11.75, -11.75, 11.75, 11.75]);
     close('ghost-untracked', [-12.25, -12.25, 12.25, 12.25]);
     close('lost', [-8, -8, 8, 8]);
+    // A cell with no points covers nothing: the group anchor's box is its anchor (M2a), never infinities.
+    expect(extent('group-anchor')).toEqual([0, 0, 0, 0]);
     // Every cell's ink lies inside its extent, and the extent touches it on every side.
     SYMBOLS.forEach((spec, cell) => {
+      if (spec.shapes.length === 0 && spec.attention.length === 0) return;
       const [x0, y0, x1, y1] = EXTENTS.subarray(cell * 4, cell * 4 + 4);
       const reach = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       for (const s of [...spec.shapes, ...spec.attention]) {
@@ -309,8 +313,8 @@ test('every symbol with a SIDC draws the frame its identity and symbol set name:
     // An unknown names no entity: the sensors classify nothing, and no vehicle class is claimed.
     if (identity === '1') expect(entity, spec.name).toBe('000000');
   }
-  // The evaluator's ghosts, the lost point, the selection ring and the foot are no entity symbols.
-  expect(['ghost', 'ghost-untracked', 'lost', 'selection', 'foot'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null]);
+  // The evaluator's ghosts, the lost point, the selection ring, the foot and the group anchor are no entity symbols.
+  expect(['ghost', 'ghost-untracked', 'lost', 'selection', 'foot', 'group-anchor'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null, null]);
 });
 
 test('the frames read as 2525D draws them at their size: the arch open at its base, four lobes with notches 2.8 px deep, a block not a bar (rulings 1, 2)', () => {

@@ -10,6 +10,8 @@ export const LINE_PX = {
   /** A terrain contour (the terrain shader's falloff, px; design §4.11's legend draws its swatch at this width). */
   contour: 1.5,
   link: 2,
+  /** An out-of-contact group's outline (M2 §9, U4): solid, in the neutral link ink, as fine as an area's. */
+  groupOutline: 1.5,
   areaOutline: 1.5,
   areaHighOutline: 2,
   /** The exercise boundary and its corner ticks (design §4.4 F15). */

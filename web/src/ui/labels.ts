@@ -173,6 +173,11 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   return { line1, mono: true, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
 }
 
+/** An out-of-contact group's label (M2 §9, U4): `4 OUT` over `LAST 0:42`, the newest heartbeat among its drones, at the alert priority. Map amplifiers, so upper case (C14). */
+export function groupLabel(count: number, newestS: number): LabelText {
+  return { line1: `${count} OUT`, mono: false, line2: `${LAST_WORD} ${ageClock(newestS)}`, tone: 'attention', priority: PRIORITY.alert };
+}
+
 /**
  * The badge that stands for a cluster of drones, a map amplifier in upper case (C14): `6 SEARCHING`,
  * `4 CUSTODY · 2 SEARCHING`. Custody counts handovers (still watching, make-before-break); searching

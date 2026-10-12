@@ -233,7 +233,7 @@ function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
 
 /**
  * Every atlas cell, in cell order: `cellOf` indexes into it. Drones 0–3, tracks 4–11 (`trackCell`); M2a appends after `lost`,
- * so no cell index moves: the four silent drones first (`droneCell(state, true)`).
+ * so no cell index moves: the four silent drones first (`droneCell(state, true)`), then the group anchor (Task 7).
  */
 export const SYMBOLS: SymbolSpec[] = [
   drone('search'),
@@ -262,13 +262,16 @@ export const SYMBOLS: SymbolSpec[] = [
   { name: 'lost', shapes: [shape(rect(C - 5, C - 5, C + 5, C + 5))], attention: [], halo: true, backed: false, sidc: null },
   // A drone the station does not hear (M2a, OD22): each state's cell with the no-contact badge.
   ...(['search', 'custody', 'handover', 'idle'] as const).map((s) => drone(s, true)),
+  // An out-of-contact group's label anchor (M2a, U4): a mark that draws nothing, so no shape, no halo and no entity.
+  { name: 'group-anchor', shapes: [], attention: [], halo: false, backed: false, sidc: null },
 ];
 
 /**
  * The box a symbol's ink covers about its anchor, CSS px, y down: every shape and attention mark,
  * widened by half its stroke and, where the symbol has one, the halo (the atlas strokes the halo
  * with round joins, so it reaches no further). Four floats per atlas cell, in cell order
- * (x0, y0, x1, y1): what the label layer keeps its labels clear of. Built once.
+ * (x0, y0, x1, y1): what the label layer keeps its labels clear of. A cell with no points (the group anchor) covers
+ * nothing: [0, 0, 0, 0] at its anchor. Built once.
  */
 export const EXTENTS: Float32Array = (() => {
   const out = new Float32Array(SYMBOLS.length * 4);
@@ -286,7 +289,7 @@ export const EXTENTS: Float32Array = (() => {
         y1 = Math.max(y1, y - C + pad);
       }
     }
-    out.set([x0, y0, x1, y1], cell * 4);
+    out.set(x0 <= x1 ? [x0, y0, x1, y1] : [0, 0, 0, 0], cell * 4);
   });
   return out;
 })();

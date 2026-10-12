@@ -37,6 +37,8 @@
   --selection: #ffffff;
   --intent: #a8c4e0;
   --truth: #8a939e;
+  /* M2's neutral comms geometry (design §4.1): out-of-contact outlines (M2a), station-known links (M2b) (scene/palette.ts). */
+  --link: #c3ccd6;
   /*
    * The one accent of controls (the slider, action buttons, the checkbox, a text selection):
    * neutral, so the friendly blue keeps its meaning (spec §9 rule 1). M1.5's design language

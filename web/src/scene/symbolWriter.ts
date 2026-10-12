@@ -5,7 +5,7 @@ import { BOX_PX } from './symbolGeometry';
 /**
  * Writes one frame of symbol instances and records where each pickable one lands on screen.
  * Created once with its buffers; each frame `begin`, then `put` every symbol in draw order (later
- * draws on top), then `finish`. Allocates nothing per frame.
+ * draws on top), and `mark` each anchor that draws nothing, then `finish`. Allocates nothing per frame.
  */
 export class SymbolWriter {
   /** World anchor (three.js coordinates). */
@@ -103,6 +103,25 @@ export class SymbolWriter {
     // Behind a perspective camera its view-space z is positive (the camera looks down −z), and the projection mirrored.
     const e = this.camera.matrixWorldInverse.elements;
     m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
+  }
+
+  /** Record a mark that draws nothing (a group's label anchor): picking skips it, the labels place by it. */
+  mark(x: number, y: number, z: number, cell: number, kind: MarkKind, a: number, b: number, value: number): void {
+    const m = this.marks;
+    if (!this.camera || m.count >= m.kind.length) return;
+    const i = m.count++;
+    const v = this.v.set(x, y, z).project(this.camera);
+    m.kind[i] = kind;
+    m.a[i] = a;
+    m.b[i] = b;
+    m.cell[i] = cell;
+    m.state[i] = 0;
+    m.value[i] = value;
+    m.num[i] = 0;
+    m.x[i] = ((v.x + 1) / 2) * this.width;
+    m.y[i] = ((1 - v.y) / 2) * this.height;
+    m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;
+    m.behind[i] = 0;
   }
 
   /** Draw atlas cell `cell` at `scale` × its size, unrecorded in the marks: a pulse's ring (design §4.12). */

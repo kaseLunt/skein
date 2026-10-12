@@ -20,6 +20,7 @@ import {
   interpolateTracksInto,
 } from '../transport/frame';
 import type { DroneViewResult, SessionInfo } from '../transport/types';
+import { collectGroups, newSilentGroups } from './contact';
 import { heightAt } from './coords';
 import { type Focus, focus, updateFocus } from './focus';
 import { type ViewLayers, advanceView, clearView, loadView, usableView, viewLayers } from './viewLens';
@@ -65,6 +66,9 @@ export function newFrameCache() {
     /** The station's knowledge of each fleet row (CONTACT, in `fleet`'s order), the newer frame's codes; under View as one heard row. */
     contact: new Float32Array(MAX_DRONES * CONTACT_STRIDE),
     contactCount: 0,
+    /** The display groups of silent drones (`collectGroups`): how many, each one's label, size and newest heartbeat age, s,
+     *  where its label anchors (the northmost member, e, n, u), and each fleet row's group index (−1 heard). */
+    ...newSilentGroups(MAX_DRONES),
     /** The mesh row (MESH), the newer frame's; zeros under View as. */
     mesh: new Float32Array(MESH_STRIDE),
     /** The terrain height under each fleet entry, m, indexed like `fleet`: where its stalk meets the ground. */
@@ -215,7 +219,8 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  * - View as: drone `v`'s own knowledge from its query alone (`updateViewFrame`), its coverage grid
  *   for the terrain's wash included.
  * The symbols, links, stalks, tracks, labels, picking and the wash draw whatever `c` holds
- * unchanged. The lens-specific layers are the ghosts and error lines, which draw the vehicles `c`
+ * unchanged, the out-of-contact groups among it (`collectGroups`, gathered here in every lens: under View as no row is
+ * silent, so there are none). The lens-specific layers are the ghosts and error lines, which draw the vehicles `c`
  * holds only in Truth, and the selected drone's footprint and the trails, which View as does not draw
  * (the trails by the lens stamped with the frame: `driveFrame`). The focus
  * is computed after the swap, so under View as it follows the drone's own claims.
@@ -248,6 +253,9 @@ export function displayFrame(
       c.droneCount = 0;
     }
   }
+  // The out-of-contact groups, once per frame and before any layer draws, in every lens (under View as no row is silent, so
+  // there are none): the outlines, the symbols and the labels count one set.
+  collectGroups(c);
   updateFocus(f, s.selection, c.links);
 }
 

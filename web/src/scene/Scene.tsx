@@ -13,6 +13,7 @@ import { ContextTerrain } from './ContextTerrain';
 import { loadContextTracked } from './contextRing';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
+import { GroupOutlines } from './GroupOutlines';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
 import { MgrsGrid } from './MgrsGrid';
@@ -176,6 +177,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Trails session={session} />
         <Tracks />
         <Links />
+        {/* The out-of-contact groups' outlines (M2 §9, U4): from the display frame's groups, none under View as. */}
+        <GroupOutlines />
         <Stalks />
         <Symbols session={session} />
         <LabelDriver />

@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type AreaAnchor, areaAnchor } from '../scene/Areas';
+import { collectGroups } from '../scene/contact';
 import { newFocus, updateFocus } from '../scene/focus';
+import { newFrameCache } from '../scene/frameCache';
 import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
 import { GRID_LABEL_INSET_PX, type GridEdge, gridFigure, gridFigureAt, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
-import { ACTIVITY_CODE, FLEET_STRIDE, type Frame, droneState } from '../transport/frame';
+import { ACTIVITY_CODE, CONTACT_STRIDE, FLEET_STRIDE, type Frame, droneState } from '../transport/frame';
 import type { TerrainHeader, Vec2 } from '../transport/types';
 import {
   type BoundaryAnchor,
@@ -726,6 +728,58 @@ describe('a silent drone (M2 §9, OD22)', () => {
     const out = newLabelState(measure);
     frame(out, scene([0, 1, 2].map((k) => silentDrone(k + 1, 110 + 20 * k, 110, ACTIVITY_CODE.Custody, 10))), 'far', 0);
     expect(labelsOf(out, 'badge').map((l) => l.text.line1)).toEqual(['3 OUT']);
+  });
+});
+
+describe("an out-of-contact group's label (M2 §9, U4)", () => {
+  /** A display frame of D2 and D3 silent in the group labeled 2, and D9 heard: the groups the label layer dims by. */
+  function groupsFrame() {
+    const c = newFrameCache();
+    [
+      [2, 1, 2],
+      [3, 1, 2],
+      [9, 0, 0],
+    ].forEach(([id, silent, group], i) => {
+      c.fleet.set([id, 100 * i, 0, 300, 61], i * FLEET_STRIDE);
+      c.contact.set([id, silent, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
+    });
+    c.fleetCount = c.contactCount = 3;
+    collectGroups(c);
+    return c;
+  }
+  /** The group's anchor as `writeSymbols` marks it: its label in `a`, its size in `b`, its newest heartbeat in `value`. */
+  const anchor = (x: number, y: number): Mark => ({ kind: MARK.group, a: 2, b: 2, x, y, cell: cellOf('group-anchor'), value: 61.4 });
+
+  test('`2 OUT` over `LAST 1:01` at the alert priority at every tier, keyed by its group; its anchor is no obstacle, and a click on it selects nothing', () => {
+    const groups = groupsFrame();
+    for (const tier of ['far', 'mid', 'near'] as const) {
+      const st = newLabelState(measure);
+      collectLabels(st, scene([anchor(400, 200)]), tier, newFocus(), 0, 800, 600, undefined, '', undefined, null, groups);
+      placeLabels(st, 800, 600);
+      expect(labelsOf(st, 'group'), tier).toEqual([{ key: KEY.group + 2, text: { line1: '2 OUT', mono: false, line2: 'LAST 1:01', tone: 'attention', priority: PRIORITY.alert } }]);
+      expect([st.b.obstacles, st.b.priority[0], st.dim[0]], tier).toEqual([0, PRIORITY.alert, 0]);
+      // Placed, and naming nothing to select or to open (`labelTarget`, `alertTarget`).
+      expect(st.b.slot[0], tier).toBeGreaterThanOrEqual(0);
+      const [cx, cy] = [st.b.x[0] + st.b.w[0] / 2, st.b.y[0] + st.b.h[0] / 2];
+      expect([labelTarget(st, scene([anchor(400, 200)]), cx, cy), alertTarget(st, scene([anchor(400, 200)]), cx, cy)], tier).toEqual([null, null]);
+    }
+    expect(countsHidden(PRIORITY.alert)).toBe(true);
+  });
+
+  test("dimmed while the selection relates to none of its drones (the outlines' rule, `groupRelated`); full while it selects one", () => {
+    const groups = groupsFrame();
+    const dimOf = (selection: Selection | null) => {
+      const st = newLabelState(measure);
+      const f = newFocus();
+      updateFocus(f, selection, NO_LINKS);
+      collectLabels(st, scene([anchor(400, 200)]), 'mid', f, 0, 800, 600, undefined, '', undefined, null, groups);
+      return [st.dim[0], st.b.priority[0], st.base[0]];
+    };
+    expect(dimOf(null)).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
+    expect(dimOf({ kind: 'drone', id: 3 })).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
+    // A heard drone or a track relates to none of them: dimmed two below, still an alert when left out (`countsHidden`).
+    expect(dimOf({ kind: 'drone', id: 9 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
+    expect(dimOf({ kind: 'track', origin: 1, seq: 1 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
   });
 });
 

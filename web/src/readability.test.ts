@@ -209,8 +209,8 @@ const LITERAL_WIDTHS = [
 ];
 /** A border or outline declaration (CSS, a JSX style object, or a style assignment), with its raw value. */
 const BORDER_DECL = /(?<![\w-])((?:border|outline)[\w-]*)\s*(?::|=(?![=>]))\s*('[^'\n]*'|"[^"\n]*"|`[^`]*`|[^;},\n]*)/gi;
-/** Border and outline properties that set no width. */
-const NOT_A_WIDTH = /radius|spacing|offset|color|style|collapse|image/i;
+/** Border and outline properties that set no width; a pad is an offset, how far an outline stands out (`OUTLINE_PAD_PX`). */
+const NOT_A_WIDTH = /radius|spacing|offset|pad|color|style|collapse|image/i;
 /** Border values that draw no line or defer to the cascade. */
 const NO_WIDTH = /^(?:none|hidden|0|0px|inherit|initial|unset|revert)$/i;
 /** A non-zero CSS length, or a width keyword. */
@@ -456,6 +456,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['control', 'control'],
       ['intent', 'intent'],
       ['truth', 'truth'],
+      ['link', 'link'],
       ['muted', 'boundary'],
     ];
     for (const [css, palette] of pairs) expect(tokens[css], css).toBe(COLORS[palette]);
@@ -1033,6 +1034,8 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
       ['const res = { outline: wideLines(MAX_TRACKS, style), leader: wideLines(8, style) };', true],
       ['const outline = drapedLoop(ring, 25, 8, height);', true],
       ['if (border === 2) return;', true],
+      // How far an out-of-contact group's outline stands out from its drones, CSS px (M2a Task 7): an offset, no width.
+      ['export const OUTLINE_PAD_PX = 16;', true],
     ];
     for (const [text, script] of clean) expect(strayWidths(text, script), text).toEqual([]);
     expect(thinLineTokens({ 'line-rule': '1.5px', 'line-frame': '1px', 'line-ok': '2px', 'line-em': '0.2em', line: '#243140' })).toEqual([

@@ -16,10 +16,11 @@ import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
-import { rowActivity, rowGroup, rowSilent } from './contact';
+import { rowActivity, rowSilent } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
+import { OUTLINE_PAD_PX, labeledGroup } from './groupOutlineGeometry';
 import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
@@ -55,6 +56,8 @@ const CELL = {
   ghost: cellOf('ghost'),
   ghostUntracked: cellOf('ghost-untracked'),
   lost: cellOf('lost'),
+  /** An out-of-contact group's label anchor: no ink, so its mark is the only thing written (`SymbolWriter.mark`). */
+  groupAnchor: cellOf('group-anchor'),
 };
 
 /** What the map draws from the alert queue (C4): the log's episodes, the acknowledgments, and the ground under a lost mark. */
@@ -87,10 +90,10 @@ export function newSymbolScratch() {
     /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
     silent: new THREE.Color(COLORS.friendlySilent),
     /**
-     * Per display group (its lowest member's id, `rowGroup`): how many of the frame's silent rows it holds, counted before
-     * the fleet loop. Task 7 replaces it with the display frame's groups.
+     * The view's meters per CSS px this frame (`view.mpp`), set by `Symbols` before each `writeSymbols`, whose parameter list
+     * B4 keeps: a group's label anchor stands the outline's pad (`OUTLINE_PAD_PX`) above its northmost drone.
      */
-    groupSize: new Uint16Array(MAX_DRONES + 1),
+    mpp: 1,
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
@@ -163,7 +166,8 @@ export function drawsStationAlerts(lens: Lens): boolean {
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
  * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
- * fleet, the lost marks, the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
+ * fleet, each labeled out-of-contact group's anchor (a mark that draws nothing, `SymbolWriter.mark`; U4), the lost marks,
+ * the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
  * symbol again with its ring, the ring of what a list row hovers (`hover`, R8: an entity, or a ghost in Truth, E9), and last the
  * pulse of each drone a jump names (`named`, F34, R13) that the frame holds: a friendly ring at `phase` of its pulse
  * (0 at its start, 1 and over once it ends, when none is drawn), growing from the symbol's box by `PULSE_GROWTH` as it
@@ -253,20 +257,28 @@ export function writeSymbols(
   // (`rowSilent`; M2 §9, OD22) stays where the station last placed it, its fleet row, in its state's silent
   // cell (the no-contact badge) at the silent tone; under View as the frame holds one heard row, so none
   // is drawn silent. The mark carries the activity, the height above ground (the label's altitude
-  // figure), the flags (`DRONE_SILENT`, and `DRONE_GROUPED` in a group of two or more silent rows) and
-  // the heartbeat age, s (`LAST 0:42`).
-  s.groupSize.fill(0);
-  for (let i = 0; i < c.fleetCount; i++) if (rowSilent(c, i)) s.groupSize[rowGroup(c, i)]++;
+  // figure), the flags (`DRONE_SILENT`, and `DRONE_GROUPED` in a display group of two or more: the display frame's groups,
+  // `collectGroups`, which `displayFrame` gathers before any layer draws, so the symbols, the outlines and the labels count
+  // one set) and the heartbeat age, s (`LAST 0:42`).
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
     const activity = rowActivity(c, i);
     const silent = rowSilent(c, i);
-    const grouped = silent && s.groupSize[rowGroup(c, i)] >= 2;
+    const grouped = labeledGroup(c, c.rowGroupIndex[i]);
     const cell = droneCell(droneState(activity), silent);
     const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0);
     const alpha = focusAlpha(f, droneRelated(f, id));
     w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
+  }
+
+  // Each labeled out-of-contact group's anchor (U4): a mark that draws nothing, where its `4 OUT` label stands, the outline's
+  // pad above its northmost member (`groupTop` is e, n, u; three.js is x = e, y = u, z = −n). The mark carries the group's
+  // label, its size and its newest heartbeat age, s. Under View as no row is silent, so there are none.
+  for (let g = 0; g < c.groups; g++) {
+    if (!labeledGroup(c, g)) continue;
+    const o = g * 3;
+    w.mark(c.groupTop[o], c.groupTop[o + 2], -(c.groupTop[o + 1] + OUTLINE_PAD_PX * s.mpp), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g]);
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
@@ -382,7 +394,9 @@ export function Symbols({ session }: { session: SessionInfo }) {
     alerts.log = alertLog(st.events, session.tickHz);
     alerts.acks = st.acks;
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
-    // reduced motion (design §4.12), where the named drones' labels alone show.
+    // reduced motion (design §4.12), where the named drones' labels alone show. The view's scale rides on the scratch, so a
+    // group's anchor stands the outline's pad above its drones (B4 keeps the parameters).
+    res.scratch.mpp = view.mpp;
     writeSymbols(res.writer, frameCache, res.scratch, station, focus, st.hover, st.named?.drones ?? NONE, pulsePhase(st.named, frameCache.at, reducedMotion()), alerts);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);

@@ -5,9 +5,11 @@ import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
 import { requestFrame } from '../scene/demand';
 import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
+import type { ContactRows, SilentGroups } from '../scene/contact';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
+import { groupRelated } from '../scene/groupOutlineGeometry';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
@@ -35,6 +37,7 @@ import {
   droneLabel,
   ghostLabel,
   gridLabelText,
+  groupLabel,
   lostLabel,
   notInPictureText,
   tierOf,
@@ -349,8 +352,10 @@ const NO_DRONES: readonly number[] = [];
  * is, with their altitude at every tier, at `PRIORITY.high` and never dimmed; only a drone the marks hold, so under View
  * as the viewed drone alone. A landing is a new scene (Task 12e): on the first frame that shows one (`landing`, as
  * `landingShown` reads it, each landing once), a track whose cached text names a station number it no longer holds is named
- * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Allocates
- * nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
+ * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Each
+ * labeled out-of-contact group's anchor (`MARK.group`, U4) is labeled `4 OUT` over `LAST 0:42` at every tier, dimmed by the
+ * display frame's groups (`groups`, the display frame the marks were written from) while the selection relates to none of
+ * its drones. Allocates nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
  */
 export function collectLabels(
   st: LabelState,
@@ -364,6 +369,7 @@ export function collectLabels(
   drawn = '',
   named: readonly number[] = NO_DRONES,
   landing: object | null = null,
+  groups: ContactRows & SilentGroups = frameCache,
 ): void {
   const b = st.b;
   const selection = f.selection;
@@ -414,7 +420,9 @@ export function collectLabels(
       selection !== null &&
       ((kind === MARK.drone && selection.kind === 'drone' && selection.id === a) ||
         (kind === MARK.track && selection.kind === 'track' && selection.origin === a && selection.seq === m.b[k]));
-    const own = addObstacle(b, x, y, m.cell[k], selected);
+    // A group's anchor draws nothing (`SymbolWriter.mark`): no obstacle, so nothing keeps clear of it and no yielding
+    // instrument dims over it; its label places about the point.
+    const own = kind === MARK.group ? -1 : addObstacle(b, x, y, m.cell[k], selected);
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
@@ -507,6 +515,21 @@ export function collectLabels(
         st.cache.set(key, text);
       }
       addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.group) {
+      // An out-of-contact group's label (M2 §9, U4), its label in `a`, its size in `b` and its newest heartbeat age in
+      // `value`: `4 OUT` over `LAST 0:42` at the alert priority at every tier, so one left out counts as a hidden alert
+      // (`countsHidden`); dimmed while a selection relates to none of its drones (`groupRelated`, the outlines' rule). Its key
+      // is the group's label, so a count or an age that changes between the figures' refreshes waits for the next, as a
+      // badge's does (spec §9 rule 7). A click on it selects nothing (`labelTarget`).
+      const key = KEY.group + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = groupLabel(m.b[k], m.value[k]);
+        st.cache.set(key, text);
+      }
+      let g = 0;
+      while (g < groups.groups && groups.groupLabel[g] !== a) g++;
+      addFor(st, key, text, text.priority, x, y, own, focused && !groupRelated(groups, f, g < groups.groups ? g : -1));
     }
   }
 
@@ -1561,7 +1584,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing, frameCache);
       readFigures(st.refreshedAt === now, landing, now);
       addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);
