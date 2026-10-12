@@ -2488,7 +2488,7 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
   await expect.poll(dotted, poll).toBe(dots);
 });
 
-test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
+test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', { tag: '@heavy' }, async ({ page }) => {
   // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
   // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. With a seek on to T+09:40
   // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
@@ -5075,7 +5075,7 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
-test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
@@ -5575,7 +5575,7 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
 
 test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
@@ -6046,7 +6046,7 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
 
 test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, as does a stalled one once it times out, and the next B loads it (design §4.4 F14; Review Focus 1)', { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
   // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
@@ -6653,7 +6653,7 @@ async function drapeReadback(page: Page): Promise<void> {
   }
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', async ({ page }) => {
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', { tag: '@heavy' }, async ({ page }) => {
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
@@ -6849,7 +6849,7 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
 // none, which `framesWhileStill` waits out.
 test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 15.1 s here at its slowest of three (14.8–15.1 s, one worker, about 40 % CPU; 13.9 s while the figures' read was
   // 500 ms): a Valley Watch load until the ring and two still windows, each waited for 0.5 s longer now (`FIGURE_MS`).
   // Frames drawn in software run ~5.5× slower on CI: 15.1 s × 5.5 × 1.6 = 133 s.
@@ -7351,8 +7351,8 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the focus audit, the cursor readout, the context ring and
-  // play-click-pause (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
+  // Tagged @heavy: on CI it runs on one of the two @heavy runners, which split the @heavy tests test by test in file
+  // order (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
   // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
