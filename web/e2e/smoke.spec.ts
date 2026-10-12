@@ -5575,7 +5575,7 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
 
 test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
@@ -6046,7 +6046,7 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
 
 test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, as does a stalled one once it times out, and the next B loads it (design §4.4 F14; Review Focus 1)', { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
   // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
@@ -6849,7 +6849,7 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
 // none, which `framesWhileStill` waits out.
 test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
-  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // runs on the @heavy runners (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 15.1 s here at its slowest of three (14.8–15.1 s, one worker, about 40 % CPU; 13.9 s while the figures' read was
   // 500 ms): a Valley Watch load until the ring and two still windows, each waited for 0.5 s longer now (`FIGURE_MS`).
   // Frames drawn in software run ~5.5× slower on CI: 15.1 s × 5.5 × 1.6 = 133 s.
@@ -7351,8 +7351,8 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the focus audit, the cursor readout, the context ring and
-  // play-click-pause (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
+  // Tagged @heavy: on CI it runs on one of the two @heavy runners, which split the @heavy tests test by test in file
+  // order (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
   // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
