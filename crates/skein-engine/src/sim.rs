@@ -4461,12 +4461,44 @@ mod tests {
             to_s: 50.0,
         };
         let mut sim = Sim::new(Arc::new(radio_crossing_bundle(vec![cut])), 1);
-        let (mut links, mut contact) = (Vec::new(), Vec::new());
+        let (mut links, mut contact, mut tracks) = (Vec::new(), Vec::new(), Vec::new());
         let mut silent_holder_seen = false;
+        // Per number, from the custody events alone: 0 met, 1 short, 2 unheld (review m-3); and the track-ticks not met.
+        let mut from_events: BTreeMap<u32, u8> = BTreeMap::new();
+        let mut not_met = 0;
         for _ in 0..700 {
             sim.step();
+            for e in sim.drain_events() {
+                match e.kind {
+                    EventKind::CustodyShort { number, held, .. } => {
+                        from_events.insert(number, if held == 0 { 2 } else { 1 });
+                    }
+                    EventKind::CustodyMet { number, .. } => {
+                        from_events.insert(number, 0);
+                    }
+                    _ => {}
+                }
+            }
             sim.write_custody_links(&mut links);
             sim.write_contact(&mut contact);
+            sim.write_operator_tracks(&mut tracks);
+            // The events and the LINK layer agree on every numbered track's class, on a world where drones fall silent:
+            // TRACK origin 0, seq 1, slots 12, number 13; LINK drone 0, origin 1, seq 2, kind 3 (1 a handover).
+            for row in tracks.chunks(TRACK_STRIDE).filter(|r| r[13] > 0.0) {
+                let mine: Vec<&[f32]> = (links.chunks(LINK_STRIDE))
+                    .filter(|l| l[1] == row[0] && l[2] == row[1])
+                    .collect();
+                let custodians = mine.iter().filter(|l| l[3] == 0.0).count() as u32;
+                let class = match custody_class(custodians, !mine.is_empty(), row[12] as u32) {
+                    CustodyClass::Met => 0,
+                    CustodyClass::Short => 1,
+                    CustodyClass::Unheld => 2,
+                };
+                let number = row[13] as u32;
+                let told = from_events.get(&number).copied().unwrap_or(0);
+                assert_eq!(told, class, "tick {} T{number:03}", sim.tick());
+                not_met += usize::from(class != 0);
+            }
             // The rows CONTACT's held columns give (M2 §14: links only where contact is 0): heard, matched, kind 1 a handover.
             let expected: Vec<f32> = contact
                 .chunks(CONTACT_STRIDE)
@@ -4489,6 +4521,10 @@ mod tests {
             }
         }
         assert!(silent_holder_seen, "the cut world silences a custodian");
+        assert!(
+            not_met > 0,
+            "the events and the links agree on a track not met"
+        );
     }
 
     #[test]
@@ -4503,26 +4539,20 @@ mod tests {
             to_s: 50.0,
         };
         let mut sim = Sim::new(Arc::new(radio_crossing_bundle(vec![cut])), 1);
-        // Per tick (index = tick): each holder by `custody_holders` as (drone, number, handover, heard), and each number's
-        // slots (the TRACK layer's).
-        type Holders = Vec<(NodeId, u32, bool, bool)>;
+        // Per tick (index = tick): each holder by `custody_holders`, a drone the station hears, as (drone, number, handover),
+        // and each number's slots (the TRACK layer's).
+        type Holders = Vec<(NodeId, u32, bool)>;
         let (mut holders, mut slots): (Vec<Holders>, Vec<BTreeMap<u32, u32>>) =
             (vec![Vec::new()], vec![BTreeMap::new()]);
         let (mut log, mut tracks) = (Vec::new(), Vec::new());
         for _ in 0..500 {
             sim.step();
-            let (now, contact) = (sim.tick(), sim.contact_ticks());
             let ledger = sim.state.station.ledger();
-            let heard = |d: NodeId| {
-                sim.station_fleet()
-                    .get(&d)
-                    .is_some_and(|e| e.contact(now, contact) == Contact::Heard)
-            };
             holders.push(
                 sim.custody_holders()
                     .map(|(d, id, handover)| {
                         let number = ledger.number(id).expect("a linked track is numbered");
-                        (d, number, handover, heard(d))
+                        (d, number, handover)
                     })
                     .collect(),
             );
@@ -4562,10 +4592,10 @@ mod tests {
                 (lost..=by).contains(&e.tick)
                     && matches!(e.kind, EventKind::CustodyShort { number: n, .. } if n == number)
             });
-            // Drones the station hears holding the track in custody at `by`, against its slots then.
+            // Drones the station hears holding the track in custody at `by` (`custody_holders`' alone), against its slots then.
             let at = by as usize;
             let custodians = (holders[at].iter())
-                .filter(|h| h.1 == number && !h.2 && h.3)
+                .filter(|h| h.1 == number && !h.2)
                 .count() as u32;
             let covered = slots[at].get(&number).is_some_and(|&s| custodians >= s);
             assert!(
@@ -4576,5 +4606,44 @@ mod tests {
             shorts += usize::from(short);
         }
         assert!(shorts > 0, "a cut custodian's track goes short");
+    }
+
+    #[test]
+    fn valley_watch_seed_1s_d2_links_t004_not_the_oncoming_t005_from_1641_to_1648() {
+        // The traced case of review I-1 that pins the match at the report's tick. D2's last heartbeat (1,638) names its slot
+        // on T004 (identity 13.6); from 1,641 to 1,648 T005, oncoming, stands nearer that report's position than T004 does
+        // now, so a match against the picture now linked D2 to T005 (it fails here at tick 1,641 on the unaligned match).
+        // Moved back to the report's tick, T004 stands on the reported position and T005 metres off: D2 links T004 throughout.
+        // A known limit (D48 and T010 from 3,148 to 3,152): a track re-estimated between two heartbeats is not recovered by
+        // the constant-velocity back-prediction, so the link can name a neighbour until the next heartbeat restores it.
+        let mut s = Sim::new(committed("valley-watch"), 1);
+        while s.tick() < 1640 {
+            s.step();
+        }
+        for _ in 1641..=1648 {
+            s.step();
+            let e = s.station_fleet()[&2];
+            let held = e.held.expect("D2's last heartbeat holds a slot");
+            assert_eq!(
+                held.slot.track,
+                TrackId { origin: 13, seq: 6 },
+                "tick {}",
+                s.tick()
+            );
+            let ledger = s.state.station.ledger();
+            let link = s
+                .custody_holders()
+                .find(|h| h.0 == 2)
+                .map(|h| ledger.number(h.1));
+            assert_eq!(link, Some(Some(4)), "tick {}: D2 links T004", s.tick());
+            // The premise: by the picture now, T005 is the nearer to the reported position.
+            assert_eq!(
+                s.operator_track_for(held.slot.track, held.pos)
+                    .and_then(|id| ledger.number(id)),
+                Some(5),
+                "tick {}: by the picture now, T005 is the nearer",
+                s.tick()
+            );
+        }
     }
 }

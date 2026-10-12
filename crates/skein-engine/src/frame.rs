@@ -12,7 +12,6 @@ use crate::DT;
 use crate::links::LinkCache;
 use crate::sim::Sim;
 use crate::vehicles;
-use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 /// The trail layer's samples per track and their period in ticks, from the ground station's ledger: part of this
 /// module's contract with `web/src/transport/frame.ts`, which the web fixtures check (`trail-layer.json`).
@@ -20,7 +19,8 @@ pub use skein_autonomy::ledger::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES};
 /// The station's contact states, which CONTACT's `contact` column codes (`contact_code`): part of this module's contract,
 /// which the web fixtures check (`frame-codes.json`).
 pub use skein_autonomy::station::Contact;
-use skein_model::geom::Vec3;
+use skein_autonomy::{FleetEntry, Track};
+use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{Held, NodeId, TrackId};
 use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
@@ -95,9 +95,10 @@ pub const TRACK_STRIDE: usize = 14;
 /// heartbeat reported it, so both links show during a handoff once both drones have reported it.
 pub const LINK_STRIDE: usize = 4;
 /// A held track links to the operator track nearest its position within this distance, m: a
-/// heartbeat's held slot at the position it reported (`Sim::picture_held_track`), a custody win's
-/// track at the drone's own estimate. Identity breaks only exact ties, since identities can collide
-/// across nodes.
+/// heartbeat's held slot at the position it reported, against each operator track moved back to
+/// the report's tick (`held_track_at`), so a vehicle passing the held one meanwhile never takes the
+/// link; a custody win's track at the drone's own estimate, now. Identity breaks only exact ties,
+/// since identities can collide across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
 /// `number, e0, n0, …, e59, n59` — each operator track's last 60 s from the ground station's
 /// ledger (M1.5 notes §2.3), in the track layer's order: samples newest first, the newest at
@@ -236,26 +237,11 @@ impl Sim {
         self.state.station.ledger().trail_tick()
     }
 
-    /// The operator track a custodian's held track (`own`, estimated at `pos`) links to: the one
-    /// nearest `pos` within `LINK_MATCH_M`, else none. Among tracks at exactly equal distance, the
-    /// one with the custodian's identity wins, else the lower identity. Identities can collide
-    /// across nodes (one identity naming different vehicles at different nodes), so position is
-    /// the reliable key and identity only breaks ties. Presentation only.
-    pub(crate) fn operator_track_for(
-        &self,
-        own: TrackId,
-        pos: skein_model::geom::Vec2,
-    ) -> Option<TrackId> {
-        self.operator_picture()
-            .iter()
-            .map(|t| (t.id, (t.est.pos() - pos).norm()))
-            .filter(|(_, d)| *d <= LINK_MATCH_M)
-            .min_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then((a.0 != own).cmp(&(b.0 != own)))
-                    .then(a.0.cmp(&b.0))
-            })
-            .map(|(id, _)| id)
+    /// The operator track a custodian's held track (`own`, estimated at `pos` now) links to: the
+    /// one nearest `pos` within `LINK_MATCH_M`, else none (`nearest_track_at`, nothing moved back).
+    /// A custody win names its track so, at the drone's own current estimate. Presentation only.
+    pub(crate) fn operator_track_for(&self, own: TrackId, pos: Vec2) -> Option<TrackId> {
+        nearest_track_at(self.operator_picture(), own, pos, 0.0)
     }
 
     /// The custody holders the station knows (M2 spec §9; M1c departure 5 retired): each drone it hears whose last
@@ -308,17 +294,24 @@ impl Sim {
         e.pos + e.vel * (age.min(self.contact_ticks()) as f64 * DT)
     }
 
-    /// The operator track a drone's reported held slot names, while the station hears the drone:
-    /// the one nearest the slot's reported position within `LINK_MATCH_M`, matched as custody links
-    /// are (`operator_track_for`). None while the drone is silent: its held position is stale while
-    /// the picture moves on, so a match could name another vehicle's track. A silent drone's slot
-    /// shows only by its report (M2 spec §9: custody links only to drones the station hears).
+    /// The operator track a drone's reported held slot names, while the station hears the drone
+    /// (`held_track_at` over the operator picture now): the slot's reported position against each
+    /// operator track moved back to the report's tick, so a vehicle passing the held one since the
+    /// heartbeat never takes the link. None while the drone is silent: its held position is stale
+    /// while the picture moves on, so a match could name another vehicle's track. A silent drone's
+    /// slot shows only by its report (M2 spec §9: custody links only to drones the station hears).
+    ///
+    /// A known limit: a track re-estimated between two heartbeats (a measurement that turns its
+    /// velocity) is not recovered by the constant-velocity back-prediction, so the link can still
+    /// name a neighbour's track for up to a heartbeat, until the next heartbeat restores it (Valley
+    /// Watch seed 1, D48 and T010, ticks 3,148 to 3,152): always shorter than the alerts' on-delay.
     pub(crate) fn picture_held_track(&self, e: &FleetEntry) -> Option<TrackId> {
-        if e.contact(self.tick(), self.contact_ticks()) == Contact::Silent {
-            return None;
-        }
-        e.held
-            .and_then(|h| self.operator_track_for(h.slot.track, h.pos))
+        held_track_at(
+            self.operator_picture(),
+            e,
+            self.tick(),
+            self.contact_ticks(),
+        )
     }
 
     /// The CONTACT layer (`CONTACT_STRIDE`), for the Picture lens. It reads the station's fleet
@@ -389,6 +382,52 @@ impl Sim {
     }
 }
 
+/// The track of `picture` a held track (`own`, estimated at `pos` `back_s` seconds ago) links to:
+/// each track's estimate moved back by `back_s` along its own velocity, `p − v·back_s`, to the
+/// moment `pos` stood for, and of those the one nearest `pos` within `LINK_MATCH_M`, else none.
+/// Among tracks at exactly equal distance, the one with the custodian's identity wins, else the
+/// lower identity. Identities can collide across nodes (one identity naming different vehicles at
+/// different nodes), so position is the reliable key and identity only breaks ties. `+ − ×` on f64
+/// alone. Presentation only.
+pub(crate) fn nearest_track_at(
+    picture: &[Track],
+    own: TrackId,
+    pos: Vec2,
+    back_s: f64,
+) -> Option<TrackId> {
+    picture
+        .iter()
+        .map(|t| {
+            let then = t.est.pos() - Vec2::new(t.est.x[2] * back_s, t.est.x[3] * back_s);
+            (t.id, (then - pos).norm())
+        })
+        .filter(|(_, d)| *d <= LINK_MATCH_M)
+        .min_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then((a.0 != own).cmp(&(b.0 != own)))
+                .then(a.0.cmp(&b.0))
+        })
+        .map(|(id, _)| id)
+}
+
+/// The operator track of `picture` (the station's at `now`) that a drone's last heartbeat's held
+/// slot names, while the station hears it by the contact rule at `contact_ticks`: the slot's
+/// reported position matched by `nearest_track_at`, at the report's tick (`e.reported_tick`). The
+/// station's own data alone: the fleet entry and the operator picture.
+pub(crate) fn held_track_at(
+    picture: &[Track],
+    e: &FleetEntry,
+    now: u64,
+    contact_ticks: u64,
+) -> Option<TrackId> {
+    if e.contact(now, contact_ticks) == Contact::Silent {
+        return None;
+    }
+    let h = e.held?;
+    let back_s = now.saturating_sub(e.reported_tick) as f64 * DT;
+    nearest_track_at(picture, h.slot.track, h.pos, back_s)
+}
+
 /// The RADIO_LINK rows for `links` (`RADIO_LINK_STRIDE`): world truth.
 fn radio_link_rows(links: &LinkCache, radio: &RadioParams, out: &mut Vec<f32>) {
     out.clear();
@@ -423,9 +462,11 @@ mod tests {
     use crate::scenario::{LinkCut, MastSpec};
     use crate::sim::Sim;
     use crate::testworld::{crossing_bundle, radio_crossing_bundle, test_ridges_bundle};
+    use skein_autonomy::track::kf::Estimate;
     use skein_model::geom::{Vec2, Vec3};
     use skein_model::mission::MissionArea;
     use skein_model::msg::OperatorInput;
+    use skein_model::msg::SlotId;
     use skein_model::radio::{self, RadioParams};
     use skein_model::terrain::Terrain;
     use skein_model::view::Alternative;
@@ -1020,6 +1061,12 @@ mod tests {
         assert_eq!(at(&mut s, 520), [6.0, 6.0, 0.0, 0.0, 90.0]);
     }
 
+    /// Operator track `t` where its own velocity puts it at the report of fleet entry `e`, `now`:
+    /// where the station matches the report's held slot (`held_track_at`).
+    fn at_report(t: &Track, e: &FleetEntry, now: u64) -> Vec2 {
+        t.est.pos() - t.est.vel() * (now.saturating_sub(e.reported_tick) as f64 * DT)
+    }
+
     #[test]
     fn the_contact_layer_names_the_operator_track_each_reported_slot_matches() {
         // Seed 3: from tick 815 a custodian's own track identity names another vehicle in the
@@ -1047,15 +1094,16 @@ mod tests {
                 };
                 assert_eq!(row[5], if h.handover { 2.0 } else { 1.0 });
                 kinds[row[5] as usize] += 1;
+                // Each operator track at the report's tick, as the station matches the slot (review I-1).
                 let nearest = picture
                     .iter()
-                    .map(|t| (t.est.pos() - h.pos).norm())
+                    .map(|t| (at_report(t, e, s.tick()) - h.pos).norm())
                     .fold(f64::INFINITY, f64::min);
                 match card.held_track {
                     Some(t) => {
                         assert_eq!((row[3], row[4]), (t.origin as f32, t.seq as f32));
                         let op = picture.iter().find(|x| x.id == t).unwrap();
-                        let gap = (op.est.pos() - h.pos).norm();
+                        let gap = (at_report(op, e, s.tick()) - h.pos).norm();
                         assert!(gap <= LINK_MATCH_M && gap == nearest, "{gap} m");
                         renamed += usize::from(t != h.slot.track);
                     }
@@ -1321,7 +1369,7 @@ mod tests {
             let picture = s.operator_picture();
             for l in links.chunks(LINK_STRIDE) {
                 // A link is the station's (M2 §9; departure 5 retired): the drone's last heartbeat held a slot, and the
-                // linked operator track lies within `LINK_MATCH_M` of the position that slot reported.
+                // linked operator track, at the report's tick, lies within `LINK_MATCH_M` of the position that slot reported.
                 let drone = l[0] as NodeId;
                 let e = &s.station_fleet()[&drone];
                 let held = e
@@ -1342,7 +1390,7 @@ mod tests {
                     .find(|t| t.id == id)
                     .unwrap_or_else(|| panic!("{id:?} is an operator track"));
                 // Nearness is not truth: a neighbouring vehicle's track can still be the nearest (`custody_quality`).
-                let gap = (op.est.pos() - held.pos).norm();
+                let gap = (at_report(op, e, s.tick()) - held.pos).norm();
                 assert!(
                     gap <= LINK_MATCH_M,
                     "tick {}: drone {drone} links to {id:?}, {gap:.0} m from the slot its last heartbeat reported",
@@ -1356,5 +1404,128 @@ mod tests {
         }
         assert!(seen_links > 1000, "{seen_links} links");
         assert!(handovers > 0, "make-before-break shows both links");
+    }
+
+    /// A confirmed operator track `id` at (e, n) moving (ve, vn) m/s: the station's estimate now.
+    fn op_track(id: TrackId, e: f64, n: f64, ve: f64, vn: f64) -> Track {
+        let mut p = [[0.0; 4]; 4];
+        for (k, row) in p.iter_mut().enumerate() {
+            row[k] = 25.0;
+        }
+        Track::confirmed(
+            id,
+            Estimate {
+                x: [e, n, ve, vn],
+                p,
+            },
+            0,
+        )
+    }
+
+    /// The fleet entry of a drone whose heartbeat, sent at tick `reported`, held a custody slot on
+    /// `track` at `pos`.
+    fn holding(track: TrackId, pos: Vec2, reported: u64) -> FleetEntry {
+        FleetEntry {
+            pos: Vec3 {
+                e: pos.e,
+                n: pos.n,
+                u: 400.0,
+            },
+            vel: Vec3::ZERO,
+            reported_tick: reported,
+            activity: Activity::Custody,
+            held: Some(Held {
+                slot: SlotId { track, index: 0 },
+                pos,
+                handover: false,
+            }),
+            heard_station: None,
+        }
+    }
+
+    #[test]
+    fn a_heartbeats_slot_is_matched_at_its_report_so_a_passing_vehicle_never_takes_the_link() {
+        // Two vehicles pass on one road: A (the held one, identity 4.1) eastbound at 10 m/s, B (9.2)
+        // westbound at 10 m/s. The drone's heartbeat sent at tick 100 put A at the origin. 8 ticks
+        // (0.8 s) later the station has A 8 m east of that point and B, oncoming, 5 m west of it.
+        // Matched against the picture now, B is the nearer and takes the link (the flicker, review
+        // I-1); moved back to the report's tick, A stands on the point and B 3 m east of it.
+        let (a, b) = (TrackId { origin: 4, seq: 1 }, TrackId { origin: 9, seq: 2 });
+        let origin = Vec2::new(0.0, 0.0);
+        let picture = [
+            op_track(a, 8.0, 0.0, 10.0, 0.0),
+            op_track(b, -5.0, 0.0, -10.0, 0.0),
+        ];
+        // The premise: by the picture now, B is the nearer.
+        assert_eq!(nearest_track_at(&picture, a, origin, 0.0), Some(b));
+        let e = holding(a, origin, 100);
+        assert_eq!(held_track_at(&picture, &e, 108, 50), Some(a));
+        // On the report's own tick nothing moves back.
+        let then = [
+            op_track(a, 0.0, 0.0, 10.0, 0.0),
+            op_track(b, 3.0, 0.0, -10.0, 0.0),
+        ];
+        assert_eq!(held_track_at(&then, &e, 100, 50), Some(a));
+        // The slot naming B's identity changes nothing: position decides, identity only breaks ties.
+        assert_eq!(
+            held_track_at(&picture, &holding(b, origin, 100), 108, 50),
+            Some(a)
+        );
+        // Silent (the report older than the contact time): no link, however near.
+        assert_eq!(held_track_at(&picture, &e, 151, 50), None);
+    }
+
+    #[test]
+    fn the_heartbeat_match_is_gated_at_link_match_m_at_the_reports_tick() {
+        // Review m-2: the gate on the heartbeat path. A still track 99 m from the reported point links;
+        // 101 m does not.
+        let a = TrackId { origin: 4, seq: 1 };
+        let e = holding(a, Vec2::new(0.0, 0.0), 100);
+        assert_eq!(
+            held_track_at(&[op_track(a, 99.0, 0.0, 0.0, 0.0)], &e, 104, 50),
+            Some(a)
+        );
+        assert_eq!(
+            held_track_at(&[op_track(a, 101.0, 0.0, 0.0, 0.0)], &e, 104, 50),
+            None
+        );
+        // The gate is taken at the report's tick, 0.4 s back: eastbound at 10 m/s, 103 m off now is
+        // 99 m then (a link); westbound, 97 m off now is 101 m then (none).
+        assert_eq!(
+            held_track_at(&[op_track(a, 103.0, 0.0, 10.0, 0.0)], &e, 104, 50),
+            Some(a)
+        );
+        assert_eq!(
+            held_track_at(&[op_track(a, 97.0, 0.0, -10.0, 0.0)], &e, 104, 50),
+            None
+        );
+    }
+
+    #[test]
+    fn an_exact_tie_goes_to_the_slots_identity_else_the_lower_identity() {
+        // Two still tracks 10 m either side of the reported point: the slot's own identity wins the tie, and a slot naming
+        // neither leaves it to the lower identity.
+        let (a, b, c) = (
+            TrackId { origin: 4, seq: 1 },
+            TrackId { origin: 9, seq: 2 },
+            TrackId { origin: 7, seq: 7 },
+        );
+        let picture = [
+            op_track(a, -10.0, 0.0, 0.0, 0.0),
+            op_track(b, 10.0, 0.0, 0.0, 0.0),
+        ];
+        let origin = Vec2::new(0.0, 0.0);
+        assert_eq!(
+            held_track_at(&picture, &holding(b, origin, 100), 104, 50),
+            Some(b)
+        );
+        assert_eq!(
+            held_track_at(&picture, &holding(a, origin, 100), 104, 50),
+            Some(a)
+        );
+        assert_eq!(
+            held_track_at(&picture, &holding(c, origin, 100), 104, 50),
+            Some(a)
+        );
     }
 }

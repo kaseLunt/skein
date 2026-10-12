@@ -13,13 +13,14 @@
 //! - (b) what decision records hold: the number of `alternatives` at each drone's allocation round,
 //!   by activity, and how many searcher rounds include a `Hold` option.
 //! - (c) custody links, the station's (M2 §9; departure 5 retired). Wrong links: link-ticks whose
-//!   drone's last-heard held slot does not name the linked operator track (no slot, or the track
-//!   lies more than `LINK_MATCH_M` from the slot the drone's last heartbeat reported); the only
-//!   gated figure, it must be 0. Links to drones the station does not hear: counted on their own,
-//!   reported (0 by construction). Neighbouring-vehicle links: link-ticks whose operator track's
-//!   nearest true vehicle is not the nearest true vehicle of the slot the drone's last heartbeat
-//!   reported, so the link joins a neighbouring vehicle, and how many of them fall while the two
-//!   vehicles lie within `CLOSE_PAIR_M` of each other; reported, not gated.
+//!   drone's last-heard held slot does not name the linked operator track (no slot, or the track,
+//!   moved back to the report's tick by its own velocity as the station matches it, lies more than
+//!   `LINK_MATCH_M` from the slot the drone's last heartbeat reported); the only gated figure, it
+//!   must be 0. Links to drones the station does not hear: counted on their own, reported (0 by
+//!   construction). Neighbouring-vehicle links: link-ticks whose operator track's nearest true
+//!   vehicle now is not the true vehicle nearest the slot the drone's last heartbeat reported, at
+//!   that report's tick, so the link joins a neighbouring vehicle, and how many of them fall while
+//!   the two vehicles lie within `CLOSE_PAIR_M` of each other; reported, not gated.
 //!
 //! Like the evaluator, it reads truth and feeds nothing back. Three full Valley Watch runs take
 //! about 40 s in release and far longer in the default debug build, so it is ignored by default.
@@ -144,6 +145,9 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
     let mut q = Quality::default();
     let mut open = vec![Episode::default(); sim.vehicles().len()];
     let mut links = Vec::new();
+    // Each tick's true vehicle positions, by tick (index 0 before the first step): a heartbeat's slot is compared with
+    // truth at its report's tick (review m-1).
+    let mut truth_at: Vec<Vec<Vec2>> = vec![Vec::new()];
     for _ in 0..sim.duration_ticks() {
         sim.step();
         let t = sim.tick();
@@ -211,6 +215,7 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
 
         // (c) Custody links against the slot each linked drone's last heartbeat reported (the station's knowledge, M2 §9;
         // departure 5 retired), and against truth.
+        truth_at.push(truth.clone());
         sim.write_custody_links(&mut links);
         for l in links.chunks(LINK_STRIDE) {
             let e = sim
@@ -230,16 +235,22 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
                 .find(|t| t.id == id)
                 .expect("links name operator tracks");
             q.link_ticks += 1;
-            // Wrong: the linked track is not the one the drone's last-heard slot names (no slot, or beyond the match).
+            // Wrong: the linked track is not the one the drone's last-heard slot names (no slot, or beyond the match at the
+            // report's tick, where the station matches it).
+            let age_s = t.saturating_sub(e.reported_tick) as f64 * DT;
+            let at_report = op.est.pos() - op.est.vel() * age_s;
             let Some(held) = e
                 .held
-                .filter(|h| (op.est.pos() - h.pos).norm() <= LINK_MATCH_M)
+                .filter(|h| (at_report - h.pos).norm() <= LINK_MATCH_M)
             else {
                 q.wrong_links += 1;
                 continue;
             };
-            let on = |p: Vec2| nearest_vehicle(&truth, p).expect("links need vehicles").0;
-            let (reported, linked) = (on(held.pos), on(op.est.pos()));
+            // The vehicle the reported slot stood on, at its report's tick; the one the linked track stands on, now.
+            let on =
+                |truth: &[Vec2], p: Vec2| nearest_vehicle(truth, p).expect("links need vehicles").0;
+            let reported = on(&truth_at[e.reported_tick as usize], held.pos);
+            let linked = on(&truth, op.est.pos());
             if linked != reported {
                 q.neighbour_links += 1;
                 if (truth[linked] - truth[reported]).norm() <= CLOSE_PAIR_M {
@@ -318,9 +329,9 @@ fn custody_quality_on_valley_watch_is_reported() {
         );
         println!(
             "  (c) custody links: {} link-ticks, {} more than {LINK_MATCH_M} m from the slot the \
-             drone's last heartbeat reported; {} on a neighbouring vehicle (the operator track's \
-             nearest true vehicle is not the reported slot's), {} of them with the two vehicles \
-             within {CLOSE_PAIR_M} m of each other",
+             drone's last heartbeat reported, at its tick; {} on a neighbouring vehicle (the operator \
+             track's nearest true vehicle is not the reported slot's at its report), {} of them with \
+             the two vehicles within {CLOSE_PAIR_M} m of each other",
             q.link_ticks, q.wrong_links, q.neighbour_links, q.close_neighbour_links
         );
         println!(

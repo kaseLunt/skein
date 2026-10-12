@@ -328,17 +328,17 @@ const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', impor
  * A custody world's real log, for contrast (Task 1 review n-3): Valley Watch, seed 1, its events for T008, T009 and T010
  * from 2,450 to 3,315 (Custody events aside), as the engine logs them. Custodians take a track as it is confirmed, so it
  * enters unheld for a tick at most (T010 at 2,450, until the station hears its custodian's heartbeat), and a later spell
- * short of custody lasts a few ticks: T010's, beside the one-unheld scene (2,603 to 2,606) and from 3,148 to 3,153, and
- * T008's and T009's before the merge at 3,315. Over the whole run, all 117 of its spells under the station's links end
- * inside the on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before staleness took the on-delay
- * too.
+ * short of custody lasts a few ticks: T010's, beside the one-unheld scene (2,603 to 2,606) and from 3,148 to 3,153 (a
+ * re-estimate between two heartbeats, the station's match's known limit). Over the whole run, all 34 of its spells under
+ * the station's links end inside the on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before
+ * staleness took the on-delay too.
  */
 const CUSTODY: SimEvent[] = LOGS.custody.events;
 
 describe("a custody world's real log: the on-delay keeps a track unheld or stale only briefly from opening an entry (Task 1 review n-3; Task 14 ruling)", () => {
   test('no spell opens an entry: each short of custody or stale is over inside 10 s, and the queue holds nothing on any tick', () => {
     const log = alertLog(CUSTODY, 10);
-    // Five spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
+    // Three spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
     // it was measured, T010 begins a spell of its own: a voided one is nothing to reopen.
     expect(log.episodes.map((e) => [e.key, e.void])).toEqual([
       ['custody:10:2450', true],
@@ -346,8 +346,6 @@ describe("a custody world's real log: the on-delay keeps a track unheld or stale
       ['custody:10:2603', true],
       ['stale:10:2701', true],
       ['custody:10:3148', true],
-      ['custody:8:3306', true],
-      ['custody:9:3310', true],
     ]);
     for (let tick = 2450; tick <= 3400; tick++) expect([8, 9, 10].some((n) => custodyOpenAt(log, n, tick)), `tick ${tick}`).toBe(false);
     // Beside the one-unheld scene, from 2,603 to 2,606, T010 is unheld and stale (5.8 s at 2,603): the queue names nothing,
