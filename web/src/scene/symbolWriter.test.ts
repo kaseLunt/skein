@@ -68,6 +68,21 @@ describe('SymbolWriter', () => {
     expect([w.finish(), marks.count]).toEqual([0, 0]);
   });
 
+  test("tells whether a point stands inside a rect at least `topInset` px below its top, the edge included, and leaves its screen y in `withinY` (Task 12c ruling (1))", () => {
+    const w = new SymbolWriter(4, marks);
+    w.begin(mapCamera(), 800, 600);
+    const rect = (top: number) => ({ left: 0, top, right: 800, bottom: 600 });
+    // A drone at e 100, n 50, 400 m up: on screen at y 250.
+    expect(w.within(100, 400, -50, rect(0))).toBe(true);
+    const y = w.withinY;
+    expect(y).toBeCloseTo(250, 9);
+    // Exactly the inset below the top counts (inclusive); a hair less does not; with no inset the top alone bounds it.
+    expect(w.within(100, 400, -50, rect(y - 29), 29)).toBe(true);
+    expect(w.within(100, 400, -50, rect(y - 28.5), 29)).toBe(false);
+    expect(w.within(100, 400, -50, rect(y - 28.5))).toBe(true);
+    expect(w.within(100, 400, -50, rect(y + 0.5))).toBe(false);
+  });
+
   test('measures a stalk on screen: its full length from the side, nothing from straight above', () => {
     const w = new SymbolWriter(1, marks);
     w.begin(mapCamera(), 800, 600);

@@ -952,7 +952,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       const anchors: number[][] = [];
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
       // What the outline layer draws from the same frame (`GroupOutlines`, through `outlinesInto`).
-      const n = outlinesInto(new Float32Array(6 * 128), new Float32Array(6 * 128), { full: 0, dim: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8));
+      const n = outlinesInto(new Float32Array(6 * 128), new Float32Array(6 * 128), { full: 0, dim: 0, cut: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8));
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], rows: [...c.rowGroupIndex.subarray(0, c.fleetCount)], anchors, outlined: n.full + n.dim > 0 };
     };
     // The positive control: one group of three, labeled 1, its newest heartbeat the least of its rows' ages (D2's sentinel),
@@ -981,7 +981,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       full.fill(-1);
       dim.fill(-1);
       // What the outline layer draws from the frame (`GroupOutlines`' frame loop, through `shownOutlinesInto`).
-      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8), layers);
+      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0, cut: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8), layers);
       const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, written };
     };

@@ -486,7 +486,7 @@ describe('writeSymbols', () => {
     expect([pick(marks, marks.x[g], marks.y[g], 14), pickUnder(marks, marks.x[g], marks.y[g])]).toEqual([-1, -1]);
   });
 
-  test("on a turned map a group's anchor still stands up the screen from its member, as its badge does, not toward north (Task 12c)", () => {
+  test("on a turned map a group's anchor stands up the screen from its screen-topmost member, as its badge does, not toward north (Task 12c; review M-3)", () => {
     // Drones 5 and 7 silent in group 5, 7 the northmost, as above.
     const c = newFrameCache();
     const rows: [number, number, number, number, number, number][] = [
@@ -500,7 +500,9 @@ describe('writeSymbols', () => {
     });
     collectGroups(c);
     const [width, height] = [800, 600];
-    for (const azimuth of [0, Math.PI / 2, -2.4]) {
+    // The member each turn puts highest on screen: drone 7 north up and at −2.4; with north to the right (π/2), drone 5, the
+    // western, though drone 7 is still the northmost.
+    for (const [azimuth, top, other] of [[0, 7, 5], [Math.PI / 2, 5, 7], [-2.4, 7, 5]] as const) {
       // The app's map camera at 2 m per px over the origin, turned: north on screen `azimuth` clockwise from up.
       const { ortho, persp } = stageCameras();
       frameStage(ortho, persp, width, height);
@@ -516,8 +518,10 @@ describe('writeSymbols', () => {
       writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
       w.finish();
       const g = markOf(MARK.group);
-      const d = Array.from(marks.kind.subarray(0, marks.count)).findIndex((k, i) => k === MARK.drone && marks.a[i] === 7);
-      // 13 + 16 px straight up the screen from drone 7, whatever the turn.
+      const droneMark = (id: number) => Array.from(marks.kind.subarray(0, marks.count)).findIndex((k, i) => k === MARK.drone && marks.a[i] === id);
+      const [d, o] = [droneMark(top), droneMark(other)];
+      expect(marks.y[d], `azimuth ${azimuth}`).toBeLessThan(marks.y[o]);
+      // 13 + 16 px straight up the screen from the screen-topmost member, whatever the turn.
       expect(marks.x[g] - marks.x[d], `azimuth ${azimuth}`).toBeCloseTo(0, 2);
       expect(marks.y[g] - marks.y[d], `azimuth ${azimuth}`).toBeCloseTo(-(13 + 16), 2);
     }
@@ -569,6 +573,53 @@ describe('writeSymbols', () => {
     expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
     // The next frame, the same scratch: every member in sight again, and the anchor back on drone 7.
     expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
+  });
+
+  test("a member counts for its group's anchor only at least the label's lift below the stage's top, so the label above it stays on the stage; the anchor's member is the screen-topmost, not the northmost (Task 12c ruling (1), review M-3)", () => {
+    // Q6's group: drones 3 (e −150, n −20), 5 (e 100, n 0) and 7 (e 200, n 50); drone 1 heard and drone 8 alone, no members.
+    const c = newFrameCache();
+    const rows: [number, number, number, number, number, number][] = [
+      [1, 120, 200, CONTACT_CODE.heard, 0, 1],
+      [3, -150, -20, CONTACT_CODE.silent, 5, 41],
+      [5, 100, 0, CONTACT_CODE.silent, 5, 42],
+      [7, 200, 50, CONTACT_CODE.silent, 5, 40],
+      [8, 150, 150, CONTACT_CODE.silent, 8, 30],
+    ];
+    c.fleetCount = c.contactCount = rows.length;
+    rows.forEach(([id, e, n, contact, group, age], i) => {
+      c.fleet.set([id, e, n, 500, age], i * FLEET_STRIDE);
+      c.contact.set([id, contact, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
+    });
+    collectGroups(c);
+    const s = newSymbolScratch();
+    // 1 m per CSS px, as the camera: the lift is 13 + 16 = 29 px.
+    s.mpp = 1;
+    const anchorWith = (stage: { left: number; top: number; right: number; bottom: number }, cam: THREE.Camera = camera(false)) => {
+      s.stage = stage;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(cam, 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+      const g = markOf(MARK.group);
+      return [marks.a[g], marks.x[g], marks.y[g]];
+    };
+    // Straight down, north up: drone 7 at (600, 250), drone 5 at (500, 300). The stage's top at 222 leaves drone 7 28 px down,
+    // under the lift, so the anchor stands above drone 5; at 221 drone 7 is 29 px down, which counts, and the anchor stands on
+    // the stage's top edge above it.
+    expect(anchorWith({ left: 0, top: 222, right: 800, bottom: 600 })).toEqual([5, 500, 300 - 29]);
+    expect(anchorWith({ left: 0, top: 221, right: 800, bottom: 600 })).toEqual([5, 600, 221]);
+    // A turned map, north to the right (azimuth π/2): up the screen is west, so drone 3, the westernmost, stands highest at
+    // (380, 150), though drone 7 is the northmost; the anchor stands 29 px up the screen from drone 3.
+    s.azimuth = Math.PI / 2;
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, 800, 600);
+    const pose = newPose();
+    Object.assign(pose, { target: [0, 500, 0], distance: MAP_HEIGHT_M, polar: TOP_DOWN, azimuth: Math.PI / 2 });
+    placeMap(ortho, pose, 1);
+    ortho.updateMatrixWorld();
+    const [a, x, y] = anchorWith({ left: 0, top: 0, right: 800, bottom: 600 }, ortho);
+    expect(a).toBe(5);
+    expect(x).toBeCloseTo(380, 2);
+    expect(y).toBeCloseTo(150 - 29, 2);
   });
 
   test("a drone ghost's mark carries its drone's grouped flag in `b`, so its label follows the drone's (design batch Q9)", () => {

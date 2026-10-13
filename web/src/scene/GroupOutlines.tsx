@@ -4,17 +4,18 @@ import { type SkeinState, useStore } from '../state/store';
 import { view } from './CameraRig';
 import { type Focus, focus } from './focus';
 import { type FrameCache, MAX_DRONES, frameCache } from './frameCache';
-import { type OutlineCounts, type OutlineScratch, type OutlineView, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
+import { MEMBER_SEGMENTS, type OutlineCounts, type OutlineScratch, type OutlineView, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { LINE_PX } from './lineWidths';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /**
- * Most outline segments drawn per set: every group's arcs, at most 26 a member standing alone (two arcs of 13), so some 150
- * lone members a set; a frame past it is cut at the buffer's end (`outlinesInto`).
+ * Most outline segments drawn per set: a lone member's 26 (`MEMBER_SEGMENTS`) for every drone the frame can hold, 13,312,
+ * so every drone standing alone fits (positions only, 24 B a segment: some 320 KB a set; each frame uploads only what it
+ * drew). A frame past it is cut at the buffer's end, and the segments refused are counted (`sceneStats.outlineCut`).
  */
-export const MAX_OUTLINE_SEGMENTS = 4096;
+export const MAX_OUTLINE_SEGMENTS = MEMBER_SEGMENTS * MAX_DRONES;
 
 /**
  * An out-of-contact group's outline (U4): solid, in the neutral link ink, at the footprint's draw order (7): over the error
@@ -42,6 +43,7 @@ export function shownOutlinesInto(
   if (c.lens === 'truth' && layers.comms) {
     counts.full = 0;
     counts.dim = 0;
+    counts.cut = 0;
     return counts;
   }
   return outlinesInto(full, dim, counts, c, f, v, s);
@@ -56,15 +58,15 @@ export function shownOutlinesInto(
  * `outlinesInto`).
  * Under View as no row is silent, so none is drawn; in Truth with the Comms layer on, none either (`shownOutlinesInto`,
  * read from the store in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label
- * layer's. What both sets drew is `sceneStats.outlineSegments`. Reads the display frame in place; requests no frame, sets
- * no timer and writes no store value. Allocates nothing per frame.
+ * layer's. What both sets drew is `sceneStats.outlineSegments`, and what their buffers refused `sceneStats.outlineCut`.
+ * Reads the display frame in place; requests no frame, sets no timer and writes no store value. Allocates nothing per frame.
  */
 export function GroupOutlines() {
   const res = useMemo(
     () => ({
       full: wideLines(MAX_OUTLINE_SEGMENTS, OUTLINE_STYLE),
       dim: wideLines(MAX_OUTLINE_SEGMENTS, { ...OUTLINE_STYLE, opacity: OUTLINE_STYLE.opacity * DIM }),
-      counts: { full: 0, dim: 0 } as OutlineCounts,
+      counts: { full: 0, dim: 0, cut: 0 } as OutlineCounts,
       scratch: newOutlineScratch(MAX_DRONES),
     }),
     [],
@@ -86,6 +88,7 @@ export function GroupOutlines() {
     showWideLines(res.full, n.full, state.size.width, state.size.height);
     showWideLines(res.dim, n.dim, state.size.width, state.size.height);
     sceneStats.outlineSegments = res.full.geometry.instanceCount + res.dim.geometry.instanceCount;
+    sceneStats.outlineCut = n.cut;
   });
 
   return (

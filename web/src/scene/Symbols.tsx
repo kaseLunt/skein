@@ -114,11 +114,12 @@ export function newSymbolScratch() {
      */
     contactById: new Uint8Array(MAX_DRONES + 1),
     /**
-     * Per display group this frame, the fleet row of its northmost member inside the visible stage (`stage`), −1 for none,
-     * and that member's northing, m: where its label anchors (design batch Q6). Filled by the fleet loop.
+     * Per display group this frame, the fleet row of its screen-topmost member inside the visible stage (`stage`) and at
+     * least `LABEL_LIFT_PX` below its top, −1 for none, and that member's screen y, CSS px: where its label anchors (design
+     * batch Q6; Task 12c ruling (1)). Filled by the fleet loop.
      */
     groupRow: new Int16Array(MAX_GROUPS),
-    groupN: new Float32Array(MAX_GROUPS),
+    groupY: new Float32Array(MAX_GROUPS),
     /**
      * The visible stage, CSS px from the canvas's top-left (`stageBounds`), set by `Symbols` before each `writeSymbols`, as
      * `mpp` is: a group's label anchors on a member inside it. Every point in the view until it is set.
@@ -341,8 +342,10 @@ export function writeSymbols(
   // is drawn silent. The mark carries the activity, the height above ground (the label's altitude
   // figure), the flags (`DRONE_SILENT`, and `DRONE_GROUPED` in a display group of two or more: the display frame's groups,
   // `collectGroups`, which `displayFrame` gathers before any layer draws, so the symbols, the outlines and the labels count
-  // one set) and the heartbeat age, s (`LAST 0:42`). Each grouped drone inside the visible stage (`s.stage`) is its group's
-  // anchor while it is the northmost so far (`groupRow`, design batch Q6); a group is at most `MAX_GROUPS` (`collectGroups`).
+  // one set) and the heartbeat age, s (`LAST 0:42`). Each grouped drone inside the visible stage (`s.stage`), at least
+  // `LABEL_LIFT_PX` below its top so the label lifted above it stays on the stage, is its group's anchor while it is the
+  // screen-topmost so far (`groupRow`, design batch Q6; Task 12c ruling (1): the lift goes up the screen, so on a turned map
+  // the topmost on screen, not the northmost); a group is at most `MAX_GROUPS` (`collectGroups`).
   s.groupRow.fill(-1, 0, c.groups);
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
@@ -358,18 +361,19 @@ export function writeSymbols(
     const n = c.fleet[o + FLEET.n];
     const u = c.fleet[o + FLEET.u];
     w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
-    if (grouped && (s.groupRow[g] < 0 || n > s.groupN[g]) && w.within(e, u, -n, s.stage)) {
+    if (grouped && w.within(e, u, -n, s.stage, LABEL_LIFT_PX) && (s.groupRow[g] < 0 || w.withinY < s.groupY[g])) {
       s.groupRow[g] = i;
-      s.groupN[g] = n;
+      s.groupY[g] = w.withinY;
     }
   }
 
   // Each labeled out-of-contact group's anchor (U4): a mark that draws nothing, where its `4 OUT` label stands, on the
-  // outline's top above its northmost member inside the visible stage (design batch Q6), so the label moves only when that
-  // member leaves the stage; with none inside, above its northmost overall (`groupTop`, e, n, u), off the stage and
-  // unlabeled. The outline's top there is the member's badge disc's (Task 12c): `LABEL_LIFT_PX`, its badge's centre and
-  // then the pad, up the screen, turned with the map as the badge is. Three.js is x = e, y = u, z = −n. The mark carries
-  // the group's label, its size and its newest heartbeat age, s. Under View as no row is silent, so there are none.
+  // outline's top above its screen-topmost member inside the visible stage, the lift below its top (design batch Q6; Task
+  // 12c ruling (1)), so the label moves only when that member leaves the stage; with none inside, above its northmost
+  // overall (`groupTop`, e, n, u), off the stage and unlabeled. The outline's top there is the member's badge disc's (Task
+  // 12c): `LABEL_LIFT_PX`, its badge's centre and then the pad, up the screen, turned with the map as the badge is.
+  // Three.js is x = e, y = u, z = −n. The mark carries the group's label, its size and its newest heartbeat age, s. Under
+  // View as no row is silent, so there are none.
   groundOffsetInto(s.lift, 0, LABEL_LIFT_PX, s);
   for (let g = 0; g < c.groups; g++) {
     if (!labeledGroup(c, g)) continue;

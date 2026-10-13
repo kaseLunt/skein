@@ -133,16 +133,24 @@ export class SymbolWriter {
   }
 
   /**
-   * Whether world (x, y, z) lands in the view and in front of the camera, as a `visible` mark does, and within `r`, CSS px
-   * from the stage's top-left (its edges included): inside the visible stage when `r` is it. False before `begin`.
+   * The screen y the latest `within` projected, CSS px from the stage's top (meaningful only while it answered true): where
+   * the point stands, so a caller can take the screen-topmost of several without projecting again.
    */
-  within(x: number, y: number, z: number, r: Readonly<{ left: number; top: number; right: number; bottom: number }>): boolean {
+  withinY = 0;
+
+  /**
+   * Whether world (x, y, z) lands in the view and in front of the camera, as a `visible` mark does, and within `r`, CSS px
+   * from the stage's top-left (its edges included), at least `topInset` px below its top: inside the visible stage when `r`
+   * is it. Its screen y is left in `withinY`. False before `begin`.
+   */
+  within(x: number, y: number, z: number, r: Readonly<{ left: number; top: number; right: number; bottom: number }>, topInset = 0): boolean {
     if (!this.camera) return false;
     const v = this.v.set(x, y, z).project(this.camera);
     if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return false;
     const px = ((v.x + 1) / 2) * this.width;
     const py = ((1 - v.y) / 2) * this.height;
-    return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+    this.withinY = py;
+    return px >= r.left && px <= r.right && py >= r.top + topInset && py <= r.bottom;
   }
 
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */
