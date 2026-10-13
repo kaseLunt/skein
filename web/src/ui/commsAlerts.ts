@@ -50,16 +50,27 @@ function goOf(g: Gather): AlertGo {
 
 /**
  * The comms rows of the alert queue (design §4.9's M2a rows), as M1.5c's entries from outside the log (S7), pure over the
- * log to the landed tick and the landed frame. Each `key` names its entry, stable across seeks (notes §3.2): cause, the
- * group's label or first drone, onset tick. M1.5c's queue acknowledges it by `key@onset` (`AlertEntry.ackKey`: an entry
- * from outside the log annunciates once, at its onset), so an acknowledgment survives seeks and a branch before the onset
- * drops it. `holding` is true for an attention row (its group is silent now):
+ * log to the landed tick and the landed frame. Each `key` names its entry, stable across seeks (notes §3.2) and while its
+ * condition holds (design §4.9: an entry is kept while it holds, and repeats merge into one open entry): cause, anchor,
+ * onset tick. M1.5c's queue acknowledges it by `key@onset` (`AlertEntry.ackKey`: an entry from outside the log annunciates
+ * once, at its onset), so an acknowledgment survives seeks and a branch before the onset drops it. `holding` is true for an
+ * attention row (its group is silent now):
  * - Attention, one per display group of silent drones (CONTACT's group column, gathered by the display frame's own
  *   `collectGroups`) whose newest heartbeat is `MESH_ATTENTION_S` old or more (FLEET's age), opening that long after it;
- *   it lasts while the group does, and the Info row that follows the heal records it;
+ *   it lasts while the group does, and the Info row that follows the heal records it. Its anchor is the member with the
+ *   newest heartbeat, the lowest id on a tie: the onset's own drone, so the key outlives the group's label, which the station
+ *   moves to its lowest silent member as drones are heard again (Task 12 review I-1);
  * - Info, one per batch of drones heard again within `REGAIN_BATCH_S` of each other after a silence of
- *   `MESH_ATTENTION_S` or more (`ContactRegained`).
+ *   `MESH_ATTENTION_S` or more (`ContactRegained`). Its anchor is its opener, the first drone heard again in the log, so
+ *   the key holds as the batch fills.
  * Attention rows first, by onset; then Info rows, by onset.
+ *
+ * Limits: the landed frame carries no lineage of a group (the station regroups every step, and a drone heard again has no
+ * last-heard position in the frame), so an Attention key also changes, a new entry counted and said, when (b) its anchor is
+ * heard while the others stay out (the rest keyed by their own newest heartbeat), or (c) the group splits and a fragment
+ * lacks the anchor; and (m-3) a drone newly silent that joins a group makes the group's newest heartbeat its own, so the
+ * row leaves until that drone is `MESH_ATTENTION_S` silent and then opens under it, unacknowledged. A new silence reaching
+ * `MESH_ATTENTION_S` is rightly a new entry.
  */
 export function commsEntries(events: SimEvent[], contact: Float32Array, fleet: Float32Array, tick: number, hz: number): ExternalEntry[] {
   // CONTACT has a row per FLEET row of the same frame, in the same order.
@@ -73,19 +84,25 @@ export function commsEntries(events: SimEvent[], contact: Float32Array, fleet: F
   for (let k = 0; k < g.groups; k++) {
     const members = fresh(g.groupAge[k]);
     if (members.newest < MESH_ATTENTION_S) continue;
+    // The anchor: the first member, rows ascending by id, whose age is the group's newest. Both are FLEET's f32 age (the
+    // group's kept in a `Float32Array`), so the comparison is exact.
+    let anchor = -1;
     for (let i = 0; i < rows; i++) {
       if (g.rowGroupIndex[i] !== k) continue;
-      members.ids.push(contact[i * CONTACT_STRIDE + CONTACT.id]);
+      const id = contact[i * CONTACT_STRIDE + CONTACT.id];
+      members.ids.push(id);
       members.points.push({ e: fleet[i * FLEET_STRIDE + FLEET.e], n: fleet[i * FLEET_STRIDE + FLEET.n] });
+      if (anchor < 0 && fleet[i * FLEET_STRIDE + FLEET.age] === g.groupAge[k]) anchor = id;
     }
     const onset = tick - Math.round((members.newest - MESH_ATTENTION_S) * hz);
     const count = `${members.ids.length} ${members.ids.length === 1 ? 'drone' : 'drones'}`;
-    out.push({ key: `silent:${g.groupLabel[k]}:${onset}`, level: 'attention', onset, name: dronesName(members.ids), message: `out of contact for ${ageClock(members.newest)} · ${count}`, go: goOf(members), holding: true });
+    out.push({ key: `silent:${anchor}:${onset}`, level: 'attention', onset, name: dronesName(members.ids), message: `out of contact for ${ageClock(members.newest)} · ${count}`, go: goOf(members), holding: true });
   }
   out.sort((a, b) => a.onset - b.onset);
   let batch: (Gather & { onset: number }) | null = null;
   const flush = () => {
-    if (batch) out.push({ key: `regained:${Math.min(...batch.ids)}:${batch.onset}`, level: 'info', onset: batch.onset, name: dronesName(batch.ids), message: `back in contact after ${ageClock(batch.newest)}`, go: goOf(batch), holding: false });
+    // Keyed by its opener, `ids[0]`: the first regain in the log at the batch's onset tick, whatever joins it after.
+    if (batch) out.push({ key: `regained:${batch.ids[0]}:${batch.onset}`, level: 'info', onset: batch.onset, name: dronesName(batch.ids), message: `back in contact after ${ageClock(batch.newest)}`, go: goOf(batch), holding: false });
     batch = null;
   };
   for (const e of events) {

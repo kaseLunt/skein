@@ -110,7 +110,8 @@ export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid
 /**
  * The legend's groups for the lens shown (design §4.11): Basemap and Picture always, Truth in Truth, View as under View as.
  * Each row describes what that lens draws (Task 13 review m-3): under View as a track is named by its own identity, the
- * lost square, a station alert mark, has no row (`drawsStationAlerts`), and the footprint's row says why it is off.
+ * lost square, a station alert mark, has no row (`drawsStationAlerts`), nor have M2a's silent drone, its group's outline
+ * and the mast up, which a View-as frame does not draw (M2a Task 12 review m-1), and the footprint's row says why it is off.
  */
 export function layerGroups(ctx: LayersContext): LayerGroup[] {
   const own = ctx.lens === 'view';
@@ -179,10 +180,15 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'station', label: 'Ground station: friend land installation', swatch: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' }, toggle: null },
         // M2a's rows (S8), each with no toggle (C13): a silent drone, its last-heard cell in the silent tone with the
         // no-contact badge, as the lists and the card draw it; its group's outline in `GroupOutlines`' own style; the station's
-        // cell with the mast's badge.
-        { id: 'droneSilent', label: 'Drone out of contact', caption: 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', swatch: { kind: 'glyph', cell: droneCell('custody', true), ink: 'friendly-silent' }, toggle: null },
-        { id: 'groupOut', label: 'Out-of-contact group', caption: 'The drones the station’s model links, N OUT', swatch: line(OUTLINE_STYLE), toggle: null },
-        { id: 'mast', label: 'Ground station, mast up', swatch: { kind: 'glyph', cell: cellOf('ground-station-mast'), ink: 'friendly' }, toggle: null },
+        // cell with the mast's badge. Only in the operator's lenses, as the lost square: a View-as frame draws none of them
+        // (`frameCache.lens`; Task 12 review m-1).
+        ...(drawsStationAlerts(ctx.lens)
+          ? ([
+              { id: 'droneSilent', label: 'Drone out of contact', caption: 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', swatch: { kind: 'glyph', cell: droneCell('custody', true), ink: 'friendly-silent' }, toggle: null },
+              { id: 'groupOut', label: 'Out-of-contact group', caption: 'The drones the station’s model links, N OUT', swatch: line(OUTLINE_STYLE), toggle: null },
+              { id: 'mast', label: 'Ground station, mast up', swatch: { kind: 'glyph', cell: cellOf('ground-station-mast'), ink: 'friendly' }, toggle: null },
+            ] satisfies LayerRow[])
+          : []),
       ],
     },
   ];

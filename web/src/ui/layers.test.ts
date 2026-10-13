@@ -258,11 +258,14 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
 });
 
-test("M2a's rows (S8): a silent drone, its group's outline and the mast up close the Picture group after the station; the drone ghost stands before the Comms row in Truth's; none has a toggle, and a never-heard drone, which draws no symbol, has no row", () => {
+test("M2a's rows (S8): a silent drone, its group's outline and the mast up close the Picture group after the station in the operator's lenses, none under View as; the drone ghost stands before the Comms row in Truth's; none has a toggle, and a never-heard drone, which draws no symbol, has no row", () => {
   const picture = layerGroups({ lens: 'picture', viewDrone: null }).find((g) => g.id === 'picture')!;
   expect(picture.rows.map((r) => r.id).slice(-4)).toEqual(['station', 'droneSilent', 'groupOut', 'mast']);
-  // Listed in every lens, as S8 places them (the lost row before them only in the operator's lenses).
-  expect(layerGroups({ lens: 'view', viewDrone: 6 }).find((g) => g.id === 'picture')!.rows.map((r) => r.id).slice(-4)).toEqual(['station', 'droneSilent', 'groupOut', 'mast']);
+  expect([...rows('truth').keys()].filter((id) => ['droneSilent', 'groupOut', 'mast'].includes(id))).toEqual(['droneSilent', 'groupOut', 'mast']);
+  // Under View as the frame draws no station mark (`drawsStationAlerts`): no silent tone or badge, outline or mast, so no
+  // row for them, as for the lost square (Task 12 review m-1). The group ends with the footprint and the station.
+  expect(layerGroups({ lens: 'view', viewDrone: 6 }).find((g) => g.id === 'picture')!.rows.map((r) => r.id).slice(-2)).toEqual(['footprint', 'station']);
+  expect(['droneSilent', 'groupOut', 'mast'].filter((id) => rows('view').has(id))).toEqual([]);
   const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
   expect(truth.rows.map((r) => r.id)).toEqual(['ghost', 'untracked', 'errorLines', 'droneGhost', 'comms']);
   // Only Truth lists the drone ghost.
