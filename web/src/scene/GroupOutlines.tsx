@@ -1,5 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import { Vector3 } from 'three';
 import { type SkeinState, type ViewMode, useStore } from '../state/store';
 import { view } from './CameraRig';
 import { TOP_DOWN } from './cameraMath';
@@ -32,6 +33,22 @@ export const OUTLINE_STYLE: WideLineStyle = { color: COLORS.link, widthPx: LINE_
  * 1e-6. Float noise, not a tolerance: any tilt hides the outlines (the controller's ruling on Task 13 review I-2).
  */
 export const TOP_DOWN_MAX_POLAR = TOP_DOWN + 1e-9;
+
+/** The outline drawn last, in the canvas's CSS px from its top left: how many segments each set drew, and each one's ends. */
+export interface DrawnOutline {
+  full: number;
+  dim: number;
+  /** `x0, y0, x1, y1` a segment, the full set's first, then the dim set's. */
+  xy: Float32Array;
+}
+
+/**
+ * For the browser tests alone (`window.__skeinOutlines`, Task 13 review m-2): the outline the layer drew last, both sets,
+ * each segment's ends projected through the camera that drew them at the canvas's size, as `__skeinMarks` places the
+ * symbols, so a test measures the drawn outline against the marks. Asked for, never per frame: the view never calls it, so
+ * it costs no frame and allocates only when a test asks. Null until the layer mounts.
+ */
+export const outlineProbe = { drawn: null as null | (() => DrawnOutline) };
 
 /**
  * One frame's outline segments: `outlinesInto`'s, drawn only on the top-down tactical map, so none computed or written
@@ -85,9 +102,36 @@ export function GroupOutlines() {
       dim: wideLines(MAX_OUTLINE_SEGMENTS, { ...OUTLINE_STYLE, opacity: OUTLINE_STYLE.opacity * DIM }),
       counts: { full: 0, dim: 0, cut: 0 } as OutlineCounts,
       scratch: newOutlineScratch(MAX_DRONES),
+      // The canvas's size in the last frame drawn, CSS px: the probe projects at it.
+      size: { width: 1, height: 1 },
     }),
     [],
   );
+  useEffect(() => {
+    const v = new Vector3();
+    outlineProbe.drawn = () => {
+      const sets = [
+        [res.full.positions, res.full.geometry.instanceCount],
+        [res.dim.positions, res.dim.geometry.instanceCount],
+      ] as const;
+      const camera = view.camera;
+      const xy = new Float32Array(camera ? (sets[0][1] + sets[1][1]) * 4 : 0);
+      let k = 0;
+      if (camera) {
+        for (const [p, n] of sets) {
+          for (let i = 0; i < 2 * n; i++) {
+            v.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]).project(camera);
+            xy[k++] = ((v.x + 1) / 2) * res.size.width;
+            xy[k++] = ((1 - v.y) / 2) * res.size.height;
+          }
+        }
+      }
+      return { full: camera ? sets[0][1] : 0, dim: camera ? sets[1][1] : 0, xy };
+    };
+    return () => {
+      outlineProbe.drawn = null;
+    };
+  }, [res]);
   useEffect(
     () => () => {
       disposeWideLines(res.full);
@@ -106,6 +150,8 @@ export function GroupOutlines() {
     showWideLines(res.dim, n.dim, state.size.width, state.size.height);
     sceneStats.outlineSegments = res.full.geometry.instanceCount + res.dim.geometry.instanceCount;
     sceneStats.outlineCut = n.cut;
+    res.size.width = state.size.width;
+    res.size.height = state.size.height;
   });
 
   return (

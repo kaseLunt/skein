@@ -4,6 +4,7 @@ import { App } from './App';
 import { startEarlyObservers } from './probe/observe';
 import { areaLabels } from './scene/Areas';
 import { flight, view } from './scene/CameraRig';
+import { outlineProbe } from './scene/GroupOutlines';
 import { render } from './scene/demand';
 import { imageryLoader } from './scene/imagery';
 import { marks } from './scene/marks';
@@ -38,6 +39,9 @@ import './ui/app.css';
 // Test use only (PR #10's CI fix): the label layer's figure clock, which a smoke test lengthens so that a drag on a runner
 // drawing in software still lands faster than it, or holds so that only a landing renames a track, and whose ticks it counts.
 (window as unknown as { __skeinFigureClock: typeof figureClock }).__skeinFigureClock = figureClock;
+// Test use only (Task 13 review m-2): the out-of-contact outline drawn last, projected to the canvas's px, so a capture
+// measures the drawn outline, never a rebuild from its constants; null before the layer mounts.
+(window as unknown as { __skeinOutlines: () => ReturnType<NonNullable<typeof outlineProbe.drawn>> | null }).__skeinOutlines = () => outlineProbe.drawn?.() ?? null;
 // Test use only (notes §9 item 1): the slot maps' sprite check, its module fetched on the first call. The page hands it the
 // atlas builder, already in this chunk, so the module imports no three.js and three stays in the main chunk.
 (window as unknown as { __skeinSlotSprites: () => Promise<ReturnType<typeof import('./scene/slotSprites').slotSprites>> }).__skeinSlotSprites = () =>

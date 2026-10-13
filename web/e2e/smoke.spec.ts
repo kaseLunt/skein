@@ -102,6 +102,9 @@ interface TestStore {
     viewResult: { view: { tick: number } } | null;
     droneInfo: { id: number; tick: number } | null;
     setDroneInfo(info: { id: number; tick: number } | null): void;
+    /** The station's answer about the selected drone, Picture and Truth (M2a Task 9), and the setter its poller calls. */
+    stationInfo: { id: number; tick: number } | null;
+    setStationInfo(info: { id: number; tick: number } | null): void;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     /** Whether a watch area is being drawn (`W`; the rail's Watch area). */
@@ -275,6 +278,8 @@ interface TestSceneStats {
   gridStep: number;
   /** Truth's true radio links drawn, what the Comms layer's five sets drew; 0 while it is off or outside Truth (M2a Task 11). */
   commsSegments: number;
+  /** Of those, the cut links' halves, drawn broken only at the selected drone (Task 13 review I-1). */
+  commsBroken: number;
   /** The out-of-contact groups' outlines drawn, both their sets; 0 in Truth with the Comms layer on, and under View as (M2a Task 11). */
   outlineSegments: number;
 }
@@ -7220,6 +7225,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
   await expect(page.getByTestId('center-on')).toBeVisible(FRAME_WAIT);
   await expect(page.getByTestId('contact-banner')).toHaveCount(0);
+  // Heard, in Picture, its card carries the Radio facts once the station answers: the positive control for the View-as read
+  // below (Task 13 review m-1).
+  await expect(page.getByTestId('radio-facts')).toBeVisible(FRAME_WAIT);
   await page.getByTestId('center-on').focus();
   await seekTo(page, 3600);
   await expect(page.getByTestId('contact-banner')).toBeVisible(FRAME_WAIT);
@@ -7373,24 +7381,42 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect(row).toBeFocused(FRAME_WAIT);
   await page.setViewportSize({ width: 1600, height: 900 });
   await row.click();
+  // The station's answer about D36 in Picture, kept for the View-as read below.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), FRAME_WAIT).toBe(36);
+  await page.evaluate(() => {
+    (window as unknown as { __stationAnswer: unknown }).__stationAnswer = window.__skeinStore.getState().stationInfo;
+  });
   await page.keyboard.press('3');
   // Under View as the card is D36's own record (D12): no banner, its summary, and no Radio facts, the station's knowledge.
   await expect(page.getByTestId('contact-banner')).toHaveCount(0, FRAME_WAIT);
   await expect(page.getByTestId('summary')).toBeVisible(FRAME_WAIT);
   await expect(page.getByTestId('radio-facts')).toHaveCount(0);
+  // The lens rule itself, not the poller's clearing: the station's answer handed back to the store under View as (the poller
+  // delivers none there), and across the card's next figure sample (`FIGURE_MS`, its words' clock) its Radio facts stay out,
+  // read once, unretried (Task 13 review m-1; the card's `!viewing` gate).
+  await page.evaluate(() => window.__skeinStore.getState().setStationInfo((window as unknown as { __stationAnswer: { id: number; tick: number } }).__stationAnswer));
+  expect(await page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), 'the answer handed back').toBe(36);
+  await page.waitForTimeout(2 * FIGURE_MS + 500);
+  expect(await page.getByTestId('radio-facts').count(), 'Radio facts under View as with the station answer in the store').toBe(0);
   // Under View as D36 with the Alerts panel open beside its card: the queue stays the operator's (its comms row names
   // drones), and no station number shows anywhere on the page (the Lenses constraint).
   await page.keyboard.press('n');
   await expect(page.getByTestId('alerts-panel')).toContainText(/out of contact for/, FRAME_WAIT);
   await noStationNumberShown(page);
   // Truth with the Comms layer, D36 selected: the lens bar's words count the weak links left undrawn and the cut (the
-  // owner's weak-link rule, design batch Q12, the same with or without a selection); D36's links at the selection, every one
-  // cut, drawn broken, and no outline in that frame (the design lead's ruling (c): C swaps hulls and links within one frame).
+  // owner's weak-link rule, design batch Q12, the same with or without a selection). D36's links draw at the selection: of
+  // its 49 rows at tick 3600, 35 are cut, drawn broken (`commsBroken`), and 14 are not, 5 healthy and 9 weak two-way links,
+  // all to fellow members of its group. No outline in that frame (the design lead's ruling (c): C swaps hulls and links
+  // within one frame). The three read in one evaluate, so in one frame.
   await page.keyboard.press('2');
   await page.keyboard.press('c');
   await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script', FRAME_WAIT);
-  const drawn = () => page.evaluate(() => ({ comms: window.__skeinSceneStats.commsSegments > 0, outline: window.__skeinSceneStats.outlineSegments > 0 }));
-  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  const drawn = () =>
+    page.evaluate(() => {
+      const st = window.__skeinSceneStats;
+      return { comms: st.commsSegments > 0, broken: st.commsBroken > 0, outline: st.outlineSegments > 0 };
+    });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   // Truth's drone ghosts (Task 10): one at each silent drone's true position, all 15, and their error lines. At this fit's
   // middle tier no `TRUE POSITION` label: each drone is grouped, and its group's `15 OUT` stands for it (design batch Q9).
   const ghosts = () =>
@@ -7404,18 +7430,19 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   expect(await page.evaluate(() => window.__skeinSceneStats.errorLineSegments), 'error lines drawn').toBeGreaterThan(0);
   await expect(page.getByTestId('labels')).toHaveAttribute('data-tier', 'mid');
   await expect(page.locator('.label:not([hidden])', { hasText: /TRUE POSITION/ })).toHaveCount(0);
-  // The layer off: the outline back in the same frame as the links leave. On again, with nothing selected no link draws (Q12:
-  // every drone here has a healthy two-way link, and no row is one-way), so the broken links above were D36's alone (the
-  // frame step reads the selection: Task 11's R4).
+  // The layer off: the outline back in the same frame as the links leave. On again, with nothing selected no link draws, a
+  // broken one least of all (Q12: every drone here has a healthy two-way link, and no row is one-way; a cut link draws only
+  // at the selection), so the links and the broken halves above were D36's (the frame step reads the selection: Task 11's
+  // R4; carry 9).
   await page.keyboard.press('c');
-  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, outline: true });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: true });
   await page.keyboard.press('c');
-  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   await page.evaluate(() => window.__skeinStore.getState().select(null));
-  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, outline: false });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: false });
   await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script');
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
-  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   // Paused since the first seek, and still with every new layer on, the station card polling: nothing redraws beyond the
   // labels' owed frame.
   const frame = await frameMs(page);

@@ -70,14 +70,15 @@ type Mode = (typeof MODES)[number];
  * M2a's contested reference scenes (Task 13), each opened by a query of `open`'s form at the same fixed session start and
  * gated as the 75 are, at each viewport and camera setup, in Relief: Cut Off at T+06:00, a minute into its cut, in Picture
  * and in Truth with the Comms layer on (the drone ghosts' labels judged against the group's by the one solver); and Far
- * Valleys 10 s before its mast rises (481 s, `far-valleys.json`), its whole team silent near the launch island. Far Valleys'
- * zoomed setup zooms about that team (`zoomOn`), which a zoom about the stage centre would leave off the stage.
+ * Valleys 10 s before its mast rises (`beforeRaiseS`, the tick read from the scenario's `mast.up_at_s`, as the smoke test reads
+ * it: Task 13 review m-5), its whole team silent near the launch island. Far Valleys' zoomed setup zooms about that team
+ * (`zoomOn`), which a zoom about the stage centre would leave off the stage.
  */
-const CONTESTED = [
+const CONTESTED: readonly { world: string; query: string; tick?: number; beforeRaiseS?: number; zoomOn: 'centre' | 'silent' }[] = [
   { world: 'cut-off-picture', query: 'scenario=/cut-off.json&seed=1', tick: 3600, zoomOn: 'centre' },
   { world: 'cut-off-truth-comms', query: 'scenario=/cut-off.json&seed=1&lens=truth&comms=1', tick: 3600, zoomOn: 'centre' },
-  { world: 'far-valleys', query: 'scenario=/far-valleys.json&seed=1', tick: 4710, zoomOn: 'silent' },
-] as const;
+  { world: 'far-valleys', query: 'scenario=/far-valleys.json&seed=1', beforeRaiseS: 10, zoomOn: 'silent' },
+];
 /**
  * One wheel event of this delta about the stage centre: three's controls zoom by 1 / 0.95 for each
  * 100, so about 3×. Each scene records the scale it reached.
@@ -108,7 +109,7 @@ const RATE_WINDOW_MS = 5000;
 
 interface Store {
   getState(): {
-    session: { durationTicks: number } | null;
+    session: { durationTicks: number; tickHz: number; scenario: { mast?: { up_at_s: number } } } | null;
     curr: { tick: number; tracks: Float32Array; links: Float32Array; vehicles: Float32Array; contact: Float32Array } | null;
     lens: 'picture' | 'truth' | 'view';
     setLens(lens: 'picture' | 'truth' | 'view'): void;
@@ -438,9 +439,16 @@ test('@readability the reference scenes', async ({ page }) => {
           return s.lens === 'truth' && s.layers.comms;
         });
       }
-      await seek(page, contested.tick);
-      await page.waitForFunction((t) => (window as unknown as Win).__skeinStore.getState().curr?.tick === t, contested.tick, { timeout: 120_000 });
-      await setups(vp, contested.tick, contested);
+      // Its tick: stated, or the scenario's raise less `beforeRaiseS`.
+      const tick =
+        contested.tick ??
+        (await page.evaluate((before) => {
+          const session = (window as unknown as Win).__skeinStore.getState().session!;
+          return Math.round((session.scenario.mast!.up_at_s - before) * session.tickHz);
+        }, contested.beforeRaiseS!));
+      await seek(page, tick);
+      await page.waitForFunction((t) => (window as unknown as Win).__skeinStore.getState().curr?.tick === t, tick, { timeout: 120_000 });
+      await setups(vp, tick, contested);
     }
   }
 

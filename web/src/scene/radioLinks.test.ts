@@ -169,13 +169,14 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       c.radioLinks = new Float32Array([0, 1, 30, 25, 3, 0, 2, 16, 15, 7, 1, 2, 20, 9, 1, 2, 3, 25, 25, 11, 1, 3, 16, 15, 15]);
       const station = { x: 0, y: 0, z: 0 };
       const sets = [res.solid, res.weak, res.broken, res.solidDim, res.weakDim];
-      const shown = () => [...sets.map((w) => w.geometry.instanceCount), sceneStats.commsSegments];
+      // Each set's count, then the two stats the browser tests read: every set's, and the broken set's (Task 13 review I-1).
+      const shown = () => [...sets.map((w) => w.geometry.instanceCount), sceneStats.commsSegments, sceneStats.commsBroken];
       // What each set sends the GPU: its positions' buffer, its version (one more per upload) and the range it sends.
       const sent = (w: WideLines) => (w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data;
       const versions = () => sets.map((w) => sent(w).version);
       const before = versions();
       drawComms(res, c, station, null, 10, 800, 600);
-      expect(shown()).toEqual([3, 1, 0, 0, 0, 4]);
+      expect(shown()).toEqual([3, 1, 0, 0, 0, 4, 0]);
       // The solid and dotted sets sent, the segments drawn and no more; the broken set and the dim twins, with none, send nothing.
       expect(versions()).toEqual([before[0] + 1, before[1] + 1, before[2], before[3], before[4]]);
       expect([sent(res.solid).updateRanges, sent(res.weak).updateRanges]).toEqual([[{ start: 0, count: 18 }], [{ start: 0, count: 6 }]]);
@@ -187,7 +188,7 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       // Drone 3 selected: both its cut links' halves full, the broken set sent; the weak and one-way links, which do not
       // touch it, in the dim twins, sent, the dim dots measured and kept their size as the full ones are.
       drawComms(res, c, station, 3, 10, 800, 600);
-      expect(shown()).toEqual([0, 0, 4, 3, 1, 8]);
+      expect(shown()).toEqual([0, 0, 4, 3, 1, 8, 4]);
       expect(versions()).toEqual([before[0] + 1, before[1] + 1, before[2] + 1, before[3] + 1, before[4] + 1]);
       expect([sent(res.broken).updateRanges, sent(res.solidDim).updateRanges, sent(res.weakDim).updateRanges]).toEqual([
         [{ start: 0, count: 24 }],
@@ -197,11 +198,11 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       expect([res.weakDim.distances![0], res.weakDim.material.dashScale]).toEqual([Math.fround(Math.hypot(300, 1000)), 1 / 10]);
       // A track selected: no link touches it, so every one drawn is dimmed, and no cut link is drawn.
       drawComms(res, c, station, null, 10, 800, 600, true);
-      expect(shown()).toEqual([0, 0, 0, 3, 1, 4]);
+      expect(shown()).toEqual([0, 0, 0, 3, 1, 4, 0]);
       // No rows (another lens, or the layer off): every set shows none.
       c.radioLinks = new Float32Array(0);
       drawComms(res, c, station, 3, 10, 800, 600);
-      expect(shown()).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(shown()).toEqual([0, 0, 0, 0, 0, 0, 0]);
     } finally {
       disposeCommsLayers(res);
     }

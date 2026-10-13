@@ -17,10 +17,13 @@ answers the screen gives. The cold visitor's run of it is the plan's close-out (
 | Answers | `web/captures/m2a/m2a-five-seconds.json`, written by that capture from the app at tick 3600, before any visit |
 
 The capture opens the world through the same `openAt` as M1.5c's captures: paused, `?lookahead=0`, at the fixed session
-start `?epoch=2026-09-30T13:59:50Z` (so the DTG reads `301405Z SEP 26`), then still before its shot. It reads each answer
-after the shot, as M1.5d's `d-five-seconds` does. The answers below are from two runs that read the same: one on
-`ab1c8a6`, one on `5d45350`, each with this task's test files (Task 13, 2026-10-13). `5d45350` is the grouped drones'
-label rank, which changes nothing at this scene's middle and far tiers.
+start `?epoch=2026-09-30T13:59:50Z` (so the DTG reads `301405Z SEP 26`), then still. It checks the outline and the labels
+before its shot and reads the answers after it, as M1.5d's `d-five-seconds` does.
+
+The answers below are from three runs that read the same: on `ab1c8a6`, on `5d45350`, and on the review's fix round
+(Task 13, 2026-10-13), each with this task's test files.
+- `5d45350` is the grouped drones' label rank, which changes nothing at this scene's middle and far tiers.
+- The fix round measures the outline as drawn (below).
 
 ## The three answers (design §1, criterion 2)
 
@@ -69,25 +72,37 @@ at the default 1600 × 900 framing, but it does at 1366 × 768 and 1366 × 630.
 
 The scene must not answer "which drones are out of contact?" with an outline that takes in the ground station and the
 heard fleet. Task 12c's outline is the union of 16 px discs about each member's mark and its no-contact badge's centre
-(15 px right of the mark, 13 px up). The capture reads those centres off the marks drawn and measures the station, and
-every heard drone, against them:
+(15 px right of the mark, 13 px up).
 
-| Viewport | Tier, m/px | The station's distance from the nearest disc centre | Heard drones inside a disc (distance from its centre) |
-|---|---|---|---|
-| 1600 × 900 | middle, 15.4 | 67.5 px (outside) | D7 (0.9 px), D34 (15.2 px) |
-| 1366 × 768 | far, 19.2 | 53.3 px (outside) | D2 (9.4 px), D7 (0.7 px), D18 (14.5 px), D34 (8.9 px) |
-| 1366 × 630 | far, 23.3 | 43.6 px (outside) | D2 (4.5 px), D7 (0.6 px), D11 (14.9 px), D18 (12.0 px), D21 (13.6 px), D30 (13.8 px), D34 (5.3 px) |
+The capture measures the outline as drawn, through the test hook `window.__skeinOutlines`, which gives the layer's last
+segments projected to the canvas's px. It measures four things:
+- whether the station stands inside the outline (even-odd, a ray from it across the drawn segments);
+- the station's distance from the nearest segment;
+- the heard drones standing inside it, with each one's distance from the outline;
+- how close the outline comes to any member's anchor or badge centre.
 
-- **The station stands in no disc** at any of the three viewports.
-- **Each heard drone listed stands within one pad of a member**, so it stands in that member's bead. The design batch's
-  ruling 4 allows this ("a non-member's symbol may stand on an outline, drawn over it").
+It asserts that the station is outside, and that every member's anchor and badge stand at least the pad, less 0.5 px, from
+the outline (Task 13 review m-2).
+
+| Viewport | Tier, m/px | Segments | The station | Heard drones inside (distance from the outline) | Members' least clearance |
+|---|---|---|---|---|---|
+| 1600 × 900 | middle, 15.4 | 369 | outside, 51.7 px from it | D7 (14.9 px), D34 (0.7 px) | 15.75 px |
+| 1366 × 768 | far, 19.2 | 360 | outside, 37.5 px | D2 (6.4 px), D7 (15.1 px), D18 (1.3 px), D34 (6.9 px) | 15.76 px |
+| 1366 × 630 | far, 23.3 | 339 | outside, 27.7 px | D2 (11.3 px), D7 (15.3 px), D11 (0.9 px), D18 (3.8 px), D21 (2.2 px), D30 (2.0 px), D34 (10.5 px) | 15.75 px |
+
+- **The station stands outside the drawn outline** at all three viewports.
+- **Each listed heard drone stands within one pad of a member**, so it stands in that member's bead. The design batch's
+  ruling 4 allows this: "a non-member's symbol may stand on an outline, drawn over it".
 - **D7 flies 13.7 m from D38**, holding T002 beside it (Task 12c's report), so no pad about D38 can leave it out.
-- **The outline is beads, not a region.** Each member, or each knot of close members, is ringed with its badge. The
-  outline draws no edge across open ground, so it never answers "everything in here".
-- **The far-tier views put more heard drones in beads:** the pad is a fixed 16 px, and at more metres per pixel each
-  bead covers more ground.
+- **The outline is beads, not a region.** It rings each member, or each knot of close members, with its badge, and draws
+  no edge across open ground, so it never answers "everything in here".
+- **Every member clears the outline by the pad less a chord's sagitta**: 15.75 px against 16.
+- **The far-tier views put more heard drones in beads.** The pad is a fixed 16 px, so at more metres per pixel each bead
+  covers more ground.
+- **Outlines are drawn on the top-down tactical map only**, the default view, so this scene shows them. In 3D, and on a
+  map tilted by right-drag, none is drawn (Task 13 review I-2): the badges and `15 OUT` carry the group there.
 
-## Checked in the same run
+## Asserted in the same run, before each shot
 
 - **No cluster badge reads `OUT`** at any of the three viewports (design batch Q1). The badges read `3 SEARCHING` and
   `7 SEARCHING` at 1600 × 900.

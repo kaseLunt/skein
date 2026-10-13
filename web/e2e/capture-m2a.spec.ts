@@ -43,6 +43,8 @@ type Win = {
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
   __skeinSceneStats: { commsSegments: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
+  /** The outline drawn last, projected to the canvas's px (`GroupOutlines`' `outlineProbe`; Task 13 review m-2). */
+  __skeinOutlines: () => { full: number; dim: number; xy: Float32Array } | null;
 };
 
 /**
@@ -60,6 +62,8 @@ const AT_THE_CUT = 3600;
  */
 const CHEVRON_TICK = 4900;
 const CHEVRON_DRONE = 43;
+/** The drone the dimmed-mesh capture selects at the chevron's tick: heard, in the north-east, far from D43 (Task 13 review m-3). */
+const DIMMED_SELECTION = 46;
 /** The label tiers' scales the captures fly to (`tierOf`: near at 5 m/px or less, mid to 16). */
 const NEAR_MPP = 4.5;
 const MID_MPP = 10;
@@ -163,33 +167,56 @@ async function noOutBadge(page: Page): Promise<void> {
 }
 
 /**
- * X1 (the owner's choice; design batch X1): the outline is the union of discs of `OUTLINE_PAD_PX` about each member's mark
- * and its no-contact badge's centre (`BADGE_RIGHT_PX` right, `BADGE_UP_PX` up), read off the marks drawn on the map: the
- * station's distance from the nearest disc centre, px, and the heard drones standing inside a disc (a non-member's symbol
- * may stand on an outline, drawn over it: ruling 4), each with its distance.
+ * X1 (the owner's choice; design batch X1) and Q4, read off the outline the layer DREW (`window.__skeinOutlines`: its
+ * segments projected to the canvas's px, Task 13 review m-2), against the marks drawn: how many segments; whether the
+ * station stands inside the outline (even-odd: a ray from it crosses the drawn segments an odd number of times), and its
+ * distance from the nearest segment, px; the heard drones standing inside it (a non-member's symbol may stand on an outline,
+ * drawn over it: ruling 4), each with its distance from the outline; and how close the outline comes to any member's anchor
+ * or its no-contact badge's centre (`BADGE_RIGHT_PX` right, `BADGE_UP_PX` up of its mark), px: the pad, `OUTLINE_PAD_PX`, less
+ * a chord's sagitta.
  */
-function outlineReach(page: Page): Promise<{ members: number; stationPx: number; heardInside: string[] }> {
+function drawnOutlineReach(page: Page): Promise<{ segments: number; members: number; stationInside: boolean; stationPx: number; heardInside: string[]; memberClearPx: number }> {
   return page.evaluate(
-    ({ kinds, right, up, pad }) => {
+    ({ kinds, right, up }) => {
       const w = window as unknown as Win;
+      const drawn = w.__skeinOutlines();
+      const xy = drawn?.xy ?? new Float32Array(0);
+      const n = xy.length / 4;
       const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
       const silent = new Set<number>();
       for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
-      const centres: [number, number][] = [];
-      for (let i = 0; i < m.count; i++) if (m.kind[i] === kinds.drone && silent.has(m.a[i])) centres.push([m.x[i], m.y[i]], [m.x[i] + right, m.y[i] - up]);
-      const nearest = (x: number, y: number) => Math.min(...centres.map(([cx, cy]) => Math.hypot(cx - x, cy - y)));
-      let stationPx = Infinity;
+      const inside = (x: number, y: number) => {
+        let odd = false;
+        for (let i = 0; i < n; i++) {
+          const [x0, y0, x1, y1] = [xy[4 * i], xy[4 * i + 1], xy[4 * i + 2], xy[4 * i + 3]];
+          if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+        }
+        return odd;
+      };
+      const distance = (x: number, y: number) => {
+        let best = Infinity;
+        for (let i = 0; i < n; i++) {
+          const [x0, y0, x1, y1] = [xy[4 * i], xy[4 * i + 1], xy[4 * i + 2], xy[4 * i + 3]];
+          const [dx, dy] = [x1 - x0, y1 - y0];
+          const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
+          best = Math.min(best, Math.hypot(x0 + t * dx - x, y0 + t * dy - y));
+        }
+        return best;
+      };
+      let [members, stationInside, stationPx, memberClearPx] = [0, false, Infinity, Infinity];
       const heardInside: string[] = [];
       for (let i = 0; i < m.count; i++) {
-        if (m.kind[i] === kinds.station) stationPx = nearest(m.x[i], m.y[i]);
-        if (m.kind[i] === kinds.drone && !silent.has(m.a[i]) && m.visible[i]) {
-          const d = nearest(m.x[i], m.y[i]);
-          if (d < pad) heardInside.push(`D${m.a[i]} ${d.toFixed(1)} px`);
-        }
+        const [x, y] = [m.x[i], m.y[i]];
+        if (m.kind[i] === kinds.station) [stationInside, stationPx] = [inside(x, y), distance(x, y)];
+        if (m.kind[i] !== kinds.drone) continue;
+        if (silent.has(m.a[i])) {
+          members++;
+          memberClearPx = Math.min(memberClearPx, distance(x, y), distance(x + right, y - up));
+        } else if (m.visible[i] && inside(x, y)) heardInside.push(`D${m.a[i]} ${distance(x, y).toFixed(1)} px`);
       }
-      return { members: centres.length / 2, stationPx: Math.round(stationPx * 10) / 10, heardInside };
+      return { segments: n, members, stationInside, stationPx: Math.round(stationPx * 10) / 10, heardInside, memberClearPx: Math.round(memberClearPx * 100) / 100 };
     },
-    { kinds: { drone: MARK.drone, station: MARK.station }, right: BADGE_RIGHT_PX, up: BADGE_UP_PX, pad: OUTLINE_PAD_PX },
+    { kinds: { drone: MARK.drone, station: MARK.station }, right: BADGE_RIGHT_PX, up: BADGE_UP_PX },
   );
 }
 
@@ -224,14 +251,20 @@ test('@capture m2a-five-seconds-cut-off: OD26\'s five-second scene, Cut Off seed
   ] as const) {
     await openAt(page, width, height, AT_THE_CUT, CUT_OFF);
     await expect(page.getByTestId('mesh')).toHaveAttribute('title', /1 group out of contact/);
-    await shot(page, `m2a-five-seconds-cut-off-${name}`);
+    // Checked before the shot (Task 13 review m-4): no badge reads `OUT`; the group's label placed, no alert hidden; and X1
+    // and Q4 against the outline drawn: the station outside it, and no member's anchor or badge within the pad of it, less a
+    // chord's sagitta (0.25 px). The reading names any heard drone inside it.
     await noOutBadge(page);
-    // X1: the station stands in no disc, and the reading names any heard drone inside one.
-    const reach = await outlineReach(page);
-    expect(reach.members, 'the cut drawn').toBe(15);
-    expect(reach.stationPx, 'the station outside every disc').toBeGreaterThan(OUTLINE_PAD_PX);
     const group = await labelsOf(page, 'group');
-    const read: Record<string, unknown> = { outline: reach, groupLabels: group.map((l) => l.text), layer: await layerFacts(page), mpp: await page.evaluate(() => (window as unknown as Win).__skeinView.mpp) };
+    expect(group.map((l) => l.text), 'the group label placed').toEqual([expect.stringMatching(/^15 OUTLAST 1:0[01]$/)]);
+    const layer = await layerFacts(page);
+    expect(layer.hiddenHigh, 'no alert hidden').toBe(0);
+    const reach = await drawnOutlineReach(page);
+    expect([reach.members, reach.segments > 0], 'the cut drawn, outlined').toEqual([15, true]);
+    expect(reach.stationInside, 'the station outside the drawn outline').toBe(false);
+    expect(reach.memberClearPx, "the drawn outline clear of every member's anchor and badge by the pad").toBeGreaterThanOrEqual(OUTLINE_PAD_PX - 0.5);
+    await shot(page, `m2a-five-seconds-cut-off-${name}`);
+    const read: Record<string, unknown> = { outline: reach, groupLabels: group.map((l) => l.text), layer, mpp: await page.evaluate(() => (window as unknown as Win).__skeinView.mpp) };
     if (name === '1600') {
       // The three answers, read off the app before any visit (design §1 criterion 2; M1.5d's `d-five-seconds`): how many
       // vehicles are held, which drones are in trouble, and where the swarm is working.
@@ -294,7 +327,7 @@ test('@capture m2a-far-valleys-before and -after: Far Valleys seed 1 at the rais
   expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.outlineSegments)).toBeGreaterThan(0);
   expect((await labelsOf(page, 'group')).map((l) => l.text)).toEqual([expect.stringMatching(/^6 OUTLAST \d+:\d\d$/)]);
   await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(0);
-  console.log(`before: ${JSON.stringify({ silent, outline: await outlineReach(page) })}`);
+  console.log(`before: ${JSON.stringify({ silent, outline: await drawnOutlineReach(page) })}`);
   await shot(page, 'm2a-far-valleys-before');
   await page.evaluate(async (t) => (window as unknown as Win).__skeinStore.getState().seek(t), raise + 50);
   await page.waitForFunction((t) => (window as unknown as Win).__skeinStore.getState().curr?.tick === t, raise + 50, { timeout: 120_000 });
@@ -351,7 +384,7 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   await shot(page, 'm2a-truth-comms-near');
 });
 
-test('@capture m2a-comms-chevron and m2a-comms-dimmed: Cut Off at T+08:10 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron; then the heard drone nearest D43 selected, its fan full and that link dimmed (design batch Q13, Q14), at 1600 × 900', async ({ page }) => {
+test('@capture m2a-comms-chevron and m2a-comms-dimmed: Cut Off at T+08:10 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron; then D46, far from D43 in the north-east, selected, its fan full and that link dimmed, clear of the fan (design batch Q13, Q14; Task 13 review m-3), at 1600 × 900', async ({ page }) => {
   test.setTimeout(180_000);
   await openAt(page, 1600, 900, CHEVRON_TICK, `${CUT_OFF}&lens=truth&comms=1`);
   await page.waitForFunction(() => {
@@ -381,21 +414,21 @@ test('@capture m2a-comms-chevron and m2a-comms-dimmed: Cut Off at T+08:10 in Tru
   expect(drawn, 'the one-way link drawn with nothing selected').toBeGreaterThan(0);
   console.log(`chevron: ${JSON.stringify({ rows, commsSegments: drawn, words: await page.getByTestId('comms-count').textContent() })}`);
   await shot(page, 'm2a-comms-chevron');
-  // The drone nearest D43 selected, a heard one: its fan full, solid and dotted, and the station's one-way link to D43, which
-  // it does not touch, dimmed with its chevron (design batch Q13).
-  const near = await page.evaluate((id) => {
-    const d = (window as unknown as Win).__skeinStore.getState().curr!.drones;
-    const [e, n] = [d[(id - 1) * 6], d[(id - 1) * 6 + 1]];
-    let best = { id: 0, m: Infinity };
-    for (let i = 0; i * 6 < d.length; i++) {
-      const m = Math.hypot(d[i * 6] - e, d[i * 6 + 1] - n);
-      if (i + 1 !== id && m < best.m) best = { id: i + 1, m };
-    }
-    return best.id;
-  }, CHEVRON_DRONE);
-  await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), near);
+  // D46 selected, heard, far from D43 in the north-east: its fan full, solid and dotted, and the station's one-way link to D43,
+  // which it does not touch, dimmed with its chevron, standing clear of the fan (design batch Q13; Task 13 review m-3: the
+  // drone nearest D43, D20, laid the dimmed link along its own ray to the station). The one link beyond a fan is what the
+  // shipped worlds offer: no frame draws a dense dimmed mesh (the review's scan: Cut Off and Valley Watch (radio) never draw a
+  // weak two-way link a drone hangs by), so "a full fan over a dimmed mesh" is `radioLinks.test.ts`'s fact ("the layer's
+  // frame step reads the selection whole"), not a scene.
+  await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), DIMMED_SELECTION);
   await still(page);
-  console.log(`dimmed: ${JSON.stringify({ selected: near, commsSegments: await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.commsSegments) })}`);
+  // The selection flies the view to D46, off the stage; framed again on the station and D43 at the middle tier's widest
+  // (15 m/px), so the stage beside the docked card holds the dimmed link and D46's fan both.
+  await frameAt(page, 15, (station.e + drone.e) / 2, (station.n + drone.n) / 2);
+  expect((await layerFacts(page)).tier).toBe('mid');
+  const fan = await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.commsSegments);
+  expect(fan, "D46's fan and the dimmed link drawn").toBeGreaterThan(drawn);
+  console.log(`dimmed: ${JSON.stringify({ selected: DIMMED_SELECTION, commsSegments: fan })}`);
   await shot(page, 'm2a-comms-dimmed');
 });
 
@@ -447,6 +480,7 @@ test("@capture m2a-truth-near: Cut Off at T+06:00 in Truth, Comms off, near, fra
   expect(onStage, 'D49 on the visible stage').toContain(49);
   expect((await labelsOf(page, 'group')).map((l) => l.text), 'the group label placed').toEqual([expect.stringMatching(/^15 OUTLAST 1:0[01]$/)]);
   const silentLabels = (await labelsOf(page, 'drone')).filter((l) => l.key - KEY.drone >= 36);
+  expect(silentLabels.length, "a member's own label shown").toBeGreaterThan(0);
   expect(silentLabels.filter((l) => l.priority !== String(PRIORITY.grouped)), "every member's own label at the grouped rank").toEqual([]);
   console.log(`truth near, D1 selected: ${JSON.stringify({ onStage, silentLabels, d49: silentLabels.find((l) => l.key === KEY.drone + 49)?.text ?? 'yields' })}`);
   await shot(page, 'm2a-truth-near-d1');

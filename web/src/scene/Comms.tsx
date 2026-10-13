@@ -81,7 +81,8 @@ export function drawCommsFor(res: CommsLayers, c: FrameCache, station: Anchor, s
  * segments (`commsSegmentsInto`) for the `selected` drone at `mpp` m per px, with anything selected (`focused`) dimming what
  * does not touch that drone, written, uploaded and shown on a canvas `width` × `height` px, each dotted set's dots measured
  * along each link and kept their size in px; with none, every set shows none and nothing is computed or sent.
- * `sceneStats.commsSegments` counts what the five sets drew. Reads no store, writes none. Allocates nothing.
+ * `sceneStats.commsSegments` counts what the five sets drew, and `sceneStats.commsBroken` the broken set's alone (the cut
+ * links' halves, drawn only at the selection: Task 13 review I-1). Reads no store, writes none. Allocates nothing.
  */
 export function drawComms(res: CommsLayers, c: FrameCache, station: Anchor, selected: number | null, mpp: number, width: number, height: number, focused = selected !== null): void {
   const k = res.out.counts;
@@ -111,6 +112,7 @@ export function drawComms(res: CommsLayers, c: FrameCache, station: Anchor, sele
   showWideLines(res.weakDim, k.weakDim, width, height);
   sceneStats.commsSegments =
     res.solid.geometry.instanceCount + res.weak.geometry.instanceCount + res.broken.geometry.instanceCount + res.solidDim.geometry.instanceCount + res.weakDim.geometry.instanceCount;
+  sceneStats.commsBroken = res.broken.geometry.instanceCount;
 }
 
 /**
