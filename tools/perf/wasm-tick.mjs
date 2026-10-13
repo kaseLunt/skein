@@ -3,8 +3,9 @@
 // run in Node without rendering (spec §8.2 "Engine tick, WASM"; the worker takes a snapshot every
 // 100 ticks and restores one on every seek). Build the Node package first (bash
 // tools/parity/parity.sh does). It also logs the most operator tracks at once (`peakTracks`,
-// sampled every 100 ticks, outside the timed mean) and the trail layer's size at the end
-// (`trailBytes`, M1.5 notes §2.2).
+// sampled every 100 ticks, outside the timed mean), the trail layer's size at the end
+// (`trailBytes`, M1.5 notes §2.2), and the largest CONTACT, RADIO_LINK and MESH layers the worker
+// posts with a frame (`frameBytes`, M2a: sampled every 100 ticks, outside the timed mean).
 // Usage: node tools/perf/wasm-tick.mjs SCENARIO [SEED]
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,6 +27,8 @@ const roadsJson = readFileSync(join(dirname(path), scenario.roads), 'utf8');
 const sim = new WasmSim(scenarioJson, headerJson, heights, roadsJson, seed);
 const strides = JSON.parse(WasmSim.frameStrides());
 let peakTracks = 0;
+// The frame layers M2a adds (M2 spec §9, §12): the largest of each over the run, in bytes (4 a float).
+const frameBytes = { contact: 0, radioLinks: 0, mesh: 0 };
 let sampleMs = 0;
 const ticks = Math.round(scenario.duration_s * 10);
 let worstWindowMs = 0;
@@ -37,6 +40,9 @@ for (let done = 0; done < ticks; done += 100) {
   worstWindowMs = Math.max(worstWindowMs, (performance.now() - t) / n);
   const s0 = performance.now();
   peakTracks = Math.max(peakTracks, sim.operatorTracks().length / strides.track);
+  frameBytes.contact = Math.max(frameBytes.contact, sim.contact().byteLength);
+  frameBytes.radioLinks = Math.max(frameBytes.radioLinks, sim.radioLinks().byteLength);
+  frameBytes.mesh = Math.max(frameBytes.mesh, sim.mesh().byteLength);
   sampleMs += performance.now() - s0;
 }
 const meanTickMs = (performance.now() - start - sampleMs) / ticks;
@@ -51,4 +57,4 @@ for (let i = 0; i < REPEAT; i++) sim.loadSnapshot(snapshot);
 const loadSnapshotMs = (performance.now() - t) / REPEAT;
 const snapshotBytes = snapshot.length;
 const trailBytes = sim.trails().length * 4;
-console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, worstWindowMs, snapshotBytes, snapshotMs, loadSnapshotMs, peakTracks, trailBytes }));
+console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, worstWindowMs, snapshotBytes, snapshotMs, loadSnapshotMs, peakTracks, trailBytes, frameBytes }));

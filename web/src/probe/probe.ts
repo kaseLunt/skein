@@ -5,6 +5,7 @@ import { render } from '../scene/demand';
 import { FLY_MS } from '../scene/flight';
 import { MARK, marks } from '../scene/marks';
 import { sceneStats } from '../scene/sceneStats';
+import { startFlags } from '../startParams';
 import { type SkeinState, timelineTick, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
@@ -56,10 +57,11 @@ import { early, hiddenMs, loafWindow } from './observe';
  * browser whose frames are not held to the display's refresh. Its one seek stays within the
  * look-ahead's reach, so its cover from load is the look-ahead's own. `?coverWait=<s>` bounds each wait
  * for the look-ahead (5–180 s; 180 by default). On a terrain without imagery the Imagery figures are
- * null, with the store's own words for why (`imageryAbsent`).
+ * null, with the store's own words for why (`imageryAbsent`). `?at=<s>` (U14) moves the 16× playback to
+ * that second (`playbackTick`), so a scenario's own scene is measured: Cut Off at the cut (M2a Task 14).
  */
 
-export const PROBE_VERSION = 'm1-5d-1';
+export const PROBE_VERSION = 'm2a-1';
 /** The commit the app was built from (`vite.config.ts`), in every result (P21). */
 export const BUILD_COMMIT = __BUILD_COMMIT__;
 /** Playback and the 1× run each last this long, ms. */
@@ -79,6 +81,16 @@ const LOAD_WAIT_MS = 20_000;
 const REACH_WAIT_MS = 30_000;
 /** Where the frame and cost figures are taken: this tick, paused, a custodian selected. */
 const VIEW_TICK = 3000;
+
+/**
+ * The 16× playback's tick (design §7's frame row): `VIEW_TICK`, or the URL's `?at=<s>` where it is given (U14, the start
+ * flag the app seeks to at load), clamped to the run. The full probe's other views (engine state to screen, the jumps)
+ * keep `VIEW_TICK`.
+ */
+function playbackTick(duration: number, tickHz: number): number {
+  const at = startFlags(window.location.search).at;
+  return at === null ? VIEW_TICK : clampTick(at * tickHz, duration);
+}
 /** How often the probe reads the worker's reach, ms. */
 const REACH_EVERY_MS = 250;
 /**
@@ -115,7 +127,7 @@ const DEFINITIONS = {
   stateToScreen:
     'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe. The canvas renders on demand and stops once the view reads the newest frame whole, a few microseconds after the probe reads it: at a pause, a last frame whole in that gap is never drawn again, so its sample is dropped, not counted late (at most one a pause, negligible)',
   transferredBytes: `the default cold load (design §7: at most 5 MB; E15): every resource the page and the worker fetched (the worker's own resource timing, through the resources query: the WASM, the scenario, the tile and the roads load there) until the network rested, before the probe acted: the context ring's load settled (ring: the loader's own state, so a ring still downloading holds the wait; landed, until it is built; none, a terrain without one), then ${NETWORK_REST_MS / 1000} s in which neither side started a resource. Bytes are transfer sizes, the total and by kind (document: the page itself, its navigation entry; script: JS and CSS; wasm; tile: heights, header, roads and the ring; font; scenario; other: in a headed browser, its own request for /favicon.ico, a 404 of about 300 B, the page naming no icon, which headless Chromium never makes), a kind only where present; imagery apart (none at load: the drape is fetched on the first switch). The probe runs from a cold cache (perf.spec.ts opens a fresh page): fromCache counts the resources that came from the cache instead (a transfer of 0 for a body with bytes), and any at all makes this a warm visit, not the cold load (probe-table.mjs says so). leftOut names what was left out: the probe's own chunk, which a visit without ?probe never fetches. resources counts each side's entries; lastStartMs, when the last of them began, ms from navigation start; rested false when the network had not rested within ${COLD_LOAD_WAIT_MS / 1000} s`,
-  card: "what 16× playback ran with (design §7's frame row): the Tracks list open and its first held track selected by a click on its row (that row's data-sel; the first track row where none was held), its card open, trails on by default; null where the list showed no track",
+  card: "what 16× playback ran with (design §7's frame row), from tick 3000 or the URL's ?at= second (U14; playback.fromTick): the Tracks list open and its first held track selected by a click on its row (that row's data-sel; the first track row where none was held), its card open, trails on by default; null where the list showed no track",
   frames: 'the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh',
   longAnimationFrames: `the long animation frames (the browser's Long Animation Frames API) that began during 16× playback: over, how many lasted over ${LONG_FRAME_MS} ms (design §7: none), and worstMs, the longest; null where the browser reports none (environment.entryTypes)`,
   panelUpdateMs:
@@ -854,11 +866,12 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       await fullView(VIEW_TICK);
       out.stateToScreen = await stateToScreen();
     }
-    let viewTick = VIEW_TICK;
+    const target = playbackTick(duration, store().session!.tickHz);
+    let viewTick = target;
     if (!full) {
       // The light run's one seek stays within the reach, so its cover from load is the look-ahead's own.
       step('the look-ahead passing the full view');
-      viewTick = Math.min(VIEW_TICK, await reachAtLeast(reach, VIEW_TICK, Math.min(performance.now() + REACH_WAIT_MS, ready + waitMs)));
+      viewTick = Math.min(target, await reachAtLeast(reach, target, Math.min(performance.now() + REACH_WAIT_MS, ready + waitMs)));
     }
     step('16× playback');
     const card = await cardView(viewTick);

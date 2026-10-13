@@ -27,7 +27,7 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   await expect(result).toBeVisible({ timeout: 150_000 });
   const r = JSON.parse(await result.inputValue());
   expect(r).not.toHaveProperty('error');
-  expect(r.probe).toBe('m1-5d-1');
+  expect(r.probe).toBe('m2a-1');
   // The build it measured (P21): the commit the app was built from.
   expect(r.buildCommit).toMatch(/^[0-9a-f]{7,}(-dirty)?$|^unknown$/);
   // What the URL set: the worker's options and each wait for the look-ahead (M-5).

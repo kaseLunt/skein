@@ -16,9 +16,10 @@ import { fileURLToPath } from 'node:url';
 /** web/captures/perf/, resolved from this file whatever the working directory. */
 const OUT = fileURLToPath(new URL('../captures/perf/', import.meta.url));
 
-async function probe(page: Page, mode: string): Promise<{ throttle: { reasons: string[] } } & Record<string, unknown>> {
+/** Opens the app at `/?{query}`, whose `probe=` names the probe's mode, and returns the result the probe shows. */
+async function probe(page: Page, query: string): Promise<{ throttle: { reasons: string[] } } & Record<string, unknown>> {
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto(`/?seed=1&probe=${mode}`);
+  await page.goto(`/?${query}`);
   await page.bringToFront();
   const result = page.getByTestId('probe-result');
   // The full probe takes about 2 min here; its waits for the look-ahead are 3 min at most each.
@@ -32,10 +33,28 @@ function write(name: string, out: object): void {
   console.log(JSON.stringify(out));
 }
 
+/**
+ * The light probe in a browser of its own, launched without vsync and the frame-rate limit, so the interval between
+ * animation frames is the frame's own cost rather than the monitor's refresh interval. Its dropped-frame share means
+ * nothing there: tagged, the table prints none.
+ */
+async function uncapped(headless: boolean, baseURL: string | undefined, query: string, name: string): Promise<void> {
+  const browser = await chromium.launch({ headless, args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    const out = await probe(page, query);
+    write(name, { ...out, heldToDisplay: false });
+    expect(out).not.toHaveProperty('error');
+    expect(out.throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}
+
 test('@perf the §8.2 probe on Valley Watch', async ({ page, headless }) => {
   test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
   test.setTimeout(480_000);
-  const out = await probe(page, '1');
+  const out = await probe(page, 'seed=1&probe=1');
   write('probe-desktop.json', { ...out, heldToDisplay: true });
   expect(out).not.toHaveProperty('error');
   expect(out.throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
@@ -44,17 +63,27 @@ test('@perf the §8.2 probe on Valley Watch', async ({ page, headless }) => {
 test('@perf frame cost on Valley Watch, frames not held to the display', async ({ headless, baseURL }) => {
   test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
   test.setTimeout(480_000);
-  // Without vsync and the frame-rate limit, the interval between animation frames is the frame's
-  // own cost rather than the monitor's refresh interval.
-  const browser = await chromium.launch({ headless, args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] });
-  try {
-    const page = await browser.newPage({ baseURL });
-    const out = await probe(page, 'light');
-    // Its dropped-frame share means nothing: tagged, the table prints none.
-    write('probe-desktop-uncapped.json', { ...out, heldToDisplay: false });
-    expect(out).not.toHaveProperty('error');
-    expect(out.throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
-  } finally {
-    await browser.close();
-  }
+  await uncapped(headless, baseURL, 'seed=1&probe=light', 'probe-desktop-uncapped.json');
+});
+
+/*
+ * M2a's layers at their heaviest (M2 §12; design §7): Cut Off, seed 1, its 16× playback from T+06:00 (`at=360`, OD26's
+ * scene, a minute into the cut) through the heal at T+07:00, the Tracks list and a held track's card open, as the probe's
+ * frame row has them. In Truth with the Comms layer on, the true links (weak, one-way, cut at the selection), the drone
+ * ghosts and their error lines, the silent group's badges and labels and the Mesh all draw; in Picture the outlines draw
+ * in the links' place (Task 11's ruling (c)). The stop rule (U5): a p95 missed with Comms on and met in Picture gates
+ * RADIO_LINK's posting on the layer.
+ */
+const CUT_OFF = 'scenario=/cut-off.json&seed=1&at=360';
+
+test('@perf frame cost on Cut Off at the cut, Truth and Comms on', async ({ headless, baseURL }) => {
+  test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
+  test.setTimeout(480_000);
+  await uncapped(headless, baseURL, `${CUT_OFF}&lens=truth&comms=1&probe=light`, 'probe-cut-off-truth-comms-uncapped.json');
+});
+
+test('@perf frame cost on Cut Off at the cut, Picture', async ({ headless, baseURL }) => {
+  test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
+  test.setTimeout(480_000);
+  await uncapped(headless, baseURL, `${CUT_OFF}&comms=1&probe=light`, 'probe-cut-off-picture-uncapped.json');
 });
