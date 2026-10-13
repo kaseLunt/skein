@@ -464,11 +464,14 @@ test('@capture c-alerts: the Alerts panel 30 s after a loss: the loss active, th
 
 /**
  * The Alerts panel in a custody world (Q13), beside `c-alerts`' patrol world: Cut Off seed 3 at tick 2200 (T+03:40), T005
- * unheld since 1966, its entry open since its on-delay ran out at 2066 and active until T005 is held again at 2414. Of Cut
+ * unheld since 1968, its entry open since its on-delay ran out at 2068 and active until T005 is held again at 2414. Of Cut
  * Off seeds 1 to 6 (M1.5d Task 12c's scan of the log to each run's end) seeds 2, 3 and 4 open custody entries, each a
- * track unheld; this one stays active longest, 35 s, where seed 2's two stay under 2 s each and seed 4's 5 s.
+ * track unheld; this one stays active longest, 35 s, where seed 2's two stay under 2 s each and seed 4's 5 s. Under the
+ * station's custody links (M2a Task 5) T005's spell starts at 1968, not the drones' own 1966, so its key is
+ * `custody:5:1968` (`alerts.test.ts` pins the same entry); 2200 stays well inside it, and the station's links leave no other
+ * spell of 15 s or more in Cut Off seeds 1 to 6 (M2a Task 14's scan, `docs/perf/m2a-ui/measurements.md`).
  */
-const CUSTODY_ALERTS_SCENE = { query: 'scenario=/cut-off.json&seed=3', tick: 2200, key: 'custody:5:1966', track: 'T005' };
+const CUSTODY_ALERTS_SCENE = { query: 'scenario=/cut-off.json&seed=3', tick: 2200, key: 'custody:5:1968', track: 'T005' };
 
 test('@capture c-alerts-custody: the Alerts panel in a custody world, Cut Off seed 3 at tick 2200 (T+03:40): T005 unheld, its entry active and counted, at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
@@ -575,10 +578,12 @@ test('@capture c-layers-truth: Valley Watch at T+05:10 in Truth, the Layers pane
   await shot(page, 'c-layers-truth');
 });
 
-test('@capture c-handover-4x: Valley Watch seed 3 at tick 3879, zoomed 4× about D11 handing T010 over (the NW badge), at 1600 × 900', async ({ page }) => {
+test('@capture c-handover-4x: Valley Watch seed 3 at tick 3884, zoomed 4× about D11 handing T010 over (the NW badge), at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
-  // The handover-only state, rare under keep-station: seed 3 holds it at 3879 and 3883–3884 (M1.5b's honest limit).
-  await openAt(page, 1600, 900, 3879, 'seed=3');
+  // The handover-only state, rare under keep-station: by the drones' own duties seed 3 held it at 3879 and 3883–3884 (M1.5b's
+  // honest limit); by the station's custody links (M2a Task 5) at 3883–3885, so the scene takes the middle tick (M2a Task 14's
+  // scan, `docs/perf/m2a-ui/measurements.md`: Valley Watch seeds 1 to 6 hold it on 9 ticks in all).
+  await openAt(page, 1600, 900, 3884, 'seed=3');
   await expect(page.getByTestId('list-slot').locator('.list-row', { hasText: 'T010' })).toContainText('handing over · D11');
   await zoomAbout(page, await markOn(page, MARK.drone, 11), 4);
   await shot(page, 'c-handover-4x');
