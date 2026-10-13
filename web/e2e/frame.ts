@@ -172,3 +172,44 @@ export async function symbolsUnder(page: Page, el: Locator): Promise<number> {
     return n;
   }, [{ l: box.x - stage.x, t: box.y - stage.y, r: box.x - stage.x + box.width, b: box.y - stage.y + box.height }, Array.from(EXTENTS)] as const);
 }
+
+/**
+ * Muted text against 1472H's 6:1 (ruling 7; Task 5 review m-6), within `within` or the whole page: each visible element
+ * with words of its own in the muted ink, its ground composited down from its first opaque ancestor. `--line` (5.19:1)
+ * fails it, whichever rule or nesting puts muted words there; the stylesheet's own check (`readability.test.ts`) reads the
+ * cascade where this reads the states visited. Over the canvas the ground stops at the page, so the stage chrome is
+ * judged on the tokens there instead.
+ */
+export async function mutedText(page: Page, within?: string): Promise<{ checked: number; below: string[] }> {
+  return page.evaluate((within) => {
+    const root = within ? document.querySelector(within) : document.body;
+    if (!root) return { checked: 0, below: [] };
+    const channels = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number);
+    const token = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+    const muted = [1, 3, 5].map((i) => parseInt(token.slice(i, i + 2), 16));
+    const luminance = (c: number[]) => {
+      const lin = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    };
+    let checked = 0;
+    const below: string[] = [];
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (!(el instanceof HTMLElement) || ![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '')) continue;
+      if (channels(getComputedStyle(el).color).slice(0, 3).join() !== muted.join()) continue;
+      if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      // The grounds under the words, innermost first, down to the first opaque one; then laid over one another.
+      const layers: number[][] = [];
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const [r, g, b, a = 1] = channels(getComputedStyle(e).backgroundColor);
+        if (a > 0) layers.push([r, g, b, a]);
+        if (a >= 1) break;
+      }
+      const ground = layers.reverse().reduce((under, [r, g, b, a]) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a)), [0, 0, 0]);
+      const [hi, lo] = [luminance(muted), luminance(ground)].sort((x, y) => y - x);
+      const ratio = (hi + 0.05) / (lo + 0.05);
+      checked++;
+      if (ratio < 6) below.push(`${el.tagName.toLowerCase()}.${el.className}: ${ratio.toFixed(2)}:1 on rgb(${ground.map(Math.round).join(', ')})`);
+    }
+    return { checked, below };
+  }, within);
+}

@@ -21,9 +21,11 @@ import { decodePng } from './png';
 /*
  * The readability checks of spec §9 that need the running app (opt-in; the readability auditor
  * runs them):  READABILITY=1 npx playwright test --grep @readability
- * Valley Watch, seed 1.
+ * Valley Watch, seed 1, unless a check names another world.
  * - The reference scenes: five ticks × five viewports (1366 × 768 and 1366 × 630: a laptop, design
- *   §3.2) × three camera setups. In each, the least space between any two labels and the pairs
+ *   §3.2) × three camera setups, and M2a's three contested scenes (`CONTESTED`: Cut Off at its cut in
+ *   Picture and in Truth with the Comms layer, Far Valleys before its mast rises) at the same viewports
+ *   and setups. In each, the least space between any two labels and the pairs
  *   closer than `LABEL_GAP_PX` (rule 4: two pills edge to edge read as one), labels of alert
  *   priority or more that found no place, labels outside the visible stage or over the stage
  *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
@@ -65,6 +67,18 @@ const VIEWPORTS = [
 const MODES = ['map', 'map-3x', '3d'] as const;
 type Mode = (typeof MODES)[number];
 /**
+ * M2a's contested reference scenes (Task 13), each opened by a query of `open`'s form at the same fixed session start and
+ * gated as the 75 are, at each viewport and camera setup, in Relief: Cut Off at T+06:00, a minute into its cut, in Picture
+ * and in Truth with the Comms layer on (the drone ghosts' labels judged against the group's by the one solver); and Far
+ * Valleys 10 s before its mast rises (481 s, `far-valleys.json`), its whole team silent near the launch island. Far Valleys'
+ * zoomed setup zooms about that team (`zoomOn`), which a zoom about the stage centre would leave off the stage.
+ */
+const CONTESTED = [
+  { world: 'cut-off-picture', query: 'scenario=/cut-off.json&seed=1', tick: 3600, zoomOn: 'centre' },
+  { world: 'cut-off-truth-comms', query: 'scenario=/cut-off.json&seed=1&lens=truth&comms=1', tick: 3600, zoomOn: 'centre' },
+  { world: 'far-valleys', query: 'scenario=/far-valleys.json&seed=1', tick: 4710, zoomOn: 'silent' },
+] as const;
+/**
  * One wheel event of this delta about the stage centre: three's controls zoom by 1 / 0.95 for each
  * 100, so about 3×. Each scene records the scale it reached.
  */
@@ -95,7 +109,8 @@ const RATE_WINDOW_MS = 5000;
 interface Store {
   getState(): {
     session: { durationTicks: number } | null;
-    curr: { tick: number; tracks: Float32Array; links: Float32Array; vehicles: Float32Array } | null;
+    curr: { tick: number; tracks: Float32Array; links: Float32Array; vehicles: Float32Array; contact: Float32Array } | null;
+    lens: 'picture' | 'truth' | 'view';
     setLens(lens: 'picture' | 'truth' | 'view'): void;
     pause(): void;
     play(): void;
@@ -132,6 +147,8 @@ type Win = {
 };
 
 interface Scene {
+  /** M2a's contested scenes name their world and lens (`CONTESTED`); Valley Watch's 75 name none. */
+  world?: string;
   tick: number;
   viewport: string;
   mode: Mode;
@@ -160,7 +177,7 @@ interface Scene {
   offStage: string[];
 }
 
-const sceneName = (s: { tick: number; viewport: string; mode: string }) => `${s.tick} ${s.viewport} ${s.mode}`;
+const sceneName = (s: { world?: string; tick: number; viewport: string; mode: string }) => `${s.world ? `${s.world} ` : ''}${s.tick} ${s.viewport} ${s.mode}`;
 
 /**
  * A drone the friendly measure set aside: the piece of the stage furniture over its crop (its test id, else its first
@@ -182,16 +199,32 @@ function record(entries: Record<string, unknown>): void {
 }
 
 /**
- * Open Valley Watch, seed 1, at `width × height`, framed by default and paused, at a fixed session start (M1.5c Task 5's
- * `?epoch=`): the strip's Zulu DTG then reads the same in every run, so two sweeps' screenshots and figures compare (M1.5c
- * Task 7a's concern 6).
+ * Open Valley Watch, seed 1 (or the world `query` names: M2a's contested scenes), at `width × height`, framed by default and
+ * paused, at a fixed session start (M1.5c Task 5's `?epoch=`): the strip's Zulu DTG then reads the same in every run, so two
+ * sweeps' screenshots and figures compare (M1.5c Task 7a's concern 6).
  */
-async function open(page: Page, width: number, height: number): Promise<void> {
+async function open(page: Page, width: number, height: number, query = 'seed=1'): Promise<void> {
   await page.setViewportSize({ width, height });
   // No look-ahead: these scenes do not need it, and it would take a core.
-  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
+  await page.goto(`/?${query}&lookahead=0&epoch=2026-09-30T13:59:50Z`);
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
+}
+
+/** Where the silent drones' marks stand on the stage, their middle, px from its top left; null with none drawn. */
+async function silentCentre(page: Page): Promise<{ x: number; y: number } | null> {
+  return page.evaluate((kind) => {
+    const w = window as unknown as Win;
+    const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
+    const silent = new Set<number>();
+    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    let [x, y, n] = [0, 0, 0];
+    for (let i = 0; i < m.count; i++) {
+      if (m.kind[i] !== kind || !m.visible[i] || !silent.has(m.a[i])) continue;
+      [x, y, n] = [x + m.x[i], y + m.y[i], n + 1];
+    }
+    return n > 0 ? { x: x / n, y: y / n } : null;
+  }, MARK.drone);
 }
 
 async function seek(page: Page, tick: number): Promise<void> {
@@ -335,53 +368,79 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  // An opt-in suite: five viewports, 75 scenes. 6.2 min at M1.5c's close-out with other sessions on the machine; loaded as
-  // the hidden-alerts sweep's budget assumes (2.74×), 6.2 min × 2.74 × 1.6 = 27.2 min, inside the 33.3 min kept here.
-  test.setTimeout(2_000_000);
+  // An opt-in suite: five viewports, 75 scenes, and M2a's 45 contested ones (Task 13), 120 in all. 6.2 min for the 75 at
+  // M1.5c's close-out with other sessions on the machine; 9.3 min for the 120 at M2a Task 13, the machine otherwise quiet
+  // (15 more page loads, Cut Off's seeking 3600 ticks each). Loaded as the hidden-alerts sweep's budget assumes (2.74×),
+  // 9.3 min × 2.74 × 1.6 = 40.8 min, inside the 41 min kept here.
+  test.setTimeout(2_460_000);
   mkdirSync(OUT, { recursive: true });
   const scenes: Scene[] = [];
   let decoder: { node: string; browser: string } | null = null;
+  /**
+   * A fresh page's three setups at `tick`: the default map, the map zoomed 3× about the stage centre (or, for a contested
+   * scene that asks, about its silent drones), then 3D from that zoomed view, each measured and recorded.
+   */
+  const setups = async (vp: { width: number; height: number }, tick: number, contested?: (typeof CONTESTED)[number]) => {
+    const framed = await mpp(page);
+    for (const mode of MODES) {
+      if (mode === 'map-3x') {
+        const stage = (await page.getByTestId('stage').boundingBox())!;
+        const at = contested?.zoomOn === 'silent' ? await silentCentre(page) : null;
+        await page.mouse.move(stage.x + (at?.x ?? stage.width / 2), stage.y + (at?.y ?? stage.height / 2));
+        await page.mouse.wheel(0, ZOOM_3X_WHEEL);
+      } else if (mode === '3d') {
+        await page.keyboard.press('p');
+      }
+      await page.waitForTimeout(SETTLE_MS);
+      const name = `${contested?.world ?? 'valley-watch'}-${tick}-${vp.width}x${vp.height}-${mode}`;
+      const shot = await page.screenshot({ path: join(OUT, `${name}.png`) });
+      // Once: the decoder reads a whole screenshot exactly as the browser does.
+      decoder ??= { node: fnv1a(decodePng(shot).data), browser: await browserHash(page, shot) };
+      const facts = await labelFacts(page);
+      const scale = await mpp(page);
+      const friendly = mode === '3d' ? null : await friendlyPixels(page);
+      const covered = friendly?.covered ?? [];
+      // Recorded, never gated (L19): each scene's drones the measure set aside, and the piece over each.
+      if (covered.length > 0) {
+        const listed = covered.map((c) => `D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`).join(', ');
+        test.info().annotations.push({ type: 'friendly-covered', description: `${contested ? `${contested.world} ` : ''}${tick} ${vp.width}x${vp.height} ${mode}: ${listed}` });
+      }
+      scenes.push({
+        ...(contested ? { world: contested.world } : {}),
+        tick,
+        viewport: `${vp.width}x${vp.height}`,
+        mode,
+        mpp: scale,
+        zoom: mode === 'map-3x' ? framed / scale : null,
+        ...facts,
+        friendlyPx: friendly?.pick?.px ?? null,
+        friendlyDrone: friendly?.pick?.drone ?? null,
+        friendlyCovered: covered,
+      });
+    }
+  };
   for (const vp of VIEWPORTS) {
     for (const tick of TICKS) {
-      // A fresh page frames the whole tile; each tick's three setups follow from there: the
-      // default map, the map zoomed 3× about the stage centre, then 3D from that zoomed view.
+      // A fresh page frames the whole tile; each tick's three setups follow from there.
       await open(page, vp.width, vp.height);
       await seek(page, tick);
-      const framed = await mpp(page);
-      for (const mode of MODES) {
-        if (mode === 'map-3x') {
-          const stage = (await page.getByTestId('stage').boundingBox())!;
-          await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
-          await page.mouse.wheel(0, ZOOM_3X_WHEEL);
-        } else if (mode === '3d') {
-          await page.keyboard.press('p');
-        }
-        await page.waitForTimeout(SETTLE_MS);
-        const name = `valley-watch-${tick}-${vp.width}x${vp.height}-${mode}`;
-        const shot = await page.screenshot({ path: join(OUT, `${name}.png`) });
-        // Once: the decoder reads a whole screenshot exactly as the browser does.
-        decoder ??= { node: fnv1a(decodePng(shot).data), browser: await browserHash(page, shot) };
-        const facts = await labelFacts(page);
-        const scale = await mpp(page);
-        const friendly = mode === '3d' ? null : await friendlyPixels(page);
-        const covered = friendly?.covered ?? [];
-        // Recorded, never gated (L19): each scene's drones the measure set aside, and the piece over each.
-        if (covered.length > 0) {
-          const listed = covered.map((c) => `D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`).join(', ');
-          test.info().annotations.push({ type: 'friendly-covered', description: `${tick} ${vp.width}x${vp.height} ${mode}: ${listed}` });
-        }
-        scenes.push({
-          tick,
-          viewport: `${vp.width}x${vp.height}`,
-          mode,
-          mpp: scale,
-          zoom: mode === 'map-3x' ? framed / scale : null,
-          ...facts,
-          friendlyPx: friendly?.pick?.px ?? null,
-          friendlyDrone: friendly?.pick?.drone ?? null,
-          friendlyCovered: covered,
+      await setups(vp, tick);
+    }
+  }
+  // M2a's contested scenes (Task 13): each world at its tick, landed, its URL flags applied (Truth, the Comms layer), then the
+  // same three setups at each viewport.
+  for (const vp of VIEWPORTS) {
+    for (const contested of CONTESTED) {
+      await open(page, vp.width, vp.height, contested.query);
+      if (contested.query.includes('lens=truth')) {
+        await page.waitForFunction(() => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          return s.lens === 'truth' && s.layers.comms;
         });
       }
+      await seek(page, contested.tick);
+      await page.waitForFunction((t) => (window as unknown as Win).__skeinStore.getState().curr?.tick === t, contested.tick, { timeout: 120_000 });
+      await setups(vp, contested.tick, contested);
     }
   }
 
@@ -438,7 +497,7 @@ test('@readability the reference scenes', async ({ page }) => {
   console.log(JSON.stringify({ summary, pinned, decoder }));
 
   expect(decoder!.node, 'decodePng reads the pixels the browser decodes').toBe(decoder!.browser);
-  expect(scenes).toHaveLength(TICKS.length * VIEWPORTS.length * MODES.length);
+  expect(scenes).toHaveLength((TICKS.length + CONTESTED.length) * VIEWPORTS.length * MODES.length);
   // Not vacuous: every scene shows labels, and every map scene has a drone to measure.
   expect(scenes.filter((s) => s.labels === 0).map(sceneName)).toEqual([]);
   expect(map.filter((s) => s.friendlyPx === null).map(sceneName)).toEqual([]);

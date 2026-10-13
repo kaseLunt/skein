@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { type BrowserContext, type Locator, type Page, expect, test } from '@playwright/test';
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
@@ -14,6 +15,7 @@ import { HELD_SINCE_TITLE } from '../src/ui/cardText';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
+import { type StripForms, type StripWidths, stripLayout } from '../src/ui/stripLayout';
 import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
 import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
@@ -26,7 +28,7 @@ import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, pre
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -50,6 +52,10 @@ interface TestStore {
       tracks: Float32Array;
       links: Float32Array;
       fleet: Float32Array;
+      /** The station's knowledge of each drone it has heard (M2a Task 4): `CONTACT_STRIDE` codes a row, `contact` 1 when silent. */
+      contact: Float32Array;
+      /** The Mesh readout's row (M2a Task 4): heard, fleet, groups out, longest silent (s), the station's antenna (m). */
+      mesh: Float32Array;
       stats: { preview: boolean; ticksStepped: number };
     } | null;
     session: {
@@ -57,7 +63,8 @@ interface TestStore {
       tickHz: number;
       drones: number;
       vehicles: number;
-      scenario: { name: string };
+      /** The scenario as loaded; a contested world's mast, when it has one (M2a: Far Valleys raises its 90 m mast at 481 s). */
+      scenario: { name: string; mast?: { height_m: number; up_at_s: number } };
       frameStrides: Record<string, number>;
       stale_after_s: number;
     } | null;
@@ -117,9 +124,12 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
-    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start (M1.5d Task 4). */
-    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid', boolean>;
-    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid'): void;
+    /**
+     * The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start
+     * (M1.5d Task 4), as is the Comms layer, Truth's true radio links (M2a Task 11; `C`).
+     */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms', boolean>;
+    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms'): void;
     /** The basemap asked for, its loaded drape, its load's state, and the switch (M1.5d Task 3; design §4.4 F14). */
     basemap: 'relief' | 'imagery';
     imagery: object | null;
@@ -243,7 +253,7 @@ async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> 
   await framesSettled(page);
 }
 
-/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), and the basemap. */
+/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), the basemap, and M2a's Comms layer and outlines. */
 interface TestSceneStats {
   trailSegments: number;
   drSegments: number;
@@ -263,6 +273,10 @@ interface TestSceneStats {
   gridSegments: number;
   /** Their step, 100 or 1000 m; 0 while none is drawn (M1.5d Task 10). */
   gridStep: number;
+  /** Truth's true radio links drawn, what the Comms layer's five sets drew; 0 while it is off or outside Truth (M2a Task 11). */
+  commsSegments: number;
+  /** The out-of-contact groups' outlines drawn, both their sets; 0 in Truth with the Comms layer on, and under View as (M2a Task 11). */
+  outlineSegments: number;
 }
 
 declare global {
@@ -1502,22 +1516,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
   // regions included, and every visible element's placeholder, title and accessible name, which show as text too (Task 13
   // review I-2). The glossary's fixed examples (`T039`) are legend text, not a track's number, so its `[data-glossary]` is
-  // left out of the read, and nothing else is.
-  const onScreen = () =>
-    page.evaluate(() => {
-      const parts: string[] = [];
-      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        const el = n.parentElement;
-        if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
-      }
-      for (const el of document.body.querySelectorAll('[placeholder], [title], [aria-label]')) {
-        if (el.closest('[data-glossary]') || !el.checkVisibility()) continue;
-        for (const name of ['placeholder', 'title', 'aria-label']) parts.push(el.getAttribute(name) ?? '');
-      }
-      return parts.join(' ');
-    });
-  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  // left out of the read, and nothing else is: `noStationNumberShown`, the one rule M2a's contested test reads too.
+  await noStationNumberShown(page);
   // The positive control: the glossary itself shows `T039`, so the read above left out what it had to.
   await expect(page.locator('[data-glossary]')).toContainText('T039');
   // Again with the Tracks list in the slot: its rows and its search's placeholder name tracks by identity alone.
@@ -1526,7 +1526,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(list).toHaveAttribute('data-panel', 'tracks');
   await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'Find D12·#26');
   await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
-  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  await noStationNumberShown(page);
   expect((await gridFigures(page)).length, 'the grid still on').toBeGreaterThanOrEqual(6);
   await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
   await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBe(0);
@@ -7081,6 +7081,384 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   await expect.poll(ground, FRAME_WAIT).toBeGreaterThan(bare + 8);
   expect(await framesDrawn(page)).toBeGreaterThan(before);
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
+});
+
+// The contested scenes (M2a Task 13): M2a's exit criteria in the browser and the only page loads M2a adds to the shards, Cut
+// Off at the cut and Far Valleys across the raise. They use the render-on-demand helpers above.
+
+/**
+ * Pause, seek, and wait for the landed frame, drawn and still. The app plays from the start and a seek does not pause, so a
+ * test that waits for still frames pauses first (M1.5c's rule; `atFiveTen`'s `s.pause(); await s.seek(…)`): playing,
+ * `framesSettled` would never settle and `curr.tick` would race playback.
+ */
+async function seekTo(page: Page, tick: number): Promise<void> {
+  await page.evaluate(async (t) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(t);
+  }, tick);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr?.tick), { timeout: 120_000 }).toBe(tick);
+  await framesSettled(page);
+}
+
+/**
+ * No station number on screen under View as (M1.5c's Lenses constraint), over every visible text on the page, live regions
+ * included, and every visible element's placeholder, title and accessible name, which show as text too (M1.5c Task 13
+ * review I-2); the glossary's fixed examples are legend text, so `[data-glossary]` is left out. The read M1.5c's
+ * three-lenses test made inline (`onScreen`), moved here so both tests call one rule.
+ */
+async function noStationNumberShown(page: Page): Promise<void> {
+  const shown = await page.evaluate(() => {
+    const parts: string[] = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement;
+      if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
+    }
+    for (const el of document.body.querySelectorAll('[placeholder], [title], [aria-label]')) {
+      if (el.closest('[data-glossary]') || !el.checkVisibility()) continue;
+      for (const name of ['placeholder', 'title', 'aria-label']) parts.push(el.getAttribute(name) ?? '');
+    }
+    return parts.join(' ');
+  });
+  expect(shown).not.toMatch(/\bT\d{3}\b/);
+}
+
+/**
+ * The two checks `a11y.spec.ts` makes in each of its states, within `selector`: axe's color-contrast rule, no violation, and
+ * muted text at 1472H's 6:1 on its ground (`mutedText`, moved from `a11y.spec.ts` into `e2e/frame.ts` unchanged, both specs
+ * importing it), with words read (ruling 7).
+ */
+async function contrastOk(page: Page, selector: string): Promise<void> {
+  const r = await new AxeBuilder({ page }).include(selector).withRules(['color-contrast']).analyze();
+  expect(r.violations, selector).toEqual([]);
+  const muted = await mutedText(page, selector);
+  expect(muted.below, `${selector}: muted text under 6:1`).toEqual([]);
+}
+
+/**
+ * R2's measured widths as the strip reads them (`useStripForms`, Task 8), at the full layout (1600 px) and the compact one
+ * (1499 px), each once its strip has settled (its DTG in that layout's form, then two readings alike): the parts that never
+ * yield (`data-strip="fixed"`) with the strip's two paddings and its gaps, one between each pair of the row's items (the
+ * fixed parts, the exercise and the spacer); the exercise's natural width, a Range over its words; the message rate's twin
+ * with its gap, in the full layout only (below 1500 px it always folds); and the Mesh's three twins, each with its gap.
+ */
+async function stripReading(page: Page): Promise<{ full: StripWidths; compact: StripWidths }> {
+  const at = async (width: number, compact: boolean): Promise<StripWidths> => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByTestId('dtg')).toHaveText(compact ? /^\d{6}Z$/ : /^\d{6}Z [A-Z]{3} \d\d$/, FRAME_WAIT);
+    const read = () =>
+      page.locator('.status-strip').evaluate((el, compact) => {
+        const style = getComputedStyle(el);
+        const gap = parseFloat(style.columnGap) || 0;
+        const parts = el.querySelectorAll<HTMLElement>(':scope > [data-strip="fixed"]');
+        let fixed = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + gap * (parts.length + 1);
+        for (const part of parts) fixed += part.getBoundingClientRect().width;
+        const extent = document.createRange();
+        extent.selectNodeContents(el.querySelector(':scope > .exercise')!);
+        const twin = (sel: string) => el.querySelector(sel)!.getBoundingClientRect().width + gap;
+        const mesh = (form: string) => twin(`:scope > .mesh-twin[data-form="${form}"]`);
+        return {
+          fixed,
+          exercise: extent.getBoundingClientRect().width,
+          messageRate: compact ? 0 : twin(':scope > .message-rate-twin'),
+          mesh: { full: mesh('full'), compact: mesh('compact'), icon: mesh('icon') },
+        };
+      }, compact);
+    let last = await read();
+    await expect
+      .poll(async () => {
+        const now = await read();
+        const same = JSON.stringify(now) === JSON.stringify(last);
+        last = now;
+        return same;
+      }, FRAME_WAIT)
+      .toBe(true);
+    return last;
+  };
+  return { full: await at(1600, false), compact: await at(1499, true) };
+}
+
+/**
+ * Each width, px, from `from` to 1800, at which `stripLayout`'s forms change over `widths` (the full layout's at 1500 px and
+ * over, the compact one's below, as the strip reads them): every whole-pixel step whose forms differ, bisected to its edge.
+ */
+function formEdges(widths: { full: StripWidths; compact: StripWidths }, from: number): number[] {
+  const forms = (w: number) => {
+    const f: StripForms = stripLayout(w, widths[w >= 1500 ? 'full' : 'compact']);
+    return `${f.exercise} ${f.messageRate} ${f.mesh}`;
+  };
+  const edges: number[] = [];
+  for (let w = from; w < 1800; w++) {
+    if (forms(w) === forms(w + 1)) continue;
+    let [lo, hi] = [w, w + 1];
+    for (let i = 0; i < 40 && hi - lo > 1e-6; i++) {
+      const mid = (lo + hi) / 2;
+      if (forms(mid) === forms(lo)) lo = mid;
+      else hi = mid;
+    }
+    edges.push(hi);
+  }
+  return edges;
+}
+
+test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh amber, the silence alert, the station card in both slots and the focus across its swap, no station number under View as, Truth comms and ghosts, contrast; paused, nothing redraws (M2a UI)', { tag: '@heavy' }, async ({ page }) => {
+  // Four seeks of Cut Off with no look-ahead (295 s, 360 s, and replay's 361 s and back), five contrast checks, the Mesh's
+  // forms at 18 widths read from the page and the laptop's resize, the View-as read, the Comms layer's three frames and two
+  // still windows: 50.0 s alone; by the loaded rule this file keeps (the slowest of three runs on one worker beside a second
+  // browser running the smoke suite, the QoS watcher on) 61.9, 59.3 and 63.4 s, so 63.5 s × 5.5 × 1.6 = 559 s
+  // (`ciTimeout`), doubled on CI (`onCi`). Tagged `@heavy` by the rule `ci.yml`'s comment states: about 311 s on CI at a
+  // frame-bound test's own ratio (the lens bar's 6.22, `docs/perf/m1-5/d-measurements.md`), heavier than the tests already
+  // tagged (68 s and 67 s there).
+  test.setTimeout(onCi(ciTimeout(63_500)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Before the cut (300 s) D36 is heard: its own card, the focus on Center on. Across the cut the card swaps for the
+  // station's (Task 9), unmounting that button; M1.5b's `rescuesFocus` hands the focus to the card's heading, never the page.
+  await seekTo(page, 2950);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
+  await expect(page.getByTestId('center-on')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('contact-banner')).toHaveCount(0);
+  await page.getByTestId('center-on').focus();
+  await seekTo(page, 3600);
+  await expect(page.getByTestId('contact-banner')).toBeVisible(FRAME_WAIT);
+  await expect(page.locator('[data-testid="panel"] h2')).toBeFocused(FRAME_WAIT);
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  // The cut's 15 drones are silent a minute in (check-contact: silent 4.9 s after the cut, no other silence): one display
+  // group, its longest silence 1:00 or 1:01 (the cut runs from 300 s, so a minute at T+06:00).
+  const mesh = page.getByTestId('mesh');
+  expect(await page.evaluate(() => window.__skeinStore.getState().curr!.mesh[2]), 'one group out of contact').toBe(1);
+  // Every form carries the full words on its tooltip; at 1600 R2 shows the full or the compact text, never the icon (that
+  // form is only below 1500 px), amber with its triangle beside the words.
+  const title = /^35 of 50 drones heard · 1 group out of contact · longest silent 1:0[01]$/;
+  await expect(mesh).toHaveAttribute('title', title, FRAME_WAIT);
+  await expect(mesh).toHaveText(/^Mesh 35\/50( · 1 group out)?$/);
+  await expect(mesh).toHaveClass(/attention/);
+  await expect(mesh.locator('svg.severity.attention')).toHaveCount(1);
+  const silent = () =>
+    page.evaluate(() => {
+      const c = window.__skeinStore.getState().curr!.contact;
+      const ids: number[] = [];
+      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) ids.push(c[o]);
+      return ids;
+    });
+  const cut = Array.from({ length: 15 }, (_, i) => 36 + i);
+  expect(await silent()).toEqual(cut);
+  // No custody link reaches a silent drone (departure 5 retired): the frame's links name none of them.
+  const linked = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    const d: number[] = [];
+    for (let i = 0; i < l.length; i += 4) d.push(l[i]);
+    return d;
+  });
+  expect(linked.filter((d) => d >= 36)).toEqual([]);
+  // The group's label with nothing selected (Task 7 review (d)), its outline drawn.
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.outlineSegments), 'the outline drawn in Picture').toBeGreaterThan(0);
+  expect(await labelsOutside(page)).toEqual([]);
+  // The silence alert (Task 12): the queue naming the cut's drones. M1.5c's Alerts panel is its own section
+  // (`alerts-panel`), not the list slot.
+  await page.keyboard.press('n');
+  const panel = page.getByTestId('alerts-panel');
+  await expect(panel).toContainText(/out of contact for 1:0\d · 15 drones/, FRAME_WAIT);
+  await expect(panel.locator('[data-testid="alert-row"][data-level="attention"][data-state="active"]', { hasText: /out of contact for/ })).toHaveCount(1);
+  // The bell shows the worst unacknowledged level (M1.5c Task 7). At 3600 T006's loss (dropped at 3,299: M1.5c Task 8's
+  // real case, `lost:6:3299`, its square on the map until 3,898) is unacknowledged, so the bell reads `alert`; each loss
+  // acknowledged, the silence alert's level remains: `attention`.
+  await expect(panel.locator('[data-testid="alert-row"][data-key="lost:6:3299"]')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, FRAME_WAIT);
+  const losses = panel.locator('[data-testid="alert-row"][data-level="alert"][data-state="active"]');
+  for (let n = await losses.count(); n > 0; n--) {
+    await losses.first().locator('[data-role="ack"]').click();
+    await expect(losses).toHaveCount(n - 1, FRAME_WAIT);
+  }
+  await expect(page.getByTestId('bell')).toHaveClass(/attention/, FRAME_WAIT);
+  // The silence alert's row and the queue around it, and the strip with Mesh in attention: contrast.
+  await contrastOk(page, '[data-testid="alerts-panel"]');
+  await mesh.focus();
+  await contrastOk(page, '.status-strip');
+  // R2 with a group out (Task 8; Global Constraints), at widths read from the page, so every form is reached and pinned on
+  // any runner (the M1.5d carries: every Mesh form, the rate folded at 1500 px or over beside the full Mesh, the exercise
+  // leaving under its floor). At the head the strip is too narrow for that (`AT HEAD`, a one-digit bell: its fixed parts
+  // 1,061.4 px in the full layout and 1,006.8 px in the compact one, about 172 px under R2's reference state), so its Mesh
+  // stays full down to 1,242 px and the rate never folds at 1500 px or over. So the strip goes into replay first, a seek ahead
+  // and back (`REPLAY · head T+06:01`, the state M1.5d's laptop test reads), and the widths are read from 1180 px (the
+  // controller's ruling on Task 13: the icon form comes below about 1,267.5 px there, so not at 1280 in Cut Off, which
+  // `stripLayout.test.ts` pins at R2's reference widths). The strip's own reading at 1600 px (the full layout) and at
+  // 1499 px (the compact): the parts `useStripForms` sums (`data-strip="fixed"`, the gaps and paddings), the exercise's
+  // natural width (a Range over its words), the rate's twin and the Mesh's three twins; then `stripLayout` itself gives the
+  // widths where its forms change, found by bisection over whole pixels, so the test reads the rule the strip runs, never a
+  // width measured in another state. Each side of every edge, 1 px off (the icon form's lower side, `floor(firstIcon) − 1`,
+  // fails a twin measured without its gap: Task 8's R5), and the Global Constraints' own widths: 1280, 1366, 1499, 1500 and
+  // 1550.
+  await seekTo(page, 3610);
+  await seekTo(page, 3600);
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+06:01$/, FRAME_WAIT);
+  const widths = await stripReading(page);
+  const edges = formEdges(widths, 1180);
+  const seen = new Set<string>();
+  const tested = [...new Set([...edges.flatMap((e) => [Math.floor(e) - 1, Math.ceil(e) + 1]), 1280, 1366, 1499, 1500, 1550])].sort((a, b) => b - a);
+  for (const width of tested) {
+    await page.setViewportSize({ width, height: 900 });
+    const want = stripLayout(width, widths[width >= 1500 ? 'full' : 'compact']);
+    // Settled: the strip shows the forms the rule gives at this width, all three (the last width's forms can match two of
+    // them before the strip reads again, as the full layout's first reading after the compact one does), nothing past its
+    // edge.
+    const forms = (el: Element) => [
+      el.querySelector('[data-testid="mesh"]')!.getAttribute('data-form'),
+      el.querySelector('.exercise')!.getAttribute('data-form'),
+      el.querySelector('[data-testid="message-rate"]')!.getAttribute('data-form'),
+      el.scrollWidth - el.clientWidth,
+    ];
+    await expect.poll(() => page.locator('.status-strip').evaluate(forms), FRAME_WAIT).toEqual([want.mesh, want.exercise, want.messageRate, 0]);
+    const r2 = await page.locator('.status-strip').evaluate((el) => {
+      const ex = el.querySelector<HTMLElement>('.exercise')!;
+      const gone = ex.dataset.form === 'gone';
+      const cut = !gone && ex.scrollWidth > ex.clientWidth;
+      const whole = (sel: string) => {
+        const e = el.querySelector<HTMLElement>(sel)!;
+        return e.checkVisibility() && e.scrollWidth <= e.clientWidth;
+      };
+      const m = el.querySelector<HTMLElement>('[data-testid="mesh"]')!;
+      return {
+        // Cut only down to its 80 px floor (`EXERCISE_FLOOR_PX`), never a stub: under it, gone (OD42 3).
+        floorKept: gone || !cut || ex.clientWidth >= 80 - 0.5,
+        rateFolded: el.querySelector('[data-testid="message-rate"]')!.getAttribute('data-form') === 'folded',
+        whole: ['[data-testid="bell"]', '[data-testid="clock"]', '[data-testid="dtg"]'].every(whole),
+        // The Mesh's words in its form (Task 8 review m-1's content reads): the full or compact text with the amber triangle
+        // beside it; the icon form, the glyph and the count of groups out, its words in its accessible name.
+        mesh: { text: m.textContent, name: m.getAttribute('aria-label'), title: m.getAttribute('title'), triangles: m.querySelectorAll('svg.severity.attention').length, glyphs: m.querySelectorAll('svg').length },
+      };
+    });
+    expect([r2.floorKept, r2.whole, r2.rateFolded], `${width} px`).toEqual([true, true, want.messageRate === 'folded']);
+    expect(r2.mesh.title, `${width} px: the Mesh's tooltip`).toMatch(title);
+    if (want.mesh === 'icon') expect([r2.mesh.text, r2.mesh.name, r2.mesh.triangles, r2.mesh.glyphs], `${width} px: the icon form`).toEqual(['1', 'Mesh 35/50 · 1 group out', 0, 1]);
+    else expect([r2.mesh.text, r2.mesh.name, r2.mesh.triangles], `${width} px: the ${want.mesh} form`).toEqual([want.mesh === 'full' ? 'Mesh 35/50 · 1 group out' : 'Mesh 35/50', null, 1]);
+    seen.add(`mesh ${want.mesh}`).add(`exercise ${want.exercise}`);
+    if (want.messageRate === 'folded' && width >= 1500) seen.add('rate folded at 1500 px or over');
+    if (width === 1280) seen.add(`1280: mesh ${want.mesh}`);
+  }
+  // Every Mesh form reached, the compact among them, which Valley Watch's strip cannot reach, the rate's fold in the full
+  // layout beside the amber Mesh (Task 8), and the exercise leaving under its floor; 1280 px in whatever form the rule gives
+  // there, logged.
+  console.log(`R2 in Cut Off at the cut, in replay: ${[...seen].sort().join(', ')}; edges ${edges.map((e) => e.toFixed(1)).join(', ')}; widths ${JSON.stringify(widths)}`);
+  expect([...seen].sort()).toEqual(expect.arrayContaining(['exercise gone', 'mesh compact', 'mesh full', 'mesh icon', 'rate folded at 1500 px or over']));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The Mesh readout opens the Drones list at Out of contact, 15 rows (M1.5c's `openPanel('drones')`).
+  await mesh.click();
+  const slot = page.getByTestId('list-slot');
+  await expect(slot).toHaveAttribute('data-panel', 'drones', FRAME_WAIT);
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Out of contact 15$/, FRAME_WAIT);
+  await contrastOk(page, '[data-testid="list-slot"]');
+  // A silent drone's card is the station's, frozen; its live record only in View as.
+  await slot.locator('button.list-row', { hasText: /^D36/ }).click();
+  await expect(page.getByTestId('contact-banner')).toHaveText(/^Out of contact · last 1:0[01] — as last heard at the station$/, FRAME_WAIT);
+  await expect(page.getByTestId('last-report')).toHaveText(/^T\+0[45]:\d\d · \d+:\d\d ago$/, FRAME_WAIT);
+  await contrastOk(page, '[data-testid="panel"]');
+  // The laptop (S2): the card takes the list slot, its contrast there; the Mesh takes the form R2 gives 1366 px in this strip
+  // (by the reading above; never assumed from the width alone, since the Mesh may show fuller just below 1500 px than at
+  // it), its full words on its tooltip in every form, and in its accessible name as the icon; back hands the focus to D36's
+  // row.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot', FRAME_WAIT);
+  await expect(mesh).toHaveAttribute('data-form', stripLayout(1366, widths.compact).mesh!, FRAME_WAIT);
+  await expect(mesh).toHaveAttribute('title', title);
+  const laptopForm = await mesh.getAttribute('data-form');
+  if (laptopForm === 'icon') await expect(mesh).toHaveAccessibleName(/^Mesh 35\/50 · 1 group out$/);
+  else await expect(mesh).toHaveText(laptopForm === 'compact' ? /^Mesh 35\/50$/ : /^Mesh 35\/50 · 1 group out$/);
+  await contrastOk(page, '[data-testid="panel"]');
+  await page.getByTestId('back').click();
+  const row = slot.locator('.list-row[data-sel="drone:36"]');
+  await expect(row).toBeFocused(FRAME_WAIT);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await row.click();
+  await page.keyboard.press('3');
+  // Under View as the card is D36's own record (D12): no banner, its summary, and no Radio facts, the station's knowledge.
+  await expect(page.getByTestId('contact-banner')).toHaveCount(0, FRAME_WAIT);
+  await expect(page.getByTestId('summary')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('radio-facts')).toHaveCount(0);
+  // Under View as D36 with the Alerts panel open beside its card: the queue stays the operator's (its comms row names
+  // drones), and no station number shows anywhere on the page (the Lenses constraint).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toContainText(/out of contact for/, FRAME_WAIT);
+  await noStationNumberShown(page);
+  // Truth with the Comms layer, D36 selected: the lens bar's words count the weak links left undrawn and the cut (the
+  // owner's weak-link rule, design batch Q12, the same with or without a selection); D36's links at the selection, every one
+  // cut, drawn broken, and no outline in that frame (the design lead's ruling (c): C swaps hulls and links within one frame).
+  await page.keyboard.press('2');
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script', FRAME_WAIT);
+  const drawn = () => page.evaluate(() => ({ comms: window.__skeinSceneStats.commsSegments > 0, outline: window.__skeinSceneStats.outlineSegments > 0 }));
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  // Truth's drone ghosts (Task 10): one at each silent drone's true position, all 15, and their error lines. At this fit's
+  // middle tier no `TRUE POSITION` label: each drone is grouped, and its group's `15 OUT` stands for it (design batch Q9).
+  const ghosts = () =>
+    page.evaluate((kind) => {
+      const m = window.__skeinMarks;
+      const ids: number[] = [];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === kind) ids.push(m.a[i]);
+      return ids.sort((a, b) => a - b);
+    }, MARK.droneGhost);
+  await expect.poll(ghosts, FRAME_WAIT).toEqual(cut);
+  expect(await page.evaluate(() => window.__skeinSceneStats.errorLineSegments), 'error lines drawn').toBeGreaterThan(0);
+  await expect(page.getByTestId('labels')).toHaveAttribute('data-tier', 'mid');
+  await expect(page.locator('.label:not([hidden])', { hasText: /TRUE POSITION/ })).toHaveCount(0);
+  // The layer off: the outline back in the same frame as the links leave. On again, with nothing selected no link draws (Q12:
+  // every drone here has a healthy two-way link, and no row is one-way), so the broken links above were D36's alone (the
+  // frame step reads the selection: Task 11's R4).
+  await page.keyboard.press('c');
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, outline: true });
+  await page.keyboard.press('c');
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, outline: false });
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script');
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, outline: false });
+  // Paused since the first seek, and still with every new layer on, the station card polling: nothing redraws beyond the
+  // labels' owed frame.
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused: Truth, Comms, ghosts, a silent drone selected').toBeLessThanOrEqual(2);
+  // Picture, the Comms layer still on: the lens bar's words are its only cue there (Task 11 M-5).
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · true links in Truth only', FRAME_WAIT);
+  expect(await framesWhileStill(page, frame), 'frames paused: Picture, outlines, the station card').toBeLessThanOrEqual(2);
+});
+
+test('Far Valleys: with the mast down a group is out, outlined and counted; raised, the station hears it within 5 s and shows its mast; a seek back brings the group back (M2a exit criterion)', async ({ page }) => {
+  // Two seeks of Far Valleys, 6 drones, no look-ahead, and a seek back: 10.5 s alone; by the loaded rule this file keeps
+  // 11.9, 11.6 and 11.1 s, so 11.9 s × 5.5 × 1.6 = 105 s, doubled on CI (`onCi`). About 65 s on CI at the lens
+  // bar's 6.22, under the lightest tests tagged `@heavy` (67 s), so untagged. Every check reads the landed tick's state,
+  // never a time.
+  test.setTimeout(onCi(ciTimeout(11_900)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/far-valleys.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const raise = await page.evaluate(() => Math.round(window.__skeinStore.getState().session!.scenario.mast!.up_at_s * 10));
+  const mesh = page.getByTestId('mesh');
+  const groups = () => page.evaluate(() => window.__skeinStore.getState().curr!.mesh[2]);
+  await seekTo(page, raise - 100);
+  expect(await groups()).toBeGreaterThanOrEqual(1);
+  // The groups out read from the tooltip every R2 form carries; the text is the full or the compact form at 1600.
+  await expect(mesh).toHaveAttribute('title', / · \d+ groups? out of contact/, FRAME_WAIT);
+  await expect(mesh).toHaveText(/^Mesh \d+\/\d+( · \d+ groups? out)?$/);
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(0);
+  // Raised: every drone heard within MAST_BOUND_S (check-mast's out_after), the outline gone, the mast on the station's label.
+  await seekTo(page, raise + 50);
+  expect(await groups()).toBe(0);
+  await expect(mesh).toHaveText(/^Mesh \d+\/\d+$/, FRAME_WAIT);
+  await expect(mesh).not.toHaveAttribute('title', /out of contact/);
+  await expect(page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ })).toHaveCount(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(1, FRAME_WAIT);
+  // A seek back across the raise: the landed frame's contact again, no answer from the later tick drawn (Review Focus 4):
+  // the group counted, outlined and labeled, the mast down.
+  await seekTo(page, raise - 100);
+  expect(await groups()).toBeGreaterThanOrEqual(1);
+  await expect(mesh).toHaveAttribute('title', / · \d+ groups? out of contact/, FRAME_WAIT);
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(0);
 });
 
 /** Per card kind: the answers that landed on a card still asking, and how many it showed by the next task. */
