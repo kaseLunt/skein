@@ -7,8 +7,9 @@ import { EXTENTS } from './symbolGeometry';
  * labelled, and a click on it opens its alert entry (C7): it is drawn under the pointer (`pickUnder`), never picked by
  * nearness (`pick`), and never a selection. An out-of-contact group's label anchor (`group`, M2a Task 7; `SymbolWriter.mark`)
  * draws nothing and is labelled `4 OUT`: neither picked nor drawn under the pointer, so never clicked. Truth's drone ghost
- * (`droneGhost`, M2a Task 10; U1), its `a` the drone's id and its `state` 0, is labelled `D37` over `TRUE POSITION`: as a
- * vehicle's ghost, neither picked nor drawn under the pointer, so a click on it selects nothing.
+ * (`droneGhost`, M2a Task 10; U1), its `a` the drone's id, its `b` the drone's `DRONE_GROUPED` (design batch Q9) and its
+ * `state` 0, is labelled `D37` over `TRUE POSITION`: as a vehicle's ghost, neither picked nor drawn under the pointer, so a
+ * click on it selects nothing.
  */
 export const MARK = { drone: 1, track: 2, station: 3, ghost: 4, lost: 5, group: 6, droneGhost: 7 } as const;
 export type MarkKind = (typeof MARK)[keyof typeof MARK];
@@ -38,7 +39,10 @@ export const TRACK_MARK = 8;
  */
 export const GHOST_UNTRACKED = 2;
 
-/** A drone mark's `b`: the station does not hear it; and it is in a display group of two or more (its label yields to the group's). */
+/**
+ * A drone mark's `b`: the station does not hear it; and it is in a display group of two or more (its label yields to the
+ * group's). A drone ghost's `b` carries its drone's `DRONE_GROUPED`.
+ */
 export const DRONE_SILENT = 1;
 export const DRONE_GROUPED = 2;
 

@@ -11,12 +11,14 @@
  * Layers panel toggles drew in its latest frame, read from what it handed the GPU, so a layer that reads its toggle and
  * ignores it shows here (M1.5c Task 13, C13; its review I-1): `linkSegments`, the custody and handover links;
  * `roadSegments`, the roads; `contextShown`, 1 while the context ring draws, else 0; `contourAlpha`, the contours' weight
- * in the terrain shader; `errorLineSegments`, Truth's error lines, what all four of its sets drew (`drawErrorLines`): the
- * vehicles' and the silent drones' (M2a Task 10, U1), full and dimmed; `imageryOn`, 1 while the terrain shader draws the Imagery
- * drape, else 0 (M1.5d Task 3, the Basemap control); `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
+ * in the terrain shader; `errorLineSegments`, Truth's error lines, what all five of its sets drew (`drawErrorLines`): the
+ * vehicles' and the silent drones' (M2a Task 10, U1), full and dimmed, and the selected drone's (design batch Q16);
+ * `imageryOn`, 1 while the terrain shader draws the Imagery drape, else 0 (M1.5d Task 3, the Basemap control);
+ * `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
  * 3D or not yet built (M1.5d Task 4), only those in view (culled to the canvas's ground: M1.5d Task 10), and `gridStep`,
- * their step, 100 or 1000 m, 0 while none is drawn; `commsSegments`, Truth's true links, what the Comms layer's three sets
- * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid), 0 while it is off or outside Truth;
+ * their step, 100 or 1000 m, 0 while none is drawn; `commsSegments`, Truth's true links, what the Comms layer's five sets
+ * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid, and the solid and weak sets' dim twins, design
+ * batch Q13), 0 while it is off or outside Truth;
  * `outlineSegments`, the out-of-contact groups' outlines, what both their sets drew (`GroupOutlines`), 0 in Truth while the
  * Comms layer is on (the design-lead's ruling (c), M2a Task 11) and under View as. The trails' are `trailSegments` and
  * `drSegments`.

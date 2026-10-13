@@ -206,11 +206,12 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         // A drone the station does not hear, at its true position: no toggle, as the vehicles' ghosts have none (C13).
         { id: 'droneGhost', label: 'Drone ghost', caption: 'True position of a drone the station does not hear', swatch: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' }, toggle: null },
         // A row of Truth's group, its one lens in M2a (the design-lead's ruling (d)); while it is on, the out-of-contact
-        // outlines give way to the true links (ruling (c): `shownOutlinesInto`), and its caption says so.
+        // outlines give way to the true links (ruling (c): `shownOutlinesInto`), and its caption says so. Which links draw is
+        // D25 as the owner ruled (design batch Q12): weak ones where a drone has no healthy link, the rest at the selection.
         {
           id: 'comms',
           label: 'Comms (C)',
-          caption: 'True radio links: weak dotted, one-way with a chevron, cut by script broken; while on, the out-of-contact outlines are not drawn',
+          caption: 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
           swatch: line(COMMS_STYLE),
           toggle: 'comms',
         },

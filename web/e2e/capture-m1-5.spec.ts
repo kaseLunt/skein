@@ -547,7 +547,7 @@ test("@capture c-layers: Valley Watch at T+05:10 in Truth, the Layers panel open
   await shot(page, 'c-layers');
 });
 
-test('@capture c-layers-truth: Valley Watch at T+05:10 in Truth, the Layers panel scrolled to its Truth group: the vehicles held and not in the picture, and the error lines, at 1600 × 900', async ({ page }) => {
+test('@capture c-layers-truth: Valley Watch at T+05:10 in Truth, the Layers panel scrolled to its Truth group: the vehicles held and not in the picture, the error lines, the drone ghost and the Comms layer, at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
   await page.keyboard.press('2');
@@ -566,9 +566,10 @@ test('@capture c-layers-truth: Valley Watch at T+05:10 in Truth, the Layers pane
     });
   expect(await inSight(), 'below the fold as the panel opens').toContain(false);
   await truth.evaluate((group) => group.scrollIntoView({ block: 'start' }));
-  // Its head, its three rows and its foot all in the panel's body.
-  await expect(truth.locator('.layer-row')).toHaveCount(3);
-  expect(await inSight()).toEqual([true, true, true, true, true]);
+  // Its head, its five rows (M2a's drone ghost, Task 10, and Comms, Task 11, after the first three) and its foot all in the
+  // panel's body.
+  await expect(truth.locator('.layer-row')).toHaveCount(5);
+  expect(await inSight()).toEqual([true, true, true, true, true, true, true]);
   await page.mouse.move(800, 450);
   await still(page);
   await shot(page, 'c-layers-truth');

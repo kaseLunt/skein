@@ -190,14 +190,14 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect([LAYER_DEFAULTS.grid, rows('picture').get('grid')!.toggle, rows('picture').get('grid')!.caption]).toEqual([false, 'grid', 'on the map; 1 km, 100 m when close']);
 });
 
-test("the Comms layer's row closes the Truth group, its one lens (the design-lead's ruling (d)), and says what it draws and that the out-of-contact outlines give way to it (ruling (c); M2a Task 11)", () => {
+test("the Comms layer's row closes the Truth group, its one lens (the design-lead's ruling (d)), and says what it draws, weak links where a drone hangs by one (D25 as the owner ruled), and that the out-of-contact outlines give way to it (ruling (c); M2a Task 11; design batch Q12)", () => {
   const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
   // After the error lines and the drone ghost (M2a Task 12, which goes before it).
   expect(truth.rows.map((r) => r.id).slice(-3)).toEqual(['errorLines', 'droneGhost', 'comms']);
   const comms = truth.rows.at(-1)!;
   expect([comms.label, comms.caption, comms.toggle]).toEqual([
     'Comms (C)',
-    'True radio links: weak dotted, one-way with a chevron, cut by script broken; while on, the out-of-contact outlines are not drawn',
+    'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
     'comms',
   ]);
   // No other lens lists it: Picture and View as draw no true link.

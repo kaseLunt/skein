@@ -131,16 +131,17 @@ export function InfoIcon() {
 }
 
 /**
- * The mesh (M2a; R2's icon-only Mesh readout): four nodes and the links between them, a skewed quadrilateral with one
- * diagonal, never a diamond on the axes. Its count of groups out stands beside it, in the readout's ink.
+ * The mesh (M2a; R2's icon-only Mesh readout), as the radio glyph (design batch Q8): a filled node and two open arcs on
+ * each side of it, r 4 and r 7, each ±45° about the horizontal. It has no closed contour, so it reads as no severity shape
+ * and no diamond, and at 1× no knot of nodes and strokes. Its count of groups out stands beside it, in the readout's ink.
  */
 export const MeshIcon = stroked(
   <>
-    <path d="M3.5 3.5 12.5 5.5 10.5 12.5 3.5 10.5zM12.5 5.5l-9 5" />
-    <circle cx="3.5" cy="3.5" r="1.5" fill="currentColor" />
-    <circle cx="12.5" cy="5.5" r="1.5" fill="currentColor" />
-    <circle cx="10.5" cy="12.5" r="1.5" fill="currentColor" />
-    <circle cx="3.5" cy="10.5" r="1.5" fill="currentColor" />
+    <circle cx="8" cy="8" r="1.75" fill="currentColor" />
+    <path d="M5.17 5.17A4 4 0 0 0 5.17 10.83" />
+    <path d="M3.05 3.05A7 7 0 0 0 3.05 12.95" />
+    <path d="M10.83 5.17A4 4 0 0 1 10.83 10.83" />
+    <path d="M12.95 3.05A7 7 0 0 1 12.95 12.95" />
   </>,
 );
 /** Alerts: a bell (design §4.12). */

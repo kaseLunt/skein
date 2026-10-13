@@ -484,6 +484,104 @@ describe('writeSymbols', () => {
     expect([pick(marks, marks.x[g], marks.y[g], 14), pickUnder(marks, marks.x[g], marks.y[g])]).toEqual([-1, -1]);
   });
 
+  test("a group's anchor stands above its northmost member inside the visible stage; with none inside, above its northmost overall, off the stage as before (design batch Q6)", () => {
+    // Group 5: drones 5 (e 100, n 0), 7 (e 200, n 50, the northmost) and 3 (e −150, n −20, the southmost), silent; drone 1 heard, further north
+    // still, and drone 8 silent alone, north too: neither is a member. Straight down at 1 m per px, the stage's centre at the
+    // origin: drone 7 at (600, 250) px, drone 5 at (500, 300), drone 3 at (250, 320).
+    const c = newFrameCache();
+    const rows: [number, number, number, number, number, number][] = [
+      [1, 120, 200, CONTACT_CODE.heard, 0, 1],
+      [3, -150, -20, CONTACT_CODE.silent, 5, 41],
+      [5, 100, 0, CONTACT_CODE.silent, 5, 42],
+      [7, 200, 50, CONTACT_CODE.silent, 5, 40],
+      [8, 150, 150, CONTACT_CODE.silent, 8, 30],
+    ];
+    c.fleetCount = c.contactCount = rows.length;
+    rows.forEach(([id, e, n, contact, group, age], i) => {
+      c.fleet.set([id, e, n, 500, age], i * FLEET_STRIDE);
+      c.contact.set([id, contact, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
+    });
+    collectGroups(c);
+    const s = newSymbolScratch();
+    // 2 m per CSS px: the pad is 32 m, 32 px above its member.
+    s.mpp = 2;
+    const anchorWith = (stage: { left: number; top: number; right: number; bottom: number }) => {
+      s.stage = stage;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+      const g = markOf(MARK.group);
+      return [marks.a[g], marks.x[g], marks.y[g]];
+    };
+    // The whole canvas visible: above drone 7, as the northmost member.
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+    // A panel docked over the right of the canvas, drone 7 under it: above drone 5, the northmost member still in sight
+    // (drone 3 is south of it). Inside means inside: drone 7 10 px past the stage's edge, under the panel, is out of sight.
+    expect(anchorWith({ left: 0, top: 0, right: 550, bottom: 600 })).toEqual([5, 500, 300 - 32]);
+    expect(anchorWith({ left: 0, top: 0, right: 590, bottom: 600 })).toEqual([5, 500, 300 - 32]);
+    // Drone 5 under a panel at the left too: drone 3 is the one member in sight.
+    expect(anchorWith({ left: 200, top: 0, right: 300, bottom: 600 })).toEqual([5, 250, 320 - 32]);
+    // None in sight: above the northmost overall, drone 7, as before (off the stage, and unlabeled).
+    expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+    // The next frame, the same scratch: every member in sight again, and the anchor back on drone 7.
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+  });
+
+  test("a drone ghost's mark carries its drone's grouped flag in `b`, so its label follows the drone's (design batch Q9)", () => {
+    const c = newFrameCache();
+    // Drones 1–4 true along the east axis; 1 heard, 2 and 3 silent in group 2, 4 silent alone; drone 5 never heard.
+    c.droneCount = 5;
+    for (let d = 0; d < 5; d++) c.drones.set([100 * d, 0, 400, 0, 0, 2], d * 6);
+    const rows: [number, number, number][] = [
+      [1, CONTACT_CODE.heard, 0],
+      [2, CONTACT_CODE.silent, 2],
+      [3, CONTACT_CODE.silent, 2],
+      [4, CONTACT_CODE.silent, 4],
+    ];
+    c.fleetCount = c.contactCount = rows.length;
+    rows.forEach(([id, contact, group], i) => {
+      c.fleet.set([id, 0, 0, 400, 40], i * FLEET_STRIDE);
+      c.contact.set([id, contact, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
+    });
+    c.mesh[MESH.longestSilent] = 40;
+    collectGroups(c);
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+    const ghosts = Array.from({ length: marks.count }, (_, i) => i).filter((i) => marks.kind[i] === MARK.droneGhost);
+    expect(ghosts.map((i) => [marks.a[i], marks.b[i], marks.state[i]])).toEqual([
+      [2, DRONE_GROUPED, 0],
+      [3, DRONE_GROUPED, 0],
+      [4, 0, 0],
+      [5, 0, 0],
+    ]);
+  });
+
+  test("a silent drone's foot takes the silent tone, as its symbol does; a heard drone's the friendly blue (design batch Q7)", () => {
+    const c = newFrameCache();
+    // Drone 1 heard and drone 2 silent, both 500 m above the ground: side on, their stalks are long enough for a foot.
+    c.fleetCount = c.contactCount = 2;
+    [1, 2].forEach((id, i) => {
+      c.fleet.set([id, 100 * i, 0, 500, 1], i * FLEET_STRIDE);
+      c.fleetGround[i] = 0;
+      c.contact.set([id, i === 1 ? CONTACT_CODE.silent : CONTACT_CODE.heard, 3, -1, -1, 0, i === 1 ? id : 0], i * CONTACT_STRIDE);
+    });
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+    const n = w.finish();
+    const feet = Array.from({ length: n }, (_, i) => i).filter((i) => w.cell.getX(i) === cellOf('foot'));
+    const tint = (i: number) => [0, 1, 2].map((j) => w.tint.getComponent(i, j));
+    const tone = (color: string) => {
+      const t = new THREE.Color(color);
+      return [t.r, t.g, t.b].map((v) => Math.fround(v));
+    };
+    expect(feet.map((i) => [w.anchor.getX(i), tint(i)])).toEqual([
+      [0, tone(COLORS.friendly)],
+      [100, tone(COLORS.friendlySilent)],
+    ]);
+  });
+
   test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {
     const c = newFrameCache();
     c.vehicleCount = 0;

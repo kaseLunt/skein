@@ -132,6 +132,19 @@ export class SymbolWriter {
     this.size.setX(k, BOX_PX * scale);
   }
 
+  /**
+   * Whether world (x, y, z) lands in the view and in front of the camera, as a `visible` mark does, and within `r`, CSS px
+   * from the stage's top-left (its edges included): inside the visible stage when `r` is it. False before `begin`.
+   */
+  within(x: number, y: number, z: number, r: Readonly<{ left: number; top: number; right: number; bottom: number }>): boolean {
+    if (!this.camera) return false;
+    const v = this.v.set(x, y, z).project(this.camera);
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return false;
+    const px = ((v.x + 1) / 2) * this.width;
+    const py = ((1 - v.y) / 2) * this.height;
+    return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+  }
+
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */
   screenDistance(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number {
     if (!this.camera) return 0;

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
-import { commsLayers, disposeCommsLayers, drawComms, selectedDroneOf } from './Comms';
-import { newFrameCache } from './frameCache';
-import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut } from './radioLinks';
+import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, selectedDroneOf } from './Comms';
+import { MAX_DRONES, newFrameCache } from './frameCache';
+import { DIM } from './palette';
+import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut, weakUndrawnCount } from './radioLinks';
 import { sceneStats } from './sceneStats';
 import type { WideLines } from './wideLines';
 
@@ -45,18 +46,18 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
     c.drones.set([1000, 0, 300, 0, 0, 2]);
     c.droneCount = 1;
     c.radioLinks = new Float32Array([0, 1, 30, 25, 16 | 3, 0, 1, 30, 25, 16]);
-    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, null, 10) }).toEqual({ solid: 0, weak: 0, broken: 0 });
-    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, 1, 10) }).toEqual({ solid: 1, weak: 0, broken: 0 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, null, 10) }).toEqual({ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, 1, 10) }).toEqual({ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0 });
   });
 
-  test('weak links whole in the dashed set, one-way solid with a chevron, healthy and cut ones only at the selected drone', () => {
+  test('a weak link whole in the dashed set where a drone hangs by it, one-way solid with a chevron, healthy and cut ones only at the selected drone; with a selection, what does not touch it dimmed', () => {
     const c = newFrameCache();
     // Drones 1–3 at true positions; the station at (0, 0).
     c.drones.set([1000, 0, 300, 0, 0, 2, 0, 1000, 300, 0, 0, 2, 1000, 1000, 300, 0, 0, 2]);
     c.droneCount = 3;
     c.radioLinks = new Float32Array([
       0, 1, 30, 25, 3, // healthy, two-way: not drawn unless selected
-      0, 2, 16, 15, 7, // weak, two-way: one whole segment in the dashed set
+      0, 2, 16, 15, 7, // weak, two-way: drone 2 has no healthy two-way link, so one whole segment in the dashed set
       1, 2, 20, 9, 1, // one-way 1 → 2: solid, with a chevron's two arms
       2, 3, 25, 25, 11, // cut: only at the selected drone, broken in two
       // A long-range cut row: the engine sets bit 4 whatever the cut (`frame.rs`), so it arrives as 15. Still only at the
@@ -66,13 +67,57 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
     const station = { x: 0, y: 0, z: 0 };
     const out = newCommsOut();
     const none = { ...commsSegmentsInto(out, c, station, null, 10) };
-    expect(none).toEqual({ solid: 3, weak: 1, broken: 0 });
+    expect(none).toEqual({ solid: 3, weak: 1, broken: 0, solidDim: 0, weakDim: 0 });
     // The weak link lands in the dashed set whole: the station to drone 2's true position (three.js: x = e, y = u, z = −n).
     expect([...out.weak.subarray(0, 6)]).toEqual([0, 0, 0, 0, 300, -1000]);
-    // Drone 3 selected: both its cut links, each in two halves.
-    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 3, 10) }).toEqual({ solid: 3, weak: 1, broken: 4 });
-    // Drone 1 selected: its healthy link to the station is drawn too, and its weak cut link to drone 3, broken.
-    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 1, 10) }).toEqual({ solid: 4, weak: 1, broken: 2 });
+    // Drone 3 selected: both its cut links, each in two halves, full; the weak and one-way links, which do not touch it, dimmed.
+    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 3, 10) }).toEqual({ solid: 0, weak: 0, broken: 4, solidDim: 3, weakDim: 1 });
+    // Drone 1 selected: its healthy link to the station is drawn too, its one-way link full, and its weak cut link to drone 3,
+    // broken; the weak link between the station and drone 2 dimmed.
+    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 1, 10) }).toEqual({ solid: 4, weak: 0, broken: 2, solidDim: 0, weakDim: 1 });
+  });
+
+  test('which weak links draw (D25 as the owner ruled): whole, unselected, only where an end has no healthy two-way link, the station an end as any drone; otherwise only at the selection; a cut row never healthy and a weak cut row by the cut rule', () => {
+    const c = newFrameCache();
+    // Drones 1–5, each 1 km from the next along a ring; the station at (0, 0).
+    c.drones.set([1000, 0, 300, 0, 0, 2, 1000, 1000, 300, 0, 0, 2, 0, 1000, 300, 0, 0, 2, -1000, 1000, 300, 0, 0, 2, -1000, 0, 300, 0, 0, 2]);
+    c.droneCount = 5;
+    c.radioLinks = new Float32Array([
+      0, 1, 30, 30, 3, // healthy two-way: the station and drone 1 have a healthy link
+      1, 2, 30, 30, 3, // healthy two-way: drone 2 has one
+      0, 2, 16, 15, 7, // weak two-way, both ends healthy: only at the selection
+      2, 3, 16, 15, 7, // weak two-way, drone 3 has no healthy link (a weak one is none): drawn
+      3, 4, 16, 15, 7, // weak two-way, neither end has one: drawn
+      4, 5, 16, 15, 15, // weak cut: only at the selection, broken
+      0, 5, 30, 30, 11, // cut, its radio bits up: no healthy link for drone 5
+      2, 5, 16, 15, 7, // weak two-way, drone 5 hangs by it: drawn
+      1, 5, 16, 9, 5, // weak one-way 1 → 5: drawn as any one-way link, dotted, its chevron solid
+    ]);
+    const station = { x: 0, y: 0, z: 0 };
+    const at = (selected: number | null) => ({ ...commsSegmentsInto(newCommsOut(), c, station, selected, 10) });
+    // Nothing selected: the weak links 2–3, 3–4 and 2–5 and the weak one-way 1 → 5 dotted, its chevron's two arms solid.
+    expect(at(null)).toEqual({ solid: 2, weak: 4, broken: 0, solidDim: 0, weakDim: 0 });
+    // Drone 2 selected: its healthy link and its three weak ones full, the weak link 0–2 among them; the rest dimmed.
+    expect(at(2)).toEqual({ solid: 1, weak: 3, broken: 0, solidDim: 2, weakDim: 2 });
+    // Drone 5 selected: its two cut links broken, its weak and one-way links full; 2–3 and 3–4 dimmed.
+    expect(at(5)).toEqual({ solid: 2, weak: 2, broken: 4, solidDim: 0, weakDim: 2 });
+    // The lens bar's count of the weak links drawn only at the selection: 0–2 alone. A cut row counts as cut, never weak.
+    const healthy = new Uint8Array(MAX_DRONES + 1);
+    expect([weakUndrawnCount(c.radioLinks, healthy), cutCount(c.radioLinks)]).toEqual([1, 2]);
+    // The station is an end as any drone: with no healthy link of its own, its weak link to healthy drone 1 is drawn, and
+    // counted as drawn.
+    c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3]);
+    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 1, broken: 0, solidDim: 0, weakDim: 0 }, 0]);
+    // And with one, the same weak link only at the selection, and counted.
+    c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3, 0, 2, 30, 30, 3]);
+    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 1]);
+    // One scratch over frames: what an earlier frame marked healthy answers nothing in the next.
+    c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3]);
+    expect(weakUndrawnCount(c.radioLinks, healthy)).toBe(0);
+  });
+
+  test('the true links draw at full ink: 3.28:1 on lit terrain, where 0.9 read 2.96:1, under 3:1 (design batch, ruling (c))', () => {
+    expect(COMMS_STYLE.opacity).toBe(1);
   });
 });
 
@@ -123,44 +168,71 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       // The segments test's rows, the weak cut row (15) among them: drawn only at the selected drone, as any cut row.
       c.radioLinks = new Float32Array([0, 1, 30, 25, 3, 0, 2, 16, 15, 7, 1, 2, 20, 9, 1, 2, 3, 25, 25, 11, 1, 3, 16, 15, 15]);
       const station = { x: 0, y: 0, z: 0 };
-      const shown = () => [res.solid.geometry.instanceCount, res.weak.geometry.instanceCount, res.broken.geometry.instanceCount, sceneStats.commsSegments];
+      const sets = [res.solid, res.weak, res.broken, res.solidDim, res.weakDim];
+      const shown = () => [...sets.map((w) => w.geometry.instanceCount), sceneStats.commsSegments];
       // What each set sends the GPU: its positions' buffer, its version (one more per upload) and the range it sends.
       const sent = (w: WideLines) => (w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data;
-      const versions = () => [res.solid, res.weak, res.broken].map((w) => sent(w).version);
+      const versions = () => sets.map((w) => sent(w).version);
       const before = versions();
       drawComms(res, c, station, null, 10, 800, 600);
-      expect(shown()).toEqual([3, 1, 0, 4]);
-      // The solid and dotted sets sent, the segments drawn and no more; the broken set, with none, sends nothing.
-      expect(versions()).toEqual([before[0] + 1, before[1] + 1, before[2]]);
+      expect(shown()).toEqual([3, 1, 0, 0, 0, 4]);
+      // The solid and dotted sets sent, the segments drawn and no more; the broken set and the dim twins, with none, send nothing.
+      expect(versions()).toEqual([before[0] + 1, before[1] + 1, before[2], before[3], before[4]]);
       expect([sent(res.solid).updateRanges, sent(res.weak).updateRanges]).toEqual([[{ start: 0, count: 18 }], [{ start: 0, count: 6 }]]);
       // Written straight into the dotted set's own buffer, which the GPU is sent: the station to drone 2.
       expect([...res.weak.positions.subarray(0, 6)]).toEqual([0, 0, 0, 0, 300, -1000]);
       // Its dots measured along the link, m, and kept their size in px at 10 m per px.
       expect([res.weak.distances![0], res.weak.distances![1]]).toEqual([Math.fround(Math.hypot(300, 1000)), 0]);
       expect(res.weak.material.dashScale).toBe(1 / 10);
-      // Drone 3 selected: both its cut links' halves, the broken set sent.
+      // Drone 3 selected: both its cut links' halves full, the broken set sent; the weak and one-way links, which do not
+      // touch it, in the dim twins, sent, the dim dots measured and kept their size as the full ones are.
       drawComms(res, c, station, 3, 10, 800, 600);
-      expect(shown()).toEqual([3, 1, 4, 8]);
-      expect(versions()).toEqual([before[0] + 2, before[1] + 2, before[2] + 1]);
-      expect(sent(res.broken).updateRanges).toEqual([{ start: 0, count: 24 }]);
+      expect(shown()).toEqual([0, 0, 4, 3, 1, 8]);
+      expect(versions()).toEqual([before[0] + 1, before[1] + 1, before[2] + 1, before[3] + 1, before[4] + 1]);
+      expect([sent(res.broken).updateRanges, sent(res.solidDim).updateRanges, sent(res.weakDim).updateRanges]).toEqual([
+        [{ start: 0, count: 24 }],
+        [{ start: 0, count: 18 }],
+        [{ start: 0, count: 6 }],
+      ]);
+      expect([res.weakDim.distances![0], res.weakDim.material.dashScale]).toEqual([Math.fround(Math.hypot(300, 1000)), 1 / 10]);
+      // A track selected: no link touches it, so every one drawn is dimmed, and no cut link is drawn.
+      drawComms(res, c, station, null, 10, 800, 600, true);
+      expect(shown()).toEqual([0, 0, 0, 3, 1, 4]);
       // No rows (another lens, or the layer off): every set shows none.
       c.radioLinks = new Float32Array(0);
       drawComms(res, c, station, 3, 10, 800, 600);
-      expect(shown()).toEqual([0, 0, 0, 0]);
+      expect(shown()).toEqual([0, 0, 0, 0, 0, 0]);
     } finally {
       disposeCommsLayers(res);
     }
   });
 
-  test('the three sets are freed together, every geometry and material, and the layer frees them when it unmounts', () => {
+  test("the dim twins draw the solid and dotted sets' style at DIM (spec §9 rule 6), and every set is mounted, so the count reads only what is drawn", () => {
+    const res = commsLayers();
+    try {
+      expect([res.solid.material.opacity, res.weak.material.opacity, res.broken.material.opacity]).toEqual([COMMS_STYLE.opacity, COMMS_STYLE.opacity, COMMS_STYLE.opacity]);
+      expect([res.solidDim.material.opacity, res.weakDim.material.opacity]).toEqual([COMMS_STYLE.opacity * DIM, COMMS_STYLE.opacity * DIM]);
+      expect([res.solidDim.material.dashed, res.weakDim.material.dashed, res.weakDim.distances !== null]).toEqual([false, true, true]);
+      expect([res.weakDim.material.dashSize, res.weakDim.material.gapSize]).toEqual([res.weak.material.dashSize, res.weak.material.gapSize]);
+      // `commsSegments` sums every set's drawn count, so each set's line is written as a `<primitive>` in the component.
+      const source = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const sets = Object.entries(res).flatMap(([key, v]) => (typeof v === 'object' && v !== null && 'line' in v ? [key] : []));
+      expect(sets.sort()).toEqual(['broken', 'solid', 'solidDim', 'weak', 'weakDim']);
+      for (const key of sets) expect(source, key).toContain(`<primitive object={res.${key}.line} />`);
+    } finally {
+      disposeCommsLayers(res);
+    }
+  });
+
+  test('the five sets are freed together, every geometry and material, and the layer frees them when it unmounts', () => {
     const res = commsLayers();
     const freed: string[] = [];
-    for (const [name, w] of [['solid', res.solid], ['weak', res.weak], ['broken', res.broken]] as const) {
+    for (const [name, w] of [['solid', res.solid], ['weak', res.weak], ['broken', res.broken], ['solid dim', res.solidDim], ['weak dim', res.weakDim]] as const) {
       w.geometry.addEventListener('dispose', () => freed.push(`${name} geometry`));
       w.material.addEventListener('dispose', () => freed.push(`${name} material`));
     }
     disposeCommsLayers(res);
-    expect(freed).toEqual(['solid geometry', 'solid material', 'weak geometry', 'weak material', 'broken geometry', 'broken material']);
+    expect(freed).toEqual(['solid geometry', 'solid material', 'weak geometry', 'weak material', 'broken geometry', 'broken material', 'solid dim geometry', 'solid dim material', 'weak dim geometry', 'weak dim material']);
     // The unmount cleanup, as `Trails` and `GroupOutlines` free theirs (M1.5c Task 12's review: a remount leaked a layer's buffers).
     const layer = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8');
     expect(layer).toMatch(/useEffect\(\s*\(\)\s*=>\s*\(\)\s*=>\s*disposeCommsLayers\(res\),\s*\[res\]\s*\);/);

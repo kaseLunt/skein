@@ -4,10 +4,12 @@ import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import { LAYER_DEFAULTS } from '../ui/layers';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, newFrameCache } from './frameCache';
-import { DIM } from './palette';
+import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_STYLES } from './Footprint';
+import { LINE_PX } from './lineWidths';
+import { DIM, premixed } from './palette';
 import { sceneStats } from './sceneStats';
 import { LIFT_M } from './Tracks';
-import { ERROR_LINE_STYLE, disposeErrorLineLayers, drawErrorLines, droneErrorLinesInto, errorLineLayers, errorLinesInto } from './TruthLens';
+import { ERROR_LINE_STYLE, SELECTED_ERROR_LINE_STYLE, disposeErrorLineLayers, drawErrorLines, droneErrorLinesInto, errorLineLayers, errorLinesInto } from './TruthLens';
 
 describe('the Truth lens error lines (spec §7.3)', () => {
   test('join each vehicle to the track the evaluator pairs it with, none for a vehicle no track holds', () => {
@@ -74,24 +76,28 @@ describe("Truth's drone error lines (U1)", () => {
     c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
     c.contactCount = 2;
     const full = new Float32Array(60);
-    const n = droneErrorLinesInto(full, new Float32Array(60), { full: 0, dim: 0 }, c, newFocus());
+    const n = droneErrorLinesInto(full, new Float32Array(60), new Float32Array(6), { full: 0, dim: 0, selected: 0 }, c, newFocus());
     expect(n.full).toBe(1);
     expect([...full.subarray(0, 6)]).toEqual([500, 400, -500, 300, 400, -300]);
   });
 
-  test('split by the selection as the vehicles\' are: full while it relates to the drone, else dimmed; none where the frame holds no drone layer (Picture)', () => {
+  test("split by the selection as the vehicles' are: full while it relates to the drone, else dimmed, and the selected drone's own in the selection's set; none where the frame holds no drone layer (Picture)", () => {
     const c = silentDroneFrame();
-    const [full, dim] = [new Float32Array(60), new Float32Array(60)];
-    const counts = { full: 0, dim: 0 };
+    const [full, dim, selected] = [new Float32Array(60), new Float32Array(60), new Float32Array(6)];
+    const counts = { full: 0, dim: 0, selected: 0 };
     const f = newFocus();
+    // Nothing selected: full, and the selection's set empty.
+    expect(droneErrorLinesInto(full, dim, selected, counts, c, f)).toEqual({ full: 1, dim: 0, selected: 0 });
+    // Drone 2 selected: its own line in the selection's set and nowhere else (design batch Q16).
     updateFocus(f, { kind: 'drone', id: 2 }, c.links);
-    expect(droneErrorLinesInto(full, dim, counts, c, f)).toEqual({ full: 1, dim: 0 });
+    expect(droneErrorLinesInto(full, dim, selected, counts, c, f)).toEqual({ full: 0, dim: 0, selected: 1 });
+    expect([...selected.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
     updateFocus(f, { kind: 'drone', id: 1 }, c.links);
-    expect(droneErrorLinesInto(full, dim, counts, c, f)).toEqual({ full: 0, dim: 1 });
+    expect(droneErrorLinesInto(full, dim, selected, counts, c, f)).toEqual({ full: 0, dim: 1, selected: 0 });
     expect([...dim.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
     // Picture and View as keep no drone layer (`displayFrame`): the same rows, no line.
     c.droneCount = 0;
-    expect(droneErrorLinesInto(full, dim, counts, c, newFocus())).toEqual({ full: 0, dim: 0 });
+    expect(droneErrorLinesInto(full, dim, selected, counts, c, newFocus())).toEqual({ full: 0, dim: 0, selected: 0 });
   });
 
   test("the true end is the drone's own, by its id, never by its fleet row; the held end at the held row's height (U1)", () => {
@@ -101,7 +107,7 @@ describe("Truth's drone error lines (U1)", () => {
     c.contact.set([2, 1, 3, -1, -1, 1, 2]);
     c.fleetCount = c.contactCount = 1;
     const full = new Float32Array(60);
-    expect(droneErrorLinesInto(full, new Float32Array(60), { full: 0, dim: 0 }, c, newFocus())).toEqual({ full: 1, dim: 0 });
+    expect(droneErrorLinesInto(full, new Float32Array(60), new Float32Array(6), { full: 0, dim: 0, selected: 0 }, c, newFocus())).toEqual({ full: 1, dim: 0, selected: 0 });
     expect([...full.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
   });
 
@@ -116,33 +122,49 @@ describe("Truth's drone error lines (U1)", () => {
     const f = newFocus();
     const on = { layers: LAYER_DEFAULTS };
     const off = { layers: { ...LAYER_DEFAULTS, errorLines: false } };
-    const drawn = () => [res.full, res.dim, res.droneFull, res.droneDim].map((w) => w.geometry.instanceCount);
+    const drawn = () => [res.full, res.dim, res.droneFull, res.droneDim, res.droneSelected].map((w) => w.geometry.instanceCount);
     drawErrorLines(res, c, f, on, 800, 600);
-    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([1, 0, 1, 0, 2]);
+    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([1, 0, 1, 0, 0, 2]);
     expect([...res.droneFull.positions.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
     // A track selected that holds neither: both lines dimmed, still drawn and counted.
     updateFocus(f, { kind: 'track', origin: 9, seq: 9 }, c.links);
     drawErrorLines(res, c, f, on, 800, 600);
-    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 1, 2]);
+    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 1, 0, 2]);
+    // Silent drone 2 selected: its line in the selection's set, drawn and counted; the vehicle's, unrelated, dimmed.
+    updateFocus(f, { kind: 'drone', id: 2 }, c.links);
+    drawErrorLines(res, c, f, on, 800, 600);
+    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 0, 1, 2]);
+    expect([...res.droneSelected.positions.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
     // Off: every set draws nothing, and the count says so; nothing is written for a layer no one sees.
     res.droneDim.positions.fill(-1);
+    res.droneSelected.positions.fill(-1);
     drawErrorLines(res, c, f, off, 800, 600);
-    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 0, 0, 0, 0]);
-    expect(res.droneDim.positions[0]).toBe(-1);
+    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect([res.droneDim.positions[0], res.droneSelected.positions[0]]).toEqual([-1, -1]);
     // On again: drawn again.
+    updateFocus(f, { kind: 'track', origin: 9, seq: 9 }, c.links);
     drawErrorLines(res, c, f, on, 800, 600);
-    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 1, 2]);
+    expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 1, 0, 2]);
   });
 
-  test('the four sets are disposed together: their geometries and materials free their GPU buffers on unmount', () => {
+  test('the five sets are disposed together: their geometries and materials free their GPU buffers on unmount', () => {
     const res = errorLineLayers();
     const freed: string[] = [];
-    for (const [name, w] of [['full', res.full], ['dim', res.dim], ['drone full', res.droneFull], ['drone dim', res.droneDim]] as const) {
+    for (const [name, w] of [['full', res.full], ['dim', res.dim], ['drone full', res.droneFull], ['drone dim', res.droneDim], ['drone selected', res.droneSelected]] as const) {
       w.geometry.addEventListener('dispose', () => freed.push(`${name} geometry`));
       w.material.addEventListener('dispose', () => freed.push(`${name} material`));
     }
     disposeErrorLineLayers(res);
-    expect(freed).toHaveLength(8);
+    expect(freed).toHaveLength(10);
+    expect(freed.slice(-2)).toEqual(['drone selected geometry', 'drone selected material']);
+  });
+
+  test("the selected drone's error line is drawn in the footprint outline's ink, opaque, at an error line's width and order: the selection's own geometry (design batch Q16)", () => {
+    expect(SELECTED_ERROR_LINE_STYLE).toEqual({ ...ERROR_LINE_STYLE, color: premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'terrainLit'), opacity: 1 });
+    expect([SELECTED_ERROR_LINE_STYLE.color, SELECTED_ERROR_LINE_STYLE.widthPx]).toEqual([FOOTPRINT_STYLES.outline.color, LINE_PX.errorLine]);
+    const res = errorLineLayers();
+    expect([res.droneSelected.capacity, res.droneSelected.material.opacity, `#${res.droneSelected.material.color.getHexString()}`]).toEqual([1, 1, FOOTPRINT_STYLES.outline.color]);
+    disposeErrorLineLayers(res);
   });
 
   test("the drone sets hold a line for every drone, the dimmed one in the vehicles' dimmed style; every set is mounted, so the count reads only what is drawn", () => {
@@ -153,7 +175,7 @@ describe("Truth's drone error lines (U1)", () => {
     // `errorLineSegments` sums every set's drawn count, so each set's line is written as a `<primitive>` in the component.
     const source = readFileSync(new URL('./TruthLens.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const sets = Object.entries(res).flatMap(([key, v]) => ('line' in v ? [key] : []));
-    expect(sets.sort()).toEqual(['dim', 'droneDim', 'droneFull', 'full']);
+    expect(sets.sort()).toEqual(['dim', 'droneDim', 'droneFull', 'droneSelected', 'full']);
     for (const key of sets) expect(source, key).toContain(`<primitive object={res.${key}.line} />`);
     disposeErrorLineLayers(res);
   });

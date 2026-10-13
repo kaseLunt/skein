@@ -19,10 +19,15 @@ describe('the lens chrome says what the stage shows', () => {
     expect(coverageLegend(37)).toBe('Lighter ground: cells D37 knows were observed, lightest within 5 s, fading out by 2 min');
   });
 
-  test('the lens bar says what the Comms layer shows: the cut count in Truth, true links Truth-only elsewhere (U7)', () => {
-    expect([commsTag('truth', true, 540), commsTag('truth', true, 0), commsTag('picture', true, 540), commsTag('view', true, 0), commsTag('truth', false, 540)]).toEqual([
-      'COMMS · 540 links cut by script',
+  test('the lens bar says what the Comms layer shows: in Truth, how many links it does not draw, the weak ones drawn only at the selection and the ones cut by script, a zero term left out; true links Truth-only elsewhere (U7; design batch Q12)', () => {
+    expect([commsTag('truth', true, 533, 316), commsTag('truth', true, 533, 0), commsTag('truth', true, 0, 316), commsTag('truth', true, 0, 0)]).toEqual([
+      'COMMS · 316 weak · 533 cut by script',
+      'COMMS · 533 cut by script',
+      'COMMS · 316 weak',
       'COMMS',
+    ]);
+    // Picture's and View as's words are unchanged, whatever the counts; off, none.
+    expect([commsTag('picture', true, 540, 316), commsTag('view', true, 0, 0), commsTag('truth', false, 540, 316)]).toEqual([
       'COMMS · true links in Truth only',
       'COMMS · true links in Truth only',
       '',
@@ -39,5 +44,9 @@ describe('the lens chrome says what the stage shows', () => {
       .replace(/\/\/.*$/gm, '');
     expect(chrome.match(/<CommsCount\b[^>]*\/>/g)).toEqual(['<CommsCount lens={lens} />']);
     expect(chrome).toContain('{commsWordsShown(lens, comms) && <CommsCount lens={lens} />}');
+    // Mounted after the lens tag and before the untracked count, so the count's reserved box ends the bar with the Comms
+    // words on, as it does with them off, and nothing after it shifts (design batch Q15).
+    const [tag, words, untracked] = ['data-testid="lens-tag"', '<CommsCount lens={lens} />', 'className="untracked-count"'].map((s) => chrome.indexOf(s));
+    expect([tag >= 0, tag < words, words < untracked]).toEqual([true, true, true]);
   });
 });

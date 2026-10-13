@@ -1,5 +1,5 @@
 import { DRONE, DRONE_STRIDE, RADIO_LINK, RADIO_LINK_STRIDE } from '../transport/frame';
-import type { FrameCache } from './frameCache';
+import { type FrameCache, MAX_DRONES } from './frameCache';
 // LINK_STYLES begin: from here to its end marker is the one place in the app a RADIO_LINK flag bit is read (radioLinks.test.ts).
 import { RADIO_FLAG } from '../transport/frame';
 
@@ -14,7 +14,10 @@ export interface LinkStyle {
   chevron: -1 | 0 | 1;
   /** Drawn only where the row touches the selected drone. */
   selectedOnly: boolean;
-  /** A weak row of this style is drawn whole anyway (the weak line is the attention signal, D25). */
+  /**
+   * A weak row of this style is drawn whole anyway where one of its ends has no healthy two-way link (`hangsBy`): a drone
+   * hanging by a weak thread, the attention signal D25 intends, as the owner ruled (design batch Q12).
+   */
   weakShows: boolean;
 }
 
@@ -77,27 +80,90 @@ export interface CommsOut {
   weak: Float32Array;
   /** Cut links at the selection, each in two halves. */
   broken: Float32Array;
-  counts: { solid: number; weak: number; broken: number };
+  /** With a selection, the solid and weak links that do not touch it: drawn at `DIM` (spec §9 rule 6; design batch Q13). */
+  solidDim: Float32Array;
+  weakDim: Float32Array;
+  counts: { solid: number; weak: number; broken: number; solidDim: number; weakDim: number };
+  /** Scratch: per node id (0 the station), 1 where it ends a healthy two-way link this frame (`markHealthyEnds`). */
+  healthy: Uint8Array;
 }
+
+/** Per node id, the station's 0 and every drone's, one byte: the healthy ends' scratch (`markHealthyEnds`). */
+export const newHealthyEnds = (): Uint8Array => new Uint8Array(MAX_DRONES + 1);
 
 export function newCommsOut(): CommsOut {
   const buf = () => new Float32Array(MAX_COMMS_SEGMENTS * 6);
-  return { solid: buf(), weak: buf(), broken: buf(), counts: { solid: 0, weak: 0, broken: 0 } };
+  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, healthy: newHealthyEnds() };
 }
 
 /**
- * Truth's comms segments (M2 §9, D25 as F41 refined it; U7), three.js coordinates, six floats each, at `mpp` m per px:
- * weak links whole, into the dashed set; one-way links solid with a chevron at the midpoint toward the end that hears;
- * healthy two-way links only where they touch `selected`; cut links only there, broken at the midpoint. Node 0 stands at
+ * Mark in `healthy` (one byte per node id, the station's 0 among them) each end of a healthy two-way link in `rows`: a row of
+ * kind `twoWay` that is neither weak nor cut (a cut row is read as cut first, whatever its radio bits). Every mark of an
+ * earlier frame is cleared first. Allocates nothing.
+ */
+export function markHealthyEnds(rows: Float32Array, healthy: Uint8Array): void {
+  healthy.fill(0);
+  for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
+    const flags = rows[o + RADIO_LINK.flags];
+    if (linkKind(flags) !== 'twoWay' || isWeak(flags)) continue;
+    healthy[rows[o + RADIO_LINK.a]] = 1;
+    healthy[rows[o + RADIO_LINK.b]] = 1;
+  }
+}
+
+/** Whether node `a` or node `b`, a row's ends, has no healthy two-way link (`healthy`): it hangs by weaker links alone. */
+const hangsBy = (healthy: Uint8Array, a: number, b: number): boolean => healthy[a] !== 1 || healthy[b] !== 1;
+
+/**
+ * Whether a row of style `st` is drawn with no drone selected (D25 as the owner ruled; design batch Q12): a one-way row
+ * always, weak or not; a two-way row only where it is weak and one of its ends hangs by it (`hangs`); a cut row never.
+ */
+const shownUnselected = (st: LinkStyle, weak: boolean, hangs: boolean): boolean => st.draw !== 'none' && (!st.selectedOnly || (weak && st.weakShows && hangs));
+
+/**
+ * How many weak rows in `rows` are drawn only at the selection (the lens bar's `316 weak`, design batch Q12): weak rows of a
+ * style a weak line would show whose two ends both have a healthy two-way link. Every row, whatever the selection, as
+ * `cutCount` counts; a cut row counts as cut, never here. `healthy` is the scratch `markHealthyEnds` fills. Allocates nothing.
+ */
+export function weakUndrawnCount(rows: Float32Array, healthy: Uint8Array): number {
+  markHealthyEnds(rows, healthy);
+  let n = 0;
+  for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
+    const flags = rows[o + RADIO_LINK.flags];
+    const st = linkStyle(flags);
+    const weak = isWeak(flags);
+    if (st.draw !== 'none' && weak && st.weakShows && !shownUnselected(st, weak, hangsBy(healthy, rows[o + RADIO_LINK.a], rows[o + RADIO_LINK.b]))) n++;
+  }
+  return n;
+}
+
+/**
+ * Truth's comms segments (M2 §9, D25 as F41 refined it and as the owner ruled; U7), three.js coordinates, six floats each,
+ * at `mpp` m per px: one pass marks the ends of the healthy two-way links (`markHealthyEnds`), and a second draws. One-way
+ * links solid with a chevron at the midpoint toward the end that hears, dotted when weak; a weak two-way link whole, into
+ * the dashed set, where one of its ends has no healthy two-way link (the station an end as any drone), else only where it
+ * touches `selected`; healthy two-way links only there; cut links only there, broken at the midpoint. While anything is
+ * selected (`focused`: a track, too, which no link touches), a solid or weak link that does not touch `selected` goes to
+ * its dim twin (`solidDim`, `weakDim`; design batch Q13), so the links that do, the fan, stand out. Node 0 stands at
  * `station`, a drone at its true position (the drone layer), so a silent drone's links end at its ghost. Returns the
  * counts. Allocates nothing.
  */
-export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: number; y: number; z: number }, selected: number | null, mpp: number): CommsOut['counts'] {
+export function commsSegmentsInto(
+  out: CommsOut,
+  c: FrameCache,
+  station: { x: number; y: number; z: number },
+  selected: number | null,
+  mpp: number,
+  focused = selected !== null,
+): CommsOut['counts'] {
   const k = out.counts;
   k.solid = 0;
   k.weak = 0;
   k.broken = 0;
+  k.solidDim = 0;
+  k.weakDim = 0;
   const rows = c.radioLinks;
+  markHealthyEnds(rows, out.healthy);
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
     const a = rows[o + RADIO_LINK.a];
     const b = rows[o + RADIO_LINK.b];
@@ -105,7 +171,7 @@ export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: nu
     const st = linkStyle(flags);
     const weak = isWeak(flags);
     const touches = selected !== null && (a === selected || b === selected);
-    if (st.draw === 'none' || (st.selectedOnly && !touches && !(weak && st.weakShows))) continue;
+    if (st.draw === 'none' || !(touches || shownUnselected(st, weak, hangsBy(out.healthy, a, b)))) continue;
     // Ends: the station's anchor, or a drone's true position; a row naming a drone the frame does not hold is skipped.
     if (a > c.droneCount || b > c.droneCount) continue;
     const x0 = endX(c, station, a);
@@ -126,7 +192,11 @@ export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: nu
       k.broken = put(out.broken, k.broken, mx + ux * g, my, mz + uz * g, x1, y1, z1);
       continue;
     }
-    if (weak) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
+    // Full where it touches the selection or nothing is selected; else its set's dim twin.
+    const dim = focused && !touches;
+    if (weak && dim) k.weakDim = put(out.weakDim, k.weakDim, x0, y0, z0, x1, y1, z1);
+    else if (weak) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
+    else if (dim) k.solidDim = put(out.solidDim, k.solidDim, x0, y0, z0, x1, y1, z1);
     else k.solid = put(out.solid, k.solid, x0, y0, z0, x1, y1, z1);
     if (st.chevron !== 0) {
       // The chevron points to the end that hears: b for a -> b. Its arms run back from the midpoint, 0.6 of their length aside.
@@ -134,8 +204,12 @@ export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: nu
       const dx = ux * sign;
       const dz = uz * sign;
       const arm = CHEVRON_PX * mpp;
-      k.solid = put(out.solid, k.solid, mx, my, mz, mx - (dx - dz * 0.6) * arm, my, mz - (dz + dx * 0.6) * arm);
-      k.solid = put(out.solid, k.solid, mx, my, mz, mx - (dx + dz * 0.6) * arm, my, mz - (dz - dx * 0.6) * arm);
+      const buf = dim ? out.solidDim : out.solid;
+      let n = dim ? k.solidDim : k.solid;
+      n = put(buf, n, mx, my, mz, mx - (dx - dz * 0.6) * arm, my, mz - (dz + dx * 0.6) * arm);
+      n = put(buf, n, mx, my, mz, mx - (dx + dz * 0.6) * arm, my, mz - (dz - dx * 0.6) * arm);
+      if (dim) k.solidDim = n;
+      else k.solid = n;
     }
   }
   return k;

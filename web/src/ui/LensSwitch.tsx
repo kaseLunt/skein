@@ -39,14 +39,16 @@ export function lensTag(lens: Lens, drone: number | null): string {
 }
 
 /**
- * What the lens bar says of the Comms layer (U7), after the lens tag: in Truth, `COMMS` and how many links a script cuts
- * (an exercise script, not physics); in Picture and View as, that the true links are Truth's alone (the station knows no
- * link until M2b's neighbor tables). Empty while the layer is off. Map-amplifier case, as the tag's.
+ * What the lens bar says of the Comms layer (U7), after the lens tag: in Truth, `COMMS` and how many links it does not draw
+ * unselected (design batch Q12's grammar, `COMMS · 316 weak · 533 cut by script`): the `weak` ones drawn only at the
+ * selection (`weakUndrawnCount`) and the ones a script `cut` (an exercise script, not physics), a zero term left out; in
+ * Picture and View as, that the true links are Truth's alone (the station knows no link until M2b's neighbor tables).
+ * Empty while the layer is off. Map-amplifier case, as the tag's.
  */
-export function commsTag(lens: Lens, comms: boolean, cut: number): string {
+export function commsTag(lens: Lens, comms: boolean, cut: number, weak: number): string {
   if (!comms) return '';
   if (lens !== 'truth') return 'COMMS · true links in Truth only';
-  return cut > 0 ? `COMMS · ${cut} links cut by script` : 'COMMS';
+  return `COMMS${weak > 0 ? ` · ${weak} weak` : ''}${cut > 0 ? ` · ${cut} cut by script` : ''}`;
 }
 
 /**

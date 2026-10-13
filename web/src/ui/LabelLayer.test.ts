@@ -704,30 +704,40 @@ describe('a silent drone (M2 §9, OD22)', () => {
     expect(labelsOf(grouped, 'drone')).toEqual([]);
   });
 
-  test('badged, it counts out, never as its activity: every drone at the far tier; at the middle tier a grouped one, whose group labels it', () => {
+  test("badged, an ungrouped silent drone counts out, never as its activity; a grouped one counts in no badge, at any tier, its group's label standing for it (design batch Q1)", () => {
     const st = newLabelState(measure);
-    const m = scene([
-      drone(1, 110, 110, ACTIVITY_CODE.Search),
-      drone(2, 130, 110, ACTIVITY_CODE.Custody),
-      silentDrone(3, 150, 110, ACTIVITY_CODE.Custody, 42),
-      silentDrone(4, 170, 110, ACTIVITY_CODE.Search, 30, true),
-      silentDrone(5, 150, 130, ACTIVITY_CODE.Custody, 30, true),
-    ]);
+    const heard = [drone(1, 110, 110, ACTIVITY_CODE.Search), drone(2, 130, 110, ACTIVITY_CODE.Custody), drone(6, 130, 130, ACTIVITY_CODE.Search), drone(7, 170, 130, ACTIVITY_CODE.Search)];
+    const alone = silentDrone(3, 150, 110, ACTIVITY_CODE.Custody, 42);
+    // Drones 4 and 5 silent in a group of two or more (`DRONE_GROUPED`); drone 4 the furthest east, so it would widen the box.
+    const grouped = [silentDrone(4, 185, 110, ACTIVITY_CODE.Search, 30, true), silentDrone(5, 150, 130, ACTIVITY_CODE.Custody, 30, true)];
+    const m = scene([...heard, alone, ...grouped]);
     frame(st, m, 'far', 0);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 CUSTODY · 1 SEARCHING · 3 OUT']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 CUSTODY · 3 SEARCHING · 1 OUT']);
     expect(labelsOf(st, 'drone')).toEqual([]);
-    // The middle tier: the holding drone and the silent one alone in its group keep their labels; the searcher and the two
-    // grouped ones are badged.
+    /** The badge's text and the box it stands beside (x0, y0, x1, y1). */
+    const badge = (s: LabelState) => {
+      const i = s.keys.indexOf(labelsOf(s, 'badge')[0].key);
+      return [s.texts[i]!.line1, ...s.b.ref.subarray(i * 4, i * 4 + 4)];
+    };
+    // Neither its count nor its box: the same frame without the grouped drones draws the same badge.
+    const without = newLabelState(measure);
+    frame(without, scene([...heard, alone]), 'far', 0);
+    expect(badge(st)).toEqual(badge(without));
+    // The middle tier: the holding drone and the silent one alone in its group keep their labels; the three searchers are
+    // badged, and the two grouped ones are in no badge.
     frame(st, m, 'mid', 1);
     expect(labelsOf(st, 'drone').map((l) => [l.text.line1, l.text.line2])).toEqual([
       ['D2', ''],
       ['D3', 'LAST 0:42'],
     ]);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 SEARCHING · 2 OUT']);
-    // Out alone makes a badge when there are enough of them.
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
+    // Out alone makes a badge when there are enough ungrouped ones; grouped, as many make none.
     const out = newLabelState(measure);
     frame(out, scene([0, 1, 2].map((k) => silentDrone(k + 1, 110 + 20 * k, 110, ACTIVITY_CODE.Custody, 10))), 'far', 0);
     expect(labelsOf(out, 'badge').map((l) => l.text.line1)).toEqual(['3 OUT']);
+    const group = newLabelState(measure);
+    frame(group, scene([0, 1, 2].map((k) => silentDrone(k + 1, 110 + 20 * k, 110, ACTIVITY_CODE.Custody, 10, true))), 'far', 0);
+    expect(labelsOf(group, 'badge')).toEqual([]);
   });
 });
 
@@ -773,7 +783,7 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
     expect(countsHidden(PRIORITY.alert)).toBe(true);
   });
 
-  test("dimmed while the selection relates to none of its drones (the outlines' rule, `groupRelated`, on its own group found by label); full while it selects one", () => {
+  test("its words dimmed while the selection relates to none of its drones (the outlines' rule, `groupRelated`, on its own group found by label), its rank kept; full while it selects one (design batch Q3)", () => {
     const groups = groupsFrame();
     const dimOf = (selection: Selection | null) => {
       const st = newLabelState(measure);
@@ -783,12 +793,34 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
       return [st.dim[0], st.b.priority[0], st.base[0]];
     };
     expect(dimOf(null)).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
-    // D6 is one of group 5's drones: full. D3 is the other group's: group 5's label dims, as the other group's would not.
+    // D6 is one of group 5's drones: full. D3 is the other group's: group 5's label dims its words, as the other group's would not.
     expect(dimOf({ kind: 'drone', id: 6 })).toEqual([0, PRIORITY.alert, PRIORITY.alert]);
-    expect(dimOf({ kind: 'drone', id: 3 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
-    // A heard drone or a track relates to none of them: dimmed two below, still an alert when left out (`countsHidden`).
-    expect(dimOf({ kind: 'drone', id: 9 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
-    expect(dimOf({ kind: 'track', origin: 1, seq: 1 })).toEqual([1, PRIORITY.alert - 2, PRIORITY.alert]);
+    expect(dimOf({ kind: 'drone', id: 3 })).toEqual([1, PRIORITY.alert, PRIORITY.alert]);
+    // A heard drone or a track relates to none of them: dimmed, at the alert priority still (no `DIMMED_PENALTY`), so it
+    // keeps the cover pass, and an alert when left out (`countsHidden`).
+    expect(dimOf({ kind: 'drone', id: 9 })).toEqual([1, PRIORITY.alert, PRIORITY.alert]);
+    expect(dimOf({ kind: 'track', origin: 1, seq: 1 })).toEqual([1, PRIORITY.alert, PRIORITY.alert]);
+  });
+
+  test('with a heard drone selected on a crowded stage, the group label is placed over the symbols (the cover pass), and no alert is hidden (design batch Q3)', () => {
+    const groups = groupsFrame();
+    // A 240 × 160 px stage tiled with heard idle drones every 16 px, the anchor in its middle: every place a label could stand
+    // lies over a symbol, so only a label of the cover priority (`COVER_PRIORITY`, the alert's) is placed. Heard drone 9,
+    // selected, relates to none of group 5's drones.
+    const list: Mark[] = [];
+    for (let y = 8; y < 160; y += 16) for (let x = 8; x < 240; x += 16) list.push(drone(100 + list.length, x, y, ACTIVITY_CODE.Idle));
+    list.push(drone(9, 40, 40, ACTIVITY_CODE.Idle), anchor(120, 80));
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const f = newFocus();
+    updateFocus(f, { kind: 'drone', id: 9 }, NO_LINKS);
+    collectLabels(st, scene(list), 'mid', f, 0, 240, 160, undefined, '', undefined, null, groups);
+    placeLabels(st, 240, 160);
+    writeLabels(st, fakePool(writes), host, 'mid');
+    const i = st.keys.indexOf(KEY.group + 5);
+    // Its words dimmed, its rank kept, placed, and no alert counted hidden.
+    expect([st.dim[i], st.b.priority[i], st.b.slot[i] >= 0, host.dataset.hiddenHigh]).toEqual([1, PRIORITY.alert, true, '0']);
   });
 });
 
@@ -862,6 +894,21 @@ describe('tiers', () => {
     const far = newLabelState(measure);
     frame(far, m, 'far', 0);
     expect([labelsOf(far, 'droneGhost'), labelsOf(far, 'ghost')]).toEqual([[], []]);
+  });
+
+  test("a drone ghost's label follows its drone's label rule: none at the far tier, and none at the middle tier while the drone is grouped, its ghost mark carrying the flag (design batch Q9)", () => {
+    // Drone 5 silent in a group of two or more, its ghost flagged `DRONE_GROUPED` in `b` as `writeSymbols` writes it; drone 6
+    // silent alone, its ghost unflagged.
+    const m = scene([
+      { kind: MARK.droneGhost, a: 5, b: DRONE_GROUPED, x: 300, y: 200, cell: cellOf('drone-ghost') },
+      { kind: MARK.droneGhost, a: 6, x: 500, y: 200, cell: cellOf('drone-ghost') },
+    ]);
+    const ghostsAt = (tier: Tier) => {
+      const st = newLabelState(measure);
+      frame(st, m, tier, 0);
+      return labelsOf(st, 'droneGhost').map((l) => l.key - KEY.droneGhost);
+    };
+    expect([ghostsAt('near'), ghostsAt('mid'), ghostsAt('far')]).toEqual([[5, 6], [6], []]);
   });
 
   test("a drone ghost's label is never dimmed, is no hidden alert and no untracked vehicle (the lens bar's count stays the vehicles'), and a click on it selects nothing (U1)", () => {

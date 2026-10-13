@@ -5,7 +5,7 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
-import { cutCount } from '../scene/radioLinks';
+import { cutCount, newHealthyEnds, weakUndrawnCount } from '../scene/radioLinks';
 import { type Lens, SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
 import { LensSwitch, commsTag, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
@@ -74,28 +74,32 @@ function SettleStatus() {
 const NO_LINKS = new Float32Array(0);
 
 /**
- * The lens bar's Comms words (U7; `commsTag`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links a
- * script cuts in the landed engine frame (`curr`, every row, whatever the selection: the map draws a cut link only at the
- * selected drone, and the count says how many it does not); in Picture and View as, that the true links are Truth's alone.
- * The operator's words in every lens, a number in Truth only. The count is a chrome-only sampler at `FIGURE_HZ`
- * (`useSampled`), which re-renders these words and never the canvas. Its box keeps the width of the longest it can read, the
- * most links a mesh of the session's drones and the station holds (every pair), so no count resizes the lens bar and the
- * furniture watcher never fires from it.
+ * The lens bar's Comms words (U7; `commsTag`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links the
+ * map does not draw unselected in the landed engine frame (`curr`, every row, whatever the selection, the map drawing them
+ * at the selected drone): the weak links drawn only at the selection (`weakUndrawnCount`, D25 as the owner ruled) and the
+ * links a script cuts; in Picture and View as, that the true links are Truth's alone. The operator's words in every lens,
+ * numbers in Truth only. The counts are chrome-only samplers at `FIGURE_HZ` (`useSampled`), which re-render these words and
+ * never the canvas. Its box is at least as wide as the longest it can read, each count at the most links a mesh of the
+ * session's drones and the station holds (every pair), so no count resizes the lens bar and the furniture watcher never fires
+ * from it.
  */
 function CommsCount({ lens }: { lens: Lens }) {
   const maxLinks = useStore((s) => {
     const n = (s.session?.drones ?? 0) + 1;
     return (n * (n - 1)) / 2;
   });
+  // The healthy ends' scratch the weak count reads, made once.
+  const [healthy] = useState(newHealthyEnds);
   const cut = useSampled(() => cutCount(useStore.getState().curr?.radioLinks ?? NO_LINKS), FIGURE_HZ);
+  const weak = useSampled(() => weakUndrawnCount(useStore.getState().curr?.radioLinks ?? NO_LINKS, healthy), FIGURE_HZ);
   return (
     <span className={`comms-count ${lens}`}>
-      {/* The longest the words can read, unseen: the box keeps its width whatever the count reads. */}
-      <span className="reserve" aria-hidden="true">{`COMMS · ${maxLinks} links cut by script`}</span>
+      {/* The longest the words can read, unseen: the box keeps its width whatever the counts read. */}
+      <span className="reserve" aria-hidden="true">{`COMMS · ${maxLinks} weak · ${maxLinks} cut by script`}</span>
       <span className="reserve" aria-hidden="true">
         COMMS · true links in Truth only
       </span>
-      <span data-testid="comms-count">{commsTag(lens, true, cut)}</span>
+      <span data-testid="comms-count">{commsTag(lens, true, cut, weak)}</span>
     </span>
   );
 }
@@ -143,11 +147,12 @@ function ImageryStatus() {
 
 /**
  * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
- * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
+ * - top left, the lens bar, the lens switch merged with the lens tag; while the Comms layer is on, in every lens, after
+ *   the tag, its words (`CommsCount`: the weak links drawn only at the selection and the links cut by script in Truth,
+ *   Truth-only elsewhere; M2a Task 11), in a box as wide as the longest they can read; then, in Truth, the count of untracked
  *   vehicles no label shows (`2 not in picture`, design §4.5), which the label layer writes into `[data-untracked-count]`,
- *   its box as wide as the longest it can read, so it never resizes with its words (no label solve moves the furniture);
- *   while the Comms layer is on, in every lens, its words (`CommsCount`: the links cut by script in Truth, Truth-only
- *   elsewhere; M2a Task 11), in a box of the same kind; under View as, the legend of its coverage shading
+ *   in a box of the same kind, so neither resizes with its words (no label solve moves the furniture) and the count's box
+ *   ends the bar with the Comms words on or off (design batch Q15); under View as, the legend of its coverage shading
  *   (`coverageLegend`), repeated in the Layers panel's View-as group (M1.5c). The two
  *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
@@ -228,6 +233,7 @@ export function StageChrome() {
         <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
           {lensTag(lens, viewDrone)}
         </span>
+        {commsWordsShown(lens, comms) && <CommsCount lens={lens} />}
         {lens === 'truth' && (
           <span className="untracked-count">
             {/* The longest the count can read, unseen: the box keeps its width, so no label solve resizes the lens bar. */}
@@ -237,7 +243,6 @@ export function StageChrome() {
             <span data-untracked-count data-testid="untracked-count" />
           </span>
         )}
-        {commsWordsShown(lens, comms) && <CommsCount lens={lens} />}
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>
