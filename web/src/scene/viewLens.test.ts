@@ -36,7 +36,8 @@ import { rowActivity, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
-import { shownOutlinesInto } from './GroupOutlines';
+import { TOP_DOWN_MAX_POLAR, shownOutlinesInto } from './GroupOutlines';
+import { MAP_MAX_TILT, TOP_DOWN } from './cameraMath';
 import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { droneCell, trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
@@ -974,7 +975,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     const c = newFrameCache();
     const full = new Float32Array(6 * 128);
     const dim = new Float32Array(6 * 128);
-    return (lens: Lens, comms: boolean, mode: ViewMode = 'map') => {
+    return (lens: Lens, comms: boolean, mode: ViewMode = 'map', polar = TOP_DOWN) => {
       const layers = { ...LAYER_DEFAULTS, comms };
       driveFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), prevAt: 0, currAt: 100, selection: null, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers }, 150, session);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
@@ -986,7 +987,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       full.fill(-1);
       dim.fill(-1);
       // A count the gate must clear, as a frame before it would have left it.
-      const n = shownOutlinesInto(full, dim, { full: 7, dim: 7, cut: 7 }, c, newFocus(), { mpp: 1, azimuth: 0, mode }, newOutlineScratch(8), layers);
+      const n = shownOutlinesInto(full, dim, { full: 7, dim: 7, cut: 7 }, c, newFocus(), { mpp: 1, azimuth: 0, mode, polar }, newOutlineScratch(8), layers);
       const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, cut: n.cut, written };
     };
@@ -1021,6 +1022,25 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       expect(drawn(lens, comms, '3d'), `${lens}${comms ? ', Comms on' : ''}`).toEqual({ ...outlined, segments: 0, cut: 0, written: false });
     }
     expect(drawn('truth', false)).toEqual(outlined);
+  });
+
+  test("on the map, only straight down: tilted by just over `TOP_DOWN_MAX_POLAR`, or to the map's 30°, no outline is computed or written; untilted as the rig rests (`TOP_DOWN`, its float noise under it, a drag's floor) it draws (the controller's ruling on Task 13 review I-2, design batch Q4)", () => {
+    const drawn = outlineDrawer();
+    const outlined = drawn('picture', false, 'map', TOP_DOWN);
+    expect([outlined.segments > 0, outlined.written]).toEqual([true, true]);
+    // At rest untilted: the rig's `TOP_DOWN`, as read back through the controls (1.4e-12 rad under it), and the floor a drag
+    // back meets (1e-6).
+    for (const polar of [TOP_DOWN, TOP_DOWN - 1.4e-12, 1e-6, TOP_DOWN_MAX_POLAR]) expect(drawn('picture', false, 'map', polar), `polar ${polar}`).toEqual(outlined);
+    const hidden = { ...outlined, segments: 0, cut: 0, written: false };
+    for (const polar of [TOP_DOWN_MAX_POLAR + 1e-12, 0.007, MAP_MAX_TILT]) {
+      expect(drawn('picture', false, 'map', polar), `polar ${polar}`).toEqual(hidden);
+      expect(drawn('truth', false, 'map', polar), `Truth, polar ${polar}`).toEqual(hidden);
+    }
+    // 3D hides them whatever the polar angle reads.
+    expect(drawn('picture', false, '3d', TOP_DOWN)).toEqual(hidden);
+    expect(drawn('picture', false, 'map', TOP_DOWN)).toEqual(outlined);
+    // The margin is float noise's, not a tilt: under a millionth of a degree.
+    expect(TOP_DOWN_MAX_POLAR - TOP_DOWN).toBeLessThan(1e-8);
   });
 });
 

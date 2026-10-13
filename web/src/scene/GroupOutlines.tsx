@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { type SkeinState, type ViewMode, useStore } from '../state/store';
 import { view } from './CameraRig';
+import { TOP_DOWN } from './cameraMath';
 import { type Focus, focus } from './focus';
 import { type FrameCache, MAX_DRONES, frameCache } from './frameCache';
 import { MEMBER_SEGMENTS, type OutlineCounts, type OutlineScratch, type OutlineView, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
@@ -24,11 +25,22 @@ export const MAX_OUTLINE_SEGMENTS = MEMBER_SEGMENTS * MAX_DRONES;
 export const OUTLINE_STYLE: WideLineStyle = { color: COLORS.link, widthPx: LINE_PX.groupOutline, opacity: 0.9, renderOrder: 7, depthTest: false };
 
 /**
- * One frame's outline segments: `outlinesInto`'s, but none computed or written
- * - in perspective (`v.mode`: 3D and every switch between the modes), where the discs, laid flat at the group's mean height
- *   at the focus's scale, would cross members' frames and leave their badges outside (the controller's ruling on M2a Task 13
- *   review I-2, against design batch Q4's "no outline crosses a member's frame or badge"); screen-space outlines are the
- *   roadmap's;
+ * The most a map's tilt from straight down reads while it rests untilted, radians: the rig's `TOP_DOWN` (1e-4, where the first
+ * frame and every switch back from 3D place it) and 1e-9 rad over it, for the float noise the controls' polar angle carries
+ * (an acos near 1: measured 1.4e-12 rad under `TOP_DOWN` at rest), three orders over that noise and far under the least tilt
+ * a drag makes (a 1 px right-drag tilts about 7e-3 rad on a 900 px stage). A drag back down rests on the controls' floor,
+ * 1e-6. Float noise, not a tolerance: any tilt hides the outlines (the controller's ruling on Task 13 review I-2).
+ */
+export const TOP_DOWN_MAX_POLAR = TOP_DOWN + 1e-9;
+
+/**
+ * One frame's outline segments: `outlinesInto`'s, drawn only on the top-down tactical map, so none computed or written
+ * - in perspective (`v.mode`: 3D and every switch between the modes), or on a tilted map (`v.polar` over
+ *   `TOP_DOWN_MAX_POLAR`), where the discs, laid flat at the group's mean height at the focus's scale, cross members' frames
+ *   and leave their badges outside: the tilt's squash and each member's height off the mean (at the map's 30°, Cut Off at
+ *   T+06:00 near, every east member's frame crossed by up to 1.6 px, D45's badge by 5.1 px). The controller's ruling on M2a
+ *   Task 13 review I-2, against design batch Q4's "no outline crosses a member's frame or badge"; screen-space outlines are
+ *   the roadmap's;
  * - or where the frame was filled for Truth (`c.lens`) while the Comms layer is on (`layers.comms`), where the outlines give
  *   way to the true links (the design-lead's ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the
  *   two neutral inks, `--link` and `--truth`, are too close in luminance to share a lens; design §6, F41).
@@ -40,11 +52,11 @@ export function shownOutlinesInto(
   counts: OutlineCounts,
   c: FrameCache,
   f: Focus,
-  v: OutlineView & { mode: ViewMode },
+  v: OutlineView & { mode: ViewMode; polar: number },
   s: OutlineScratch,
   layers: SkeinState['layers'],
 ): OutlineCounts {
-  if (v.mode !== 'map' || (c.lens === 'truth' && layers.comms)) {
+  if (v.mode !== 'map' || v.polar > TOP_DOWN_MAX_POLAR || (c.lens === 'truth' && layers.comms)) {
     counts.full = 0;
     counts.dim = 0;
     counts.cut = 0;
@@ -60,9 +72,10 @@ export function shownOutlinesInto(
  * view's scale and turn (`view`): one blob round a compact group, beads round a scattered one, never the ground between
  * them. With a selection, a group none of whose drones relates to it is drawn at `DIM` with the rest (spec §9 rule 6;
  * `outlinesInto`).
- * Under View as no row is silent, so none is drawn; in perspective (3D and the switches, the camera rig's `view.mode`), and
- * in Truth with the Comms layer on (read from the store in the frame loop), none either (`shownOutlinesInto`). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label
- * layer's. What both sets drew is `sceneStats.outlineSegments`, and what their buffers refused `sceneStats.outlineCut`.
+ * Under View as no row is silent, so none is drawn; in perspective (3D and the switches, the camera rig's `view.mode`), on a
+ * tilted map (`view.polar`), and in Truth with the Comms layer on (read from the store in the frame loop), none either
+ * (`shownOutlinesInto`). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label layer's. What
+ * both sets drew is `sceneStats.outlineSegments`, and what their buffers refused `sceneStats.outlineCut`.
  * Reads the display frame in place; requests no frame, sets no timer and writes no store value. Allocates nothing per frame.
  */
 export function GroupOutlines() {
