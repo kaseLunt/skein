@@ -36,22 +36,25 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `./target/release/skein handoff --ridge-height 350 --seeds 100 --min 0` — tall-ridge diagnostic (not gated)
 - `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80`
 - `./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20` — Cut Off's silence and recovery
+- `./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20` — Far Valleys' group out before the mast's raise and heard within 5 s after
+- `./target/release/skein coverage-map --scenario scenarios/far-valleys.json --out FILE` — the station's reach before and after the mast (`--cells true` adds each cell's margin)
 - `./target/release/skein bench-links --scenario scenarios/valley-watch.json` and `node tools/perf/bench-links.mjs scenarios/valley-watch.json` — link-budget cost (after parity)
 - Arm flags on `run`, `digest` and `check-custody`: `--channel ideal|radio`, `--mast off`, `--cuts off` — a paired arm of a radio scenario
 - `./target/release/skein custody-series --scenario scenarios/cut-off.json --seed 1 --out FILE --svg FILE` — custody per 10 s and its chart
 - `./target/release/skein export-run --scenario FILE --seed N --out FILE.jsonl [--every K] [--ticks N] [ARM]` — the run export for the independent verifier (format: the cleanroom package's EXPORT-FORMAT.md, not in this repo)
 - `node tools/metrics/arms.mjs [--check]` — the paired arms in `docs/perf/m2a/arms.json`; `node --test 'tools/metrics/*.test.mjs'` — their readings' tests
 - `./target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200` — the scale probe at steady state, after an untimed warm-up
-- `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick and snapshot size (after parity)
+- `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick, snapshot size and the CONTACT, RADIO_LINK and MESH layers' bytes (after parity)
 - `node tools/metrics/area-pull.mjs scenarios/valley-watch.json` — the engine's search scores and drones per area (after parity)
 - `cargo run --release -p skein-cli -- web-fixtures --out web/src/transport/fixtures` — the web contract
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm run wasm && npm test && npm run build && npm run smoke`
 - `cd web && npm run wasm && npm run build && CAPTURE=1 npx playwright test --grep @capture --workers=1` — screenshots in `web/captures/m1c/`, `m1d/`, `m1-5/` (M1.5d's `d-*` shots among them, with the five-second pair `d-five-seconds-0100` and `-0510`; one worker: side by side, long seeks time out)
+- `cd web && npm run wasm && npm run build && CAPTURE=1 npx playwright test e2e/capture-m2a.spec.ts --workers=1` — M2a's screenshots in `web/captures/m2a/`: OD26's contested five-second scene (`m2a-five-seconds-cut-off-*`, its answers in `m2a-five-seconds.json`), Far Valleys before and after the raise, the station's card, Truth with Comms
 - `cd web && npm run wasm && npm run build && READABILITY=1 npx playwright test --grep @readability --workers=1` — spec §9 reference scenes, the Imagery scenes and the MIL-STD-1472H block (reported; one pair gated); `web/captures/readability/results.json` holds the figures
 - `cd web && npm run wasm && npm run build && PERF=1 npx playwright test --grep @perf --headed` — the §8.2 probe on this desktop
-- `?probe=1` on the app (`?probe=light` on a phone; `?coverWait=<s>` bounds its waits) runs the §8.2 probe on any machine; `node tools/perf/probe-table.mjs docs/perf/m1-5/*.json` prints the budgets (M1's in `docs/perf/m1/`). A timed run needs a quiet machine and the interference guard in `docs/perf/m1-5/measurements.md`
-- URL flags for tests and devices: `?lookahead=0` turns the look-ahead off; `?snapshotBudget=<MiB>` sets the snapshot budget (8–64)
+- `?probe=1` on the app (`?probe=light` on a phone; `?coverWait=<s>` bounds its waits) runs the §8.2 probe on any machine; `node tools/perf/probe-table.mjs docs/perf/m1-5/*.json` prints the budgets (M1's in `docs/perf/m1/`, M2a's Cut Off runs in `docs/perf/m2a-ui/`). A timed run needs a quiet machine and the interference guard in `docs/perf/m1-5/measurements.md`
+- URL flags for tests and devices: `?lookahead=0` turns the look-ahead off; `?snapshotBudget=<MiB>` sets the snapshot budget (8–64); `?lens=truth` opens in Truth, `?comms=1` turns the Comms layer on, `?at=<s>` seeks to that simulated second first (the probe plays from it too): `?scenario=/cut-off.json&seed=1&at=360` is OD26's contested scene
 - `cd web && npx playwright test e2e/a11y.spec.ts --no-deps` — axe contrast on the running app
 - `python tools/terrain/build_tile.py --help` — terrain tiles
 - `python tools/terrain/build_tile.py --imagery scenarios/tiles/valley-of-fire/tile.json` — the Imagery drape: four gray JPEGs and `imagery.json` beside the tile (network; its tests run offline)

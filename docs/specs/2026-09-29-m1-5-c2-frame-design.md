@@ -137,7 +137,8 @@ width, when the strip lacks room, its parts give way in one order and no other:
 2. then the message rate folds into the fleet bar's tooltip and leaves the row, no gap kept for it;
 3. then (M2a) the Mesh readout takes its compact form;
 4. then (M2a) its icon-only form: the mesh glyph and the count of groups out, its words on its
-   tooltip and its live region;
+   tooltip and in its accessible name (as built, M2a Task 8: no live region; the glyph is the design
+   batch's radio glyph, Q8, in the readout's ink, with no triangle beside it);
 5. then, rather than stand as a stub under its floor, the exercise name leaves the strip. `SKEIN`'s
    tooltip names the exercise whenever the strip does not show it whole, and a screen reader hears
    the name once in every form.
@@ -155,12 +156,36 @@ the full name is first cut below 1,490.1 px, and below 1500 px `Valley Watch` le
 1,215.3 px; Valley Watch (radio)'s name is first cut below 1,531.7 px and shows 193.6 px at 1500 px (the
 laptop's strip smoke test logs both;
 [record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). At 1280 × 720, without the Mesh,
-the name stands whole. The Mesh's widths (148.0, 70.7 and about 31 px, each with a 24 px gap) are the M2a
-plan's stand-ins until that lane measures its built readout; with them and a two-digit bell, the name
-leaves the strip at 1280 px. **Test widths:** `smoke.spec.ts`'s laptop strip test reads 1366, 1499, 1500
-and 1600 px, either side of where the compact name leaves (1213 and 1217 px) and either side of the radio
-name's first cut (1529 and 1533 px); its 1280 test reads 1280 × 720; `stripLayout.test.ts` pins the order
-with the Mesh, whose widths the M2a lane restates.
+the name stands whole.
+
+*Measured with the Mesh* (M2a Task 8, `6f6282c`; Chromium, the same reference state, a MESH row of 46 of 50
+heard, 1 group out and 42 s silent put in the landed frame; 13 px Plex Sans, each form with its 24 px
+gap), replacing the M2a plan's stand-ins (148.0, 70.7 and about 31 px): amber, `Mesh 46/50 · 1 group out`
+169.97 px, `Mesh 46/50` 92.66 px and the icon form (the mesh glyph and `1`) 29.81 px; quiet (under 30 s of
+silence, no triangle), 147.97, 70.66 and 29.81 px; Valley Watch's own `Mesh 50/50` 70.66 px full and
+compact, its icon form 16 px (no count at none out). At R2's reference widths (a two-digit bell, the Keys
+button at the rail) the amber Mesh gives these breakpoints: in the full layout the exercise is first cut
+below 1,722.5 px, the rate folds below 1,618.8 px (the exercise whole again from 1,611.0 px down), and the
+Mesh compacts below 1,507.3 px; in the compact layout, with `Valley Watch`, the Mesh is full from
+1,447.6 px, compact from 1,370.3 px and icon-only from 1,307.4 px, and the name leaves below that. So at
+1280 px the name is gone beside the Mesh's icon form; at 1366 px the Mesh is icon-only; at 1499 px full;
+at 1500 px compact, the name cut to 150.0 px (the non-monotonic 1500 px); at 1550 px full, the rate
+folded. The quiet Mesh folds the rate below 1,596.8 px, compacts below 1,425.6 px, takes its icon form
+below 1,348.3 px, and the name leaves below 1,307.4 px. In the laptop strip test's own state (`Mesh 50/50`,
+the bell counting nothing) the full name is first cut below 1,584.8 px (1,490.1 px without the Mesh), the
+Mesh takes its icon form below 1,310.0 px, and `Valley Watch` leaves below 1,255.3 px; Valley Watch
+(radio)'s name is first cut below 1,626.3 px. In Cut Off at the cut, replayed, its forms change at
+1,267.5 px (icon below) and 1,204.5 px (the exercise gone below), so its 1280 px strip shows the compact
+form; the 1280 icon form with a group out is pinned by `stripLayout.test.ts` at R2's reference widths
+(M2a Tasks 8 and 13).
+
+**Test widths:** `stripLayout.test.ts` reads each breakpoint above 1 px either side, every form at 1280 px
+with a two-digit bell, the rate's fold at 1500 px and over, and the non-monotonic 1500 px; `smoke.spec.ts`'s
+laptop strip test reads 1366, 1499, 1500 and 1600 px, either side of where the compact name leaves and of
+the radio name's first cut, 1 px either side of where the Mesh takes its icon form, and the radio variant
+from 1700 px; its 1280 test reads 1280 × 720; the contested smoke test (M2a Task 13) reaches every Mesh form
+in Cut Off's strip in replay, 1 px either side of each edge it reads from the page from 1180 px, and at
+1280, 1366, 1499, 1500 and 1550 px.
 
 **What is gated:** the layout, through emulated captures at 1366 × 768 and at 1366 × 630 (what a
 1366 × 768 screen shows after the taskbar and browser chrome). The laptop's performance is reported
@@ -180,6 +205,7 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 | Token | Value | Meaning |
 |---|---|---|
 | `--friendly` | `#4da3ff` | Own assets. On the map: drones, their stalks, the ground station, custody links; the Custody lane's marks. In the chrome, only D2's tested selectors: the custody dot and fleet bar, drone activity chips, a drone's chosen option, View as a drone |
+| `--friendly-silent` | `#4492e5` (M2a) | A drone the station does not hear: the friendly ink at 0.78 of each channel in linear light (`SILENT_TONE`), the same hue a tone lower (1.23:1, a tone step, not a code; 3.16:1 on lit terrain, 5.58:1 on its halo). Its frame and fill, its card head's glyph and its Drones-list icon; stalks keep the identity tint (OD22, M2 §9; the M2a UI part's U3) |
 | `--control` | `#aab3bd` (D2, `2ec2edf`) | Every control that sends nothing: the slider's played track and thumb, checkbox `accent-color`, segmented buttons' pressed state, focus rings, quiet buttons, text selection |
 | `--intent` | `#a8c4e0` | Operator geometry and orders, and the filled button that sends an operator input (F22; `--bg` text on it reads 10.6:1) |
 | `trackFresh` · `trackStale` | `#e8c547` · `#a78d31` | An unknown ground vehicle: fresh, or stale from 10 s, the same hue at 48 % luminance (OD22) |
@@ -189,7 +215,8 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 | `--muted` | `#95a4b3` | Secondary text: 6.94:1 on `--panel`, 6.29:1 on `--panel-raised` (MIL-STD-1472H's 6:1 for text); the exercise boundary's ink |
 | `--banner`, `--banner-ink` | `#007a33`, `#ffffff` | The classification marking only (5.5:1) |
 | Unchanged | — | `--text`, `--line`, `--panel`, `--bg`, and the terrain tones |
-| Reserved for M2 | — | `--link` `#c3ccd6`, `--white-cell` `#e8ecf0`, `--white-cell-ink` `#0b0f14` |
+| `--link` | `#c3ccd6` | In use: out-of-contact outlines (M2a). Station-known links join it with M2c (6.3:1 on lit terrain, M2 §9) |
+| Reserved for M2 | — | `--white-cell` `#e8ecf0`, `--white-cell-ink` `#0b0f14` |
 
 **Rules:**
 - Green is a marking, never a state.
@@ -630,10 +657,13 @@ tested.
 
 | From | Element | Place in the frame | Rule |
 |---|---|---|---|
-| M2a | `Mesh 46/50 · 1 group out` | The status strip's slot; a click opens Drones at *Out of contact* | Amber while a drone has been silent for ≥ 30 s (M2 §9) |
-| M2a | Silent drones | Map: the no-contact badge, the ramp, `last 0:42`. Drones: an *Out of contact* group. Card: the neutral "as last heard" banner, in the past tense | Slot map |
-| M2a | Group outlines | Map; a Layers row | Neutral |
-| M2a, M2c | Comms layer (`C`) | A Layers group; a `COMMS` tag in the lens bar | Neutral, with three independent cues: the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px). A weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain); Truth draws true links in `--truth` (3.3:1). The two inks are only 1.9:1 apart, so a lens never draws both (the F41 ruling) |
+| M2a | `Mesh 46/50 · 1 group out` | **Live (M2a Task 8).** The status strip's slot, between the custody summary and the fleet bar; compact, then icon-only, by §3.2's crowding rule; a click opens Drones at *Out of contact* | Amber with the attention triangle while a drone has been silent for ≥ 30 s (M2 §9); its tooltip names the drones heard, the groups out and the longest silence (`46 of 50 drones heard · 1 group out of contact · longest silent 0:42`) |
+| M2a | Silent drones | **Live (M2a Tasks 6, 7 and 9).** Map: the silent tone (`--friendly-silent`, §4.1), the NE no-contact badge, `LAST 0:42` (two tones, not the ramp: the M2a UI part's U3). Drones: an *Out of contact* group, silent drones by group, then each drone never heard as a `NO REPORT` row with a roster card (OD28). Card: the neutral "as last heard" banner, in the past tense, its fields frozen at the last heartbeat; a heard drone's card gains a RADIO section | Slot map (no contact, silent and last heard live) |
+| M2a | Group outlines | **Live (M2a Tasks 7, 12 and 12c).** Map: the union of 16 px discs round each member and its badge (X1, the owner's choice), with `n OUT` over `LAST 0:42`; a Layers row in the Picture group. Not drawn in Truth while the Comms layer is on (the design-lead's ruling (c)); drawn only on the top-down map, hidden in 3D and on a tilted map alike, where ground geometry under perspective or tilt crosses the members' symbols (at 30° tilt, frames by up to 1.6 px and badges by up to 5.1 px; the controller's ruling on M2a Task 13's review): 3D and the tilted map keep the badges, the label and the lists | Neutral (`--link`) |
+| M2a | Truth's unheard drones | **Live (M2a Task 10).** In Truth, a drone ghost at the true position of each drone the station does not hear, with an error line to its held symbol (OD27); a Layers row in the Truth group | `--truth`; the selected drone's error line in the selection ink |
+| M2a | The mast | **Live (M2a Task 8).** The ground station's NE slot and `MAST 90 M` under `GS`, once the antenna is up; a Layers row | Slot map (mast up live) |
+| M2a | The silence alerts | **Live (M2a Task 12).** The operator's queue: a group out of contact for 30 s (Attention), drones back in contact (Info), from outside the event log, in every lens | §4.9 |
+| M2a, M2c | Comms layer (`C`) | **Live in Truth (M2a Task 11).** A row in the Layers panel's Truth group (the design-lead's ruling (d): its own group lands with the slice that puts station-known links beside true links); its words in the lens bar (`COMMS · 316 weak · 533 cut by script`; in Picture `COMMS · true links in Truth only`). Off by default | Neutral, with three independent cues: the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px). A weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain); Truth draws true links in `--truth` (3.3:1; at full ink since the design batch, 3.28:1 on lit terrain, unrelated links dimmed under a selection). The two inks are only 1.9:1 apart, so a lens never draws both (the F41 ruling). As built in M2a, a weak two-way link is drawn whole only where an end has no healthy two-way link, else only at the selection, and cut links only at the selection (M2 D25 as the owner amended it, 2026-10-12; OD29) |
 | M2b | Order receipt | Orders chips `RECEIVED 31/50` → `DONE`; a receipt bar; a `31/50` badge on the map | Nothing blocks on receipt |
 | M2 | Search coverage by age (cold visitor #1) | A Layers row under Picture; `searched 0:42 ago` in Areas | Luminance only, beneath the areas. From M1.5d's close: with it, an emphasis on where the swarm works, custody holders as well as searchers, the five-second test's open "where" (criterion 2, not met at M1.5); M2's review settles what the five-second key's "where" counts |
 | M2c | Degraded drones · interference (measured) | The north-east badge and a RADIO card section · a hatched neutral Layers row, on by default | Never a threat ring (M2 §6.6) |

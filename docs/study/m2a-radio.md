@@ -4,7 +4,9 @@ A study note explains one milestone's mechanisms well enough to defend them in a
 interview: the idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one covers M2a's engine part, branch `m2a-engine` at `3b55ea7`; code links point at that
 commit's line numbers. The [release note](../releases/m2a-radio-engine.md) lists the evidence, and
-the [M2 spec](../specs/2026-09-28-m2-contested-design.md) §3 the design.
+the [M2 spec](../specs/2026-09-28-m2-contested-design.md) §3 the design. §11 adds the UI part, branch
+`m2a-ui` ([its release note](../releases/m2a-ui.md)): what the operator sees of the station's
+knowledge, and why.
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
 §9 aloud before expanding the answers. If you can't explain a number in §7, reread the section that
@@ -20,7 +22,8 @@ produced it.
 8. [Limits, and the stronger models](#8-limits-and-the-stronger-models)
 9. [Questions to be able to answer](#9-questions-to-be-able-to-answer)
 10. [Try it](#10-try-it)
-11. [Further reading](#11-further-reading)
+11. [What the operator sees](#11-what-the-operator-sees)
+12. [Further reading](#12-further-reading)
 
 ---
 
@@ -394,8 +397,8 @@ heartbeat schedule and the 5 s rule. What the 20 seeds test is that nothing else
 | Delivery trees grow as n³ in the worst case | 511 thousand / 7.0 million checks a tick at 200 / 500 drones | Test the hop before the link, or adjacency lists once a tick; skip the regroup when nothing changed | M4 |
 | Labelling the components is n² a tick, the same order as relinking every pair and the due check | 2,601 / 40,401 / 251,001 iterations a tick at 51 / 201 / 501 nodes (`bench.json`) | Adjacency lists, with the trees | M4 |
 | The regroup is O(S²) in silent drones | 0.065 ms at 50, 1.41 ms at 200, 42 ms at 1,000 (the Task 10 review's probe) | Skip it when no report changed | M4 |
-| A scripted cut ignores antennas | `links.rs`, `relink` | Far Valleys' terrain shadow, and M2c's jammer partition with the climb | UI part, M2c |
-| The cut group is by id (36–50) | The plan's R10 | Fleet groups (D23) | UI part |
+| A scripted cut ignores antennas | `links.rs`, `relink` | Far Valleys' terrain shadow (done in the UI part, §11.6), and M2c's jammer partition with the climb | M2c |
+| The cut group is by id (36–50) | The plan's R10 | Fleet groups (D23), built in the UI part; no committed scenario uses two (OD38), so Cut Off keeps its ids | When a scenario needs two groups |
 | The packet-error key has no hop index | §6 | Add a hop or attempt index | With retries or multipath |
 | Keep-station flies at `max_speed` | CD-M2a-1 | Match the vehicle's speed, measured | Later refinement |
 | Churn's merge rule loses a flip | 1 in 268 | A per-track history | M2d |
@@ -558,9 +561,16 @@ node tools/perf/bench-links.mjs scenarios/valley-watch.json
 node tools/metrics/arms.mjs --check
 ```
 
-The web app loads any scenario by URL. Its UI for M2a arrives with the UI part, but the engine
-already runs: `cd web && npm run wasm && npm run dev`, then open
-`http://localhost:5190/?scenario=/cut-off.json`.
+The web app loads any scenario by URL: `cd web && npm run wasm && npm run dev`, then open
+`http://localhost:5190/?scenario=/cut-off.json&seed=1&at=360` for Cut Off a minute into its cut
+(add `&lens=truth&comms=1` for the true links), or `?scenario=/far-valleys.json&seed=1&at=471` for Far
+Valleys ten seconds before the mast rises at 481 s. §11 explains what you see.
+
+```bash
+# Far Valleys: the station's reach before and after the mast, and the gate across the raise
+./target/release/skein coverage-map --scenario scenarios/far-valleys.json --out target/far-valleys-coverage.json
+./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
+```
 
 **Break the hysteresis on purpose.** In [`next_up`](../../crates/skein-engine/src/links.rs#L39),
 compare against `radio.sinr_up_db()` in both branches, so a link goes down as soon as it falls below
@@ -574,7 +584,218 @@ compare against `radio.sinr_up_db()` in both branches, so a link goes down as so
 
 ---
 
-## 11. Further reading
+## 11. What the operator sees
+
+"What does the operator see of all that?":
+
+> Only what the station knows. The Picture lens draws each drone from its last heartbeat at the
+> station: heard drones in the friendly blue, silent ones in the same blue a tone darker, held where
+> they were last heard, with a broken-ring badge and `LAST 0:42` in amber. Silent drones the model
+> says can still reach each other are ringed together on the top-down map and counted, `15 OUT`. The strip reads
+> `Mesh 35/50 · 1 group out`, amber after 30 s. Custody links and custody alerts come from the same
+> engine function over the heartbeats the station heard, so a link means "the station heard this
+> drone report holding this track". The Truth lens shows where the silent drones really are and
+> the true radio links. Far Valleys shows the mast: a team the station cannot hear is heard again a
+> second after the mast goes up.
+
+### 11.1 The station's knowledge against truth
+
+When the station stops hearing a drone, it has nothing newer to place it by. FLEET dead-reckons it
+from its last heartbeat's sent tick for 5 s, then holds it at its `picture_position`, and the symbol
+stays there until a heartbeat arrives; then it snaps to the reported position. Truth draws a ghost at
+the true position, joined to the held symbol by an error line (U1, OD27). So the two lenses show "the
+station's picture" and "what happened" side by side, and the cut-off drones carrying on show only in
+Truth, as they should.
+
+**A silent custodian's slot names no operator track and no station number.** Its last heartbeat said
+"I hold slot D12·#3", in the drone's own track identity, at the position it reported then. Matching
+that position against the operator picture now is a stale match: the vehicle has moved on, and
+another track may be the nearer. The engine part's Task 12 review measured it: re-matched every tick,
+1,926 silent rows over seeds 1–6 named a different vehicle's track. So the engine blanks the match
+while the drone is silent, no web layer rebuilds one (Review Focus 1), and the card reads
+`holding D12·#3`, the drone's own identity as last heard, under the banner
+`Out of contact · last 1:00 — as last heard at the station`.
+
+### 11.2 Two tones and a badge, not a ramp
+
+The spec first asked silent drones to "age on the staleness ramp". The build draws two tones at a
+constant hue instead (OD22, the M1.5c age ruling; U3): heard `--friendly` `#4da3ff`, silent
+`--friendly-silent` `#4492e5`, each channel at 0.78 of its linear-light value, so the chromaticity
+stays and only the tone drops. That step is small, 1.23:1 (relative luminance 0.3499 against
+0.2744), and on purpose it is not the code. MIL-STD-1472H allows brightness coding with at most two
+levels at least 2:1 apart (§5.17.26.2), and a friendly blue 2:1 darker would fall to about 2:1 on lit
+terrain, under the 3:1 a symbol needs. The silent tone keeps 3.16:1. The meaning is carried by shape
+and words: the NE no-contact badge, a ring broken at its upper right in the attention ink, and
+`LAST 0:42`, aged from the heartbeat's reported tick. Amber stays a status (the badge, the words,
+the Mesh readout) and never an identity, so no drone turns into an "amber thing" (OD22).
+
+### 11.3 Why the outline uses the planning model's links
+
+The station cannot see the links of drones it cannot hear. It groups silent drones by single linkage
+on the same radio model the engine uses, fed their last reported positions and the noise floor
+(spec §3.6): two silent drones share a group when the model predicts a two-way link between their
+reports. `separately_cut_drones_share_a_group_by_their_reports_not_by_truth` proves the grouping
+reads reports, not truth.
+
+**The shape: beads, not a hull** (X1, the owner's choice, 2026-10-12). Task 7 first drew the padded
+convex hull of each group. Cut Off's group, D36–D50, spans 6.5 × 7.2 km, and its hull took in the
+ground station and most of the heard fleet: the outline answered "which drones are out of contact?"
+with "everything in here". The outline is now the union of 16 px discs round each member and its
+badge (`groupOutlineGeometry.ts`): a tight group is one blob, a scattered one a string of beads, and
+no edge crosses open ground. In OD26's scene the station stands 51.7 px outside the outline at
+1600 × 900, and every member clears it by 15.75 px, the 16 px pad less a chord's sagitta
+([five-second scene](../perf/m2a-ui/five-seconds-cut-off.md)). A heard drone flying
+within a pad of a member stands in that member's bead (D7, 13.7 m from D38); the design-lead allowed
+that, since no pad can leave it out. In Truth with the Comms layer on, the outlines are not drawn:
+`--link` and `--truth` are 1.9:1 apart, and an outline's edge would read as a link (ruling (c)). And
+they are drawn only on the top-down tactical map, hidden in 3D and on a tilted map alike (the
+controller's ruling on Task 13's review). The discs are ground geometry: under 3D's 55° perspective
+they flattened into ellipses that crossed the members' symbols, and at 30° tilt (Cut Off seed 1,
+T+06:00, near tier) they cross members' frames by up to 1.6 px and badges by up to 5.1 px, from the
+squash plus the height offset, where top-down they clear frames by 3.2 px and badges by 10 px. Either
+breaks the rule that no outline crosses a member's frame or badge. 3D and the tilted map keep the
+badges, the `n OUT` label and the lists. Running the same disc union in screen pixels over the
+projected marks would be exact in every mode and bring the outlines back to both; it is later work.
+
+### 11.4 Custody links from one function
+
+**Before M2a's UI part** the Picture lens drew custody links and drone activity from the drones' own
+state: departure 5, a known leak since M1c. Now `Sim::custody_holders` reads the station's heard
+fleet whose last heartbeat matched an operator track, and the LINK layer, the custody events and so
+the custody alerts all come from it (U6). Two layers cannot disagree when they are one function. A
+Rust test holds the LINK layer equal to CONTACT's held rows on every tick of the cut world, a silent
+custodian linked to nothing.
+
+**What a link promises** is restated: "the station heard this drone report holding this track in its
+last heartbeat", not "this drone is holding this track now" (the controller's H-2 ruling). The match
+is made at the report's tick: each operator track is moved back along its own velocity to when the
+slot was reported, so a passing vehicle no longer takes the link between heartbeats. Over Valley
+Watch seeds 1–3, 440,692 link-ticks lie within 100 m of the slot each heartbeat reported, and none
+links a drone the station does not hear.
+
+**Two counts, kept apart on purpose.** The operator's log stops naming a custody win or a clearance
+guard of a drone the station does not hear (U10): those were drone truth on the operator's timeline.
+The filter sits after the evaluator's loop, so the churn metrics still count every transfer (H-1);
+Cut Off's committed churn and final digest did not move. The log tells the operator what the station
+knows; the evaluator measures what the team did.
+
+### 11.5 A drone never heard
+
+A drone the station has never heard has no position the station knows. Drawing it anywhere, its
+launch point say, would invent one. The roster knows it exists, so it is counted in N (`Mesh 35/50`
+counts the fleet) and listed as a `NO REPORT` row in Out of contact, with a roster card: its id,
+class, fleet group and that group's policy, never a field of a drone record (OD28). Its row selects
+without flying, the card's Center on and Footprint say "No position reported", and `F` says so too.
+It is listed only once MESH counts it silent, past the run's first contact time, so the first second
+of every run does not flash 50 `NO REPORT` rows. One function, `namesNeverHeard`, decides it for the
+Mesh tooltip, the Drones list and Truth's ghosts.
+
+### 11.6 The mast, and why a mesh hides it
+
+Raising the station's antenna from 2 m to 90 m grows its direct reach from 54.0 % to 90.8 % of the
+tile at 250 m AGL (§3.3, `bench-links.json`). Yet on Valley Watch (radio) the mast changes nothing the
+operator sees: custody 0.8797 and mesh contact 0.99954 with it and without it (`arms.json`). A
+50-drone mesh relays everyone in at most two hops, so a drone the station cannot reach directly is
+heard through a teammate. The mast only shows where no teammate can bridge: Far Valleys' six drones,
+alone in the station's radio shadow (OD38). They are heard at launch, fall silent as one group within
+half a minute, read `Mesh 0/6 · 1 group out` until the raise at 481 s, and are heard again 1.0 s after it
+on every one of 20 seeds. From the raise on the station hears 99.8 % of the team's drone-seconds,
+against none with the mast down (`check-mast.json`).
+
+### 11.7 The Comms layer, and the links it leaves out
+
+The Comms layer (`C`, off by default) draws true links in Truth only. Healthy two-way links are not
+drawn, or a 50-drone mesh would be about 1,200 lines. As the owner amended D25 (2026-10-12), a weak
+two-way link is drawn whole only where one of its ends, the station among them, has no healthy
+two-way link: where a drone hangs by a weak link. Otherwise it appears only at the selection, with
+the selected drone's own links, the rest dimmed. One-way links draw with a chevron toward the end
+that hears, dotted when weak. Scripted cut links draw only at the selection, broken, since a cut is
+an exercise script, not physics (OD29). The lens bar counts what is not drawn,
+`COMMS · 316 weak · 533 cut by script` on Cut Off seed 1 at T+06:00.
+
+### 11.8 Limits of the UI part
+
+- **Alert keys without group lineage** (Task 12). A silent group's alert is keyed by its anchor, the
+  member with the newest heartbeat. The row re-annunciates when that anchor is heard while the others
+  stay out; a fragment that splits off without the anchor opens a new row; and a freshly silent drone
+  whose last report links into a long-silent group hides that group's row for up to 30 s. All three
+  need a stable silent-group id the landed frame does not carry (to M2c or M2d).
+- **The time-aligned match can still mislink** when a track is re-estimated between two heartbeats:
+  constant-velocity back-prediction does not recover where it stood at the report. Valley Watch seed
+  1, D48 and T010, ticks 3,148–3,152, is the measured case; it lasts under the 10 s on-delay, so no
+  alert fires. A trail-sample match is parked to M2d.
+- **"n inside" under View as** counts the viewed drone alone (OD43; U15): a drone keeps no record of
+  the heartbeats it hears.
+- **A heard drone lags its record** by up to the contact time (on the radio, up to 5 s), so a handover
+  shorter than that may never show, and the timeline's custody wins are still timed by the drone's
+  record (to M2d). A heard drone's clearance guard is timed by the truth step, and View as shows none,
+  until M2c's heartbeat guard flag.
+- **Outlines only on the top-down map.** The outlines are drawn only on the top-down tactical map,
+  hidden in 3D and on a tilted map alike (§11.3): at 30° tilt the discs cross members' frames by up to
+  1.6 px and badges by up to 5.1 px, against 3.2 px and 10 px of clearance top-down. There a silent
+  group is read from its badges, its `n OUT` label and the lists.
+- **No shipped world draws a dense dimmed mesh** under the amended D25: Cut Off peaks at 4 weak one-way
+  links drawn with nothing selected, at T+07:16. The selected drone's full fan over a dimmed mesh is
+  pinned by a unit test (`radioLinks.test.ts`), not by a scene.
+- **The lens bar meets Map · 3D** below about 1,100 px wide (measured at 1,095 px, Truth with Comms on
+  and the Drones list open).
+- **M1's error lines measure 2.59:1 on lit terrain**, under design §4.1's 3:1 for non-text marks (the
+  design batch's probe); not changed here.
+
+### 11.9 Questions on the UI part
+
+<details><summary><b>14. Why does a silent custodian's card name its slot by the drone's own identity, and never by an operator track or station number?</b></summary>
+
+Because naming an operator track would be a match the station cannot make honestly. The heartbeat
+said "I hold D12·#3" at a position that is now stale; the vehicle has moved, and the nearest operator
+track to that old position may be a different vehicle. Re-matched every tick, 1,926 silent rows over
+seeds 1–6 named the wrong vehicle's track. So the engine blanks the match while the drone is silent,
+the custody links give a silent drone no link, and the card says only what the station heard:
+`holding D12·#3`, the drone's own identity as last heard, under "as last heard at the station".
+</details>
+
+<details><summary><b>15. Where could a stale match mislead an operator, and what stops it?</b></summary>
+
+Two places. A silent drone's held slot matched against the moving picture: stopped by blanking the
+match while silent, and pinned by the Rust test that holds the LINK layer equal to CONTACT's held rows
+on every tick of the cut world. And a heard drone between heartbeats: its slot was reported at the
+heartbeat's tick, but matched against the picture now, a passing vehicle could take the link. The
+match now moves each operator track back along its own velocity to the report's tick. What remains is
+a track re-estimated between heartbeats (D48 and T010, 3,148–3,152), shorter than the 10 s on-delay,
+so no alert fires on it; a trail-sample match is M2d's.
+</details>
+
+<details><summary><b>16. Why is the Comms layer Truth-only in M2a?</b></summary>
+
+Because the station does not know the links in M2a. It knows whom it hears, not who hears whom: that
+needs each drone's neighbor table in its heartbeat, the radio observations that are M2's one
+boundary change, landing in M2c (D1). Drawing true links in Picture would put world truth in the
+operator's picture. So M2a draws them in Truth, in `--truth`; station-known links come later in
+`--link`, and since the two inks are only 1.9:1 apart, a lens never draws both (F41).
+</details>
+
+<details><summary><b>17. Why does Far Valleys need a sparse geometry to show the mast?</b></summary>
+
+Because a mesh hides the mast. The plan's layout put a heard team beside a shadowed one, but read
+strictly (a link that came up holds down to −2 dB, so "no link" has to be judged there), no two-team
+site on the tile passes, and the plan's candidate was bridged in the engine: 18 of 18 drones heard
+before the raise, over Near–Far links at −1.5 to +1.0 dB, inside the hysteresis band. With any
+teammate in reach, the shadowed drones are relayed and the mast changes nothing. So one 6-drone team
+stands alone in the shadow (OD38; [`far-valleys-design.md`](../perf/m2a-ui/far-valleys-design.md)).
+</details>
+
+<details><summary><b>18. What may a card say about a drone the station has never heard?</b></summary>
+
+Only roster facts: its id, its class, and the tasking the station knows from the scenario, its fleet
+group and that group's policy. Never a field of a drone record, since the station has none, and no
+position: Center on and Footprint are `aria-disabled` with "No position reported", the row selects
+without flying, and `F` says so. Under the Picture lens's poison test a roster card shows nothing
+from the drone's own state.
+</details>
+
+---
+
+## 12. Further reading
 
 - ITU-R P.525, *Calculation of free-space attenuation*; ITU-R P.526, *Propagation by diffraction*
   (the knife-edge J(ν), delta-Bullington and Deygout).

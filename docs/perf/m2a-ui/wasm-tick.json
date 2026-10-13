@@ -1,0 +1,1344 @@
+{
+  "trees": {
+    "head": "this branch, m2a-t14 on 2675f51 (the engine as at f089135, M2a UI Task 5; Tasks 6–14 changed no crate): its own pkg-node, wasm-pack build crates/skein-wasm --release --target nodejs --out-dir pkg-node --out-name skein_wasm",
+    "base": "main at bced299 (M1.5d's merge; its engine M1.5c's, 5d7f969) checked out in a scratch worktree, its pkg-node built the same way; this branch's wasm-tick.mjs copied in, so both trees run the same script (the frame layers' sampling, outside the timed mean, included)"
+  },
+  "cpu": {
+    "name": "Intel Core Ultra 7 265KF, 20 logical processors (8 P-cores, 12 E-cores)"
+  },
+  "node": "v22.23.2",
+  "rust": "1.93.0 (rust-toolchain.toml)",
+  "guard": {
+    "load": "Processor(_Total)\\% Processor Time (Get-Counter), one sample about every 1.5 s: five pre-window samples under 15 %, and over the timed window (the whole run, and one sample after it) a mean under 15 % with no two consecutive samples at or over it. The timed process itself adds about 5 % (one of 20 logical processors).",
+    "intruders": "no cargo, rustc, skein, clippy-driver, wasm-pack, chrome, chrome-headless-shell, headless_shell, msedge or playwright* process, and no node process running Playwright, Vite, Vitest, parity or another perf tool, at any sample in the pre-window or the timed window; idle node processes (language servers and tool hosts) are not intruders, and their load counts in the threshold.",
+    "throttling": "each timed Node process opted out of Windows' execution-speed throttling at its start (SetProcessInformation, ProcessPowerThrottling, the execution-speed bit controlled and off: the QoS watcher's call, which itself covers only the browsers); M1.5d measured the throttling's cost to a Node tick at about 0.37 ms (docs/perf/m1-5/d-measurements.md)",
+    "discards": "An attempt whose pre-window was not quiet was not run; one whose timed window was not clean was discarded. Every attempt is listed. Another session ran short Playwright runs in the main checkout during the window, which the guard caught.",
+    "scripts": "tick-guard.ps1 (scratch): three rounds, each running every configuration once, round-robin, so drift spreads across them."
+  },
+  "budget": {
+    "rule": "M2 spec §12: the engine tick in WASM is at most 3 ms, gated on Valley Watch (radio) in M2a-M2b by the Node wasm-tick.mjs mean",
+    "target_ms": 3,
+    "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+    "median_ms": 1.6544863250000001,
+    "max_ms": 1.6546721833333347,
+    "verdict": "pass: every run is within the budget"
+  },
+  "against_the_base": {
+    "head_median_ms": 1.6544863250000001,
+    "base_median_ms": 1.6429575916666672,
+    "base_slowest_ms": 1.645874183333333,
+    "delta_median_ms": 0.01152873333333293,
+    "head_over_base_slowest_ms": 0.008612141666667128,
+    "rule": "Task 14: within the noise of the base's slowest run; a rise over 0.05 ms is investigated before it is reported"
+  },
+  "context": {
+    "m2a_engine": "M2a's engine close-out read 1.544 ms [1.544-1.557] on Valley Watch (radio) (docs/perf/m2a/wasm-tick.json): before M1.5b's and M1.5c's engine changes and without the throttling opt-out, so quoted for context only",
+    "m1_5d": "M1.5d's Valley Watch: 1.7569 ms in Node as run, 1.3863 ms opted out of the throttling (docs/perf/m1-5/d-measurements.md)"
+  },
+  "scenarios": [
+    {
+      "tree": "head",
+      "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+      "file": "scenarios/valley-watch-radio.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/valley-watch-radio.json",
+      "ticks": 12000,
+      "snapshotBytes": 297810,
+      "peakTracks": 13,
+      "trailBytes": 5808,
+      "frameBytes": {
+        "contact": 1400,
+        "radioLinks": 25500,
+        "mesh": 20
+      },
+      "meanTickMs": {
+        "median": 1.6544863250000001,
+        "min": 1.6358054500000005,
+        "max": 1.6546721833333347,
+        "n": 3,
+        "spread_pct_of_median": 1.1403378225766905
+      },
+      "worstWindowMs": {
+        "median": 2.064719,
+        "min": 2.0040790000000004,
+        "max": 2.089103,
+        "n": 3,
+        "spread_pct_of_median": 4.117945347526698
+      },
+      "snapshotMs": {
+        "median": 1.0436799999999493,
+        "min": 1.0076399999998102,
+        "max": 1.0600200000000768,
+        "n": 3,
+        "spread_pct_of_median": 5.018779702616615
+      },
+      "loadSnapshotMs": {
+        "median": 0.7506199999999807,
+        "min": 0.735109999999986,
+        "max": 0.8168600000000878,
+        "n": 3,
+        "spread_pct_of_median": 10.890996776012349
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.6358054500000005,
+            "worstWindowMs": 2.0040790000000004,
+            "snapshotBytes": 297810,
+            "snapshotMs": 1.0436799999999493,
+            "loadSnapshotMs": 0.7506199999999807,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 6,
+            "start": "2026-10-13T04:38:31.9228367-07:00",
+            "end": "2026-10-13T04:38:52.0349353-07:00",
+            "pre_pct": [
+              4,
+              10.48,
+              10.08,
+              4.67,
+              3.08
+            ],
+            "window_pct": [
+              12.81,
+              13.99,
+              11.32,
+              16.99,
+              11.28,
+              6.54,
+              7.22,
+              7.06,
+              6.35,
+              6.74,
+              9.43,
+              14.97,
+              12.19,
+              14.1,
+              9.85,
+              12.82,
+              11.7,
+              6.47
+            ],
+            "window_mean_pct": 10.66,
+            "window_max_pct": 16.99,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.6544863250000001,
+            "worstWindowMs": 2.064719,
+            "snapshotBytes": 297810,
+            "snapshotMs": 1.0076399999998102,
+            "loadSnapshotMs": 0.8168600000000878,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 15,
+            "start": "2026-10-13T04:42:45.5090272-07:00",
+            "end": "2026-10-13T04:43:05.6188801-07:00",
+            "pre_pct": [
+              8.22,
+              4.15,
+              2.9,
+              4.77,
+              1.46
+            ],
+            "window_pct": [
+              8.79,
+              6.57,
+              7.55,
+              7.81,
+              7.2,
+              12.05,
+              10.58,
+              10.78,
+              7.79,
+              6.37,
+              7.1,
+              13.52,
+              7.28,
+              8.9,
+              8.58,
+              8.19,
+              6.46,
+              6.18
+            ],
+            "window_mean_pct": 8.43,
+            "window_max_pct": 13.52,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.6546721833333347,
+            "worstWindowMs": 2.089103,
+            "snapshotBytes": 297810,
+            "snapshotMs": 1.0600200000000768,
+            "loadSnapshotMs": 0.735109999999986,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 23,
+            "start": "2026-10-13T04:45:40.5233516-07:00",
+            "end": "2026-10-13T04:46:00.6567033-07:00",
+            "pre_pct": [
+              5.54,
+              9.06,
+              2.17,
+              3.58,
+              4.64
+            ],
+            "window_pct": [
+              7.75,
+              9.57,
+              8.55,
+              12.41,
+              8.61,
+              14.94,
+              14.27,
+              8.33,
+              9.67,
+              14.91,
+              8.73,
+              9.54,
+              7.91,
+              8.77,
+              10.29,
+              12.82,
+              10.98,
+              1.23
+            ],
+            "window_mean_pct": 9.96,
+            "window_max_pct": 14.94,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        }
+      ]
+    },
+    {
+      "tree": "base",
+      "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+      "file": "scenarios/valley-watch-radio.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/valley-watch-radio.json",
+      "ticks": 12000,
+      "snapshotBytes": 297783,
+      "peakTracks": 13,
+      "trailBytes": 5808,
+      "frameBytes": {
+        "contact": 1400,
+        "radioLinks": 25500,
+        "mesh": 20
+      },
+      "meanTickMs": {
+        "median": 1.6429575916666672,
+        "min": 1.6337087333333336,
+        "max": 1.645874183333333,
+        "n": 3,
+        "spread_pct_of_median": 0.7404603783873969
+      },
+      "worstWindowMs": {
+        "median": 2.0987369999999985,
+        "min": 2.078596000000001,
+        "max": 2.105260999999999,
+        "n": 3,
+        "spread_pct_of_median": 1.2705260354202637
+      },
+      "snapshotMs": {
+        "median": 0.9853799999997136,
+        "min": 0.9784599999999045,
+        "max": 1.1053299999999582,
+        "n": 3,
+        "spread_pct_of_median": 12.87523594959209
+      },
+      "loadSnapshotMs": {
+        "median": 0.7121499999997468,
+        "min": 0.6805700000000797,
+        "max": 0.7350800000000163,
+        "n": 3,
+        "spread_pct_of_median": 7.654286316078906
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.6337087333333336,
+            "worstWindowMs": 2.105260999999999,
+            "snapshotBytes": 297783,
+            "snapshotMs": 0.9784599999999045,
+            "loadSnapshotMs": 0.6805700000000797,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 8,
+            "start": "2026-10-13T04:39:36.2549433-07:00",
+            "end": "2026-10-13T04:39:56.3533303-07:00",
+            "pre_pct": [
+              14.98,
+              5.85,
+              2.9,
+              13.14,
+              2.93
+            ],
+            "window_pct": [
+              9.63,
+              7.94,
+              9.69,
+              8.74,
+              6.55,
+              9.65,
+              7.29,
+              6.99,
+              9.16,
+              8.2,
+              7.45,
+              6.38,
+              9.11,
+              6.02,
+              11.15,
+              17.94,
+              12.24,
+              7.42
+            ],
+            "window_mean_pct": 8.98,
+            "window_max_pct": 17.94,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.645874183333333,
+            "worstWindowMs": 2.078596000000001,
+            "snapshotBytes": 297783,
+            "snapshotMs": 0.9853799999997136,
+            "loadSnapshotMs": 0.7121499999997468,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 16,
+            "start": "2026-10-13T04:43:12.6418428-07:00",
+            "end": "2026-10-13T04:43:32.6748486-07:00",
+            "pre_pct": [
+              6.01,
+              1.35,
+              2.94,
+              1.8,
+              3.52
+            ],
+            "window_pct": [
+              8.37,
+              9.67,
+              6.72,
+              7.36,
+              9.83,
+              9.85,
+              7.75,
+              7.58,
+              8.08,
+              13.44,
+              12.47,
+              6.57,
+              5.65,
+              8.8,
+              15.04,
+              7.92,
+              7.75,
+              9.18
+            ],
+            "window_mean_pct": 9,
+            "window_max_pct": 15.04,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.6429575916666672,
+            "worstWindowMs": 2.0987369999999985,
+            "snapshotBytes": 297783,
+            "snapshotMs": 1.1053299999999582,
+            "loadSnapshotMs": 0.7350800000000163,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 24,
+            "start": "2026-10-13T04:46:07.7069204-07:00",
+            "end": "2026-10-13T04:46:27.8577828-07:00",
+            "pre_pct": [
+              5.37,
+              7.35,
+              6.3,
+              2.03,
+              3.15
+            ],
+            "window_pct": [
+              8.49,
+              8.97,
+              12.9,
+              13.97,
+              7.22,
+              7.86,
+              10.63,
+              6.6,
+              13.38,
+              8.53,
+              7.22,
+              7.64,
+              8.11,
+              8.27,
+              7,
+              13.4,
+              12.17,
+              2.7
+            ],
+            "window_mean_pct": 9.17,
+            "window_max_pct": 13.97,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        }
+      ]
+    },
+    {
+      "tree": "head",
+      "scenario": "Cut Off — Valley of Fire, NV",
+      "file": "scenarios/cut-off.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/cut-off.json",
+      "ticks": 7200,
+      "snapshotBytes": 290856,
+      "peakTracks": 13,
+      "trailBytes": 5324,
+      "frameBytes": {
+        "contact": 1400,
+        "radioLinks": 25500,
+        "mesh": 20
+      },
+      "meanTickMs": {
+        "median": 1.5981153750000006,
+        "min": 1.5972524861111115,
+        "max": 1.6089192916666675,
+        "n": 3,
+        "spread_pct_of_median": 0.7300352488978457
+      },
+      "worstWindowMs": {
+        "median": 2.0750929999999994,
+        "min": 2.035175999999999,
+        "max": 2.079901,
+        "n": 3,
+        "spread_pct_of_median": 2.1553250866347207
+      },
+      "snapshotMs": {
+        "median": 1.1097499999999854,
+        "min": 1.0823899999999411,
+        "max": 1.120669999999882,
+        "n": 3,
+        "spread_pct_of_median": 3.4494255462889223
+      },
+      "loadSnapshotMs": {
+        "median": 0.7133499999999913,
+        "min": 0.6937099999999191,
+        "max": 0.8030699999999342,
+        "n": 3,
+        "spread_pct_of_median": 15.330482932644065
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5972524861111115,
+            "worstWindowMs": 2.035175999999999,
+            "snapshotBytes": 290856,
+            "snapshotMs": 1.1097499999999854,
+            "loadSnapshotMs": 0.6937099999999191,
+            "peakTracks": 13,
+            "trailBytes": 5324,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 9,
+            "start": "2026-10-13T04:40:03.3859199-07:00",
+            "end": "2026-10-13T04:40:15.2220514-07:00",
+            "pre_pct": [
+              8.75,
+              2.09,
+              5.39,
+              2.72,
+              5.2
+            ],
+            "window_pct": [
+              8.21,
+              8.82,
+              11.59,
+              14.5,
+              11.37,
+              10.27,
+              7.28,
+              6.31,
+              12.78,
+              18.63,
+              7.32
+            ],
+            "window_mean_pct": 10.64,
+            "window_max_pct": 18.63,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5981153750000006,
+            "worstWindowMs": 2.0750929999999994,
+            "snapshotBytes": 290856,
+            "snapshotMs": 1.0823899999999411,
+            "loadSnapshotMs": 0.7133499999999913,
+            "peakTracks": 13,
+            "trailBytes": 5324,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 19,
+            "start": "2026-10-13T04:44:11.5043770-07:00",
+            "end": "2026-10-13T04:44:23.3146608-07:00",
+            "pre_pct": [
+              3.73,
+              3.39,
+              2.28,
+              3.2,
+              3.7
+            ],
+            "window_pct": [
+              9.98,
+              6.55,
+              6.79,
+              6.3,
+              14.93,
+              7.7,
+              7.41,
+              8.12,
+              7.91,
+              6.37,
+              4.95
+            ],
+            "window_mean_pct": 7.91,
+            "window_max_pct": 14.93,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.6089192916666675,
+            "worstWindowMs": 2.079901,
+            "snapshotBytes": 290856,
+            "snapshotMs": 1.120669999999882,
+            "loadSnapshotMs": 0.8030699999999342,
+            "peakTracks": 13,
+            "trailBytes": 5324,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 25500,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 25,
+            "start": "2026-10-13T04:46:34.9797211-07:00",
+            "end": "2026-10-13T04:46:46.8082550-07:00",
+            "pre_pct": [
+              11.6,
+              3.76,
+              4.62,
+              1.73,
+              8.4
+            ],
+            "window_pct": [
+              12.95,
+              6.86,
+              8.5,
+              12.48,
+              8.8,
+              7.63,
+              7.5,
+              8.35,
+              13.94,
+              9.73,
+              3.3
+            ],
+            "window_mean_pct": 9.09,
+            "window_max_pct": 13.94,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        }
+      ]
+    },
+    {
+      "tree": "head",
+      "scenario": "Far Valleys — Valley of Fire, NV",
+      "file": "scenarios/far-valleys.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/far-valleys.json",
+      "ticks": 9600,
+      "snapshotBytes": 29828,
+      "peakTracks": 6,
+      "trailBytes": 2904,
+      "frameBytes": {
+        "contact": 168,
+        "radioLinks": 420,
+        "mesh": 20
+      },
+      "meanTickMs": {
+        "median": 0.11275504166666674,
+        "min": 0.11236491666666666,
+        "max": 0.1129626354166667,
+        "n": 3,
+        "spread_pct_of_median": 0.5301037906287663
+      },
+      "worstWindowMs": {
+        "median": 0.23475899999999997,
+        "min": 0.2239779999999999,
+        "max": 0.24049499999999996,
+        "n": 3,
+        "spread_pct_of_median": 7.035725999855197
+      },
+      "snapshotMs": {
+        "median": 0.16608000000001083,
+        "min": 0.1323799999999892,
+        "max": 0.20715999999999896,
+        "n": 3,
+        "spread_pct_of_median": 45.026493256264985
+      },
+      "loadSnapshotMs": {
+        "median": 0.37468999999998687,
+        "min": 0.37024999999998726,
+        "max": 0.3864699999999857,
+        "n": 3,
+        "spread_pct_of_median": 4.328911900504157
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Far Valleys — Valley of Fire, NV",
+            "ticks": 9600,
+            "meanTickMs": 0.1129626354166667,
+            "worstWindowMs": 0.24049499999999996,
+            "snapshotBytes": 29828,
+            "snapshotMs": 0.20715999999999896,
+            "loadSnapshotMs": 0.37024999999998726,
+            "peakTracks": 6,
+            "trailBytes": 2904,
+            "frameBytes": {
+              "contact": 168,
+              "radioLinks": 420,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 10,
+            "start": "2026-10-13T04:40:22.2514949-07:00",
+            "end": "2026-10-13T04:40:23.4284413-07:00",
+            "pre_pct": [
+              8,
+              7.47,
+              6.77,
+              2.69,
+              4.28
+            ],
+            "window_pct": [
+              8.35,
+              1.54
+            ],
+            "window_mean_pct": 4.94,
+            "window_max_pct": 8.35,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Far Valleys — Valley of Fire, NV",
+            "ticks": 9600,
+            "meanTickMs": 0.11275504166666674,
+            "worstWindowMs": 0.2239779999999999,
+            "snapshotBytes": 29828,
+            "snapshotMs": 0.16608000000001083,
+            "loadSnapshotMs": 0.37468999999998687,
+            "peakTracks": 6,
+            "trailBytes": 2904,
+            "frameBytes": {
+              "contact": 168,
+              "radioLinks": 420,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 20,
+            "start": "2026-10-13T04:44:30.3799248-07:00",
+            "end": "2026-10-13T04:44:31.5493890-07:00",
+            "pre_pct": [
+              2.55,
+              1.96,
+              5.21,
+              6.33,
+              2.93
+            ],
+            "window_pct": [
+              7.56,
+              3.6
+            ],
+            "window_mean_pct": 5.58,
+            "window_max_pct": 7.56,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Far Valleys — Valley of Fire, NV",
+            "ticks": 9600,
+            "meanTickMs": 0.11236491666666666,
+            "worstWindowMs": 0.23475899999999997,
+            "snapshotBytes": 29828,
+            "snapshotMs": 0.1323799999999892,
+            "loadSnapshotMs": 0.3864699999999857,
+            "peakTracks": 6,
+            "trailBytes": 2904,
+            "frameBytes": {
+              "contact": 168,
+              "radioLinks": 420,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 26,
+            "start": "2026-10-13T04:46:53.8553902-07:00",
+            "end": "2026-10-13T04:46:55.0401492-07:00",
+            "pre_pct": [
+              2.82,
+              11.71,
+              8.8,
+              6.15,
+              4.1
+            ],
+            "window_pct": [
+              14.86,
+              13.54
+            ],
+            "window_mean_pct": 14.2,
+            "window_max_pct": 14.86,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        }
+      ]
+    },
+    {
+      "tree": "head",
+      "scenario": "Valley Watch — Valley of Fire, NV",
+      "file": "scenarios/valley-watch.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/valley-watch.json",
+      "ticks": 12000,
+      "snapshotBytes": 254049,
+      "peakTracks": 13,
+      "trailBytes": 5808,
+      "frameBytes": {
+        "contact": 1400,
+        "radioLinks": 0,
+        "mesh": 20
+      },
+      "meanTickMs": {
+        "median": 1.390936825,
+        "min": 1.3804714000000007,
+        "max": 1.394399508333333,
+        "n": 3,
+        "spread_pct_of_median": 1.0013472993881116
+      },
+      "worstWindowMs": {
+        "median": 1.9750489999999992,
+        "min": 1.946851999999999,
+        "max": 2.015883000000001,
+        "n": 3,
+        "spread_pct_of_median": 3.4951537911212376
+      },
+      "snapshotMs": {
+        "median": 0.8865300000001298,
+        "min": 0.8692900000001827,
+        "max": 0.9135600000001431,
+        "n": 3,
+        "spread_pct_of_median": 4.993626837214072
+      },
+      "loadSnapshotMs": {
+        "median": 0.6538000000000466,
+        "min": 0.6357900000002701,
+        "max": 0.7339899999999033,
+        "n": 3,
+        "spread_pct_of_median": 15.019883756443294
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3804714000000007,
+            "worstWindowMs": 2.015883000000001,
+            "snapshotBytes": 254049,
+            "snapshotMs": 0.8692900000001827,
+            "loadSnapshotMs": 0.6357900000002701,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 0,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 12,
+            "start": "2026-10-13T04:41:06.5759351-07:00",
+            "end": "2026-10-13T04:41:24.2301514-07:00",
+            "pre_pct": [
+              10.11,
+              11.95,
+              6.57,
+              10.81,
+              9.91
+            ],
+            "window_pct": [
+              15.25,
+              11.78,
+              16.87,
+              12.57,
+              15.25,
+              6.94,
+              7.74,
+              7.21,
+              7.79,
+              15.09,
+              9.39,
+              9.63,
+              9.83,
+              11.91,
+              6.12,
+              3.12
+            ],
+            "window_mean_pct": 10.41,
+            "window_max_pct": 16.87,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.394399508333333,
+            "worstWindowMs": 1.9750489999999992,
+            "snapshotBytes": 254049,
+            "snapshotMs": 0.8865300000001298,
+            "loadSnapshotMs": 0.7339899999999033,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 0,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 21,
+            "start": "2026-10-13T04:44:38.5805815-07:00",
+            "end": "2026-10-13T04:44:56.2750849-07:00",
+            "pre_pct": [
+              1.19,
+              2.88,
+              5.24,
+              5.44,
+              3.95
+            ],
+            "window_pct": [
+              8.87,
+              7.64,
+              7.07,
+              8.99,
+              12.92,
+              14.3,
+              12.11,
+              6.7,
+              13.26,
+              7.33,
+              5.33,
+              5.86,
+              8.54,
+              15.43,
+              6.03,
+              6.59
+            ],
+            "window_mean_pct": 9.19,
+            "window_max_pct": 15.43,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.390936825,
+            "worstWindowMs": 1.946851999999999,
+            "snapshotBytes": 254049,
+            "snapshotMs": 0.9135600000001431,
+            "loadSnapshotMs": 0.6538000000000466,
+            "peakTracks": 13,
+            "trailBytes": 5808,
+            "frameBytes": {
+              "contact": 1400,
+              "radioLinks": 0,
+              "mesh": 20
+            }
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 30,
+            "start": "2026-10-13T04:48:26.8246585-07:00",
+            "end": "2026-10-13T04:48:44.6899398-07:00",
+            "pre_pct": [
+              2.64,
+              8.49,
+              6.56,
+              5.71,
+              10.15
+            ],
+            "window_pct": [
+              19,
+              10.18,
+              21.04,
+              8.11,
+              6.69,
+              12.44,
+              13.37,
+              10.31,
+              6.69,
+              7.2,
+              7.61,
+              9.11,
+              17.49,
+              11.51,
+              5.61,
+              5.1
+            ],
+            "window_mean_pct": 10.72,
+            "window_max_pct": 21.04,
+            "intruders": [],
+            "opted_out_of_throttling": true
+          }
+        }
+      ]
+    }
+  ],
+  "discarded": [
+    {
+      "round": 1,
+      "attempt": 1,
+      "config": "head valley-watch-radio",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        3.05,
+        3.04,
+        3.5,
+        29.12,
+        84.77
+      ],
+      "intruders": [
+        "node(8808): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/vitest/vitest.mjs run src/scene",
+        "node(42592): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(44688): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(16320): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(48292): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(21764): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(44256): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(45100): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(35092): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(26948): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(47312): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(11380): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(25000): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(43712): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(37112): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(29228): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(23012): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require ",
+        "node(44756): \"C:\\Program Files\\nodejs\\node.exe\" --experimental-import-meta-resolve --require "
+      ]
+    },
+    {
+      "round": 1,
+      "attempt": 2,
+      "config": "head valley-watch-radio",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        3.36,
+        2.29,
+        8.46,
+        16.65,
+        10.91
+      ],
+      "intruders": []
+    },
+    {
+      "round": 1,
+      "attempt": 3,
+      "config": "head valley-watch-radio",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %",
+        "intruders"
+      ],
+      "pre_pct": [
+        3.43,
+        7.65,
+        2.33,
+        8.03,
+        3.69
+      ],
+      "window_mean_pct": 14.88,
+      "window_max_pct": 77.93,
+      "intruders": [
+        "node(49028): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/@playwright/test/cli.js test -c ",
+        "node(50568): \"C:\\Program Files\\nodejs\\\\node.exe\"  \"C:\\Program Files\\nodejs\\\\node_modules\\npm\\",
+        "chrome-headless-shell(42180)",
+        "chrome-headless-shell(42652)",
+        "chrome-headless-shell(49108)",
+        "chrome-headless-shell(51976)",
+        "node(44952): \"node\"   \"C:\\Users\\kasel\\source\\repos\\skein\\web\\node_modules\\.bin\\\\..\\vite\\bin\\v",
+        "node(50580): \"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\kasel\\source\\repos\\skein\\web\\node_mo"
+      ],
+      "meanTickMs": 1.6497854583333338
+    },
+    {
+      "round": 1,
+      "attempt": 4,
+      "config": "head valley-watch-radio",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        15.86,
+        53.65,
+        5.3,
+        59.62,
+        80.27
+      ],
+      "intruders": [
+        "chrome-headless-shell(42180)",
+        "chrome-headless-shell(42652)",
+        "chrome-headless-shell(49108)",
+        "chrome-headless-shell(51976)",
+        "node(49028): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/@playwright/test/cli.js test -c ",
+        "node(50568): \"C:\\Program Files\\nodejs\\\\node.exe\"  \"C:\\Program Files\\nodejs\\\\node_modules\\npm\\",
+        "node(44952): \"node\"   \"C:\\Users\\kasel\\source\\repos\\skein\\web\\node_modules\\.bin\\\\..\\vite\\bin\\v",
+        "node(50580): \"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\kasel\\source\\repos\\skein\\web\\node_mo",
+        "chrome-headless-shell(33128)"
+      ]
+    },
+    {
+      "round": 1,
+      "attempt": 5,
+      "config": "head valley-watch-radio",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        4.3,
+        70.5,
+        52.95,
+        7.31,
+        9.7
+      ],
+      "intruders": [
+        "chrome-headless-shell(33128)",
+        "chrome-headless-shell(42652)",
+        "chrome-headless-shell(49108)",
+        "chrome-headless-shell(51976)",
+        "node(49028): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/@playwright/test/cli.js test -c ",
+        "node(50568): \"C:\\Program Files\\nodejs\\\\node.exe\"  \"C:\\Program Files\\nodejs\\\\node_modules\\npm\\",
+        "node(44952): \"node\"   \"C:\\Users\\kasel\\source\\repos\\skein\\web\\node_modules\\.bin\\\\..\\vite\\bin\\v",
+        "node(50580): \"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\kasel\\source\\repos\\skein\\web\\node_mo"
+      ]
+    },
+    {
+      "round": 1,
+      "attempt": 7,
+      "config": "base valley-watch-radio",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %",
+        "intruders"
+      ],
+      "pre_pct": [
+        8.18,
+        3.93,
+        1.18,
+        2.16,
+        3.35
+      ],
+      "window_mean_pct": 13.75,
+      "window_max_pct": 69.3,
+      "intruders": [
+        "node(50076): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/@playwright/test/cli.js test -c ",
+        "node(2576): \"C:\\Program Files\\nodejs\\\\node.exe\"  \"C:\\Program Files\\nodejs\\\\node_modules\\npm\\",
+        "chrome-headless-shell(11224)",
+        "chrome-headless-shell(25848)",
+        "chrome-headless-shell(44160)",
+        "chrome-headless-shell(51756)",
+        "node(40196): \"node\"   \"C:\\Users\\kasel\\source\\repos\\skein\\web\\node_modules\\.bin\\\\..\\vite\\bin\\v",
+        "node(26616): \"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\kasel\\source\\repos\\skein\\web\\node_mo"
+      ],
+      "meanTickMs": 1.656062833333334
+    },
+    {
+      "round": 1,
+      "attempt": 11,
+      "config": "head valley-watch",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "mean 49.06 %",
+        "two consecutive samples at or over 15 %",
+        "intruders"
+      ],
+      "pre_pct": [
+        3.53,
+        5.65,
+        5.88,
+        4.14,
+        7.18
+      ],
+      "window_mean_pct": 49.06,
+      "window_max_pct": 92.45,
+      "intruders": [
+        "node(25392): \"C:\\Program Files\\nodejs\\node.exe\" node_modules/@playwright/test/cli.js test -c ",
+        "node(45112): \"C:\\Program Files\\nodejs\\\\node.exe\"  \"C:\\Program Files\\nodejs\\\\node_modules\\npm\\",
+        "chrome-headless-shell(10792)",
+        "node(44472): \"node\"   \"C:\\Users\\kasel\\source\\repos\\skein\\web\\node_modules\\.bin\\\\..\\vite\\bin\\v",
+        "node(42312): \"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\kasel\\source\\repos\\skein\\web\\node_mo",
+        "chrome-headless-shell(22216)",
+        "chrome-headless-shell(37996)",
+        "chrome-headless-shell(45312)"
+      ],
+      "meanTickMs": 1.4909491999999993
+    },
+    {
+      "round": 2,
+      "attempt": 13,
+      "config": "head valley-watch-radio",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %"
+      ],
+      "pre_pct": [
+        7.95,
+        7.5,
+        7.17,
+        6.29,
+        5.28
+      ],
+      "window_mean_pct": 9.52,
+      "window_max_pct": 18.88,
+      "intruders": [],
+      "meanTickMs": 1.6534261833333328
+    },
+    {
+      "round": 2,
+      "attempt": 14,
+      "config": "head valley-watch-radio",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %"
+      ],
+      "pre_pct": [
+        8.02,
+        5.19,
+        4.49,
+        3.62,
+        4.2
+      ],
+      "window_mean_pct": 10.46,
+      "window_max_pct": 23.06,
+      "intruders": [],
+      "meanTickMs": 1.6538750999999987
+    },
+    {
+      "round": 2,
+      "attempt": 17,
+      "config": "head cut-off",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        11.17,
+        12.77,
+        19.66,
+        14.86,
+        4.73
+      ],
+      "intruders": []
+    },
+    {
+      "round": 2,
+      "attempt": 18,
+      "config": "head cut-off",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        0.8,
+        4.28,
+        7.87,
+        17.63,
+        14.61
+      ],
+      "intruders": []
+    },
+    {
+      "round": 3,
+      "attempt": 22,
+      "config": "head valley-watch-radio",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %"
+      ],
+      "pre_pct": [
+        3.31,
+        1.67,
+        3.79,
+        7.29,
+        7
+      ],
+      "window_mean_pct": 9.01,
+      "window_max_pct": 15.65,
+      "intruders": [],
+      "meanTickMs": 1.6490299833333342
+    },
+    {
+      "round": 3,
+      "attempt": 27,
+      "config": "head valley-watch",
+      "verdict": "not run: the pre-window was not quiet",
+      "pre_pct": [
+        9.15,
+        2.91,
+        5.98,
+        24.67,
+        7
+      ],
+      "intruders": []
+    },
+    {
+      "round": 3,
+      "attempt": 28,
+      "config": "head valley-watch",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %"
+      ],
+      "pre_pct": [
+        9.73,
+        7.85,
+        10.6,
+        10.21,
+        9.76
+      ],
+      "window_mean_pct": 14.06,
+      "window_max_pct": 18.73,
+      "intruders": [],
+      "meanTickMs": 1.3638916000000008
+    },
+    {
+      "round": 3,
+      "attempt": 29,
+      "config": "head valley-watch",
+      "verdict": "discarded: the timed window was not clean",
+      "reasons": [
+        "two consecutive samples at or over 15 %"
+      ],
+      "pre_pct": [
+        4.07,
+        1.72,
+        4.46,
+        3.08,
+        1.87
+      ],
+      "window_mean_pct": 11.3,
+      "window_max_pct": 23.08,
+      "intruders": [],
+      "meanTickMs": 1.3915170916666666
+    }
+  ]
+}

@@ -285,7 +285,8 @@ for the controller is closed by its ruling ("The parallel lane", Merge).
   `PRIORITY.alert` (6); M1.5a's 75 reference scenes, and M1.5d's 27 Imagery scenes over the drape with the grid on,
   keep overlaps, close pairs, hidden alerts and labels `outside` and `underChrome` at 0 (`labelsOutside`), as
   `readability.spec.ts` gates them at `bced299`; `fewestFriendlyPx` stays ≥ 40 (M1.5c's floor). Their attention words
-  (`LAST 0:42`, `n OUT`) take the label pill's attention tone, which the suite's one gated 1472H pair already holds at
+  (`LAST 0:42`; `n OUT` is a line-1 name in plain ink, and line 2 carries the amber: Q2, amended at Task 14) take the
+  label pill's attention tone, which the suite's one gated 1472H pair already holds at
   6:1 (`readability.spec.ts`'s MIL-STD-1472H block; `readability.test.ts` pins the pill at 0.86): M2a adds no gated pair. Text only in Plex's covered characters
   (`fontCoverage.test.ts`): a task that sets new text in Plex Mono (a `mono: true`, the `mono` class) adds it to that
   test's Mono list and its per-file count of Mono uses, and a run of drone ids is written with an ASCII hyphen (`D36-D50`),
