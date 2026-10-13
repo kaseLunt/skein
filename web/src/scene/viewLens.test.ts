@@ -952,7 +952,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       const anchors: number[][] = [];
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
       // What the outline layer draws from the same frame (`GroupOutlines`, through `outlinesInto`).
-      const n = outlinesInto(new Float32Array(6 * 64), new Float32Array(6 * 64), { full: 0, dim: 0 }, c, newFocus(), 16, newOutlineScratch(8));
+      const n = outlinesInto(new Float32Array(6 * 128), new Float32Array(6 * 128), { full: 0, dim: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8));
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], rows: [...c.rowGroupIndex.subarray(0, c.fleetCount)], anchors, outlined: n.full + n.dim > 0 };
     };
     // The positive control: one group of three, labeled 1, its newest heartbeat the least of its rows' ages (D2's sentinel),
@@ -967,8 +967,8 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
 
   test("in Truth the outlines give way to the true links while the Comms layer is on (M2a Task 11, the design-lead's ruling (c)): no outline segment, nothing else of the groups changed; Truth with Comms off, Picture and View as as they were", () => {
     const c = newFrameCache();
-    const full = new Float32Array(6 * 64);
-    const dim = new Float32Array(6 * 64);
+    const full = new Float32Array(6 * 128);
+    const dim = new Float32Array(6 * 128);
     const drawn = (lens: Lens, comms: boolean) => {
       const layers = { ...LAYER_DEFAULTS, comms };
       driveFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), prevAt: 0, currAt: 100, selection: null, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers }, 150, session);
@@ -981,7 +981,7 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       full.fill(-1);
       dim.fill(-1);
       // What the outline layer draws from the frame (`GroupOutlines`' frame loop, through `shownOutlinesInto`).
-      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0 }, c, newFocus(), 16, newOutlineScratch(8), layers);
+      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8), layers);
       const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
       return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, written };
     };

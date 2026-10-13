@@ -4,14 +4,17 @@ import { type SkeinState, useStore } from '../state/store';
 import { view } from './CameraRig';
 import { type Focus, focus } from './focus';
 import { type FrameCache, MAX_DRONES, frameCache } from './frameCache';
-import { OUTLINE_PAD_PX, type OutlineCounts, type OutlineScratch, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
+import { type OutlineCounts, type OutlineScratch, type OutlineView, newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { LINE_PX } from './lineWidths';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
-/** Most outline segments drawn per set: every group's hull and rounded corners. */
-const MAX_OUTLINE_SEGMENTS = 4096;
+/**
+ * Most outline segments drawn per set: every group's arcs, at most 26 a member standing alone (two arcs of 13), so some 150
+ * lone members a set; a frame past it is cut at the buffer's end (`outlinesInto`).
+ */
+export const MAX_OUTLINE_SEGMENTS = 4096;
 
 /**
  * An out-of-contact group's outline (U4): solid, in the neutral link ink, at the footprint's draw order (7): over the error
@@ -22,7 +25,7 @@ export const OUTLINE_STYLE: WideLineStyle = { color: COLORS.link, widthPx: LINE_
 /**
  * One frame's outline segments: `outlinesInto`'s, unless the frame was filled for Truth (`c.lens`) while the Comms layer
  * is on (`layers.comms`), where the outlines give way to the true links and none is computed or written (the design-lead's
- * ruling (c), M2a Task 11: a hull edge leaving the stage reads as a link, and the two neutral inks, `--link` and `--truth`,
+ * ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the two neutral inks, `--link` and `--truth`,
  * are too close in luminance to share a lens; design §6, F41). The groups, their `n OUT · LAST m:ss` labels, the badges and
  * the lists stay as they are. Allocates nothing.
  */
@@ -32,7 +35,7 @@ export function shownOutlinesInto(
   counts: OutlineCounts,
   c: FrameCache,
   f: Focus,
-  pad: number,
+  v: OutlineView,
   s: OutlineScratch,
   layers: SkeinState['layers'],
 ): OutlineCounts {
@@ -41,18 +44,20 @@ export function shownOutlinesInto(
     counts.dim = 0;
     return counts;
   }
-  return outlinesInto(full, dim, counts, c, f, pad, s);
+  return outlinesInto(full, dim, counts, c, f, v, s);
 }
 
 /**
- * The out-of-contact groups' outlines (M2 §9, U4): each display group of silent drones the display frame holds
- * (`collectGroups`, gathered by `displayFrame` before any layer draws) ringed by the rounded convex hull of its members'
- * positions, `OUTLINE_PAD_PX` out on screen, at their mean height; a one-drone group is a ring. With a selection, a group
- * none of whose drones relates to it is drawn at `DIM` with the rest (spec §9 rule 6; `outlinesInto`). Under View as no
- * row is silent, so none is drawn; in Truth with the Comms layer on, none either (`shownOutlinesInto`, read from the store
- * in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label layer's. What both
- * sets drew is `sceneStats.outlineSegments`. Reads the display frame in place; requests no frame, sets no timer and writes
- * no store value. Allocates nothing per frame.
+ * The out-of-contact groups' outlines (M2 §9, U4; X1): each display group of silent drones the display frame holds
+ * (`collectGroups`, gathered by `displayFrame` before any layer draws) outlined by the union of discs of radius
+ * `OUTLINE_PAD_PX` on screen about its members' positions and their no-contact badges, at their mean height, at the
+ * view's scale and turn (`view`): one blob round a compact group, beads round a scattered one, never the ground between
+ * them. With a selection, a group none of whose drones relates to it is drawn at `DIM` with the rest (spec §9 rule 6;
+ * `outlinesInto`).
+ * Under View as no row is silent, so none is drawn; in Truth with the Comms layer on, none either (`shownOutlinesInto`,
+ * read from the store in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label
+ * layer's. What both sets drew is `sceneStats.outlineSegments`. Reads the display frame in place; requests no frame, sets
+ * no timer and writes no store value. Allocates nothing per frame.
  */
 export function GroupOutlines() {
   const res = useMemo(
@@ -74,7 +79,7 @@ export function GroupOutlines() {
 
   useFrame((state) => {
     const layers = useStore.getState().layers;
-    const n = shownOutlinesInto(res.full.positions, res.dim.positions, res.counts, frameCache, focus, OUTLINE_PAD_PX * view.mpp, res.scratch, layers);
+    const n = shownOutlinesInto(res.full.positions, res.dim.positions, res.counts, frameCache, focus, view, res.scratch, layers);
     // The outlines follow the drones and the scale, so the segments drawn are uploaded every frame (none while gated).
     uploadWideLines(res.full, n.full);
     uploadWideLines(res.dim, n.dim);

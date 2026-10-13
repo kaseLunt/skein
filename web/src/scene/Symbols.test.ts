@@ -6,6 +6,7 @@ import type { SessionInfo, SimEvent } from '../transport/types';
 import { type Hover, type Selection, useStore } from '../state/store';
 import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
+import { MAP_HEIGHT_M, TOP_DOWN, frameStage, newPose, placeMap, stageCameras } from './cameraMath';
 import { newFocus, updateFocus } from './focus';
 import { MAX_GROUPS, collectGroups } from './contact';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
@@ -451,7 +452,7 @@ describe('writeSymbols', () => {
     expect(draw([[1, 0, heard, 0, 1]], { kind: 'drone', id: 1 }).last).toEqual({ cell: droneCell('custody'), tint: tone(COLORS.friendly) });
   });
 
-  test("each labeled group's anchor: a mark that draws nothing, the outline's pad above its northmost drone at the view's scale, carrying its label, size and newest heartbeat; none for a one-drone group; never picked (U4)", () => {
+  test("each labeled group's anchor: a mark that draws nothing, on the outline's top above its northmost drone at the view's scale (its badge's centre 13 px up, then the pad), carrying its label, size and newest heartbeat; none for a one-drone group; never picked (U4; Task 12c)", () => {
     // Drone 1 heard; drones 5 and 7 silent in group 5 (heard 42 s and 40 s ago), 7 the northmost; drone 8 silent alone. The
     // group's label (5) is not its size (2), so a mark that swapped them would read wrong.
     const c = newFrameCache();
@@ -468,7 +469,8 @@ describe('writeSymbols', () => {
     });
     collectGroups(c);
     const s = newSymbolScratch();
-    // 2 m per CSS px: the pad is 32 m. Straight down on 1 m per px, north up the screen, so 32 px above drone 7.
+    // 2 m per CSS px: the badge disc's top, 13 + 16 px above its drone, is 58 m. Straight down on 1 m per px, north up the
+    // screen, so 58 px above drone 7.
     s.mpp = 2;
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
@@ -477,11 +479,53 @@ describe('writeSymbols', () => {
     expect([w.finish(), marks.count, count(MARK.group)]).toEqual([5, 6, 1]);
     const g = markOf(MARK.group);
     expect([marks.a[g], marks.b[g], marks.value[g], marks.cell[g], marks.state[g], marks.num[g]]).toEqual([5, 2, 40, cellOf('group-anchor'), 0, 0]);
-    expect([marks.x[g], marks.y[g], marks.visible[g]]).toEqual([600, 300 - 50 - 2 * 16, 1]);
+    expect([marks.x[g], marks.y[g], marks.visible[g]]).toEqual([600, 300 - 50 - 2 * (13 + 16), 1]);
     // After the fleet, before the lost marks: the last drone's mark is just before it.
     expect(marks.kind[g - 1]).toBe(MARK.drone);
     // Never clicked: neither picked by nearness nor drawn under the pointer.
     expect([pick(marks, marks.x[g], marks.y[g], 14), pickUnder(marks, marks.x[g], marks.y[g])]).toEqual([-1, -1]);
+  });
+
+  test("on a turned map a group's anchor still stands up the screen from its member, as its badge does, not toward north (Task 12c)", () => {
+    // Drones 5 and 7 silent in group 5, 7 the northmost, as above.
+    const c = newFrameCache();
+    const rows: [number, number, number, number, number, number][] = [
+      [5, 100, 0, CONTACT_CODE.silent, 5, 42],
+      [7, 200, 50, CONTACT_CODE.silent, 5, 40],
+    ];
+    c.fleetCount = c.contactCount = rows.length;
+    rows.forEach(([id, e, n, contact, group, age], i) => {
+      c.fleet.set([id, e, n, 500, age], i * FLEET_STRIDE);
+      c.contact.set([id, contact, 3, -1, -1, 0, group], i * CONTACT_STRIDE);
+    });
+    collectGroups(c);
+    const [width, height] = [800, 600];
+    for (const azimuth of [0, Math.PI / 2, -2.4]) {
+      // The app's map camera at 2 m per px over the origin, turned: north on screen `azimuth` clockwise from up.
+      const { ortho, persp } = stageCameras();
+      frameStage(ortho, persp, width, height);
+      const pose = newPose();
+      Object.assign(pose, { target: [0, 500, 0], distance: MAP_HEIGHT_M, polar: TOP_DOWN, azimuth });
+      placeMap(ortho, pose, 2);
+      ortho.updateMatrixWorld();
+      const s = newSymbolScratch();
+      s.mpp = 2;
+      s.azimuth = azimuth;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(ortho, width, height);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
+      w.finish();
+      const g = markOf(MARK.group);
+      const d = Array.from(marks.kind.subarray(0, marks.count)).findIndex((k, i) => k === MARK.drone && marks.a[i] === 7);
+      // 13 + 16 px straight up the screen from drone 7, whatever the turn.
+      expect(marks.x[g] - marks.x[d], `azimuth ${azimuth}`).toBeCloseTo(0, 2);
+      expect(marks.y[g] - marks.y[d], `azimuth ${azimuth}`).toBeCloseTo(-(13 + 16), 2);
+    }
+    // The layer hands the writer the view's scale and turn each frame (comments aside).
+    const layer = readFileSync(new URL('./Symbols.tsx', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    expect(layer).toMatch(/res\.scratch\.mpp = view\.mpp;\s*res\.scratch\.azimuth = view\.azimuth;/);
   });
 
   test("a group's anchor stands above its northmost member inside the visible stage; with none inside, above its northmost overall, off the stage as before (design batch Q6)", () => {
@@ -503,7 +547,7 @@ describe('writeSymbols', () => {
     });
     collectGroups(c);
     const s = newSymbolScratch();
-    // 2 m per CSS px: the pad is 32 m, 32 px above its member.
+    // 2 m per CSS px: the badge disc's top, 13 + 16 px above its member, is 58 m, 58 px above it here (Task 12c).
     s.mpp = 2;
     const anchorWith = (stage: { left: number; top: number; right: number; bottom: number }) => {
       s.stage = stage;
@@ -514,17 +558,17 @@ describe('writeSymbols', () => {
       return [marks.a[g], marks.x[g], marks.y[g]];
     };
     // The whole canvas visible: above drone 7, as the northmost member.
-    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
     // A panel docked over the right of the canvas, drone 7 under it: above drone 5, the northmost member still in sight
     // (drone 3 is south of it). Inside means inside: drone 7 10 px past the stage's edge, under the panel, is out of sight.
-    expect(anchorWith({ left: 0, top: 0, right: 550, bottom: 600 })).toEqual([5, 500, 300 - 32]);
-    expect(anchorWith({ left: 0, top: 0, right: 590, bottom: 600 })).toEqual([5, 500, 300 - 32]);
+    expect(anchorWith({ left: 0, top: 0, right: 550, bottom: 600 })).toEqual([5, 500, 300 - 58]);
+    expect(anchorWith({ left: 0, top: 0, right: 590, bottom: 600 })).toEqual([5, 500, 300 - 58]);
     // Drone 5 under a panel at the left too: drone 3 is the one member in sight.
-    expect(anchorWith({ left: 200, top: 0, right: 300, bottom: 600 })).toEqual([5, 250, 320 - 32]);
+    expect(anchorWith({ left: 200, top: 0, right: 300, bottom: 600 })).toEqual([5, 250, 320 - 58]);
     // None in sight: above the northmost overall, drone 7, as before (off the stage, and unlabeled).
-    expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+    expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
     // The next frame, the same scratch: every member in sight again, and the anchor back on drone 7.
-    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 32]);
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
   });
 
   test("a drone ghost's mark carries its drone's grouped flag in `b`, so its label follows the drone's (design batch Q9)", () => {

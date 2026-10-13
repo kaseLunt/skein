@@ -27,7 +27,7 @@ import { MAX_GROUPS, rowActivity, rowSilent } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
-import { OUTLINE_PAD_PX, labeledGroup } from './groupOutlineGeometry';
+import { LABEL_LIFT_PX, groundOffsetInto, labeledGroup } from './groupOutlineGeometry';
 import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
@@ -128,10 +128,14 @@ export function newSymbolScratch() {
     /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
     silent: new THREE.Color(COLORS.friendlySilent),
     /**
-     * The view's meters per CSS px this frame (`view.mpp`), set by `Symbols` before each `writeSymbols`, whose parameter list
-     * B4 keeps: a group's label anchor stands the outline's pad (`OUTLINE_PAD_PX`) above its northmost drone.
+     * The view's meters per CSS px and its turn this frame (`view.mpp`, `view.azimuth`: north on screen that many radians
+     * clockwise from up), set by `Symbols` before each `writeSymbols`, whose parameter list B4 keeps: a group's label anchor
+     * stands on its outline's top, `LABEL_LIFT_PX` up the screen from its anchor member (its badge's centre, then the pad).
      */
     mpp: 1,
+    azimuth: 0,
+    /** That lift this frame, m east and north (`groundOffsetInto`). */
+    lift: new Float64Array(2),
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
@@ -360,11 +364,13 @@ export function writeSymbols(
     }
   }
 
-  // Each labeled out-of-contact group's anchor (U4): a mark that draws nothing, where its `4 OUT` label stands, the outline's
-  // pad above its northmost member inside the visible stage (design batch Q6), so the label moves only when that member
-  // leaves the stage; with none inside, above its northmost overall (`groupTop`, e, n, u), off the stage and unlabeled.
-  // Three.js is x = e, y = u, z = −n. The mark carries the group's label, its size and its newest heartbeat age, s. Under
-  // View as no row is silent, so there are none.
+  // Each labeled out-of-contact group's anchor (U4): a mark that draws nothing, where its `4 OUT` label stands, on the
+  // outline's top above its northmost member inside the visible stage (design batch Q6), so the label moves only when that
+  // member leaves the stage; with none inside, above its northmost overall (`groupTop`, e, n, u), off the stage and
+  // unlabeled. The outline's top there is the member's badge disc's (Task 12c): `LABEL_LIFT_PX`, its badge's centre and
+  // then the pad, up the screen, turned with the map as the badge is. Three.js is x = e, y = u, z = −n. The mark carries
+  // the group's label, its size and its newest heartbeat age, s. Under View as no row is silent, so there are none.
+  groundOffsetInto(s.lift, 0, LABEL_LIFT_PX, s);
   for (let g = 0; g < c.groups; g++) {
     if (!labeledGroup(c, g)) continue;
     const row = s.groupRow[g];
@@ -373,7 +379,7 @@ export function writeSymbols(
     const e = row >= 0 ? c.fleet[o + FLEET.e] : c.groupTop[top];
     const n = row >= 0 ? c.fleet[o + FLEET.n] : c.groupTop[top + 1];
     const u = row >= 0 ? c.fleet[o + FLEET.u] : c.groupTop[top + 2];
-    w.mark(e, u, -(n + OUTLINE_PAD_PX * s.mpp), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g]);
+    w.mark(e + s.lift[0], u, -(n + s.lift[1]), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g]);
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
@@ -485,10 +491,11 @@ export function Symbols({ session }: { session: SessionInfo }) {
     alerts.log = alertLog(st.events, session.tickHz);
     alerts.acks = st.acks;
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
-    // reduced motion (design §4.12), where the named drones' labels alone show. The view's scale rides on the scratch, so a
-    // group's anchor stands the outline's pad above its drones, and the visible stage, so it stands above one in sight (B4
-    // keeps the parameters).
+    // reduced motion (design §4.12), where the named drones' labels alone show. The view's scale and turn ride on the
+    // scratch, so a group's anchor stands on its outline's top, up the screen from its member, and the visible stage, so it
+    // stands above one in sight (B4 keeps the parameters).
     res.scratch.mpp = view.mpp;
+    res.scratch.azimuth = view.azimuth;
     res.scratch.stage = stageBounds;
     writeSymbols(res.writer, frameCache, res.scratch, station, focus, st.hover, st.named?.drones ?? NONE, pulsePhase(st.named, frameCache.at, reducedMotion()), alerts);
     res.geometry.instanceCount = res.writer.finish();
