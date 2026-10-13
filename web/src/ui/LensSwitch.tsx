@@ -1,3 +1,4 @@
+import { cutCount, weakUndrawnCount } from '../scene/radioLinks';
 import { COVERAGE_FADE_S, COVERAGE_FRESH_S } from '../scene/terrainMaterial';
 import { type Lens, useStore } from '../state/store';
 import type { QueryResults } from '../transport/types';
@@ -49,6 +50,15 @@ export function commsTag(lens: Lens, comms: boolean, cut: number, weak: number):
   if (!comms) return '';
   if (lens !== 'truth') return 'COMMS · true links in Truth only';
   return `COMMS${weak > 0 ? ` · ${weak} weak` : ''}${cut > 0 ? ` · ${cut} cut by script` : ''}`;
+}
+
+/**
+ * The lens bar's Comms words in `lens` while the layer is on, read from a frame's RADIO_LINK `rows` (`commsTag`): the links a
+ * script cut (`cutCount`) and the weak links drawn only at the selection (`weakUndrawnCount`, over the scratch `healthy`),
+ * each counted into its own term (Task 12b review m-1). Pure but for the scratch; allocates nothing but its words.
+ */
+export function commsWordsOf(lens: Lens, rows: Float32Array, healthy: Uint8Array): string {
+  return commsTag(lens, true, cutCount(rows), weakUndrawnCount(rows, healthy));
 }
 
 /**

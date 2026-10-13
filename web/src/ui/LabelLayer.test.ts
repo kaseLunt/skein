@@ -739,6 +739,36 @@ describe('a silent drone (M2 §9, OD22)', () => {
     frame(group, scene([0, 1, 2].map((k) => silentDrone(k + 1, 110 + 20 * k, 110, ACTIVITY_CODE.Custody, 10, true))), 'far', 0);
     expect(labelsOf(group, 'badge')).toEqual([]);
   });
+
+  test("with a heard drone selected on a crowded stage, a silent drone's own label keeps its rank and is placed over the symbols (the cover pass): no alert hidden, at mid alone and at near in a group (Task 12b review, Q3's reasoning)", () => {
+    // A 240 × 160 px stage tiled with heard idle drones every 16 px, the silent drone in its middle: every place a label could
+    // stand lies over a symbol, so only a label of the cover priority (the alert's) is placed. Heard drone 9, selected,
+    // relates to nothing of drone 50's.
+    for (const [tier, grouped] of [['mid', false], ['near', true]] as const) {
+      const list: Mark[] = [];
+      for (let y = 8; y < 160; y += 16) for (let x = 8; x < 240; x += 16) list.push(drone(100 + list.length, x, y, ACTIVITY_CODE.Idle));
+      list.push(drone(9, 40, 40, ACTIVITY_CODE.Idle), silentDrone(50, 120, 80, ACTIVITY_CODE.Custody, 42, grouped));
+      const writes = { n: 0 };
+      const host = node(writes) as unknown as HTMLElement;
+      const st = newLabelState(measure);
+      frame(st, scene(list), tier, 0, { kind: 'drone', id: 9 }, 240, 160);
+      writeLabels(st, fakePool(writes), host, tier);
+      const i = st.keys.indexOf(KEY.drone + 50);
+      // Its words dimmed, its rank kept, placed, and no alert counted hidden.
+      expect([st.dim[i], st.b.priority[i], st.b.slot[i] >= 0, host.dataset.hiddenHigh], `${tier}${grouped ? ', grouped' : ''}`).toEqual([1, PRIORITY.alert, true, '0']);
+    }
+  });
+
+  test("the rank kept is the silent drone's and the group's alone: a HANDOVER label the selection does not relate to still drops DIMMED_PENALTY below the alert's (Task 12b review)", () => {
+    const st = newLabelState(measure);
+    frame(st, scene([drone(9, 100, 100, ACTIVITY_CODE.Idle), drone(4, 300, 200, ACTIVITY_CODE.Handover), silentDrone(5, 500, 300, ACTIVITY_CODE.Custody, 42)]), 'mid', 0, { kind: 'drone', id: 9 });
+    const at = (id: number) => {
+      const i = st.keys.indexOf(KEY.drone + id);
+      return [st.texts[i]!.line2, st.dim[i], st.b.priority[i], st.base[i]];
+    };
+    expect(at(4)).toEqual(['HANDOVER', 1, PRIORITY.alert - 2, PRIORITY.alert]);
+    expect(at(5)).toEqual(['LAST 0:42', 1, PRIORITY.alert, PRIORITY.alert]);
+  });
 });
 
 describe("an out-of-contact group's label (M2 §9, U4)", () => {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
-import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, selectedDroneOf } from './Comms';
+import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, drawCommsFor, selectedDroneOf } from './Comms';
 import { MAX_DRONES, newFrameCache } from './frameCache';
 import { DIM } from './palette';
 import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut, weakUndrawnCount } from './radioLinks';
@@ -240,5 +240,29 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
 
   test('a healthy or cut link shows at a selected drone, never at a selected track', () => {
     expect([selectedDroneOf({ kind: 'drone', id: 7 }), selectedDroneOf({ kind: 'track', origin: 7, seq: 1 }), selectedDroneOf(null)]).toEqual([7, null, null]);
+  });
+
+  test("the layer's frame step reads the selection whole: a drone's links show and the rest dim; a track, which no link touches, dims every link drawn; nothing selected, none dims (design batch Q13; Task 12b review m-2)", () => {
+    const res = commsLayers();
+    try {
+      const c = newFrameCache();
+      c.drones.set([1000, 0, 300, 0, 0, 2, 0, 1000, 300, 0, 0, 2, 1000, 1000, 300, 0, 0, 2]);
+      c.droneCount = 3;
+      // The segments test's rows: drone 2 hangs by its weak link to the station, and drone 1 → 2 is one-way.
+      c.radioLinks = new Float32Array([0, 1, 30, 25, 3, 0, 2, 16, 15, 7, 1, 2, 20, 9, 1, 2, 3, 25, 25, 11, 1, 3, 16, 15, 15]);
+      const station = { x: 0, y: 0, z: 0 };
+      const shown = () => [res.solid, res.weak, res.broken, res.solidDim, res.weakDim].map((w) => w.geometry.instanceCount);
+      drawCommsFor(res, c, station, null, 10, 800, 600);
+      expect(shown()).toEqual([3, 1, 0, 0, 0]);
+      drawCommsFor(res, c, station, { kind: 'track', origin: 1, seq: 1 }, 10, 800, 600);
+      expect(shown()).toEqual([0, 0, 0, 3, 1]);
+      drawCommsFor(res, c, station, { kind: 'drone', id: 3 }, 10, 800, 600);
+      expect(shown()).toEqual([0, 0, 4, 3, 1]);
+    } finally {
+      disposeCommsLayers(res);
+    }
+    // The layer draws each frame through it, with the focus's selection.
+    const layer = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8');
+    expect(layer).toMatch(/useFrame\(\(state\) => drawCommsFor\(res, frameCache, station, focus\.selection, view\.mpp, state\.size\.width, state\.size\.height\)\);/);
   });
 });

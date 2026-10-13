@@ -60,8 +60,8 @@ test('the Mesh icon is the radio glyph: a filled node with two open arcs each si
   const read = arcs.map((s) => {
     const m = /^M(-?[\d.]+) (-?[\d.]+)A([\d.]+) ([\d.]+) 0 0 ([01]) (-?[\d.]+) (-?[\d.]+)$/.exec(s.attrs.d);
     expect(m, s.attrs.d).not.toBeNull();
-    const [x0, y0, rx, ry, , x1, y1] = m!.slice(1).map(Number);
-    return { x0, y0, rx, ry, x1, y1, fill: s.attrs.fill };
+    const [x0, y0, rx, ry, sweep, x1, y1] = m!.slice(1).map(Number);
+    return { x0, y0, rx, ry, sweep, x1, y1, fill: s.attrs.fill };
   });
   expect(read.map((a) => [Math.sign(a.x0 - 8), a.rx])).toEqual([
     [-1, 4],
@@ -81,6 +81,10 @@ test('the Mesh icon is the radio glyph: a filled node with two open arcs each si
       expect(Math.abs(x - (8 + side * a.rx * Math.SQRT1_2)), `r ${a.rx}: x`).toBeLessThan(0.01);
       expect(Math.abs(y - (8 + up * a.rx * Math.SQRT1_2)), `r ${a.rx}: y`).toBeLessThan(0.01);
     }
+    // Each runs from its upper end to its lower end bulging away from the node (Task 12b review m-3): the screen's y points
+    // down, so the left arcs turn counterclockwise (sweep 0) through 8 − r, and the right ones clockwise (sweep 1) through
+    // 8 + r. A flipped flag would curve the arc into the node.
+    expect(a.sweep, `r ${a.rx} on side ${side}`).toBe(side > 0 ? 1 : 0);
   }
   // No closed contour, so it can read as no severity shape and no diamond.
   expect(markup).not.toMatch(/z"|Z"|<rect|<polygon/);

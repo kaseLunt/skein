@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import { LAYER_DEFAULTS } from '../ui/layers';
@@ -10,6 +11,7 @@ import { DIM, premixed } from './palette';
 import { sceneStats } from './sceneStats';
 import { LIFT_M } from './Tracks';
 import { ERROR_LINE_STYLE, SELECTED_ERROR_LINE_STYLE, disposeErrorLineLayers, drawErrorLines, droneErrorLinesInto, errorLineLayers, errorLinesInto } from './TruthLens';
+import type { WideLines } from './wideLines';
 
 describe('the Truth lens error lines (spec §7.3)', () => {
   test('join each vehicle to the track the evaluator pairs it with, none for a vehicle no track holds', () => {
@@ -122,19 +124,31 @@ describe("Truth's drone error lines (U1)", () => {
     const f = newFocus();
     const on = { layers: LAYER_DEFAULTS };
     const off = { layers: { ...LAYER_DEFAULTS, errorLines: false } };
-    const drawn = () => [res.full, res.dim, res.droneFull, res.droneDim, res.droneSelected].map((w) => w.geometry.instanceCount);
+    const sets = [res.full, res.dim, res.droneFull, res.droneDim, res.droneSelected];
+    const drawn = () => sets.map((w) => w.geometry.instanceCount);
+    // What each set sends the GPU (Task 12b review m-4): its positions' buffer, its version (one more per upload) and the
+    // floats it sends, six a line; a set with none sends nothing.
+    const sent = (w: WideLines) => (w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data;
+    const versions = () => sets.map((w) => sent(w).version);
+    const at = versions();
+    const uploads = () => versions().map((v, k) => v - at[k]);
     drawErrorLines(res, c, f, on, 800, 600);
     expect([...drawn(), sceneStats.errorLineSegments]).toEqual([1, 0, 1, 0, 0, 2]);
     expect([...res.droneFull.positions.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
+    expect(uploads()).toEqual([1, 0, 1, 0, 0]);
+    expect([sent(res.full).updateRanges, sent(res.droneFull).updateRanges]).toEqual([[{ start: 0, count: 6 }], [{ start: 0, count: 6 }]]);
     // A track selected that holds neither: both lines dimmed, still drawn and counted.
     updateFocus(f, { kind: 'track', origin: 9, seq: 9 }, c.links);
     drawErrorLines(res, c, f, on, 800, 600);
     expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 1, 0, 2]);
-    // Silent drone 2 selected: its line in the selection's set, drawn and counted; the vehicle's, unrelated, dimmed.
+    expect(uploads()).toEqual([1, 1, 1, 1, 0]);
+    // Silent drone 2 selected: its line in the selection's set, drawn, sent and counted; the vehicle's, unrelated, dimmed.
     updateFocus(f, { kind: 'drone', id: 2 }, c.links);
     drawErrorLines(res, c, f, on, 800, 600);
     expect([...drawn(), sceneStats.errorLineSegments]).toEqual([0, 1, 0, 0, 1, 2]);
     expect([...res.droneSelected.positions.subarray(0, 6)]).toEqual([500, 400, -500, 300, 380, -300]);
+    expect(uploads()).toEqual([1, 2, 1, 1, 1]);
+    expect(sent(res.droneSelected).updateRanges).toEqual([{ start: 0, count: 6 }]);
     // Off: every set draws nothing, and the count says so; nothing is written for a layer no one sees.
     res.droneDim.positions.fill(-1);
     res.droneSelected.positions.fill(-1);

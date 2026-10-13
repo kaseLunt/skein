@@ -5,10 +5,10 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
-import { cutCount, newHealthyEnds, weakUndrawnCount } from '../scene/radioLinks';
+import { newHealthyEnds } from '../scene/radioLinks';
 import { type Lens, SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
-import { LensSwitch, commsTag, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
+import { LensSwitch, commsWordsOf, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
@@ -74,11 +74,11 @@ function SettleStatus() {
 const NO_LINKS = new Float32Array(0);
 
 /**
- * The lens bar's Comms words (U7; `commsTag`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links the
- * map does not draw unselected in the landed engine frame (`curr`, every row, whatever the selection, the map drawing them
- * at the selected drone): the weak links drawn only at the selection (`weakUndrawnCount`, D25 as the owner ruled) and the
- * links a script cuts; in Picture and View as, that the true links are Truth's alone. The operator's words in every lens,
- * numbers in Truth only. The counts are chrome-only samplers at `FIGURE_HZ` (`useSampled`), which re-render these words and
+ * The lens bar's Comms words (U7; `commsWordsOf`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links
+ * the map does not draw unselected in the landed engine frame (`curr`, every row, whatever the selection, the map drawing them
+ * at the selected drone): the weak links drawn only at the selection (D25 as the owner ruled) and the links a script cuts; in
+ * Picture and View as, that the true links are Truth's alone. The operator's words in every lens, numbers in Truth only. The
+ * words are a chrome-only sampler at `FIGURE_HZ` (`useSampled`), read again at once for a new lens, which re-renders them and
  * never the canvas. Its box is at least as wide as the longest it can read, each count at the most links a mesh of the
  * session's drones and the station holds (every pair), so no count resizes the lens bar and the furniture watcher never fires
  * from it.
@@ -90,8 +90,7 @@ function CommsCount({ lens }: { lens: Lens }) {
   });
   // The healthy ends' scratch the weak count reads, made once.
   const [healthy] = useState(newHealthyEnds);
-  const cut = useSampled(() => cutCount(useStore.getState().curr?.radioLinks ?? NO_LINKS), FIGURE_HZ);
-  const weak = useSampled(() => weakUndrawnCount(useStore.getState().curr?.radioLinks ?? NO_LINKS, healthy), FIGURE_HZ);
+  const words = useSampled(() => commsWordsOf(lens, useStore.getState().curr?.radioLinks ?? NO_LINKS, healthy), FIGURE_HZ, Object.is, lens);
   return (
     <span className={`comms-count ${lens}`}>
       {/* The longest the words can read, unseen: the box keeps its width whatever the counts read. */}
@@ -99,7 +98,7 @@ function CommsCount({ lens }: { lens: Lens }) {
       <span className="reserve" aria-hidden="true">
         COMMS · true links in Truth only
       </span>
-      <span data-testid="comms-count">{commsTag(lens, true, cut, weak)}</span>
+      <span data-testid="comms-count">{words}</span>
     </span>
   );
 }

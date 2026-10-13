@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
+import { newHealthyEnds } from '../scene/radioLinks';
 import { COVERAGE_FADE_S, COVERAGE_FRESH_S } from '../scene/terrainMaterial';
-import { commsTag, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
+import { commsTag, commsWordsOf, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
 
 describe('the lens chrome says what the stage shows', () => {
   test('the lens tag names the lens, and the viewed drone', () => {
@@ -32,6 +33,27 @@ describe('the lens chrome says what the stage shows', () => {
       'COMMS · true links in Truth only',
       '',
     ]);
+  });
+
+  test("the lens bar's words from a frame's rows, end to end: the weak links drawn only at the selection and the links cut by script, each counted in its own term (Task 12b review m-1)", () => {
+    // Nodes 0–3 each with a healthy two-way link; two weak two-way links between them, both ends healthy, so drawn only at
+    // the selection; three cut rows (one weak, as a long-range cut arrives); and a weak link drone 4 hangs by, drawn, so not
+    // counted. Two weak and three cut: a reading that swapped the counts would say so.
+    const rows = new Float32Array([
+      0, 1, 30, 30, 3, 1, 2, 30, 30, 3, 2, 3, 30, 30, 3, 0, 3, 30, 30, 3,
+      0, 2, 16, 15, 7, 1, 3, 16, 15, 7,
+      1, 4, 30, 30, 11, 2, 4, 30, 30, 9, 3, 4, 16, 15, 15,
+      4, 5, 16, 15, 7,
+    ]);
+    const healthy = newHealthyEnds();
+    expect([commsWordsOf('truth', rows, healthy), commsWordsOf('picture', rows, healthy), commsWordsOf('truth', new Float32Array(0), healthy)]).toEqual([
+      'COMMS · 2 weak · 3 cut by script',
+      'COMMS · true links in Truth only',
+      'COMMS',
+    ]);
+    // The lens bar reads its words through it, once a figure period, and again at once for a new lens.
+    const chrome = readFileSync(new URL('./StageChrome.tsx', import.meta.url), 'utf8');
+    expect(chrome).toMatch(/useSampled\(\(\) => commsWordsOf\(lens, useStore\.getState\(\)\.curr\?\.radioLinks \?\? NO_LINKS, healthy\), FIGURE_HZ, Object\.is, lens\)/);
   });
 
   test("the Comms words show whenever the layer is on, in every lens: in Picture and View as they are the only cue it is on; the lens bar mounts them by that rule alone (M2a Task 11 review M-5)", () => {

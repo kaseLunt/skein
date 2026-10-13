@@ -68,6 +68,15 @@ export function disposeCommsLayers(res: CommsLayers): void {
 export const selectedDroneOf = (selection: Selection | null): number | null => (selection?.kind === 'drone' ? selection.id : null);
 
 /**
+ * One frame of the Comms layer for `selection` (`drawComms`): the drone it names, if any, is the end the links must touch to
+ * show, and any selection, a track's included, which no link touches, dims the links that do not touch it (design batch Q13;
+ * Task 12b review m-2). The layer's frame step.
+ */
+export function drawCommsFor(res: CommsLayers, c: FrameCache, station: Anchor, selection: Selection | null, mpp: number, width: number, height: number): void {
+  drawComms(res, c, station, selectedDroneOf(selection), mpp, width, height, selection !== null);
+}
+
+/**
  * One frame of the Comms layer: while display frame `c` holds true links (Truth with the layer on: `displayFrame`), its
  * segments (`commsSegmentsInto`) for the `selected` drone at `mpp` m per px, with anything selected (`focused`) dimming what
  * does not touch that drone, written, uploaded and shown on a canvas `width` × `height` px, each dotted set's dots measured
@@ -117,7 +126,7 @@ export function Comms({ session }: { session: SessionInfo }) {
   useEffect(() => () => disposeCommsLayers(res), [res]);
   const station = useMemo(() => stationAnchor(session), [session]);
 
-  useFrame((state) => drawComms(res, frameCache, station, selectedDroneOf(focus.selection), view.mpp, state.size.width, state.size.height, focus.selection !== null));
+  useFrame((state) => drawCommsFor(res, frameCache, station, focus.selection, view.mpp, state.size.width, state.size.height));
 
   return (
     <>
