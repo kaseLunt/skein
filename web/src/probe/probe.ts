@@ -849,6 +849,10 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       out.loadSeek = { sentAfterFirstFrameMs: loadWindowEnd - ready, ...(await seekOnce(Math.floor(duration * FAR))) };
     }
     step('the page at rest');
+    // The seek a URL's `?at=` sends at load (U14) lands first: until it does, its frames keep the canvas drawing, and the
+    // rest it measures would be the seek's, not the page's (M2a Task 14: Cut Off at T+06:00 read 0.3 ms at rest, 17.2 ms after).
+    // With nothing on its way, as on every run without `?at=`, this returns at once.
+    await until(() => !busyOf(store()), 120_000);
     const idleMs = await idleFrameMs();
     if (full) {
       step('engine state to screen at 1×');
