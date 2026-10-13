@@ -1126,7 +1126,13 @@ impl Sim {
         // The operator's log names a custody event only from the station's own data (U10): in the drones' wins' place, the
         // takes its custody picture shows (`custody_takes`), every numbered track of the picture now in `now`. After the
         // evaluator loop, so the churn count, world truth in the state, still counts every transfer and no digest moves (H-1).
-        let takes = custody_takes(&self.custody_before, &custody, |n| now.contains_key(&n));
+        let heard_before = |i: usize| self.contact_before.get(i).is_some_and(|c| c.0);
+        let takes = custody_takes(
+            &self.custody_before,
+            &custody,
+            |n| now.contains_key(&n),
+            heard_before,
+        );
         out.splice(wins, takes.map(|kind| Event { tick: t, kind }));
         self.events.extend(out);
         self.conditions = now;
@@ -1227,38 +1233,41 @@ struct Custodian {
 }
 
 /// The operator log's custody takes on one tick (U10), from each drone's custody in the station's custody picture at the
-/// end of the tick before (`before`) and now (`now`), ids 1..=N, and which numbers the picture holds now (`live`). A drone
-/// shown holding a number it was not shown holding before takes that track, in drone order; a number, unlike an identity,
-/// survives the picture's renames. Not a take: a link move, the drone shown on another number the tick before that the
-/// picture still holds, on the slot it reports now. The drone reported nothing new; the station's match of its unchanged
-/// report moved (the D48/T010 limit of `picture_held_track`), and a take would write "took custody" on both tracks and
-/// name the drone the neighbour's last custodian. A take onto a number's successor (the old number merged or dropped) and
-/// a drone heard again stay takes: the station's picture continues there.
+/// end of the tick before (`before`) and now (`now`), ids 1..=N, which numbers the picture holds now (`live`) and which
+/// drones the station heard at the end of the tick before (`heard_before`, by index). A drone shown holding a number it was
+/// not shown holding before takes that track, in drone order; a number, unlike an identity, survives the picture's renames.
+/// Not a take: a link move, the drone shown on another number the tick before that the picture still holds, on the slot it
+/// reports now. The drone reported nothing new; the station's match of its unchanged report moved (the D48/T010 limit of
+/// `picture_held_track`), and a take would write "took custody" on both tracks and name the drone the neighbour's last
+/// custodian. With one tick of memory this also leaves out a loss and a win again between two heartbeats, which no
+/// station data shows. A take onto a number's successor (the old number merged or dropped) and a drone heard again stay
+/// takes: the station's picture continues there. Keyed by number, a drone moving between two slots of one track takes
+/// nothing (engine review n-2), and the drone that takes the slot it left names no previous holder.
 ///
-/// Its previous holder is the lowest drone shown holding that number before that either holds it no longer, or still holds
-/// it on the very slot the taker now reports: make-before-break keeps a displaced custodian reporting its slot until its
-/// own round notices the challenger and it hands over, so two drones reporting one slot is what the station sees of a
-/// handover. One still holding another slot of the track is a co-custodian, no previous holder. Else none. Station data
-/// only: nothing here reads a drone's record, so where two drones report one slot the lowest is named, and a drone heard
-/// again reporting a slot another held names that one.
+/// Its previous holder is the lowest drone shown on the tick before holding that number on the very slot the taker now
+/// reports, whether it still holds it (make-before-break keeps a displaced custodian reporting its slot until its own round
+/// notices the challenger and it hands over, so two drones reporting one slot is what the station sees of a handover) or
+/// has let go of it. A drone that held or let go of another slot of the track is no previous holder: two slots that change
+/// on one tick are no handover (engine review m-1). Nor has a drone the station did not hear on the tick before one: its
+/// first report after a silence says it holds the slot, not that it took it from anyone (engine review I-1). Else none.
+/// Station data only: nothing here reads a drone's record, so where two drones reported one slot the lowest is named.
 fn custody_takes<'a>(
     before: &'a [Option<Custodian>],
     now: &'a [Option<Custodian>],
     live: impl Fn(u32) -> bool + 'a,
+    heard_before: impl Fn(usize) -> bool + 'a,
 ) -> impl Iterator<Item = EventKind> + 'a {
-    let number = |p: &[Option<Custodian>], i: usize| p.get(i).copied().flatten().map(|c| c.number);
     now.iter().enumerate().filter_map(move |(i, held)| {
         let c = (*held)?;
         let was = before.get(i).copied().flatten();
         if was.is_some_and(|w| w.number == c.number || (w.slot == c.slot && live(w.number))) {
             return None;
         }
-        let displaced = |j: usize| match now.get(j).copied().flatten() {
-            Some(n) if n.number == c.number => n.slot == c.slot,
-            _ => true,
-        };
-        let from = (0..before.len())
-            .find(|&j| number(before, j) == Some(c.number) && displaced(j))
+        let on_the_slot =
+            |b: &Option<Custodian>| b.is_some_and(|b| b.number == c.number && b.slot == c.slot);
+        let from = (heard_before(i))
+            .then(|| before.iter().position(on_the_slot))
+            .flatten()
             .map(|j| j as NodeId + 1);
         Some(EventKind::Custody {
             drone: i as NodeId + 1,
@@ -2276,13 +2285,9 @@ mod tests {
                         if let Some(from) = from {
                             let j = (from - 1) as usize;
                             assert_eq!(
-                                links_before[j].map(|l| l.0),
-                                Some(number),
-                                "tick {t}: D{from} held it before"
-                            );
-                            assert!(
-                                links_now[j].is_none_or(|l| l.0 != number || l.1 == reported),
-                                "tick {t}: D{from} still holds T{number:03} on another slot"
+                                links_before[j],
+                                Some((number, reported)),
+                                "tick {t}: D{from} held T{number:03} before, on the slot D{drone} reports"
                             );
                             let held = slots[j]
                                 .unwrap_or_else(|| panic!("tick {t}: D{from} held no slot before"));
@@ -4469,7 +4474,8 @@ mod tests {
             l.iter().filter(|w| w.2.is_some()).map(|w| w.0).collect()
         };
         // Crossing seed 727: D4 → D3 at tick 7 and D3 → D1 at tick 9, before the station first hears D3 and D1. The
-        // evaluator counts both; the log names each take a tick later, on the heartbeat that reports it.
+        // evaluator counts both; the log names each take a tick later, on the first heartbeat, which reports the slot held
+        // and no previous holder (engine review I-1: a drone the station did not hear on the tick before names none).
         let mut s = custody_sim(727);
         let c = check_log(&mut s, 30);
         assert_eq!(transfers(&c.wins), [7, 9], "{:?}", c.wins);
@@ -4479,7 +4485,11 @@ mod tests {
             transfers(&c.wins).len(),
             "the evaluator sees every transfer"
         );
-        assert_eq!(transfers(&c.takes), [8, 10], "{:?}", c.takes);
+        assert!(
+            c.takes.contains(&(8, 3, None)) && c.takes.contains(&(10, 1, None)),
+            "{:?}",
+            c.takes
+        );
         // The cut world, seed 2: D5, heard and then cut off at tick 200, wins a slot at 255 while the station does not hear
         // it (contact 5 s); falls silent on 255, the tick it wins (5.9 s); or is still heard, by a heartbeat sent before the
         // cut (7 s). No heartbeat reports that take before the cut ends, so the log names no take of D5 after the cut.
@@ -4822,8 +4832,10 @@ mod tests {
     /// Runs `s` for `ticks` ticks and checks every custody event of the operator's log against the station's own data (U10):
     /// on its tick the station holds a heartbeat from its drone (`reported_tick` at most the tick) whose held slot it matches
     /// to the event's track (the LINK layer's custody link), which it did not match to that number on the tick before; the
-    /// event's number is that track's; its previous holder is the lowest drone the station's picture linked to that number
-    /// on the tick before that links it no longer, or still links it on the slot the taker reports, else none. A link move is
+    /// event's number is that track's; its previous holder is the lowest drone the station's picture linked to that number,
+    /// on the slot the taker reports, on the tick before, if the station heard the taker on the tick before, else none.
+    /// This re-derives the code's own rule from the frame layers (both read `custody_holders`): a consistency check that the
+    /// log names what the map draws, not independent evidence that the rule is right (engine review m-3). A link move is
     /// no take: the drone linked the tick before to another number the TRACK layer still holds, on the slot it reports now.
     /// Every other take the picture shows must be logged. An event that fails is followed until the station receives a
     /// heartbeat its drone sent at or after the event's tick (late), or loses the drone first (never heard: the review's
@@ -4837,6 +4849,8 @@ mod tests {
         let mut open: Vec<(u64, NodeId)> = Vec::new();
         // Each drone's latest win in the evaluator's input: its tick and previous holder.
         let mut record: Vec<Option<(u64, Option<NodeId>)>> = vec![None; s.drones().len()];
+        // Whether the station heard each drone at the end of the tick before.
+        let mut heard_before: Vec<bool> = s.station_contact().map(|c| c.heard).collect();
         for _ in 0..ticks {
             s.step();
             let t = s.tick();
@@ -4909,8 +4923,7 @@ mod tests {
                 let slot = now[i].map(|h| h.2);
                 let station = (0..before.len())
                     .find(|&j| {
-                        number(&before, j) == n
-                            && (number(&now, j) != n || now[j].map(|h| h.2) == slot)
+                        heard_before[i] && number(&before, j) == n && before[j].map(|h| h.2) == slot
                     })
                     .map(|j| j as NodeId + 1);
                 if from != station {
@@ -4936,6 +4949,7 @@ mod tests {
                 }
             }
             before = now;
+            heard_before = s.station_contact().map(|c| c.heard).collect();
         }
         c
     }
@@ -5104,8 +5118,9 @@ mod tests {
         // Every logged take names the station's previous holder (`check_log`), never the decision record's. Crossing seed 1
         // (ideal): each of its 3 handoffs is named, as the drone's own win names it, a tick later (make-before-break: the
         // displaced custodian still reports the slot). The cut world, seed 2: D6, cut from 20 s to 50 s, is heard again at
-        // tick 505 reporting the slot D1 held: the station names D1 → D6, where D6's record names no previous holder. The
-        // churn count keeps the drones' own transfers (H-1), so there it counts one transfer fewer than the log names.
+        // tick 505 reporting the slot D1 held. A first report after a silence says the drone holds the slot, not that it
+        // took it from anyone (engine review I-1): its take names no previous holder, as D6's record names none. So does
+        // D4's first report, at tick 7, though its record names D5.
         let (mut crossing, mut cut_off) = (custody_sim(1), Sim::new(cut_world(), 2));
         let c = check_log(&mut crossing, 3000);
         assert!(c.wrong_from.is_empty(), "Crossing: {:?}", c.wrong_from);
@@ -5119,13 +5134,12 @@ mod tests {
         assert!(c.differ.is_empty(), "Crossing: {:?}", c.differ);
         let c = check_log(&mut cut_off, 700);
         assert!(c.wrong_from.is_empty(), "the cut world: {:?}", c.wrong_from);
-        assert_eq!(c.differ, [(505, 6, Some(1), None)], "the cut world");
-        let churn = cut_off.evaluation().churn.transfers as usize;
-        assert_eq!(
-            (churn, c.transfers),
-            (transfers(&c.wins), transfers(&c.wins) + 1),
-            "the cut world: the churn count's transfers, the log's"
+        assert!(
+            c.takes.contains(&(505, 6, None)),
+            "the cut world: {:?}",
+            c.takes
         );
+        assert_eq!(c.differ, [(7, 4, None, Some(5))], "the cut world");
     }
 
     #[test]
@@ -5136,8 +5150,12 @@ mod tests {
         // held slot it matches to that track, on the event's tick (`check_log`). Before the fix the log named Cut Off's cut
         // drones taking slots at ticks 3040–3048, on the tick the station last counted them heard: no heartbeat ever reported
         // those takes (7, 5 and 6 on seeds 1–3); and it named every other take a tick before the heartbeat reporting it. Cut
-        // Off seed 1's takes and transfers are pinned: 128 and 50 at b94186e, 119 and 50 with link moves left out (its 9 link
-        // moves, none a transfer).
+        // Off seed 1's takes and transfers are pinned: 128 and 50 at b94186e; 119 and 50 with link moves left out (its 9 link
+        // moves, none a transfer); 119 and 48 with a regain naming no previous holder (D41's take at 4,200 named D18, and
+        // D38's at 4,203 named D28: each the drone that took the slot while the regained one was cut, engine review I-1). This
+        // probe is a measurement for a release run, not a CI gate (engine review m-2): plain `cargo test` covers the leak with
+        // `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported`, and its figures are consistency results of
+        // `check_log` (m-3).
         let mut failed = Vec::new();
         for (name, seed) in [
             ("cut-off", 1),
@@ -5171,7 +5189,11 @@ mod tests {
                 failed.push((name, seed, c.unshown.len(), c.never.len()));
             }
             if (name, seed) == ("cut-off", 1) {
-                assert_eq!((c.logged, c.transfers), (119, 50), "Cut Off seed 1");
+                assert_eq!((c.logged, c.transfers), (119, 48), "Cut Off seed 1");
+                assert!(
+                    c.takes.contains(&(4200, 41, None)) && c.takes.contains(&(4203, 38, None)),
+                    "Cut Off seed 1: the regains at 4,200 and 4,203 name no previous holder"
+                );
             }
         }
         assert!(
@@ -5253,7 +5275,7 @@ mod tests {
             })
         };
         let takes = |before: &[Option<Custodian>], now: &[Option<Custodian>]| {
-            (custody_takes(before, now, |_| true))
+            (custody_takes(before, now, |_| true, |_| true))
                 .map(|k| match k {
                     EventKind::Custody {
                         drone,
@@ -5265,10 +5287,25 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        // (i) Let go: D1 held T007 and holds nothing now (silent, searching or handing over); D2 is shown on it.
+        // (i) Let go: D1 held slot 0 of T007 and holds nothing now (silent, searching or handing over); D2 is shown on
+        // that slot.
         assert_eq!(
             takes(&[on(7, 1, 0), None], &[None, on(7, 1, 0)]),
             [(2, 7, Some(1))]
+        );
+        // Slot-exact (review m-1): D1 let go of T007's other slot, 1, as D2 takes slot 0. Two slots that changed on one
+        // tick are no handover: no previous holder.
+        assert_eq!(
+            takes(&[on(7, 1, 1), None], &[None, on(7, 1, 0)]),
+            [(2, 7, None)]
+        );
+        // ... and a drone on the taker's very slot outranks a lower one that let go of another: D3, not D1.
+        assert_eq!(
+            takes(
+                &[on(7, 1, 1), None, on(7, 1, 0)],
+                &[None, on(7, 1, 0), on(7, 1, 0)]
+            ),
+            [(2, 7, Some(3))]
         );
         // (ii) Make-before-break: D1 still reports slot 0 of 1.1, the slot D2 now reports.
         assert_eq!(
@@ -5290,6 +5327,27 @@ mod tests {
         );
         // Nobody on the track before: no previous holder.
         assert_eq!(takes(&[None, None], &[on(7, 1, 0), None]), [(1, 7, None)]);
+        // A regain names no previous holder (engine review I-1): D2, which the station did not hear on the tick before, is
+        // heard again on the slot D1 still reports. Its first report after the silence says it holds the slot, not that it
+        // took it from D1; heard on the tick before, it would name D1.
+        let regained = (custody_takes(
+            &[on(7, 1, 0), None],
+            &[on(7, 1, 0), on(7, 1, 0)],
+            |_| true,
+            |i| i != 1,
+        ))
+        .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                regained[..],
+                [EventKind::Custody {
+                    drone: 2,
+                    from: None,
+                    ..
+                }]
+            ),
+            "{regained:?}"
+        );
         // A number, not an identity: D1's track renamed (1.1 to 1.2, still T007), its slot with it, is no take.
         assert_eq!(takes(&[on(7, 1, 0)], &[on(7, 2, 0)]), []);
         // D1 moves from T007 to T008, beside D3 on T008's other slot: a take with no previous holder, and D1 is the previous
@@ -5320,7 +5378,7 @@ mod tests {
             })
         };
         let takes = |before: &[Option<Custodian>], now: &[Option<Custodian>], live: &[u32]| {
-            (custody_takes(before, now, |n| live.contains(&n)))
+            (custody_takes(before, now, |n| live.contains(&n), |_| true))
                 .map(|k| match k {
                     EventKind::Custody {
                         drone,
@@ -5386,9 +5444,10 @@ mod tests {
     fn the_logs_takes_regenerate_identically_after_a_restore_on_or_before_a_takes_tick() {
         // The takes' "before" (`custody_before`) is a cache, not state: `load_snapshot` rebuilds it from the restored fleet
         // entries, operator picture and ledger. Crossing seed 1 (ideal) and the cut world, seed 2 (radio): a snapshot on the
-        // tick of the first handoff and of the first take on a regain (the cut world's D6 at 505), and on the tick before
-        // each, is loaded into a sim already run past it (a backward seek) and replayed for 15 s: the log is the straight
-        // run's, event for event, and so is the restored cache.
+        // tick of the first handoff (Crossing's) or the first take (the cut world names no handoff in its first 700 ticks),
+        // and of the first take on a regain (the cut world's D6 at 505), and on the tick before each, is loaded into a sim
+        // already run past it (a backward seek) and replayed for 15 s: the log is the straight run's, event for event, and so
+        // is the restored cache.
         const END: u64 = 700;
         const WINDOW: u64 = 150;
         for name in ["Crossing", "the cut world"] {
@@ -5407,11 +5466,18 @@ mod tests {
                 (by_tick.iter().position(|e| p(e)))
                     .unwrap_or_else(|| panic!("{name}: no such tick")) as u64
             };
-            let handoff = first(&|e| {
-                e.iter()
-                    .any(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
-            });
-            let mut at = vec![handoff - 1, handoff];
+            let take = if name == "Crossing" {
+                first(&|e| {
+                    e.iter()
+                        .any(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
+                })
+            } else {
+                first(&|e| {
+                    e.iter()
+                        .any(|e| matches!(e.kind, EventKind::Custody { .. }))
+                })
+            };
+            let mut at = vec![take - 1, take];
             if name == "the cut world" {
                 let regain = first(&|e| {
                     e.iter().any(|x| match x.kind {

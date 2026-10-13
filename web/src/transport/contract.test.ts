@@ -238,7 +238,8 @@ describe('the engine contract', () => {
     expect(kinds.find((k) => 'TrackRenamed' in k)).toEqual({
       TrackRenamed: { old: { origin: 7, seq: 1 }, new: { origin: 12, seq: 3 }, number: 39, retired: 41 },
     });
-    expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, null]);
+    // Every take in the operator's log names a numbered track (U10, Task 15); the decoder still admits the type's null.
+    expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, 39]);
     expect(decodeDroneInfo(fixture('drone-info.json')).numbers).toEqual([{ track: { origin: 12, seq: 3 }, number: 39 }]);
     expect(decodeViewConfig(fixture('view-config.json')).forecast_s).toBe(20);
   });

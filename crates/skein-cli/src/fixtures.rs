@@ -107,11 +107,13 @@ fn events() -> Vec<Event> {
             from: Some(7),
             number: Some(39),
         },
+        // A take with no previous holder, as the operator's log emits it: always a numbered operator track (U10). Only
+        // the evaluator's input, which never reaches the web, carries a take with no number.
         EventKind::Custody {
             drone: 7,
-            track: U,
+            track: T,
             from: None,
-            number: None,
+            number: Some(39),
         },
         EventKind::CustodyShort {
             track: T,
