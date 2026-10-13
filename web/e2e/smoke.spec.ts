@@ -291,7 +291,7 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; height: number; azimuth: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
+    __skeinView: { footprint: Float64Array; width: number; height: number; azimuth: number; polar: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
     /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
@@ -7214,7 +7214,8 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   // browser running the smoke suite, the QoS watcher on) 61.9, 59.3 and 63.4 s, so 63.5 s × 5.5 × 1.6 = 559 s
   // (`ciTimeout`), doubled on CI (`onCi`). Tagged `@heavy` by the rule `ci.yml`'s comment states: about 311 s on CI at a
   // frame-bound test's own ratio (the lens bar's 6.22, `docs/perf/m1-5/d-measurements.md`), heavier than the tests already
-  // tagged (68 s and 67 s there).
+  // tagged (68 s and 67 s there). M2a Task 14's tilt check (two right-drags and their frames) ran it in 52.6 s alone, inside
+  // that budget's margin.
   test.setTimeout(onCi(ciTimeout(63_500)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
@@ -7265,6 +7266,27 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__skeinSceneStats.outlineSegments), 'the outline drawn in Picture').toBeGreaterThan(0);
   expect(await labelsOutside(page)).toEqual([]);
+  // Only the top-down map draws the outline (the controller's ruling on Task 13's review): tilted, its discs, laid flat at the
+  // group's mean height, cross members' frames and badges. A right-drag of a few px up the stage tilts the map (about
+  // 7e-3 rad a px, far past `TOP_DOWN_MAX_POLAR`) and the outline goes; dragged back down past straight down, where the
+  // controls stop the tilt, the map rests untilted and the outline returns. The tilt itself is read only after the outline's
+  // answer, so a rig that reports no tilt fails on the outline (Task 13 re-review m-6).
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [sx, sy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  const outlineDrawn = () => page.evaluate(() => window.__skeinSceneStats.outlineSegments);
+  const tiltBy = async (dy: number) => {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(sx, sy + dy, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+  };
+  await tiltBy(-4);
+  await expect.poll(outlineDrawn, FRAME_WAIT).toBe(0);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map tilted by the drag').toBeGreaterThan(0.01);
+  await tiltBy(40);
+  await expect.poll(outlineDrawn, FRAME_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map untilted again').toBeLessThan(1e-4);
+  await page.mouse.move(0, 0);
   // The silence alert (Task 12): the queue naming the cut's drones. M1.5c's Alerts panel is its own section
   // (`alerts-panel`), not the list slot.
   await page.keyboard.press('n');
