@@ -4,6 +4,7 @@ import {
   NETWORK_REST_MS,
   PROBE_CHUNK,
   type ReachSample,
+  VIEW_TICK,
   coverWait,
   cumulativeLayoutShift,
   droppedFrames,
@@ -15,6 +16,7 @@ import {
   networkRested,
   pageFetches,
   percentile,
+  playbackTick,
   probeOptions,
   ringLoad,
   ringPending,
@@ -213,6 +215,16 @@ describe('the options a result records', () => {
     expect(probeOptions('')).toEqual({ lookAhead: true, snapshotBudgetBytes: null, coverWaitMs: 180_000 });
     expect(probeOptions('?probe=1&coverWait=30&lookahead=0')).toEqual({ lookAhead: false, snapshotBudgetBytes: null, coverWaitMs: 30_000 });
     expect([probeOptions('?coverWait=1'), probeOptions('?coverWait=999'), probeOptions('?coverWait=soon')].map((o) => o.coverWaitMs)).toEqual([5000, 180_000, 180_000]);
+  });
+
+  test("16× playback starts at tick 3000, as every earlier probe's did, unless the URL's ?at= names a second (U14), clamped to the run (M2a Task 14)", () => {
+    expect(VIEW_TICK).toBe(3000);
+    // Without ?at= (or with one the app's start flags refuse) the tick is the one earlier probes played from, whatever else the URL says.
+    const without = ['', '?seed=1&probe=1', '?seed=1&probe=light', '?scenario=/test-ridges.json&seed=1&probe=light&coverWait=30', '?at=-5&probe=light', '?at=soon'];
+    expect(without.map((search) => [playbackTick(search, 12_000, 10), playbackTick(search, 6000, 10)])).toEqual(without.map(() => [3000, 3000]));
+    // With it: OD26's scene, Cut Off at T+06:00; a second past the run's end clamps to its last tick; a fraction rounds.
+    expect(playbackTick('?scenario=/cut-off.json&seed=1&at=360&lens=truth&comms=1&probe=light', 7200, 10)).toBe(3600);
+    expect([playbackTick('?at=9999', 7200, 10), playbackTick('?at=0.04', 7200, 10), playbackTick('?at=12.36', 7200, 10)]).toEqual([7200, 0, 124]);
   });
 });
 

@@ -5,7 +5,6 @@ import { render } from '../scene/demand';
 import { FLY_MS } from '../scene/flight';
 import { MARK, marks } from '../scene/marks';
 import { sceneStats } from '../scene/sceneStats';
-import { startFlags } from '../startParams';
 import { type SkeinState, timelineTick, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
@@ -27,6 +26,7 @@ import {
   STALLED_MS,
   THROTTLE_RATIO,
   type Summary,
+  VIEW_TICK,
   coverWait,
   droppedFrames,
   fromCache,
@@ -36,6 +36,7 @@ import {
   lookAheadPace,
   networkRested,
   pageFetches,
+  playbackTick,
   probeOptions,
   ringLoad,
   ringPending,
@@ -79,18 +80,6 @@ const QUIET_MS = 5000;
 const LOAD_WAIT_MS = 20_000;
 /** The light probe waits at most this long for the look-ahead to pass the full view's tick before seeking there, ms. */
 const REACH_WAIT_MS = 30_000;
-/** Where the frame and cost figures are taken: this tick, paused, a custodian selected. */
-const VIEW_TICK = 3000;
-
-/**
- * The 16× playback's tick (design §7's frame row): `VIEW_TICK`, or the URL's `?at=<s>` where it is given (U14, the start
- * flag the app seeks to at load), clamped to the run. The full probe's other views (engine state to screen, the jumps)
- * keep `VIEW_TICK`.
- */
-function playbackTick(duration: number, tickHz: number): number {
-  const at = startFlags(window.location.search).at;
-  return at === null ? VIEW_TICK : clampTick(at * tickHz, duration);
-}
 /** How often the probe reads the worker's reach, ms. */
 const REACH_EVERY_MS = 250;
 /**
@@ -866,7 +855,7 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       await fullView(VIEW_TICK);
       out.stateToScreen = await stateToScreen();
     }
-    const target = playbackTick(duration, store().session!.tickHz);
+    const target = playbackTick(window.location.search, duration, store().session!.tickHz);
     let viewTick = target;
     if (!full) {
       // The light run's one seek stays within the reach, so its cover from load is the look-ahead's own.
