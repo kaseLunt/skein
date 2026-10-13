@@ -1,4 +1,5 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { useOutlineState } from '../scene/GroupOutlines';
 import { imageryCaption } from '../scene/imagery';
 import { type Basemap, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
@@ -121,7 +122,9 @@ export function LayersPanel() {
   const drape = useStore((s) => imageryCaption(s.imagery, s.imageryState));
   // A terrain with no UTM frame has no grid: the grid's row says so in its caption's place (E7).
   const hasGrid = useStore((s) => hasGridOf(s.session));
-  const groups = layerGroups({ lens, viewDrone });
+  // Where the out-of-contact outline is drawn now, by its layer's own gate: the group's row says so (Task 16).
+  const outlines = useOutlineState();
+  const groups = layerGroups({ lens, viewDrone, outlines });
   const head = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // The control in the panel that holds the focus, while it does.

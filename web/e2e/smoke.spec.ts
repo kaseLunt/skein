@@ -8919,3 +8919,72 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
 });
+
+test("the Layers legend's out-of-contact group row says where its outline is drawn, by the outline's own gate: ringed on the top-down map; not drawn tilted, in 3D or in Truth with Comms on, and what marks the group then; each caption whole in its row at the laptop's 1280 px (Task 16; the Step 6 design review's answer (a))", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.keyboard.press('l');
+  const row = page.getByTestId('layers-panel').locator('[data-row="groupOut"]');
+  await expect(row).toBeVisible(FRAME_WAIT);
+  // The design review's words, each state's (`GROUP_OUT_CAPTIONS`).
+  const words = {
+    drawn: "Silent drones the station's model links, ringed and labeled N OUT; top-down map only",
+    tilted: 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group',
+    comms: 'Not drawn while Comms is on: the badges and N OUT mark the group',
+  };
+  /** How the row's caption sits: whole (nothing cut, nothing to scroll), inside its row, the row inside the panel; its lines and width, px. */
+  const reading = () =>
+    row.evaluate((el) => {
+      const caption = el.querySelector<HTMLElement>('.layer-caption')!;
+      const body = el.closest<HTMLElement>('.list-body')!;
+      const [r, c, b] = [el.getBoundingClientRect(), caption.getBoundingClientRect(), body.getBoundingClientRect()];
+      return {
+        whole: caption.scrollWidth <= caption.clientWidth && caption.scrollHeight <= caption.clientHeight && el.scrollWidth <= el.clientWidth,
+        inRow: c.left >= r.left && c.right <= r.right && c.top >= r.top && c.bottom <= r.bottom,
+        inPanel: r.left >= b.left && r.right <= b.right,
+        lines: Math.round(c.height / parseFloat(getComputedStyle(caption).lineHeight)),
+        widthPx: Math.round(c.width),
+      };
+    });
+  const readings: Record<string, unknown> = {};
+  const shows = async (state: string, caption: string) => {
+    await expect(row.locator('.layer-caption'), state).toHaveText(caption, FRAME_WAIT);
+    const r = await reading();
+    readings[state] = r;
+    expect([r.whole, r.inRow, r.inPanel], `${state}: ${JSON.stringify(r)}`).toEqual([true, true, true]);
+  };
+  await shows('top-down map', words.drawn);
+  // A right-drag of a few px up the stage tilts the map (the contested test's tilt): the outline's gate shuts, and the row says
+  // so; dragged back down past straight down, the map rests untilted and the row says the outline is drawn again.
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [sx, sy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  const tiltBy = async (dy: number) => {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(sx, sy + dy, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+  };
+  await tiltBy(-4);
+  await shows('tilted map', words.tilted);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map tilted by the drag').toBeGreaterThan(0.01);
+  await tiltBy(40);
+  await shows('untilted map', words.drawn);
+  await page.mouse.move(0, 0);
+  // 3D and back to the map.
+  await page.keyboard.press('p');
+  await page.waitForFunction(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving);
+  await shows('3D', words.tilted);
+  await page.keyboard.press('m');
+  await page.waitForFunction(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving);
+  await shows('map again', words.drawn);
+  // Truth with Comms on, then off.
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth', FRAME_WAIT);
+  await shows('Truth, Comms off', words.drawn);
+  await page.keyboard.press('c');
+  await shows('Truth, Comms on', words.comms);
+  await page.keyboard.press('c');
+  await shows('Truth, Comms off again', words.drawn);
+  console.log(`the group row at 1280 px: ${JSON.stringify(readings)}`);
+});

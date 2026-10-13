@@ -1,7 +1,7 @@
-import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { addAfterEffect, useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useState } from 'react';
 import { Vector3 } from 'three';
-import { type SkeinState, type ViewMode, useStore } from '../state/store';
+import { type Lens, type SkeinState, type ViewMode, useStore } from '../state/store';
 import { view } from './CameraRig';
 import { TOP_DOWN } from './cameraMath';
 import { type Focus, focus } from './focus';
@@ -50,18 +50,52 @@ export interface DrawnOutline {
  */
 export const outlineProbe = { drawn: null as null | (() => DrawnOutline) };
 
+/** Whether the out-of-contact outlines are drawn (`outlineState`), and if not, why: in 3D or tilted, or under Truth's Comms. */
+export type GroupOutlineState = 'drawn' | 'tilted' | 'comms';
+
 /**
- * One frame's outline segments: `outlinesInto`'s, drawn only on the top-down tactical map, so none computed or written
- * - in perspective (`v.mode`: 3D and every switch between the modes), or on a tilted map (`v.polar` over
- *   `TOP_DOWN_MAX_POLAR`), where the discs, laid flat at the group's mean height at the focus's scale, cross members' frames
- *   and leave their badges outside: the tilt's squash and each member's height off the mean (at the map's 30°, Cut Off at
- *   T+06:00 near, every east member's frame crossed by up to 1.6 px, D45's badge by 5.1 px). The controller's ruling on M2a
- *   Task 13 review I-2, against design batch Q4's "no outline crosses a member's frame or badge"; screen-space outlines are
- *   the roadmap's;
- * - or where the frame was filled for Truth (`c.lens`) while the Comms layer is on (`layers.comms`), where the outlines give
- *   way to the true links (the design-lead's ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the
- *   two neutral inks, `--link` and `--truth`, are too close in luminance to share a lens; design §6, F41).
- * Either way the groups, their `n OUT · LAST m:ss` labels, the badges and the lists stay as they are. Allocates nothing.
+ * The outlines' one gate, which the layer draws by (`shownOutlinesInto`) and the Layers legend's row words (`layerGroups`;
+ * Task 16, the design review's answer (a)): drawn only on the top-down tactical map, so not
+ * - in perspective (`mode`: 3D and every switch between the modes), or on a tilted map (`polar` over `TOP_DOWN_MAX_POLAR`),
+ *   where the discs, laid flat at the group's mean height at the focus's scale, cross members' frames and leave their badges
+ *   outside: the tilt's squash and each member's height off the mean (at the map's 30°, Cut Off at T+06:00 near, every east
+ *   member's frame crossed by up to 1.6 px, D45's badge by 5.1 px). The controller's ruling on M2a Task 13 review I-2, against
+ *   design batch Q4's "no outline crosses a member's frame or badge"; screen-space outlines are the roadmap's: `'tilted'`;
+ * - or in Truth (`lens`, the lens the frame was filled for) while the Comms layer is on (`comms`), where the outlines give way
+ *   to the true links (the design-lead's ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the two
+ *   neutral inks, `--link` and `--truth`, are too close in luminance to share a lens; design §6, F41): `'comms'`.
+ * Tilted and in Truth with Comms on, `'tilted'`: the outlines would stay off with Comms turned off.
+ */
+export function outlineState(mode: ViewMode, polar: number, lens: Lens, comms: boolean): GroupOutlineState {
+  if (mode !== 'map' || polar > TOP_DOWN_MAX_POLAR) return 'tilted';
+  return lens === 'truth' && comms ? 'comms' : 'drawn';
+}
+
+/**
+ * The outline's state on screen (`outlineState`) for the legend, read after each frame the canvas draws (r3f's after-frame
+ * effect) from what that frame drew by, the camera rig's `view` and the display frame's lens, with the store's Comms layer,
+ * as `GroupOutlines` reads them: a tilt, a switch to 3D, a lens or the Comms toggle each draw a frame. React state that changes
+ * only when the state does, never per frame.
+ */
+export function useOutlineState(): GroupOutlineState {
+  const [state, setShown] = useState<GroupOutlineState>(outlineStateNow);
+  useEffect(() => {
+    const step = () => setShown(outlineStateNow());
+    step();
+    return addAfterEffect(step);
+  }, []);
+  return state;
+}
+
+/** `outlineState` as the last frame drew by: the rig's view, the display frame's lens and the store's Comms layer. */
+function outlineStateNow(): GroupOutlineState {
+  return outlineState(view.mode, view.polar, frameCache.lens, useStore.getState().layers.comms);
+}
+
+/**
+ * One frame's outline segments: `outlinesInto`'s, drawn only while `outlineState` says so, on the top-down tactical map and
+ * not in Truth with the Comms layer on; else none computed or written. Either way the groups, their `n OUT · LAST m:ss`
+ * labels, the badges and the lists stay as they are. Allocates nothing.
  */
 export function shownOutlinesInto(
   full: Float32Array,
@@ -73,7 +107,7 @@ export function shownOutlinesInto(
   s: OutlineScratch,
   layers: SkeinState['layers'],
 ): OutlineCounts {
-  if (v.mode !== 'map' || v.polar > TOP_DOWN_MAX_POLAR || (c.lens === 'truth' && layers.comms)) {
+  if (outlineState(v.mode, v.polar, c.lens, layers.comms) !== 'drawn') {
     counts.full = 0;
     counts.dim = 0;
     counts.cut = 0;

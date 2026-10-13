@@ -4,7 +4,7 @@ import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
 import { GRID_STYLE } from '../scene/grid';
-import { OUTLINE_STYLE } from '../scene/GroupOutlines';
+import { OUTLINE_STYLE, type GroupOutlineState } from '../scene/GroupOutlines';
 import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
@@ -69,6 +69,8 @@ export interface LayerGroup {
 export interface LayersContext {
   lens: Lens;
   viewDrone: number | null;
+  /** Whether the out-of-contact outlines are drawn now, and if not, why (`outlineState`, their layer's own gate): drawn when left out. */
+  outlines?: GroupOutlineState;
 }
 
 /** The data's sources: design §4.11's line. */
@@ -77,6 +79,16 @@ export const SOURCES = 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads U
 export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
 /** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
 export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
+/**
+ * The out-of-contact group row's caption in each state of the outline (`outlineState`, the outline layer's own gate), as
+ * `FOOTPRINT_OFF` says why the footprint is off: where it is drawn and what it is, and where it is not, what marks the group
+ * instead (Task 16; the Step 6 design review's answer (a)). Its count written `N`, as the map writes it (`groupLabel`).
+ */
+export const GROUP_OUT_CAPTIONS: Readonly<Record<GroupOutlineState, string>> = {
+  drawn: "Silent drones the station's model links, ringed and labeled N OUT; top-down map only",
+  tilted: 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group',
+  comms: 'Not drawn while Comms is on: the badges and N OUT mark the group',
+};
 /** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
 export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
 /**
@@ -112,6 +124,7 @@ export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid
  * Each row describes what that lens draws (Task 13 review m-3): under View as a track is named by its own identity, the
  * lost square, a station alert mark, has no row (`drawsStationAlerts`), nor have M2a's silent drone, its group's outline
  * and the mast up, which a View-as frame does not draw (M2a Task 12 review m-1), and the footprint's row says why it is off.
+ * The out-of-contact group's row says where its outline is drawn, or why it is not (`ctx.outlines`; Task 16).
  */
 export function layerGroups(ctx: LayersContext): LayerGroup[] {
   const own = ctx.lens === 'view';
@@ -179,13 +192,14 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
           : []),
         { id: 'station', label: 'Ground station: friend land installation', swatch: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' }, toggle: null },
         // M2a's rows (S8), each with no toggle (C13): a silent drone, its last-heard cell in the silent tone with the
-        // no-contact badge, as the lists and the card draw it; its group's outline in `GroupOutlines`' own style; the station's
-        // cell with the mast's badge. Only in the operator's lenses, as the lost square: a View-as frame draws none of them
-        // (`frameCache.lens`; Task 12 review m-1).
+        // no-contact badge, as the lists and the card draw it; its group's outline in `GroupOutlines`' own style, its caption
+        // saying where the outline is drawn now (`GROUP_OUT_CAPTIONS`, Task 16); the station's cell with the mast's badge. Only
+        // in the operator's lenses, as the lost square: a View-as frame draws none of them (`frameCache.lens`; Task 12 review
+        // m-1).
         ...(drawsStationAlerts(ctx.lens)
           ? ([
               { id: 'droneSilent', label: 'Drone out of contact', caption: 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', swatch: { kind: 'glyph', cell: droneCell('custody', true), ink: 'friendly-silent' }, toggle: null },
-              { id: 'groupOut', label: 'Out-of-contact group', caption: 'The drones the station’s model links, N OUT', swatch: line(OUTLINE_STYLE), toggle: null },
+              { id: 'groupOut', label: 'Out-of-contact group', caption: GROUP_OUT_CAPTIONS[ctx.outlines ?? 'drawn'], swatch: line(OUTLINE_STYLE), toggle: null },
               { id: 'mast', label: 'Ground station, mast up', swatch: { kind: 'glyph', cell: cellOf('ground-station-mast'), ink: 'friendly' }, toggle: null },
             ] satisfies LayerRow[])
           : []),

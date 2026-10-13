@@ -36,7 +36,7 @@ import { rowActivity, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
-import { TOP_DOWN_MAX_POLAR, shownOutlinesInto } from './GroupOutlines';
+import { TOP_DOWN_MAX_POLAR, outlineState, shownOutlinesInto } from './GroupOutlines';
 import { MAP_MAX_TILT, TOP_DOWN } from './cameraMath';
 import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
 import { droneCell, trackCell } from './symbolGeometry';
@@ -1041,6 +1041,23 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(drawn('picture', false, 'map', TOP_DOWN)).toEqual(outlined);
     // The margin is float noise's, not a tilt: under a millionth of a degree.
     expect(TOP_DOWN_MAX_POLAR - TOP_DOWN).toBeLessThan(1e-8);
+  });
+
+  test("the layer draws by one gate, `outlineState`, the one the Layers legend's row words (Task 16): it draws exactly where the gate says `drawn`, in every lens, Comms setting, mode and tilt", () => {
+    const drawn = outlineDrawer();
+    for (const lens of ['picture', 'truth'] as const) {
+      for (const comms of [false, true]) {
+        for (const [mode, polar] of [
+          ['map', TOP_DOWN],
+          ['map', TOP_DOWN_MAX_POLAR + 1e-12],
+          ['map', MAP_MAX_TILT],
+          ['3d', TOP_DOWN],
+        ] as const) {
+          const state = outlineState(mode, polar, lens, comms);
+          expect(drawn(lens, comms, mode, polar).segments > 0, `${lens} comms ${comms} ${mode} ${polar}: ${state}`).toBe(state === 'drawn');
+        }
+      }
+    }
   });
 });
 

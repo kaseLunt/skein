@@ -7,7 +7,8 @@ import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
 import { GRID_STYLE, gridFigure } from '../scene/grid';
-import { OUTLINE_STYLE } from '../scene/GroupOutlines';
+import { OUTLINE_STYLE, type GroupOutlineState, TOP_DOWN_MAX_POLAR, outlineState } from '../scene/GroupOutlines';
+import { TOP_DOWN } from '../scene/cameraMath';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
@@ -25,7 +26,7 @@ import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
 import { BADGE_BUCKET_PX, BADGE_MIN, areaLabelText, badgeText, droneLabel, ghostLabel, groupLabel } from './labels';
-import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, GROUP_OUT_CAPTIONS, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { areaModel } from './lists';
 import { coverageLegend } from './LensSwitch';
@@ -273,14 +274,38 @@ test("M2a's rows (S8): a silent drone, its group's outline and the mast up close
   const r = rows('truth');
   const said = (id: string) => [r.get(id)!.label, r.get(id)!.caption ?? null, r.get(id)!.toggle];
   expect(said('droneSilent')).toEqual(['Drone out of contact', 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', null]);
-  expect(said('groupOut')).toEqual(['Out-of-contact group', 'The drones the station’s model links, N OUT', null]);
+  expect(said('groupOut')).toEqual(['Out-of-contact group', "Silent drones the station's model links, ringed and labeled N OUT; top-down map only", null]);
   expect(said('mast')).toEqual(['Ground station, mast up', null, null]);
   expect(said('droneGhost')).toEqual(['Drone ghost', 'True position of a drone the station does not hear', null]);
   // The amplifiers the captions spell are the map's own (`droneLabel`'s and `groupLabel`'s), its count written `N`.
   expect(r.get('droneSilent')!.caption!.endsWith(droneLabel(12, 0, 250, 'mid', 42)!.line2)).toBe(true);
-  expect(r.get('groupOut')!.caption!.endsWith(groupLabel(4, 42).line1.replace('4', 'N'))).toBe(true);
+  expect(r.get('groupOut')!.caption!).toContain(groupLabel(4, 42).line1.replace('4', 'N'));
   // The never-heard drone (OD28) has no CONTACT or FLEET row, so no symbol: no row names it.
   expect(JSON.stringify(layerGroups({ lens: 'truth', viewDrone: null }))).not.toMatch(/NO REPORT|never heard/i);
+});
+
+test("the out-of-contact group's row says where its outline is drawn, by the outline layer's own gate (`outlineState`): ringed on the top-down map, and what marks the group in 3D, on a tilted map and in Truth with Comms on (Task 16; the Step 6 design review's answer (a))", () => {
+  const caption = (lens: 'picture' | 'truth', outlines?: GroupOutlineState) =>
+    layerGroups({ lens, viewDrone: null, outlines })
+      .find((g) => g.id === 'picture')!
+      .rows.find((x) => x.id === 'groupOut')!.caption;
+  const drawn = "Silent drones the station's model links, ringed and labeled N OUT; top-down map only";
+  const tilted = 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group';
+  const comms = 'Not drawn while Comms is on: the badges and N OUT mark the group';
+  for (const lens of ['picture', 'truth'] as const) {
+    expect([caption(lens), caption(lens, 'drawn'), caption(lens, 'tilted'), caption(lens, 'comms')], lens).toEqual([drawn, drawn, tilted, comms]);
+  }
+  expect(GROUP_OUT_CAPTIONS).toEqual({ drawn, tilted, comms });
+  // Each state as the gate gives it, the gate the outline layer draws by: the map straight down draws, in Picture whatever the
+  // Comms layer and in Truth with it off; 3D, any tilt past the rig's rest, and Truth with Comms on do not.
+  const state = (mode: 'map' | '3d', polar: number, lens: 'picture' | 'truth', on: boolean) => outlineState(mode, polar, lens, on);
+  expect([state('map', TOP_DOWN, 'picture', false), state('map', TOP_DOWN, 'picture', true), state('map', TOP_DOWN_MAX_POLAR, 'truth', false)]).toEqual(['drawn', 'drawn', 'drawn']);
+  expect([state('3d', TOP_DOWN, 'picture', false), state('map', TOP_DOWN_MAX_POLAR + 1e-12, 'picture', false), state('map', 0.5, 'truth', false)]).toEqual(['tilted', 'tilted', 'tilted']);
+  expect(state('map', TOP_DOWN, 'truth', true)).toBe('comms');
+  // Tilted and under Truth's Comms both: the tilt's words, since turning Comms off would draw nothing.
+  expect(state('3d', TOP_DOWN, 'truth', true)).toBe('tilted');
+  // Every caption names the group's mark as the map writes it, its count `N`.
+  for (const words of Object.values(GROUP_OUT_CAPTIONS)) expect(words).toContain(groupLabel(4, 42).line1.replace('4', 'N'));
 });
 
 test("the first area row says what an area label's figure counts, the drones inside, in the Areas list's own words, in every lens (OD43)", () => {
