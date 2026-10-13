@@ -107,10 +107,10 @@
     "custody": true,
     "events": [
       {"tick":3044,"kind":{"CustodyShort":{"track":{"origin":1,"seq":13},"number":6,"held":0,"slots":1}}},
-      {"tick":3045,"kind":{"Custody":{"drone":15,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
-      {"tick":3045,"kind":{"Custody":{"drone":25,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3046,"kind":{"Custody":{"drone":15,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3046,"kind":{"Custody":{"drone":25,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
       {"tick":3046,"kind":{"CustodyMet":{"track":{"origin":1,"seq":13},"number":6}}},
-      {"tick":3047,"kind":{"Custody":{"drone":33,"track":{"origin":1,"seq":13},"from":25,"number":6}}},
+      {"tick":3048,"kind":{"Custody":{"drone":33,"track":{"origin":1,"seq":13},"from":15,"number":6}}},
       {"tick":3098,"kind":{"TrackStale":{"track":{"origin":1,"seq":13},"number":6}}},
       {"tick":3158,"kind":{"CustodyShort":{"track":{"origin":1,"seq":13},"number":6,"held":0,"slots":1}}},
       {"tick":3299,"kind":{"TrackDropped":{"track":{"origin":1,"seq":13},"number":6,"last_measured":{"e":5497.531071929168,"n":3964.123921696716,"tick":2999},"neighbor":null}}}
