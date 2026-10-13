@@ -740,11 +740,15 @@ describe('a silent drone (M2 §9, OD22)', () => {
     expect(labelsOf(group, 'badge')).toEqual([]);
   });
 
-  test("with a heard drone selected on a crowded stage, a silent drone's own label keeps its rank and is placed over the symbols (the cover pass): no alert hidden, at mid alone and at near in a group (Task 12b review, Q3's reasoning)", () => {
+  test("with a heard drone selected on a crowded stage, an ungrouped silent drone's own label keeps its rank and is placed over the symbols (the cover pass), at mid and at near; a grouped one's, at its own rank under the cover pass, finds no place there and counts no hidden alert, its group's label carrying the alert (Task 12b review, Q3's reasoning; the controller's ruling on Task 13)", () => {
     // A 240 × 160 px stage tiled with heard idle drones every 16 px, the silent drone in its middle: every place a label could
     // stand lies over a symbol, so only a label of the cover priority (the alert's) is placed. Heard drone 9, selected,
     // relates to nothing of drone 50's.
-    for (const [tier, grouped] of [['mid', false], ['near', true]] as const) {
+    for (const [tier, grouped, rank, placed] of [
+      ['mid', false, PRIORITY.alert, true],
+      ['near', false, PRIORITY.alert, true],
+      ['near', true, PRIORITY.grouped, false],
+    ] as const) {
       const list: Mark[] = [];
       for (let y = 8; y < 160; y += 16) for (let x = 8; x < 240; x += 16) list.push(drone(100 + list.length, x, y, ACTIVITY_CODE.Idle));
       list.push(drone(9, 40, 40, ACTIVITY_CODE.Idle), silentDrone(50, 120, 80, ACTIVITY_CODE.Custody, 42, grouped));
@@ -754,8 +758,9 @@ describe('a silent drone (M2 §9, OD22)', () => {
       frame(st, scene(list), tier, 0, { kind: 'drone', id: 9 }, 240, 160);
       writeLabels(st, fakePool(writes), host, tier);
       const i = st.keys.indexOf(KEY.drone + 50);
-      // Its words dimmed, its rank kept, placed, and no alert counted hidden.
-      expect([st.dim[i], st.b.priority[i], st.b.slot[i] >= 0, host.dataset.hiddenHigh], `${tier}${grouped ? ', grouped' : ''}`).toEqual([1, PRIORITY.alert, true, '0']);
+      // Its words dimmed, its rank kept (the alert's, or a grouped drone's own), placed by the cover pass or left out, and
+      // no alert counted hidden.
+      expect([st.dim[i], st.b.priority[i], st.b.slot[i] >= 0, host.dataset.hiddenHigh], `${tier}${grouped ? ', grouped' : ''}`).toEqual([1, rank, placed, '0']);
     }
   });
 
@@ -768,6 +773,30 @@ describe('a silent drone (M2 §9, OD22)', () => {
     };
     expect(at(4)).toEqual(['HANDOVER', 1, PRIORITY.alert - 2, PRIORITY.alert]);
     expect(at(5)).toEqual(['LAST 0:42', 1, PRIORITY.alert, PRIORITY.alert]);
+  });
+
+  test("at the near tier a grouped drone's own label stands at PRIORITY.grouped, dimmed or not (Task 12b's rule at its rank), an ungrouped one's at the alert, a HANDOVER label dimmed DIMMED_PENALTY below the alert; selected, a grouped drone's is the selection's (the controller's ruling on Task 13)", () => {
+    const list = [drone(9, 100, 100, ACTIVITY_CODE.Idle), drone(4, 300, 200, ACTIVITY_CODE.Handover), silentDrone(5, 500, 300, ACTIVITY_CODE.Custody, 42), silentDrone(6, 700, 400, ACTIVITY_CODE.Search, 42, true)];
+    const rankOf = (selection: Selection | null) => {
+      const st = newLabelState(measure);
+      frame(st, scene(list), 'near', 0, selection);
+      return (id: number) => {
+        const i = st.keys.indexOf(KEY.drone + id);
+        return [st.dim[i], st.b.priority[i], st.base[i]];
+      };
+    };
+    const none = rankOf(null);
+    expect([none(5), none(6)]).toEqual([
+      [0, PRIORITY.alert, PRIORITY.alert],
+      [0, PRIORITY.grouped, PRIORITY.grouped],
+    ]);
+    const heard = rankOf({ kind: 'drone', id: 9 });
+    expect([heard(4), heard(5), heard(6)]).toEqual([
+      [1, PRIORITY.alert - 2, PRIORITY.alert],
+      [1, PRIORITY.alert, PRIORITY.alert],
+      [1, PRIORITY.grouped, PRIORITY.grouped],
+    ]);
+    expect(rankOf({ kind: 'drone', id: 6 })(6)).toEqual([0, PRIORITY.selected, PRIORITY.selected]);
   });
 });
 
@@ -851,6 +880,35 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
     const i = st.keys.indexOf(KEY.group + 5);
     // Its words dimmed, its rank kept, placed, and no alert counted hidden.
     expect([st.dim[i], st.b.priority[i], st.b.slot[i] >= 0, host.dataset.hiddenHigh]).toEqual([1, PRIORITY.alert, true, '0']);
+  });
+
+  /**
+   * At the near tier, on a `w × h` stage: group 5's anchor, its member D6 29 px below it (the label lift), and `extra` marks;
+   * the group label's and D6's own label's rank, place and the hidden alerts counted.
+   */
+  function groupAndMember(w: number, h: number, extra: Mark[]) {
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const [ax, ay] = [w / 2, h / 2];
+    collectLabels(st, scene([...extra, anchor(ax, ay), silentDrone(6, ax, ay + 29, ACTIVITY_CODE.Search, 61, true)]), 'near', newFocus(), 0, w, h, undefined, '', undefined, null, groupsFrame());
+    placeLabels(st, w, h);
+    writeLabels(st, fakePool(writes), host, 'near');
+    const at = (key: number) => {
+      const i = st.keys.indexOf(key);
+      return [st.b.priority[i], st.b.slot[i] >= 0];
+    };
+    return { group: at(KEY.group + 5), member: at(KEY.drone + 6), hiddenHigh: host.dataset.hiddenHigh };
+  }
+
+  test("at the near tier a member's own label and its group's compete, the group's first: on a stage crowded with symbols only the group's, at the alert, is placed (the cover pass), and the member left out counts no hidden alert; with no place for either, the group's counts 1 and an ungrouped silent drone's 1 more (the controller's ruling on Task 13: Far Valleys' near-tier crowding)", () => {
+    // A 240 × 160 px stage tiled with heard idle drones every 16 px: every place a label could stand lies over a symbol.
+    const tiled: Mark[] = [];
+    for (let y = 8; y < 160; y += 16) for (let x = 8; x < 240; x += 16) tiled.push(drone(100 + tiled.length, x, y, ACTIVITY_CODE.Idle));
+    expect(groupAndMember(240, 160, tiled)).toEqual({ group: [PRIORITY.alert, true], member: [PRIORITY.grouped, false], hiddenHigh: '0' });
+    // A stage too small for any label: the group's is a hidden alert; its member's is not; an ungrouped silent drone's is.
+    expect(groupAndMember(30, 20, [])).toEqual({ group: [PRIORITY.alert, false], member: [PRIORITY.grouped, false], hiddenHigh: '1' });
+    expect(groupAndMember(30, 20, [silentDrone(8, 5, 5, ACTIVITY_CODE.Search, 61)]).hiddenHigh).toBe('2');
   });
 });
 

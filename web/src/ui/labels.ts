@@ -24,6 +24,14 @@ export const PRIORITY = {
   /** An untracked ghost (design §4.5): just below a selected or HIGH label, hidden last among the rest. */
   untracked: 7,
   alert: 6,
+  /**
+   * A grouped silent drone's own label (`D46` over `LAST 1:00`, today at the near tier only): its alert rides on its group's
+   * label (`4 OUT` over `LAST 0:42`, at `alert`), as design batch Q1 left it out of the cluster badges for that label, so it
+   * places after its group's and above every held label. Under `alert`, it takes no cover pass (`COVER_PRIORITY`), yielding
+   * to crowding rather than standing on a fellow member's symbol, and it never counts as a hidden alert (`countsHidden`) when
+   * it finds no place (the controller's ruling on M2a Task 13: Far Valleys' near-tier crowding).
+   */
+  grouped: 5.5,
   /** An area the operator just drew, pending at the ground station: its name is on its label alone. */
   areaPending: 5,
   held: 4,
@@ -155,16 +163,18 @@ export const LAST_WORD = 'LAST';
  * carries the altitude amplifier (`250 M AGL`), the only altitude cue on the top-down map, where stalks collapse.
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
  * A drone the station does not hear (`silentS`, its heartbeat age, s; null while heard) reads `LAST 0:42` in the attention
- * ink at the alert priority, labeled at the middle tier unless `grouped` (its group's label stands for it).
+ * ink at the alert priority, labeled at the middle tier unless `grouped` (its group's label stands for it); `grouped`, at
+ * the near tier, at `PRIORITY.grouped`, just below the alert, which its group's label carries.
  */
 export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false): LabelText | null {
   const line1 = `D${id}`;
   if (silentS !== null) {
     // Out of contact (M2 §9, OD22): `LAST 0:42`, the attention ink, the alert priority. In a group, the middle tier leaves it
-    // to the group's label (U4); at the far tier every drone is badged.
+    // to the group's label (U4), and where it keeps a label of its own (the near tier) that label ranks just below the alert,
+    // its alert riding on its group's (`PRIORITY.grouped`); at the far tier every drone is badged.
     if (tier === 'far' || (tier === 'mid' && grouped)) return null;
     const last = `${LAST_WORD} ${ageClock(silentS)}`;
-    return { line1, mono: true, line2: tier === 'near' ? `${last} · ${altitudeAmplifier(aglM)}` : last, tone: 'attention', priority: PRIORITY.alert };
+    return { line1, mono: true, line2: tier === 'near' ? `${last} · ${altitudeAmplifier(aglM)}` : last, tone: 'attention', priority: grouped ? PRIORITY.grouped : PRIORITY.alert };
   }
   // The activity code is the station's, the drone's last-heard activity (CONTACT; under View as the viewed drone's own),
   // classed by `droneState`.

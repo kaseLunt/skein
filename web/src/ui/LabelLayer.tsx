@@ -254,7 +254,9 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
  * `DIMMED_PENALTY` less, unless it `keepsRank`: an out-of-contact group's (design batch Q3) and a silent drone's own (Task 12b
  * review), whose words dim while their priority, and so the cover pass, stay the alert's, since selecting a heard drone must
- * not delete an alert's only name. A HANDOVER label keeps the penalty: its drone is heard, and its card names the handover.
+ * not delete an alert's only name; a grouped silent drone's own keeps its own rank, `PRIORITY.grouped`, just below the alert
+ * its group's label carries (the controller's ruling on M2a Task 13). A HANDOVER label keeps the penalty: its drone is
+ * heard, and its card names the handover.
  * With the buffers full it takes the place of the lowest-priority label if it
  * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
  * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor, until its caller
@@ -348,8 +350,9 @@ const NO_DRONES: readonly number[] = [];
  * toward a badge in their screen bucket (spec §9 rule 5), but for a grouped silent drone, whose group's label stands for it
  * (design batch Q1). With a selection (`f`), the labels of
  * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6), each a
- * `DIMMED_PENALTY` lower but a silent drone's and an out-of-contact group's, which keep the alert's rank and its cover pass
- * (design batch Q3; Task 12b review; a HANDOVER label keeps the penalty); a ghost's name never
+ * `DIMMED_PENALTY` lower but a silent drone's and an out-of-contact group's, which keep their rank: the alert's and its cover
+ * pass, or a grouped drone's own, `PRIORITY.grouped`, its alert riding on its group's label (design batch Q3; Task 12b
+ * review; the controller's ruling on M2a Task 13; a HANDOVER label keeps the penalty); a ghost's name never
  * dims (design §4.5, which closes D3's limit). Texts come
  * from a cache refreshed every `FIGURE_MS` (the figure clock's period, `figureClock.ms`, which only a browser test changes;
  * each refresh a tick it counts), so figures (ages, altitudes, badge counts)
@@ -484,8 +487,9 @@ export function collectLabels(
       // (`Sim::custody_holders`), or under View as the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
-        // A silent drone's label keeps its rank when dimmed (`keepsRank`, Task 12b review), as its group's does; a HANDOVER
-        // label, the other alert a drone's label can be, does not.
+        // A silent drone's label keeps its rank when dimmed (`keepsRank`, Task 12b review), as its group's does: the alert's,
+        // or a grouped drone's own (`PRIORITY.grouped`, the text's); a HANDOVER label, the other alert a drone's label can be,
+        // does not.
         addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related, silentS !== null);
         continue;
       }

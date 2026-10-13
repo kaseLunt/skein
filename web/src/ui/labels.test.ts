@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
+import { countsHidden } from './LabelLayer';
+import { COVER_PRIORITY } from './labelSolver';
 import { LAST_WORD, PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneGhostLabel, droneLabel, ghostLabel, groupLabel, lostLabel, notInPictureText, stationLabel, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
@@ -95,6 +97,17 @@ describe('a silent drone says how long since the station heard it (M2 §9, OD22;
     expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'mid', 42.9, true)).toBeNull();
     expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'far', 42.9)).toBeNull();
     expect(badgeText(4, 2, 0, 3)).toBe('4 CUSTODY · 2 SEARCHING · 3 OUT');
+  });
+
+  test("at the near tier a grouped drone's own label ranks just below the alert, its alert riding on its group's label: above every held label, under the cover pass, never a hidden alert; an ungrouped one keeps the alert's rank (the controller's ruling on Task 13: Far Valleys' near-tier crowding; Q1's precedent)", () => {
+    expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'near', 42.9, true)).toEqual({ line1: 'D37', mono: true, line2: 'LAST 0:42 · 250 M AGL', tone: 'attention', priority: PRIORITY.grouped });
+    expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'near', 42.9, false)?.priority).toBe(PRIORITY.alert);
+    // Its group's label stays the alert, so it places first; the member places after it and above every held label.
+    expect(groupLabel(4, 42.2).priority).toBe(PRIORITY.alert);
+    expect(PRIORITY.areaPending < PRIORITY.grouped && PRIORITY.grouped < PRIORITY.alert && PRIORITY.grouped > PRIORITY.held).toBe(true);
+    // Below the cover pass's rank and the hidden-alert count's: it yields to crowding and is never counted hidden.
+    expect(PRIORITY.grouped).toBeLessThan(COVER_PRIORITY);
+    expect(countsHidden(PRIORITY.grouped)).toBe(false);
   });
 
   test("a group's label counts its drones and says when the station last heard any of them (M2 §9)", () => {
