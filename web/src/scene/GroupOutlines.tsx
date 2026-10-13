@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { type SkeinState, useStore } from '../state/store';
+import { type SkeinState, type ViewMode, useStore } from '../state/store';
 import { view } from './CameraRig';
 import { type Focus, focus } from './focus';
 import { type FrameCache, MAX_DRONES, frameCache } from './frameCache';
@@ -24,11 +24,15 @@ export const MAX_OUTLINE_SEGMENTS = MEMBER_SEGMENTS * MAX_DRONES;
 export const OUTLINE_STYLE: WideLineStyle = { color: COLORS.link, widthPx: LINE_PX.groupOutline, opacity: 0.9, renderOrder: 7, depthTest: false };
 
 /**
- * One frame's outline segments: `outlinesInto`'s, unless the frame was filled for Truth (`c.lens`) while the Comms layer
- * is on (`layers.comms`), where the outlines give way to the true links and none is computed or written (the design-lead's
- * ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the two neutral inks, `--link` and `--truth`,
- * are too close in luminance to share a lens; design §6, F41). The groups, their `n OUT · LAST m:ss` labels, the badges and
- * the lists stay as they are. Allocates nothing.
+ * One frame's outline segments: `outlinesInto`'s, but none computed or written
+ * - in perspective (`v.mode`: 3D and every switch between the modes), where the discs, laid flat at the group's mean height
+ *   at the focus's scale, would cross members' frames and leave their badges outside (the controller's ruling on M2a Task 13
+ *   review I-2, against design batch Q4's "no outline crosses a member's frame or badge"); screen-space outlines are the
+ *   roadmap's;
+ * - or where the frame was filled for Truth (`c.lens`) while the Comms layer is on (`layers.comms`), where the outlines give
+ *   way to the true links (the design-lead's ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the
+ *   two neutral inks, `--link` and `--truth`, are too close in luminance to share a lens; design §6, F41).
+ * Either way the groups, their `n OUT · LAST m:ss` labels, the badges and the lists stay as they are. Allocates nothing.
  */
 export function shownOutlinesInto(
   full: Float32Array,
@@ -36,11 +40,11 @@ export function shownOutlinesInto(
   counts: OutlineCounts,
   c: FrameCache,
   f: Focus,
-  v: OutlineView,
+  v: OutlineView & { mode: ViewMode },
   s: OutlineScratch,
   layers: SkeinState['layers'],
 ): OutlineCounts {
-  if (c.lens === 'truth' && layers.comms) {
+  if (v.mode !== 'map' || (c.lens === 'truth' && layers.comms)) {
     counts.full = 0;
     counts.dim = 0;
     counts.cut = 0;
@@ -56,8 +60,8 @@ export function shownOutlinesInto(
  * view's scale and turn (`view`): one blob round a compact group, beads round a scattered one, never the ground between
  * them. With a selection, a group none of whose drones relates to it is drawn at `DIM` with the rest (spec §9 rule 6;
  * `outlinesInto`).
- * Under View as no row is silent, so none is drawn; in Truth with the Comms layer on, none either (`shownOutlinesInto`,
- * read from the store in the frame loop). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label
+ * Under View as no row is silent, so none is drawn; in perspective (3D and the switches, the camera rig's `view.mode`), and
+ * in Truth with the Comms layer on (read from the store in the frame loop), none either (`shownOutlinesInto`). Its `4 OUT` labels are the symbol layer's anchors (`writeSymbols`) and the label
  * layer's. What both sets drew is `sceneStats.outlineSegments`, and what their buffers refused `sceneStats.outlineCut`.
  * Reads the display frame in place; requests no frame, sets no timer and writes no store value. Allocates nothing per frame.
  */

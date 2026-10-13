@@ -42,7 +42,7 @@ type Win = {
   __skeinRender: { frames: number; request(): void };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { commsSegments: number; outlineSegments: number; errorLineSegments: number };
+  __skeinSceneStats: { commsSegments: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
 };
 
 /**
@@ -452,11 +452,13 @@ test("@capture m2a-truth-near: Cut Off at T+06:00 in Truth, Comms off, near, fra
   await shot(page, 'm2a-truth-near-d1');
 });
 
-test('@capture m2a-outline-3d: Cut Off at T+06:00 in Picture, near, framed on the group, then in 3D: the disc outline drawn on the ground, untilted (Task 12c review M-2, reported), at 1600 × 900', async ({ page }) => {
+test('@capture m2a-group-3d: Cut Off at T+06:00 in Picture, near, framed on the group, then in 3D: no out-of-contact outline in perspective, the members\' no-contact badges and the group\'s `15 OUT` standing for them (the controller\'s ruling on Task 13 review I-2), at 1600 × 900', async ({ page }) => {
   test.setTimeout(180_000);
   await openAt(page, 1600, 900, AT_THE_CUT, CUT_OFF);
   const centre = await groupCentre(page);
   await frameAt(page, NEAR_MPP, centre.e, centre.n);
+  // On the map the outline draws: the positive control.
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.outlineSegments)).toBeGreaterThan(0);
   await page.keyboard.press('p');
   await expect(page.getByTestId('scale-label')).toHaveText(/ at focus$/);
   await page.waitForFunction(() => {
@@ -464,8 +466,21 @@ test('@capture m2a-outline-3d: Cut Off at T+06:00 in Picture, near, framed on th
     return v.mode === '3d' && !v.moving;
   });
   await still(page);
-  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.outlineSegments)).toBeGreaterThan(0);
-  await shot(page, 'm2a-outline-3d');
+  // In perspective none is computed or drawn, and none refused; the group label and the members drawn with their badges stay.
+  expect(await page.evaluate(() => ({ ...(window as unknown as Win).__skeinSceneStats }))).toMatchObject({ outlineSegments: 0, outlineCut: 0 });
+  expect((await labelsOf(page, 'group')).map((l) => l.text)).toEqual([expect.stringMatching(/^15 OUTLAST 1:0[01]$/)]);
+  const members = await page.evaluate((kind) => {
+    const w = window as unknown as Win;
+    const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
+    const silent = new Set<number>();
+    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    let n = 0;
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.visible[i] && silent.has(m.a[i])) n++;
+    return n;
+  }, MARK.drone);
+  expect(members, 'silent members drawn, each with its badge').toBeGreaterThan(0);
+  await noOutBadge(page);
+  await shot(page, 'm2a-group-3d');
 });
 
 test('@capture m2a-lens-bar-narrow: Truth with Comms on and the list open, from 1150 down to 1100 px, the lens bar against Map · 3D (Task 12b review m-5, reported); and Picture with Comms on, the reserve after its words', async ({ page }) => {

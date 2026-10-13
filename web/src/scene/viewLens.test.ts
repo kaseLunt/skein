@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { type Lens, type Selection, noticeTrackName } from '../state/store';
+import { type Lens, type Selection, type ViewMode, noticeTrackName } from '../state/store';
 import { decodeStationDrone } from '../transport/decode';
 import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { rosterCard, stationCard } from '../ui/stationCard';
@@ -965,11 +965,16 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(groupsOf('picture')).toEqual(operator);
   });
 
-  test("in Truth the outlines give way to the true links while the Comms layer is on (M2a Task 11, the design-lead's ruling (c)): no outline segment, nothing else of the groups changed; Truth with Comms off, Picture and View as as they were", () => {
+  /**
+   * What the outline layer draws from one frame of the three-drone group in `lens`, the Comms layer on or off, the camera in
+   * `mode` (`GroupOutlines`' frame loop, through `shownOutlinesInto`): the groups, their labels and `n OUT` anchors, the
+   * segments counted (and refused), and whether either sentinel-filled buffer was written at all.
+   */
+  function outlineDrawer() {
     const c = newFrameCache();
     const full = new Float32Array(6 * 128);
     const dim = new Float32Array(6 * 128);
-    const drawn = (lens: Lens, comms: boolean) => {
+    return (lens: Lens, comms: boolean, mode: ViewMode = 'map') => {
       const layers = { ...LAYER_DEFAULTS, comms };
       driveFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), prevAt: 0, currAt: 100, selection: null, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers }, 150, session);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
@@ -980,11 +985,15 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
       // Sentinel-filled buffers: a gated frame writes none of them, so nothing is computed.
       full.fill(-1);
       dim.fill(-1);
-      // What the outline layer draws from the frame (`GroupOutlines`' frame loop, through `shownOutlinesInto`).
-      const n = shownOutlinesInto(full, dim, { full: 0, dim: 0, cut: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8), layers);
+      // A count the gate must clear, as a frame before it would have left it.
+      const n = shownOutlinesInto(full, dim, { full: 7, dim: 7, cut: 7 }, c, newFocus(), { mpp: 1, azimuth: 0, mode }, newOutlineScratch(8), layers);
       const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
-      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, written };
+      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, cut: n.cut, written };
     };
+  }
+
+  test("in Truth the outlines give way to the true links while the Comms layer is on (M2a Task 11, the design-lead's ruling (c)): no outline segment, nothing else of the groups changed; Truth with Comms off, Picture and View as as they were", () => {
+    const drawn = outlineDrawer();
     // The positive controls: the group, its label and its outline, in Picture whatever the Comms layer, and in Truth with it off.
     const outlined = drawn('picture', false);
     expect(outlined.segments).toBeGreaterThan(0);
@@ -992,10 +1001,25 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     expect(drawn('picture', true)).toEqual(outlined);
     expect(drawn('truth', false)).toEqual(outlined);
     // Truth with the Comms layer on: no outline segment and none written; the group and its `n OUT` anchor as they were.
-    expect(drawn('truth', true)).toEqual({ ...outlined, segments: 0, written: false });
+    expect(drawn('truth', true)).toEqual({ ...outlined, segments: 0, cut: 0, written: false });
     // Under View as there is no group to outline, the layer on or off.
-    for (const comms of [false, true]) expect(drawn('view', comms)).toEqual({ groups: 0, labels: [], anchors: [], segments: 0, written: false });
+    for (const comms of [false, true]) expect(drawn('view', comms)).toEqual({ groups: 0, labels: [], anchors: [], segments: 0, cut: 0, written: false });
     // And back: Truth with the layer off outlines the group again.
+    expect(drawn('truth', false)).toEqual(outlined);
+  });
+
+  test("in perspective, 3D and every switch between the modes, no out-of-contact outline is computed or written, in any lens: the ground discs would cross members' frames and leave their badges outside (the controller's ruling on Task 13 review I-2, design batch Q4); the groups, their `n OUT` anchors and labels stay; back on the map the outline returns", () => {
+    const drawn = outlineDrawer();
+    const outlined = drawn('picture', false);
+    expect([outlined.segments > 0, outlined.written]).toEqual([true, true]);
+    // The view's mode is '3d' in 3D and while a switch runs (`view.mode`: the camera drawing is the perspective one).
+    for (const [lens, comms] of [
+      ['picture', false],
+      ['picture', true],
+      ['truth', false],
+    ] as const) {
+      expect(drawn(lens, comms, '3d'), `${lens}${comms ? ', Comms on' : ''}`).toEqual({ ...outlined, segments: 0, cut: 0, written: false });
+    }
     expect(drawn('truth', false)).toEqual(outlined);
   });
 });
