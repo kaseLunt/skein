@@ -5,6 +5,7 @@ import { render } from '../scene/demand';
 import { FLY_MS } from '../scene/flight';
 import { MARK, marks } from '../scene/marks';
 import { sceneStats } from '../scene/sceneStats';
+import { startFlags } from '../startParams';
 import { type SkeinState, timelineTick, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
@@ -849,10 +850,15 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       out.loadSeek = { sentAfterFirstFrameMs: loadWindowEnd - ready, ...(await seekOnce(Math.floor(duration * FAR))) };
     }
     step('the page at rest');
-    // The seek a URL's `?at=` sends at load (U14) lands first: until it does, its frames keep the canvas drawing, and the
-    // rest it measures would be the seek's, not the page's (M2a Task 14: Cut Off at T+06:00 read 0.3 ms at rest, 17.2 ms after).
-    // With nothing on its way, as on every run without `?at=`, this returns at once.
-    await until(() => !busyOf(store()), 120_000);
+    // The seek a URL's `?at=` sends at load (U14) lands first, and the frames its landing owes are drawn, paused: until
+    // then the canvas draws and the rest measured would be the seek's, not the page's (M2a Task 14: Cut Off at T+06:00 read
+    // 0.3 ms at rest with the seek on its way, then 1.5 ms with the landing's owed frames in the window, 17.1 ms after).
+    // Without `?at=`, as on every earlier run, none of this runs.
+    if (startFlags(window.location.search).at !== null) {
+      await until(() => !busyOf(store()), 120_000);
+      store().pause();
+      await still();
+    }
     const idleMs = await idleFrameMs();
     if (full) {
       step('engine state to screen at 1×');
