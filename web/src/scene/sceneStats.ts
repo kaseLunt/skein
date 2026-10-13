@@ -20,8 +20,9 @@
  * 3D or not yet built (M1.5d Task 4), only those in view (culled to the canvas's ground: M1.5d Task 10), and `gridStep`,
  * their step, 100 or 1000 m, 0 while none is drawn; `commsSegments`, Truth's true links, what the Comms layer's five sets
  * drew (`Comms`, M2a Task 11: solid, weak and broken, chevrons among the solid, and the solid and weak sets' dim twins, design
- * batch Q13), 0 while it is off or outside Truth, and `commsBroken`, of those the broken set's, the cut links' halves drawn
- * only at the selected drone (Task 13 review I-1);
+ * batch Q13), 0 while it is off or outside Truth, `commsBroken`, of those the broken set's, the cut links' halves drawn
+ * only at the selected drone (Task 13 review I-1), and `commsDimLinks`, the links the dim twins drew, each once, chevrons
+ * not counted: the links a selection set aside (Task 16);
  * `outlineSegments`, the out-of-contact groups' outlines, what both their sets drew (`GroupOutlines`), 0 in Truth while the
  * Comms layer is on (the design-lead's ruling (c), M2a Task 11) and under View as. The trails' are `trailSegments` and
  * `drSegments`.
@@ -46,5 +47,6 @@ export const sceneStats = {
   gridStep: 0,
   commsSegments: 0,
   commsBroken: 0,
+  commsDimLinks: 0,
   outlineSegments: 0,
 };

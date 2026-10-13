@@ -43,7 +43,7 @@ type Win = {
   __skeinRender: { frames: number; request(): void };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array; cell: Uint8Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { commsSegments: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
+  __skeinSceneStats: { commsSegments: number; commsBroken: number; commsDimLinks: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
   /** The outline drawn last, projected to the canvas's px (`GroupOutlines`' `outlineProbe`; Task 13 review m-2). */
   __skeinOutlines: () => { full: number; dim: number; xy: Float32Array } | null;
 };
@@ -63,8 +63,19 @@ const AT_THE_CUT = 3600;
  */
 const CHEVRON_TICK = 4900;
 const CHEVRON_DRONE = 43;
-/** The drone the dimmed-mesh capture selects at the chevron's tick: heard, in the north-east, far from D43 (Task 13 review m-3). */
-const DIMMED_SELECTION = 46;
+/**
+ * The dimmed-mesh scene (Task 16; the Step 6 design review's answer (b)): Cut Off at T+07:16, where four weak one-way links
+ * draw with nothing selected, the station's to D5, D7, D43 and D47 in the north-west, the honest limit's four.
+ */
+const DIMMED_TICK = 4360;
+const DIMMED_LINKS = [5, 7, 43, 47];
+/**
+ * The drone the dimmed-mesh capture selects: D16, heard, in the south-west, its fan the one that clears those four best. Its
+ * rays cross them at 67° or more and meet them at a shared end (the station, or a north-west drone) at 67° or more, the
+ * widest of the 46 heard drones that are none of their ends (the scan in Task 16's report): so no ray of its fan runs along a
+ * dimmed link, as the drone nearest D43 (D20) laid its own along the one link at T+08:10 (Task 13 review m-3).
+ */
+const DIMMED_SELECTION = 16;
 /** The label tiers' scales the captures fly to (`tierOf`: near at 5 m/px or less, mid to 16). */
 const NEAR_MPP = 4.5;
 const MID_MPP = 10;
@@ -436,7 +447,7 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   await shot(page, 'm2a-truth-comms-near');
 });
 
-test('@capture m2a-comms-chevron and m2a-comms-dimmed: Cut Off at T+08:10 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron; then D46, far from D43 in the north-east, selected, its fan full and that link dimmed, clear of the fan (design batch Q13, Q14; Task 13 review m-3), at 1600 × 900', async ({ page }) => {
+test('@capture m2a-comms-chevron: Cut Off at T+08:10 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron (design batch Q14), at 1600 × 900', async ({ page }) => {
   test.setTimeout(180_000);
   await openAt(page, 1600, 900, CHEVRON_TICK, `${CUT_OFF}&lens=truth&comms=1`);
   await page.waitForFunction(() => {
@@ -466,21 +477,68 @@ test('@capture m2a-comms-chevron and m2a-comms-dimmed: Cut Off at T+08:10 in Tru
   expect(drawn, 'the one-way link drawn with nothing selected').toBeGreaterThan(0);
   console.log(`chevron: ${JSON.stringify({ rows, commsSegments: drawn, words: await page.getByTestId('comms-count').textContent() })}`);
   await shot(page, 'm2a-comms-chevron');
-  // D46 selected, heard, far from D43 in the north-east: its fan full, solid and dotted, and the station's one-way link to D43,
-  // which it does not touch, dimmed with its chevron, standing clear of the fan (design batch Q13; Task 13 review m-3: the
-  // drone nearest D43, D20, laid the dimmed link along its own ray to the station). The one link beyond a fan is what the
-  // shipped worlds offer: no frame draws a dense dimmed mesh (the review's scan: Cut Off and Valley Watch (radio) never draw a
-  // weak two-way link a drone hangs by), so "a full fan over a dimmed mesh" is `radioLinks.test.ts`'s fact ("the layer's
-  // frame step reads the selection whole"), not a scene.
+});
+
+test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, where the station reaches D5, D7, D43 and D47 one way and weak, the four links drawn with nothing selected; then D16, in the south-west, selected: its fan full, the four dimmed beside it, clear of its rays, framed at the middle tier (design batch Q13; Task 16, the Step 6 design review's answer (b)), at 1600 × 900", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openAt(page, 1600, 900, DIMMED_TICK, `${CUT_OFF}&lens=truth&comms=1`);
+  await page.waitForFunction(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    return s.lens === 'truth' && s.layers.comms;
+  });
+  // The frame's one-way rows (flags 1 or 2, never 8): the station (0) to the four, each weak (4).
+  const rows = await page.evaluate(() => {
+    const r = (window as unknown as Win).__skeinStore.getState().curr!.radioLinks;
+    const out: [number, number, boolean][] = [];
+    for (let o = 0; o + 5 <= r.length; o += 5) {
+      const f = r[o + 4];
+      if (!(f & 8) && (f & 3) !== 3 && (f & 3) !== 0) out.push([r[o], r[o + 1], (f & 4) !== 0]);
+    }
+    return out;
+  });
+  expect(rows, 'the one-way rows: the station to the four, weak').toEqual(DIMMED_LINKS.map((id) => [0, id, true]));
+  expect(DIMMED_LINKS, 'the selection none of their ends').not.toContain(DIMMED_SELECTION);
+  // What the Comms layer drew (`__skeinSceneStats`): its segments, the links its dim twins drew, and the cut links' halves.
+  const stats = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as Win).__skeinSceneStats;
+      return { segments: s.commsSegments, dimLinks: s.commsDimLinks, broken: s.commsBroken };
+    });
+  // Nothing selected: the four alone, each a dotted line and its chevron's two arms, none dimmed (D25 as the owner ruled).
+  expect(await stats(), 'nothing selected').toEqual({ segments: 12, dimLinks: 0, broken: 0 });
+  // D16 selected, its fan full; the selection flies the view to it, so the view is framed again at the middle tier on the box
+  // round the station, the four's far ends and D16, every one on the visible stage.
   await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), DIMMED_SELECTION);
   await still(page);
-  // The selection flies the view to D46, off the stage; framed again on the station and D43 at the middle tier's widest
-  // (15 m/px), so the stage beside the docked card holds the dimmed link and D46's fan both.
-  await frameAt(page, 15, (station.e + drone.e) / 2, (station.n + drone.n) / 2);
+  const ids = [...DIMMED_LINKS, DIMMED_SELECTION];
+  const box = await page.evaluate((list) => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    const d = s.curr!.drones;
+    const gs = s.session!.scenario.ground_station;
+    const es = [gs.e, ...list.map((id) => d[(id - 1) * 6])];
+    const ns = [gs.n, ...list.map((id) => d[(id - 1) * 6 + 1])];
+    return { e: (Math.min(...es) + Math.max(...es)) / 2, n: (Math.min(...ns) + Math.max(...ns)) / 2 };
+  }, ids);
+  await frameAt(page, MID_MPP, box.e, box.n);
   expect((await layerFacts(page)).tier).toBe('mid');
-  const fan = await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.commsSegments);
-  expect(fan, "D46's fan and the dimmed link drawn").toBeGreaterThan(drawn);
-  console.log(`dimmed: ${JSON.stringify({ selected: DIMMED_SELECTION, commsSegments: fan })}`);
+  const onStage = await page.evaluate(
+    ({ list, kinds }) => {
+      const w = window as unknown as Win;
+      const [m, v] = [w.__skeinMarks, w.__skeinStage];
+      const shown: string[] = [];
+      for (let i = 0; i < m.count; i++) {
+        const named = m.kind[i] === kinds.station ? 'GS' : m.kind[i] === kinds.drone && list.includes(m.a[i]) ? `D${m.a[i]}` : null;
+        if (named && m.visible[i] && m.x[i] >= v.left && m.x[i] <= v.right && m.y[i] >= v.top && m.y[i] <= v.bottom) shown.push(named);
+      }
+      return shown.sort();
+    },
+    { list: ids, kinds: { station: MARK.station, drone: MARK.drone } },
+  );
+  expect(onStage, 'the station, the four and D16 on the visible stage').toEqual(['GS', ...ids.map((id) => `D${id}`)].sort());
+  const selected = await stats();
+  expect(selected.dimLinks, 'the four dimmed').toBe(DIMMED_LINKS.length);
+  expect(selected.segments, "D16's fan drawn beside them").toBeGreaterThan(12);
+  console.log(`dimmed: ${JSON.stringify({ tick: DIMMED_TICK, selected: DIMMED_SELECTION, rows, stats: selected, onStage })}`);
   await shot(page, 'm2a-comms-dimmed');
 });
 

@@ -84,6 +84,8 @@ export interface CommsOut {
   solidDim: Float32Array;
   weakDim: Float32Array;
   counts: { solid: number; weak: number; broken: number; solidDim: number; weakDim: number };
+  /** The links drawn into the dim twins this frame, each once, its chevron not counted: what a selection set aside (Task 16). */
+  dimLinks: number;
   /** Scratch: per node id (0 the station), 1 where it ends a healthy two-way link this frame (`markHealthyEnds`). */
   healthy: Uint8Array;
 }
@@ -93,7 +95,7 @@ export const newHealthyEnds = (): Uint8Array => new Uint8Array(MAX_DRONES + 1);
 
 export function newCommsOut(): CommsOut {
   const buf = () => new Float32Array(MAX_COMMS_SEGMENTS * 6);
-  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, healthy: newHealthyEnds() };
+  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, dimLinks: 0, healthy: newHealthyEnds() };
 }
 
 /**
@@ -144,9 +146,9 @@ export function weakUndrawnCount(rows: Float32Array, healthy: Uint8Array): numbe
  * the dashed set, where one of its ends has no healthy two-way link (the station an end as any drone), else only where it
  * touches `selected`; healthy two-way links only there; cut links only there, broken at the midpoint. While anything is
  * selected (`focused`: a track, too, which no link touches), a solid or weak link that does not touch `selected` goes to
- * its dim twin (`solidDim`, `weakDim`; design batch Q13), so the links that do, the fan, stand out. Node 0 stands at
- * `station`, a drone at its true position (the drone layer), so a silent drone's links end at its ghost. Returns the
- * counts. Allocates nothing.
+ * its dim twin (`solidDim`, `weakDim`; design batch Q13), so the links that do, the fan, stand out; those links are counted
+ * in `out.dimLinks`, each once. Node 0 stands at `station`, a drone at its true position (the drone layer), so a silent
+ * drone's links end at its ghost. Returns the counts. Allocates nothing.
  */
 export function commsSegmentsInto(
   out: CommsOut,
@@ -162,6 +164,7 @@ export function commsSegmentsInto(
   k.broken = 0;
   k.solidDim = 0;
   k.weakDim = 0;
+  out.dimLinks = 0;
   const rows = c.radioLinks;
   markHealthyEnds(rows, out.healthy);
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
@@ -194,6 +197,7 @@ export function commsSegmentsInto(
     }
     // Full where it touches the selection or nothing is selected; else its set's dim twin.
     const dim = focused && !touches;
+    if (dim) out.dimLinks++;
     if (weak && dim) k.weakDim = put(out.weakDim, k.weakDim, x0, y0, z0, x1, y1, z1);
     else if (weak) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
     else if (dim) k.solidDim = put(out.solidDim, k.solidDim, x0, y0, z0, x1, y1, z1);

@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
 import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, drawCommsFor, selectedDroneOf } from './Comms';
+import { contrast, over, parseHex } from '../ui/contrast';
 import { MAX_DRONES, newFrameCache } from './frameCache';
-import { DIM } from './palette';
+import { COLORS, DIM } from './palette';
 import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut, weakUndrawnCount } from './radioLinks';
 import { sceneStats } from './sceneStats';
 import type { WideLines } from './wideLines';
@@ -119,6 +120,21 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
   test('the true links draw at full ink: 3.28:1 on lit terrain, where 0.9 read 2.96:1, under 3:1 (design batch, ruling (c))', () => {
     expect(COMMS_STYLE.opacity).toBe(1);
   });
+
+  test("a dimmed link recedes, measured: its ink at the dim twins' opacity over lit terrain reads 1.66:1, beside the full ink's 3.28:1 (Task 16; the Step 6 design review's answer (b) aims at about 1.5:1 or less: reported, the ink unchanged)", () => {
+    const res = commsLayers();
+    try {
+      const [ink, lit] = [parseHex(COMMS_STYLE.color), parseHex(COLORS.terrainLit)];
+      // Each set's ink as it draws: its colour at its own material's opacity over the lit ground, mixed in sRGB as the canvas blends.
+      const on = (opacity: number) => Math.round(contrast(over(ink, opacity, lit), lit) * 100) / 100;
+      expect([res.solid.material.opacity, res.weak.material.opacity].map(on)).toEqual([3.28, 3.28]);
+      expect([res.solidDim.material.opacity, res.weakDim.material.opacity].map(on)).toEqual([1.66, 1.66]);
+      // An opacity that would meet the aim: 0.3 reads 1.46:1. Recorded, not shipped (the brief: report, do not change the ink).
+      expect([on(COMMS_STYLE.opacity * DIM), on(0.3)]).toEqual([1.66, 1.46]);
+    } finally {
+      disposeCommsLayers(res);
+    }
+  });
 });
 
 describe('the Comms layer draws what the display frame holds (M2a Task 11)', () => {
@@ -203,6 +219,35 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       c.radioLinks = new Float32Array(0);
       drawComms(res, c, station, 3, 10, 800, 600);
       expect(shown()).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    } finally {
+      disposeCommsLayers(res);
+    }
+  });
+
+  test('the links the dim twins draw are counted for the browser tests, each link once and its chevron not (`commsDimLinks`; Task 16)', () => {
+    const res = commsLayers();
+    try {
+      const c = newFrameCache();
+      c.drones.set([1000, 0, 300, 0, 0, 2, 0, 1000, 300, 0, 0, 2, 1000, 1000, 300, 0, 0, 2]);
+      c.droneCount = 3;
+      // The segments test's rows: healthy 0–1, weak 0–2 (drone 2 hangs by it), one-way 1 → 2, cut 2–3 and weak cut 1–3.
+      c.radioLinks = new Float32Array([0, 1, 30, 25, 3, 0, 2, 16, 15, 7, 1, 2, 20, 9, 1, 2, 3, 25, 25, 11, 1, 3, 16, 15, 15]);
+      const station = { x: 0, y: 0, z: 0 };
+      const dimmed = () => [res.solidDim.geometry.instanceCount, res.weakDim.geometry.instanceCount, sceneStats.commsDimLinks];
+      drawComms(res, c, station, null, 10, 800, 600);
+      expect(dimmed()).toEqual([0, 0, 0]);
+      // Drone 3 selected: the one-way link (a segment and its chevron's two arms) and the weak link dimmed: two links, four segments.
+      drawComms(res, c, station, 3, 10, 800, 600);
+      expect(dimmed()).toEqual([3, 1, 2]);
+      // Drone 2 selected: both links it hangs by are its own, full; nothing else drawn to dim.
+      drawComms(res, c, station, 2, 10, 800, 600);
+      expect(dimmed()).toEqual([0, 0, 0]);
+      // A track selected: both dimmed again; no rows: none.
+      drawComms(res, c, station, null, 10, 800, 600, true);
+      expect(dimmed()).toEqual([3, 1, 2]);
+      c.radioLinks = new Float32Array(0);
+      drawComms(res, c, station, 3, 10, 800, 600);
+      expect(dimmed()).toEqual([0, 0, 0]);
     } finally {
       disposeCommsLayers(res);
     }
