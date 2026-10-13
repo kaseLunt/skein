@@ -912,6 +912,110 @@ describe("an out-of-contact group's label (M2 §9, U4)", () => {
   });
 });
 
+describe("the group label never covers its own members (Task 16; the design review's STOP 2)", () => {
+  /** A display frame whose one group, labeled `label`, holds the silent drones `ids` (ascending): the members by which it is found. */
+  function memberFrame(label: number, ids: number[]) {
+    const c = newFrameCache();
+    ids.forEach((id, i) => {
+      c.fleet.set([id, 100 * i, 0, 300, 61], i * FLEET_STRIDE);
+      c.contact.set([id, 1, 3, -1, -1, 0, label], i * CONTACT_STRIDE);
+    });
+    c.fleetCount = c.contactCount = ids.length;
+    collectGroups(c);
+    return c;
+  }
+  /** A group's anchor as `writeSymbols` marks it, with its anchor member's id in `num` (Task 12c's choice; 0 for none). */
+  const groupMark = (x: number, y: number, anchorMember: number, label = 5, size = 3): Mark => ({ kind: MARK.group, a: label, b: size, x, y, cell: cellOf('group-anchor'), value: 61.4, num: anchorMember });
+  const member = (id: number, x: number, y: number): Mark => silentDrone(id, x, y, ACTIVITY_CODE.Search, 61, true);
+  /** A mark's cell box as the symbol layer writes it (`EXTENTS`): its frame, its NE badge and its halo. */
+  const cellBox = (k: Mark): number[] => {
+    const e = k.cell * 4;
+    return [k.x + EXTENTS[e], k.y + EXTENTS[e + 1], k.x + EXTENTS[e + 2], k.y + EXTENTS[e + 3]];
+  };
+  /** Whether two boxes (x0, y0, x1, y1) overlap; touching edges do not, as the solver reads them. */
+  const meets = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+  /**
+   * `list` on a `w × h` stage at the middle tier, nothing selected, placed and written: the group label's box (null while
+   * hidden), its slot and the hidden alerts the layer counts.
+   */
+  function placed(list: Mark[], w: number, h: number, groups = memberFrame(5, [5, 6, 7]), label = 5) {
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    collectLabels(st, scene(list), 'mid', newFocus(), 0, w, h, undefined, '', undefined, null, groups);
+    placeLabels(st, w, h);
+    writeLabels(st, fakePool(writes), host, 'mid');
+    const i = st.keys.indexOf(KEY.group + label);
+    const b = st.b;
+    return { box: b.slot[i] >= 0 ? [b.x[i], b.y[i], b.x[i] + b.w[i], b.y[i] + b.h[i]] : null, slot: b.slot[i], hiddenHigh: host.dataset.hiddenHigh };
+  }
+
+  test("a group label whose first anchor's slots would cover a member takes another member's slot, in the first pass, over no symbol", () => {
+    // D6, Task 12c's member, 29 px below the anchor (the lift) at the stage's top: every slot about the anchor stands off the
+    // stage or over D6, so 5214b16's cover pass laid the label over D6. Heard drones take the places right of, left of and
+    // below D6's box (above it is off the stage); D7 has room right of its own.
+    const members = [member(6, 400, 45), member(7, 200, 300), member(5, 600, 500)];
+    const heard = [drone(20, 460, 45, ACTIVITY_CODE.Idle), drone(21, 350, 45, ACTIVITY_CODE.Idle), drone(22, 400, 85, ACTIVITY_CODE.Idle)];
+    const r = placed([...heard, groupMark(400, 16, 6), ...members], 800, 600);
+    expect(r.box, 'placed').not.toBeNull();
+    expect(members.filter((m) => meets(r.box!, cellBox(m))).map((m) => m.a), 'members covered').toEqual([]);
+    expect(heard.filter((m) => meets(r.box!, cellBox(m))).map((m) => m.a), 'heard drones covered').toEqual([]);
+    // D7's near slot right of its box, a slot's gap off it, centred on D7, with no leader.
+    const d7 = cellBox(members[1]);
+    expect([r.box![0], r.box![1], r.slot]).toEqual([Math.ceil(d7[2]) + NEAR_GAP_PX, Math.round(300 - 17), 0]);
+    expect(r.hiddenHigh).toBe('0');
+  });
+
+  test('the cover pass never places it over a member, while it still may over a non-member', () => {
+    // A 240 × 160 px stage tiled with heard idle drones every 16 px, the anchor in its middle and D6 29 px below it: every place
+    // covers a symbol, so only the cover pass places the label: over the heard drones, never over D6, whose box the anchor's
+    // first slot (right of it) covered under 5214b16.
+    const tiled: Mark[] = [];
+    for (let y = 8; y < 160; y += 16) for (let x = 8; x < 240; x += 16) tiled.push(drone(100 + tiled.length, x, y, ACTIVITY_CODE.Idle));
+    const d6 = member(6, 120, 109);
+    const r = placed([...tiled, groupMark(120, 80, 6), d6], 240, 160);
+    expect(r.box, 'placed').not.toBeNull();
+    expect(meets(r.box!, cellBox(d6)), 'over D6').toBe(false);
+    expect(tiled.some((m) => meets(r.box!, cellBox(m))), 'over a heard drone').toBe(true);
+    expect(r.hiddenHigh).toBe('0');
+  });
+
+  test('a group label with no place clear of its members is hidden, and counts 1 in `data-hidden-high`', () => {
+    // A 160 × 112 px stage tiled with the group's 70 members every 16 px: a label fits on the stage, but every place covers one.
+    const ids = Array.from({ length: 70 }, (_, k) => 10 + k);
+    const tiled = ids.map((id, k) => member(id, 8 + 16 * (k % 10), 8 + 16 * Math.floor(k / 10)));
+    expect(placed([...tiled, groupMark(80, 56, 0, 10, 70)], 160, 112, memberFrame(10, ids), 10)).toMatchObject({ box: null, hiddenHigh: '1' });
+  });
+
+  test("its other anchors in one order whatever the marks' order: Task 12c's member first, then the other members on the visible stage by screen top, ties by id, each box's four sides right, left, above and below; a member off the visible stage is no anchor, though its box is kept clear", () => {
+    const ids = [5, 6, 7, 8, 9];
+    // Each a quarter px off the grid (a float32 holds it exactly), so each side's point is rounded outward: a leader aligned to
+    // a whole px ends on the box's edge, never inside it, where the member's own box would refuse it.
+    const d = { 5: member(5, 300.25, 200.75), 6: member(6, 400.25, 100.75), 7: member(7, 200.25, 200.75), 8: member(8, 100.25, 10.75), 9: member(9, 700.25, 50.75) };
+    // D9 stands right of the visible stage, under a docked panel.
+    const inside = { left: 0, top: 0, right: 600, bottom: 600 };
+    const altsOf = (list: Mark[]) => {
+      const st = newLabelState(measure);
+      collectLabels(st, scene(list), 'mid', newFocus(), 0, 800, 600, inside, '', undefined, null, memberFrame(5, ids));
+      const i = st.keys.indexOf(KEY.group + 5);
+      const [from, n] = [st.b.altStart[i], st.b.altCount[i]];
+      return { hard: st.b.hardCount[i], x: Array.from(st.b.altX.slice(from, from + n)), y: Array.from(st.b.altY.slice(from, from + n)), mask: Array.from(st.b.altMask.slice(from, from + n)) };
+    };
+    // D6 (Task 12c's), then D8 (highest), then D5 and D7 at one height, by id.
+    const order = [d[6], d[8], d[5], d[7]];
+    const expected = {
+      hard: 5,
+      x: order.flatMap((m) => [Math.ceil(cellBox(m)[2]), Math.floor(cellBox(m)[0]), m.x, m.x]),
+      y: order.flatMap((m) => [m.y, m.y, Math.floor(cellBox(m)[1]), Math.ceil(cellBox(m)[3])]),
+      mask: order.flatMap(() => [SIDE_RIGHT, SIDE_LEFT, SIDE_ABOVE, SIDE_BELOW]),
+    };
+    expect(altsOf([groupMark(400, 71, 6, 5, 5), d[5], d[6], d[7], d[8], d[9]])).toEqual(expected);
+    expect(altsOf([d[9], d[8], d[7], d[6], d[5], groupMark(400, 71, 6, 5, 5)])).toEqual(expected);
+    expect(altsOf([d[7], groupMark(400, 71, 6, 5, 5), d[9], d[5], d[8], d[6]])).toEqual(expected);
+  });
+});
+
 describe('tiers', () => {
   test('a drone a jump names keeps a label of its own at the far tier, with its altitude, where the others are badged (F34)', () => {
     const st = newLabelState(measure);

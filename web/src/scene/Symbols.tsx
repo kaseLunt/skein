@@ -372,8 +372,9 @@ export function writeSymbols(
   // 12c ruling (1)), so the label moves only when that member leaves the stage; with none inside, above its northmost
   // overall (`groupTop`, e, n, u), off the stage and unlabeled. The outline's top there is the member's badge disc's (Task
   // 12c): `LABEL_LIFT_PX`, its badge's centre and then the pad, up the screen, turned with the map as the badge is.
-  // Three.js is x = e, y = u, z = −n. The mark carries the group's label, its size and its newest heartbeat age, s. Under
-  // View as no row is silent, so there are none.
+  // Three.js is x = e, y = u, z = −n. The mark carries the group's label, its size, its newest heartbeat age, s, and the member
+  // it stands above (0 with none inside), the first the label tries standing beside (Task 16). Under View as no row is silent,
+  // so there are none.
   groundOffsetInto(s.lift, 0, LABEL_LIFT_PX, s);
   for (let g = 0; g < c.groups; g++) {
     if (!labeledGroup(c, g)) continue;
@@ -383,7 +384,7 @@ export function writeSymbols(
     const e = row >= 0 ? c.fleet[o + FLEET.e] : c.groupTop[top];
     const n = row >= 0 ? c.fleet[o + FLEET.n] : c.groupTop[top + 1];
     const u = row >= 0 ? c.fleet[o + FLEET.u] : c.groupTop[top + 2];
-    w.mark(e + s.lift[0], u, -(n + s.lift[1]), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g]);
+    w.mark(e + s.lift[0], u, -(n + s.lift[1]), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g], row >= 0 ? c.fleet[o + FLEET.id] : 0);
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under

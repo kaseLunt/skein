@@ -452,7 +452,7 @@ describe('writeSymbols', () => {
     expect(draw([[1, 0, heard, 0, 1]], { kind: 'drone', id: 1 }).last).toEqual({ cell: droneCell('custody'), tint: tone(COLORS.friendly) });
   });
 
-  test("each labeled group's anchor: a mark that draws nothing, on the outline's top above its northmost drone at the view's scale (its badge's centre 13 px up, then the pad), carrying its label, size and newest heartbeat; none for a one-drone group; never picked (U4; Task 12c)", () => {
+  test("each labeled group's anchor: a mark that draws nothing, on the outline's top above its northmost drone at the view's scale (its badge's centre 13 px up, then the pad), carrying its label, size, newest heartbeat and that drone, the member its label tries first (Task 16); none for a one-drone group; never picked (U4; Task 12c)", () => {
     // Drone 1 heard; drones 5 and 7 silent in group 5 (heard 42 s and 40 s ago), 7 the northmost; drone 8 silent alone. The
     // group's label (5) is not its size (2), so a mark that swapped them would read wrong.
     const c = newFrameCache();
@@ -478,7 +478,7 @@ describe('writeSymbols', () => {
     // The station and four drones drawn; one anchor more among the marks, with no instance of its own.
     expect([w.finish(), marks.count, count(MARK.group)]).toEqual([5, 6, 1]);
     const g = markOf(MARK.group);
-    expect([marks.a[g], marks.b[g], marks.value[g], marks.cell[g], marks.state[g], marks.num[g]]).toEqual([5, 2, 40, cellOf('group-anchor'), 0, 0]);
+    expect([marks.a[g], marks.b[g], marks.value[g], marks.cell[g], marks.state[g], marks.num[g]]).toEqual([5, 2, 40, cellOf('group-anchor'), 0, 7]);
     expect([marks.x[g], marks.y[g], marks.visible[g]]).toEqual([600, 300 - 50 - 2 * (13 + 16), 1]);
     // After the fleet, before the lost marks: the last drone's mark is just before it.
     expect(marks.kind[g - 1]).toBe(MARK.drone);
@@ -559,20 +559,20 @@ describe('writeSymbols', () => {
       w.begin(camera(false), 800, 600);
       writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, null));
       const g = markOf(MARK.group);
-      return [marks.a[g], marks.x[g], marks.y[g]];
+      return [marks.a[g], marks.x[g], marks.y[g], marks.num[g]];
     };
-    // The whole canvas visible: above drone 7, as the northmost member.
-    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
+    // The whole canvas visible: above drone 7, as the northmost member, which the mark names (0 for none: Task 16).
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58, 7]);
     // A panel docked over the right of the canvas, drone 7 under it: above drone 5, the northmost member still in sight
     // (drone 3 is south of it). Inside means inside: drone 7 10 px past the stage's edge, under the panel, is out of sight.
-    expect(anchorWith({ left: 0, top: 0, right: 550, bottom: 600 })).toEqual([5, 500, 300 - 58]);
-    expect(anchorWith({ left: 0, top: 0, right: 590, bottom: 600 })).toEqual([5, 500, 300 - 58]);
+    expect(anchorWith({ left: 0, top: 0, right: 550, bottom: 600 })).toEqual([5, 500, 300 - 58, 5]);
+    expect(anchorWith({ left: 0, top: 0, right: 590, bottom: 600 })).toEqual([5, 500, 300 - 58, 5]);
     // Drone 5 under a panel at the left too: drone 3 is the one member in sight.
-    expect(anchorWith({ left: 200, top: 0, right: 300, bottom: 600 })).toEqual([5, 250, 320 - 58]);
-    // None in sight: above the northmost overall, drone 7, as before (off the stage, and unlabeled).
-    expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
+    expect(anchorWith({ left: 200, top: 0, right: 300, bottom: 600 })).toEqual([5, 250, 320 - 58, 3]);
+    // None in sight: above the northmost overall, drone 7, as before (off the stage, and unlabeled), naming no member.
+    expect(anchorWith({ left: 650, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58, 0]);
     // The next frame, the same scratch: every member in sight again, and the anchor back on drone 7.
-    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58]);
+    expect(anchorWith({ left: 0, top: 0, right: 800, bottom: 600 })).toEqual([5, 600, 250 - 58, 7]);
   });
 
   test("a member counts for its group's anchor only at least the label's lift below the stage's top, so the label above it stays on the stage; the anchor's member is the screen-topmost, not the northmost (Task 12c ruling (1), review M-3)", () => {

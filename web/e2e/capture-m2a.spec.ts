@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BADGE_RIGHT_PX, BADGE_UP_PX, OUTLINE_PAD_PX } from '../src/scene/groupOutlineGeometry';
 import { MARK } from '../src/scene/marks';
+import { EXTENTS } from '../src/scene/symbolGeometry';
 import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS } from '../src/ui/rates';
@@ -40,7 +41,7 @@ type Win = {
   __skeinView: { mpp: number; maxMpp: number; mode: string; moving: boolean };
   __skeinFlight: { asked: object | null; goal: object | null };
   __skeinRender: { frames: number; request(): void };
-  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array };
+  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array; cell: Uint8Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
   __skeinSceneStats: { commsSegments: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
   /** The outline drawn last, projected to the canvas's px (`GroupOutlines`' `outlineProbe`; Task 13 review m-2). */
@@ -167,6 +168,54 @@ async function noOutBadge(page: Page): Promise<void> {
 }
 
 /**
+ * Each group label shown (`n OUT`) against its own members, read off the page (Task 16; the Step 6 design review's STOP 2):
+ * the label's box as the label layer drew it (its element, from the stage's top left) and each member's cell box as the
+ * symbol layer drew it (its mark's point, `__skeinMarks`, and its cell's `EXTENTS`: the frame, the NE badge and the halo).
+ * A member is a drone the station does not hear whose CONTACT row names the label's group. Each pair that overlaps by more
+ * than a hundredth of a px both ways is named, with its overlap; boxes that only touch do not count, as the solver reads them.
+ */
+function groupLabelCover(page: Page): Promise<{ labels: number; members: number; covered: string[] }> {
+  return page.evaluate(
+    ({ start, span, kind, extents }) => {
+      const w = window as unknown as Win;
+      const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
+      const groupOf = new Map<number, number>();
+      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) groupOf.set(c[o], c[o + 6]);
+      const labels = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span);
+      let members = 0;
+      const covered: string[] = [];
+      for (const el of labels) {
+        const group = Number(el.dataset.key) - start;
+        const r = el.getBoundingClientRect();
+        const [lx0, ly0, lx1, ly1] = [r.left - stage.left, r.top - stage.top, r.right - stage.left, r.bottom - stage.top];
+        for (let i = 0; i < m.count; i++) {
+          if (m.kind[i] !== kind || !m.visible[i] || groupOf.get(m.a[i]) !== group) continue;
+          members++;
+          const e = m.cell[i] * 4;
+          const dx = Math.round((Math.min(lx1, m.x[i] + extents[e + 2]) - Math.max(lx0, m.x[i] + extents[e])) * 100) / 100;
+          const dy = Math.round((Math.min(ly1, m.y[i] + extents[e + 3]) - Math.max(ly0, m.y[i] + extents[e + 1])) * 100) / 100;
+          if (dx > 0 && dy > 0) covered.push(`${el.querySelector('.l1')?.textContent ?? ''} over D${m.a[i]}: ${dx} × ${dy} px`);
+        }
+      }
+      return { labels: labels.length, members, covered };
+    },
+    { start: KEY.group, span: KEY_SPAN, kind: MARK.drone, extents: Array.from(EXTENTS) },
+  );
+}
+
+/**
+ * STOP 2's check in a scene that places a group label (Task 16): the label shown, its members drawn, and no group label over
+ * a member's cell (`groupLabelCover`), logged under the scene's name. Soft, so every scene of a test is read and reported.
+ */
+async function noMemberCovered(page: Page, scene: string): Promise<void> {
+  const cover = await groupLabelCover(page);
+  console.log(`group-label cover ${scene}: ${JSON.stringify(cover)}`);
+  expect.soft([cover.labels > 0, cover.members > 0], `${scene}: a group label shown, its members drawn`).toEqual([true, true]);
+  expect.soft(cover.covered, `${scene}: no group label over a member's cell`).toEqual([]);
+}
+
+/**
  * X1 (the owner's choice; design batch X1) and Q4, read off the outline the layer DREW (`window.__skeinOutlines`: its
  * segments projected to the canvas's px, Task 13 review m-2), against the marks drawn: how many segments; whether the
  * station stands inside the outline (even-odd: a ray from it crosses the drawn segments an odd number of times), and its
@@ -263,6 +312,7 @@ test('@capture m2a-five-seconds-cut-off: OD26\'s five-second scene, Cut Off seed
     expect([reach.members, reach.segments > 0], 'the cut drawn, outlined').toEqual([15, true]);
     expect(reach.stationInside, 'the station outside the drawn outline').toBe(false);
     expect(reach.memberClearPx, "the drawn outline clear of every member's anchor and badge by the pad").toBeGreaterThanOrEqual(OUTLINE_PAD_PX - 0.5);
+    await noMemberCovered(page, `m2a-five-seconds-cut-off-${name}`);
     await shot(page, `m2a-five-seconds-cut-off-${name}`);
     const read: Record<string, unknown> = { outline: reach, groupLabels: group.map((l) => l.text), layer, mpp: await page.evaluate(() => (window as unknown as Win).__skeinView.mpp) };
     if (name === '1600') {
@@ -369,6 +419,7 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   expect((await stats()).commsSegments).toBeGreaterThan(0);
   expect((await stats()).errorLineSegments).toBeGreaterThan(0);
   await noOutBadge(page);
+  await noMemberCovered(page, 'm2a-truth-comms');
   await shot(page, 'm2a-truth-comms');
   // Near, framed on D36's true position and its held one alike: its ghost labeled `TRUE POSITION` (none at the middle tier
   // while grouped: design batch Q9), judged against the group's label by the label layer's one solver.
@@ -381,6 +432,7 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   expect((await layerFacts(page)).tier).toBe('near');
   expect((await labelsOf(page, 'droneGhost')).map((l) => l.text)).toContain('D36TRUE POSITION');
   console.log(`truth near: ${JSON.stringify({ stats: await stats(), layer: await layerFacts(page), ghosts: await labelsOf(page, 'droneGhost'), groups: await labelsOf(page, 'group') })}`);
+  await noMemberCovered(page, 'm2a-truth-comms-near');
   await shot(page, 'm2a-truth-comms-near');
 });
 
@@ -441,6 +493,7 @@ test('@capture m2a-group-label-d1-mid: Cut Off at T+06:00 in Picture at the midd
   expect(await layerFacts(page)).toEqual({ hiddenHigh: 0, tier: 'mid' });
   expect((await labelsOf(page, 'group')).map((l) => l.text)).toEqual([expect.stringMatching(/^15 OUTLAST 1:0[01]$/)]);
   await noOutBadge(page);
+  await noMemberCovered(page, 'm2a-group-label-d1-mid');
   await shot(page, 'm2a-group-label-d1-mid');
 });
 
@@ -454,6 +507,7 @@ test("@capture m2a-truth-near: Cut Off at T+06:00 in Truth, Comms off, near, fra
   expect((await labelsOf(page, 'group')).map((l) => l.text), 'the group label in Truth near').toEqual([expect.stringMatching(/^15 OUTLAST 1:0[01]$/)]);
   expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.outlineSegments)).toBeGreaterThan(0);
   await noOutBadge(page);
+  await noMemberCovered(page, 'm2a-truth-near');
   await shot(page, 'm2a-truth-near');
   // Heard D1 selected, framed on it at 1920 × 1080, Task 12b's scene (at 1600 × 900 D49 stands below the visible stage): the
   // group's label placed and no alert hidden. Each member's own label dims and keeps its rank, the grouped rank just below
@@ -483,6 +537,7 @@ test("@capture m2a-truth-near: Cut Off at T+06:00 in Truth, Comms off, near, fra
   expect(silentLabels.length, "a member's own label shown").toBeGreaterThan(0);
   expect(silentLabels.filter((l) => l.priority !== String(PRIORITY.grouped)), "every member's own label at the grouped rank").toEqual([]);
   console.log(`truth near, D1 selected: ${JSON.stringify({ onStage, silentLabels, d49: silentLabels.find((l) => l.key === KEY.drone + 49)?.text ?? 'yields' })}`);
+  await noMemberCovered(page, 'm2a-truth-near-d1');
   await shot(page, 'm2a-truth-near-d1');
 });
 
@@ -514,6 +569,7 @@ test('@capture m2a-group-3d: Cut Off at T+06:00 in Picture, near, framed on the 
   }, MARK.drone);
   expect(members, 'silent members drawn, each with its badge').toBeGreaterThan(0);
   await noOutBadge(page);
+  await noMemberCovered(page, 'm2a-group-3d');
   await shot(page, 'm2a-group-3d');
 });
 
@@ -559,6 +615,7 @@ test('@capture m2a-lens-bar-narrow: Truth with Comms on and the list open, from 
     return { boxPx: Math.round(box.width * 10) / 10, wordsPx: Math.round(words.width * 10) / 10, emptyPx: Math.round((box.width - words.width) * 10) / 10 };
   });
   await still(page);
+  await noMemberCovered(page, 'm2a-lens-bar-picture');
   await shot(page, 'm2a-lens-bar-picture');
   console.log(`lens bar: ${JSON.stringify({ firstMeeting: first, readings, picture: reserve })}`);
 });

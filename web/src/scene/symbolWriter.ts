@@ -105,8 +105,11 @@ export class SymbolWriter {
     m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
   }
 
-  /** Record a mark that draws nothing (a group's label anchor): picking skips it, the labels place by it. */
-  mark(x: number, y: number, z: number, cell: number, kind: MarkKind, a: number, b: number, value: number): void {
+  /**
+   * Record a mark that draws nothing (a group's label anchor): picking skips it, the labels place by it. Its `num`, as `put`'s:
+   * a group anchor's member, the one it stands above (Task 16), 0 for none.
+   */
+  mark(x: number, y: number, z: number, cell: number, kind: MarkKind, a: number, b: number, value: number, num = 0): void {
     const m = this.marks;
     if (!this.camera || m.count >= m.kind.length) return;
     const i = m.count++;
@@ -117,7 +120,7 @@ export class SymbolWriter {
     m.cell[i] = cell;
     m.state[i] = 0;
     m.value[i] = value;
-    m.num[i] = 0;
+    m.num[i] = num;
     m.x[i] = ((v.x + 1) / 2) * this.width;
     m.y[i] = ((1 - v.y) / 2) * this.height;
     m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;

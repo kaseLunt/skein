@@ -73,7 +73,7 @@ export function newMarks() {
     value: new Float32Array(MAX_MARKS),
     /**
      * A track's station number, which names its label (F38), 0 for none (under View as); a drone's heartbeat age, s
-     * (`LAST 0:42`); 0 for every other mark.
+     * (`LAST 0:42`); a group anchor's member, the drone it stands above (Task 16), 0 for none; 0 for every other mark.
      */
     num: new Float64Array(MAX_MARKS),
   };
