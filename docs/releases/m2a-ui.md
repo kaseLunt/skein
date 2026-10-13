@@ -30,7 +30,7 @@ nobody is still out 5 s after it.
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
 | Render frame, Cut Off at the cut, every layer on (design §7: p95 ≤ 16.7 ms at 16×) | Truth with Comms: p95 0.9 ms in Relief, 1.19 ms in Imagery; Picture: 1.09 and 1 ms; no long animation frame over 50 ms; labels p95 0.19 ms | [`ui-desktop.json`](../perf/m2a-ui/ui-desktop.json), [`ui-desktop-picture.json`](../perf/m2a-ui/ui-desktop-picture.json), [measurements](../perf/m2a-ui/measurements.md#step-2-the-render-frame-with-every-layer-on) |
-| Tests | 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; parity 9 of 9; `@readability` 11 of 11; `@capture` 60 of 60 after three scenes re-pinned | [Gates](#gates) |
+| Tests | 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; parity 9 of 9; `@readability` 11 of 11; `@capture` 57 of 60, then the affected tests re-pinned by a scan and green on re-run: 60 of 60 after the re-pins | [Gates](#gates) |
 
 **The limits that matter most:** with the mast off, Far Valleys' team holds no custody, since the
 station hears nobody; a heard drone's state lags its record by up to the contact time; a silent
@@ -79,7 +79,7 @@ checks its scene before the shot:
 | `m2a-far-valleys-before`, `-after` | Far Valleys 10 s before the raise and 5 s after |
 | `m2a-station-card` | D36 selected: the banner and the footprint at the station's position |
 | `m2a-truth-comms`, `-near` | Truth with Comms, D36 selected: the words exact, no outline, the cut fan, `D36 TRUE POSITION` at the near tier |
-| `m2a-comms-chevron`, `-dimmed` | T+08:10: the station's one-way link to D43, dotted with its chevron; D20's fan with the rest dimmed |
+| `m2a-comms-chevron`, `-dimmed` | T+08:10: the station's one-way link to D43, dotted with its chevron; D46's fan with the rest dimmed |
 | `m2a-group-label-d1-mid` | The group label placed with a heard drone selected |
 | `m2a-truth-near`, `-near-d1` | Ghost labels beside `15 OUT` at the near tier |
 | `m2a-group-3d` | The silent group in 3D: no outline drawn, `15 OUT` placed, the members with their badges; the top-down map's outline beside it as the control. A tilted map hides the outline too ([Honest limits](#honest-limits)) |
@@ -192,9 +192,11 @@ state: world truth in the operator's picture. Now:
   healthy two-way link, and otherwise only at the selection; the lens bar counts the rest
   (`COMMS · 316 weak · 533 cut by script`). The M2 spec's D25 and §9 Comms row say so as built.
 - **X1, merged-disc outlines (choice (a)).** An out-of-contact group is outlined as the union of discs
-  round each member and its no-contact badge, never a convex hull, so the outline never encloses the
-  station or a heard drone. Cut Off's group spans 6.5 × 7.2 km, and the hull Task 7 first drew took in
-  the station and most of the heard fleet.
+  round each member and its no-contact badge, never a convex hull, so it never encloses the station; a
+  heard drone stands inside it only within one 16 px pad of a member (D7, 13.7 m from D38, 14.9 px
+  inside at 1600 × 900; seven at 1366 × 630; [`five-seconds-cut-off.md`](../perf/m2a-ui/five-seconds-cut-off.md)).
+  Cut Off's group spans 6.5 × 7.2 km, and the hull Task 7 first drew took in the station and most of
+  the heard fleet ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)).
 
 **The design-lead's rulings, and one of the controller's.**
 - **(c), F41's two inks** (Task 11): in Truth, while the Comms layer is on, the out-of-contact outlines
@@ -203,7 +205,7 @@ state: world truth in the operator's picture. Now:
   the out-of-contact outlines are drawn only on the top-down tactical map, hidden in 3D and on a
   tilted map alike. An outline is ground geometry. Under 3D's 55° perspective it flattened and crossed
   the members' symbols. At 30° tilt (Cut Off seed 1, T+06:00, near tier) the discs cross members'
-  frames by up to 1.6 px and badges by up to 5.1 px, from the squash plus the height offset; top-down
+  frames by up to 1.7 px and badges by up to 5.1 px, from the squash plus the height offset; top-down
   they clear frames by 3.2 px and badges by 10 px. Both break the rule that no outline crosses a
   member's frame or badge. 3D and the tilted map keep the no-contact badges, the group label
   (`n OUT`) and the lists. Screen-space outlines, which would bring the outlines back to both, are
@@ -237,8 +239,9 @@ state: world truth in the operator's picture. Now:
 design §3.2 and `stripLayout.test.ts` carried (148.0, 70.7 and about 31 px): amber,
 `Mesh 46/50 · 1 group out` 169.97 px, `Mesh 46/50` 92.66 px, the icon form 29.81 px; quiet, 147.97, 70.66 and
 29.81 px; each with a 24 px gap. At R2's reference widths the amber Mesh compacts below 1,507.3 px in
-the full layout and takes its icon form below 1,307.4 px in the compact one, and at 1280 px the
-exercise name is gone beside the icon form. Design §3.2 gives every breakpoint and test width.
+the full layout; in the compact one it compacts below 1,447.6 px and takes its icon form below
+1,370.3 px, and the exercise name leaves below 1,307.4 px, so at 1280 px the name is gone beside the
+icon form (`stripLayout.test.ts`). Design §3.2 gives every breakpoint and test width.
 
 ## Budgets
 
@@ -316,11 +319,14 @@ yet, so each is projected from local runs ([measurements](../perf/m2a-ui/measure
   5.2 min, about 17.2 min; the Far Valleys test, 10.5 s alone (11.9, 11.6 and 11.1 s loaded), about
   65 s on CI, untagged, in shard 3: 9 min 52 s + about 1.1 min, about 10.9 min (Task 13's runs).
   Task 14's tilt check extends the contested test with no page load, 52.6 s alone, about 16 s more on
-  CI. How to balance the shards is the owner's call; nothing here changes `ci.yml`.
+  CI. The fix round's second probe spec (`?at=360` on Test Ridges, about 30 s locally, wall-clock
+  bound) adds about 40–60 s to shard 2, which runs the `after` project. How to balance the shards is
+  the owner's call; nothing here changes `ci.yml`.
 
-**The bundle**, JS and CSS gzipped at start (the loop of `d-measurements.md`), at the branch's last code,
-`af9efa7`: 376,750 B (369,525 B of JS, 7,225 B of CSS), 10,055 B over M1.5d's 366,695 B and 27,982 B under
-the 404,732 B ceiling (OD31); 376,752 B at `e62ee2a`, where the gates ran.
+**The bundle**, JS and CSS gzipped at start (the loop of `d-measurements.md`), at `af9efa7`, the build the
+kept probe ran on: 376,750 B (369,525 B of JS, 7,225 B of CSS), 10,055 B over M1.5d's 366,695 B and
+27,982 B under the 404,732 B ceiling (OD31); 376,752 B at `e62ee2a`, where the gates ran, and 376,749 B
+at `db8cc76`, the fix round's.
 The WASM is 287,043 B gzipped, 747,894 B raw.
 
 ## Gates
@@ -350,6 +356,11 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
 - **`@perf`, headed:** 4 of 4 on `af9efa7`, under the interference guard (no interfering process, the background
   0.25 cores on average), after two runs whose Cut Off rest baselines were invalid ([Budgets](#budgets)).
 - The QoS watcher kept the headless browsers unthrottled through every run.
+- **The review's fix round** (`1c9d618`, `db8cc76`): the re-pinned HUD and labels captures now assert their scene's
+  point, red at the old tick 2600 and green at 2604. The probe records the tick it was asked to play from
+  (`playback.target`) and its wait for the start seek (`restAfterStartSeek`), as probe `m2a-2`. `probe.spec.ts` runs it
+  with and without `?at=`, so a call site that plays from the wrong tick, or a rest wait that never runs, fails
+  headless (both mutants red; the two tests green in 56.4 s). The committed perf results are `m2a-1`, from `af9efa7`.
 
 ## Honest limits
 
@@ -388,15 +399,17 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
 - **The out-of-contact outlines are drawn only on the top-down tactical map, hidden in 3D and on a
   tilted map alike** (the controller's ruling on Task 13's review). Ground geometry under 3D's
   perspective flattened into ellipses about 34 × 12 px that crossed the members' symbols. At 30° tilt
-  (Cut Off seed 1, T+06:00, near tier) the discs cross members' frames by up to 1.6 px and badges by
+  (Cut Off seed 1, T+06:00, near tier) the discs cross members' frames by up to 1.7 px and badges by
   up to 5.1 px (the squash plus the height offset), where top-down they clear frames by 3.2 px and
   badges by 10 px. In 3D and on a tilted map a silent group is read from its badges, its `n OUT` label
   and the lists. Screen-space outlines (the disc union run in screen pixels over the projected marks),
-  exact in every mode, would bring the outlines back to both, and are later work.
+  exact in every mode, would bring the outlines back to both, and are later work
+  ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)).
 - **No shipped world draws a dense dimmed mesh** under the amended D25: Cut Off peaks at 4 weak one-way
-  links drawn with nothing selected, at T+07:16. So the selected drone's full fan over a dimmed mesh
-  (the design batch's Q13) is pinned by a unit test (`radioLinks.test.ts`), not by a scene; the
-  `m2a-comms-dimmed` capture shows one dimmed link.
+  links drawn with nothing selected, at T+07:16
+  ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)). So the selected drone's
+  full fan over a dimmed mesh (the design batch's Q13) is pinned by a unit test (`radioLinks.test.ts`),
+  not by a scene; the `m2a-comms-dimmed` capture shows one dimmed link.
 - **The contested world's alert rates** are the event log's annunciations: Far Valleys, reported and
   never gated, 2.313 per 10 min ([`alerts.json`](../perf/m2a-ui/alerts.json)). `alertCount.test.ts`
   does not count the silence rows, which come from outside the log, though the report's `contested`

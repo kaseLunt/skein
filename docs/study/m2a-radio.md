@@ -638,20 +638,22 @@ reports. `separately_cut_drones_share_a_group_by_their_reports_not_by_truth` pro
 reads reports, not truth.
 
 **The shape: beads, not a hull** (X1, the owner's choice, 2026-10-12). Task 7 first drew the padded
-convex hull of each group. Cut Off's group, D36–D50, spans 6.5 × 7.2 km, and its hull took in the
+convex hull of each group. Cut Off's group, D36–D50, spans 6.5 × 7.2 km
+([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)), and its hull took in the
 ground station and most of the heard fleet: the outline answered "which drones are out of contact?"
 with "everything in here". The outline is now the union of 16 px discs round each member and its
 badge (`groupOutlineGeometry.ts`): a tight group is one blob, a scattered one a string of beads, and
 no edge crosses open ground. In OD26's scene the station stands 51.7 px outside the outline at
 1600 × 900, and every member clears it by 15.75 px, the 16 px pad less a chord's sagitta
-([five-second scene](../perf/m2a-ui/five-seconds-cut-off.md)). A heard drone flying
-within a pad of a member stands in that member's bead (D7, 13.7 m from D38); the design-lead allowed
-that, since no pad can leave it out. In Truth with the Comms layer on, the outlines are not drawn:
+([five-second scene](../perf/m2a-ui/five-seconds-cut-off.md)). The outline never encloses the station,
+but a heard drone flying within a pad of a member stands in that member's bead: D7, 13.7 m from D38,
+14.9 px inside at 1600 × 900, and seven heard drones at 1366 × 630, where a pad covers more ground. The
+design-lead allowed that, since no pad can leave such a drone out. In Truth with the Comms layer on, the outlines are not drawn:
 `--link` and `--truth` are 1.9:1 apart, and an outline's edge would read as a link (ruling (c)). And
 they are drawn only on the top-down tactical map, hidden in 3D and on a tilted map alike (the
 controller's ruling on Task 13's review). The discs are ground geometry: under 3D's 55° perspective
 they flattened into ellipses that crossed the members' symbols, and at 30° tilt (Cut Off seed 1,
-T+06:00, near tier) they cross members' frames by up to 1.6 px and badges by up to 5.1 px, from the
+T+06:00, near tier) they cross members' frames by up to 1.7 px and badges by up to 5.1 px, from the
 squash plus the height offset, where top-down they clear frames by 3.2 px and badges by 10 px. Either
 breaks the rule that no outline crosses a member's frame or badge. 3D and the tilted map keep the
 badges, the `n OUT` label and the lists. Running the same disc union in screen pixels over the
@@ -732,11 +734,12 @@ an exercise script, not physics (OD29). The lens bar counts what is not drawn,
   until M2c's heartbeat guard flag.
 - **Outlines only on the top-down map.** The outlines are drawn only on the top-down tactical map,
   hidden in 3D and on a tilted map alike (§11.3): at 30° tilt the discs cross members' frames by up to
-  1.6 px and badges by up to 5.1 px, against 3.2 px and 10 px of clearance top-down. There a silent
+  1.7 px and badges by up to 5.1 px, against 3.2 px and 10 px of clearance top-down. There a silent
   group is read from its badges, its `n OUT` label and the lists.
 - **No shipped world draws a dense dimmed mesh** under the amended D25: Cut Off peaks at 4 weak one-way
-  links drawn with nothing selected, at T+07:16. The selected drone's full fan over a dimmed mesh is
-  pinned by a unit test (`radioLinks.test.ts`), not by a scene.
+  links drawn with nothing selected, at T+07:16
+  ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)). The selected drone's
+  full fan over a dimmed mesh is pinned by a unit test (`radioLinks.test.ts`), not by a scene.
 - **The lens bar meets Map · 3D** below about 1,100 px wide (measured at 1,095 px, Truth with Comms on
   and the Drones list open).
 - **M1's error lines measure 2.59:1 on lit terrain**, under design §4.1's 3:1 for non-text marks (the

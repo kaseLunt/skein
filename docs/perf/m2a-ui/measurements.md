@@ -6,10 +6,14 @@ The [M2a UI release note](../../releases/m2a-ui.md) cites this file for every fi
 
 - **Measured trees.** Step 1's WASM tick: this branch (`m2a-t14` on `2675f51`, Task 13's head; the engine as at
   `f089135`, Task 5's, since Tasks 6–14 changed no crate), and its base, `main` at `bced299` (M1.5d's merge, whose
-  engine is M1.5c's, `5d7f969`), in a scratch worktree. Steps 2 and 6: `e62ee2a`, this branch rebased onto `m2a-ui`
-  at `0c92739` (Task 13 final), with Task 14's three code commits; the rebase moved no crate, scenario or tool, so the
-  engine is Step 1's. `web/dist` was built from `e62ee2a` with the tracked tree clean (the documents stashed), so the
-  probe results record `buildCommit` `e62ee2a`, with no `-dirty`; every browser run below used that one build.
+  engine is M1.5c's, `5d7f969`), in a scratch worktree. Steps 2 and 6 ran after this branch was rebased onto `m2a-ui`
+  at `0c92739` (Task 13 final); the rebase moved no crate, scenario or tool, so the engine is Step 1's. Each `web/dist`
+  below was built with the tracked tree clean (the documents stashed), so no build carries `-dirty`.
+  - **Step 6's Rust, web, smoke, capture and readability runs** used `e62ee2a` (Task 14's first three code commits) and
+    its build; the four re-pinned captures re-ran on that build with `5239825`'s test edits (test files only).
+  - **The kept headed probe** (Step 2's third run) ran on a clean build of `af9efa7`, the branch's last code: its four
+    committed results record `buildCommit` `af9efa7`. The two discarded runs ran on builds of `e62ee2a` and `6df9b60`.
+  - **The probe spec** (the smoke suite's `after` project) re-ran on the `6df9b60` and `af9efa7` builds.
 - **When:** 2026-10-13, PDT (UTC−07:00): Step 1 from 04:36 to 04:48; Step 6 from 06:06 to 08:07.
 - **The machine:** the desktop of the M1 release note's "How it was measured": Intel(R) Core(TM) Ultra 7 265KF
   (20 cores: 8 performance, 12 efficiency), NVIDIA GeForce RTX 5070, Windows 11 Home 10.0.26200. The display ran at
@@ -224,6 +228,22 @@ gate 5 min 25 s). No CI run of this lane has measured them yet, so each figure i
 
   By `--list`, the untagged tests split 20/20/20 and the `@heavy` tests 5/5 (20/20/19 and 5/4 before); no other test
   moves between shards. How to balance the shards is the owner's call.
+- **The `after` project** (shard 2) gains the review's fix-round probe spec, the light probe on Test Ridges with
+  `?at=360`: 30 s locally (the two probe specs together 56.4 s), most of it wall-clock waits, so about 40–60 s on CI by
+  the wall-clock tests' 1.3–2× ratio (`d-measurements.md`).
+
+## Figures from Tasks 12c to 13
+
+Figures the release note and the study note quote from the lane's earlier tasks, each with its scene and how it was
+read. The first two were read again for this record in Node's WASM build (`crates/skein-wasm/pkg-node`, a scratch script,
+not committed), stepping Cut Off seed 1 from the start.
+
+| Figure | Scene | How it was read |
+|---|---|---|
+| Cut Off's out-of-contact group spans 6.5 × 7.2 km | Cut Off seed 1 at tick 3600 (T+06:00): D36–D50's held positions in FLEET | First by the design batch (Task 12c, `3ee9a4b`'s message). Read again here: 6,503 m east to west and 7,237 m north to south across the 15 members |
+| Cut Off peaks at 4 weak one-way links drawn with nothing selected, at T+07:16 | Cut Off seed 1, the RADIO_LINK rows at every whole second | First by Task 13's reviewer, a WASM scan of the link rows per second. Read again here: the most one-way rows (one up bit, not cut) at any second is 4, first at tick 4360 (T+07:16) and held through 4370. All are weak, from the station to D5, D7, D43 and D47. Under the amended D25 a one-way row is drawn with nothing selected |
+| The 3D hoops, about 34 × 12 px | Cut Off seed 1 at T+06:00, Picture, near tier, in 3D (55° perspective) | Task 13's capture `m2a-outline-3d`, measured on its screenshot at `2675f51` (`dabb8e6`'s message). Since `dabb8e6` no outline draws in 3D, and the capture became `m2a-group-3d`, so the figure can no longer be read at HEAD; it is the measurement behind the ruling |
+| At 30° tilt, frames crossed by up to 1.7 px and badges by up to 5.1 px; top-down, frames cleared by 3.2 px and badges by 10 px | Cut Off seed 1 at T+06:00, near tier (4.5 m/px), top-down and tilted to 30° | Task 13's fix-round probe (`95f5a4a`'s message): the drawn outline, ink to ink, against each member's arch and 10 px badge. West cluster: D39's, D43's and D45's frames crossed by up to 1.7 px, and D45's badge by 5.1 px. East cluster: its frames by up to 1.6 px, and D42's badge by 2.4 px. Since `95f5a4a` no outline draws on a tilted map, so it can no longer be read at HEAD |
 
 ## Step 6: the standing gates
 
@@ -367,3 +387,12 @@ Running 11 tests using 1 worker
 Step 2, above: the kept run at 08:02–08:07 on `af9efa7` (4 passed), after two runs whose Cut Off rest baselines were
 invalid. `af9efa7` and `6df9b60` change only the probe's wait for rest under `?at=`; the probe spec in the smoke suite's
 `after` project passed again on each (26.0 and 27.4 s).
+
+**The review's fix round** (`db8cc76`, probe `m2a-2`). The probe records `playback.target`, the tick it was asked to
+play from, and `restAfterStartSeek`, its wait for the start seek under `?at=` (null without). `probe.spec.ts` runs the
+light probe on Test Ridges as before (target 3000, no wait) and again with `at=360` (target 3600, a wait that ran and
+rested at or past 3600): 2 passed, 56.4 s, headless. Two mutants were run, each restored from a copy. The rest wait
+disabled failed the new test (`restAfterStartSeek` null). The call site playing 600 ticks early failed the old one
+(`[2400, null]` against `[3000, null]`). The committed perf results above are probe `m2a-1`, from `af9efa7`, and carry
+neither field. The re-pinned HUD and labels captures (`1c9d618`) now assert their scene's point: both are red moved back
+to 2600, and 2 passed at 2604 (1.4 min).
