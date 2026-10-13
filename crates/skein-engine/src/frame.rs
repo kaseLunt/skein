@@ -239,15 +239,18 @@ impl Sim {
 
     /// The operator track a custodian's held track (`own`, estimated at `pos` now) links to: the
     /// one nearest `pos` within `LINK_MATCH_M`, else none (`nearest_track_at`, nothing moved back).
-    /// A custody win names its track so, at the drone's own current estimate. Presentation only.
+    /// A drone's own custody win in the evaluator's input (its churn key) names its track so, at
+    /// the drone's own current estimate; the operator's log names the station's link instead (U10).
+    /// Presentation only.
     pub(crate) fn operator_track_for(&self, own: TrackId, pos: Vec2) -> Option<TrackId> {
         nearest_track_at(self.operator_picture(), own, pos, 0.0)
     }
 
     /// The custody holders the station knows (M2 spec §9; M1c departure 5 retired): each drone it hears whose last
     /// heartbeat's slot it matched to an operator track (`picture_held_track`), the entries CONTACT's held columns are
-    /// written from, ascending by drone. One function feeds the LINK layer and the custody events (C2), so the map, the
-    /// HUD, the lists and the alerts agree on every tick, and a silent drone is linked to nothing.
+    /// written from, ascending by drone. One function feeds the LINK layer, the custody events (C2) and the log's custody
+    /// takes (U10), so the map, the HUD, the lists, the alerts and the log agree on every tick, and a silent drone is linked
+    /// to nothing.
     pub(crate) fn custody_holders(&self) -> impl Iterator<Item = (NodeId, TrackId, bool)> + '_ {
         self.station_fleet().iter().filter_map(move |(&id, e)| {
             let track = self.picture_held_track(e)?;
