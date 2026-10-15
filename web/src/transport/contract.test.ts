@@ -295,14 +295,15 @@ describe('the M2a frame layers (M2a Task 12)', () => {
     // Each MESH column against a count from the rows and the cards, and the antenna against the world's setting. Every
     // drone of the fleet has been heard, so each has a row and N is the rows' count.
     const silent = f.station.filter((c) => c.contact === 'Silent');
+    // What makes a swap of any two columns fail above and here: a silent drone holding a slot, two groups, every pair of
+    // CONTACT columns apart in some row, and the MESH row's five values apart. The first two first, so a fixture with no
+    // silent drone fails on its premise, not on the longest silence's `Math.max` of none (-Infinity; the final review's F-9).
+    expect([silent.some((c) => c.held !== null), mesh[MESH.groupsOut]]).toEqual([true, 2]);
     expect(mesh[MESH.heard]).toBe(rows.filter((r) => r[CONTACT.contact] === CONTACT_CODE.heard).length);
     expect(mesh[MESH.fleet]).toBe(rows.length);
     expect(mesh[MESH.groupsOut]).toBe(new Set(rows.map((r) => r[CONTACT.group]).filter((g) => g > 0)).size);
     expect(mesh[MESH.longestSilent]).toBeCloseTo(Math.max(...silent.map((c) => (f.tick - c.reported_tick) / f.tick_hz)), 5);
     expect(mesh[MESH.antenna]).toBe(f.station_antenna_m);
-    // What makes a swap of any two columns fail above: a silent drone holding a slot, two groups, every pair of CONTACT
-    // columns apart in some row, and the MESH row's five values apart.
-    expect([silent.some((c) => c.held !== null), mesh[MESH.groupsOut]]).toEqual([true, 2]);
     const columns = [...Array(CONTACT_STRIDE).keys()];
     expect(columns.flatMap((a) => columns.filter((b) => b > a && rows.every((r) => r[a] === r[b])).map((b) => [a, b]))).toEqual([]);
     expect(new Set(mesh).size).toBe(MESH_STRIDE);
