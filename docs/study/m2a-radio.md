@@ -693,13 +693,18 @@ measures what the team did.
 - **The log** (U10, as Task 15 restated it after the Step 6 autonomy review's I-1) names a custody take only from the
   station's own data.
   - **A take.** A drone is logged taking a track on the tick the station's custody picture first shows it holding that
-    track's number. That is the drone's own win once a heartbeat reports it; its custody carried onto a renumbered
-    track; or a drone heard again.
-  - **Not a take.** The station's own link move, an unchanged report re-matched onto another track still in the picture.
-    Nor a loss and a win again between two heartbeats, which no station data shows.
+    track's number, unless the change is a link move. The usual causes are the drone's own win once a heartbeat
+    reports it, its custody carried onto a renumbered track, and a drone heard again. A few have another, such as a
+    drone re-linked after the station's match lost it (the table's "other").
+  - **Not a take: the station's own link move.** A report of the same slot re-matched onto another track still in the
+    picture, whether or not a new heartbeat brought it. That is why D23's re-win at 11,107 on Valley Watch seed 1 is
+    not logged: its new report named the slot its last one did and moved the match onto another live track. Had the
+    match not moved, the station would have seen no change. A loss and a win again between two heartbeats is never a
+    take.
   - **The previous holder** is the lowest drone the picture showed on the taker's very slot on the tick before, still
     holding it or let go. A drone heard again, or reporting for the first time, names none: its report says it holds
-    the slot, not whom it took it from.
+    the slot, not whom it took it from. A renumber names none either: the drone's custody carried onto the successor is
+    continuity, not a handover.
 - **Why Task 4's version leaked.** It took each entry from the drone's record at the drone's own estimate, and dropped
   it only for a drone the 5 s contact rule no longer heard. In Cut Off the 5 s lease lapses on the very tick the rule
   last hears a cut drone. So the log named 7, 5 and 6 takeovers on seeds 1–3 that no heartbeat ever reported, and every
@@ -707,7 +712,7 @@ measures what the team did.
 
 | Run | Takes (transfers) | Causes | Drone transfers: same previous holder / none / a different drone |
 |---|---|---|---|
-| Valley Watch s1 | 219 (85) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
+| Valley Watch s1 | 219 (84) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
 | Valley Watch (radio) s1 | 214 (73) | 175 wins, 39 renumbers | 60 / 0 / 12 of 72 |
 | Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
 | Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
@@ -862,6 +867,7 @@ Because "heard" by the 5 s contact rule is not "reported".
   shows the drone on that track's number, so it waits for the heartbeat.
 - **The previous holder** comes from the same picture, the drone shown on the taker's very slot the tick before. A drone
   heard again names none, because its first report after the silence says it holds the slot, not whom it took it from.
+  Nor does a renumber, the drone's custody carried onto its track's successor.
 - **The cost.** A take is a tick late, or later when a heartbeat is lost, and a take the station never hears of is never
   logged. The evaluator keeps the drones' own wins, so the team's churn is still measured in full.
 </details>

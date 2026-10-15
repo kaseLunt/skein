@@ -274,8 +274,10 @@ at the final tree, it prints the After column's counts ("Task 15's gates", below
 | Cut Off s3 | 91 logged: 6 never reported (D40 3040, D50 3040, D48 3042, D45 3045, D43 3047, D42 3048), 85 a tick early | 104 takes (43 transfers); 0, 0 |
 | Valley Watch (radio) s1 | 174 logged: 0 never reported, all 174 a tick early | 214 takes (73 transfers); 0, 0 |
 
-- **The never-reported 18 are every cut drone (D36–D50) at the cut.** Each took a slot whose lease it saw lapse, on the
-  tick the station's 5 s contact rule last heard it, and the station lost it on the next tick.
+- **The never-reported 18 are each a cut drone's, at the cut.** They are 18 events over three seeds (7, 5 and 6, each
+  seed's by distinct drones), all from Cut Off's 15-drone cut group, D36–D50: 12 of its ids appear. Each took a slot
+  whose lease it saw lapse, on the tick the station's 5 s contact rule last heard it, and the station lost it on the
+  next tick.
 - **The plain suite's version** is `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported`: Cut Off seed
   1 with its cut moved from 300 s to 60 s (the same drones and 120 s), run to tick 700.
   - Before, it logged 10 never-reported takes at ticks 640–648; now 0.
@@ -284,9 +286,11 @@ at the final tree, it prints the After column's counts ("Task 15's gates", below
     150 s, 20.4 s with 8. Run to tick 3100 unmoved, it would take 45.9 s.
 - **Valley Watch (ideal) seed 1**
   (`every_win_on_valley_watch_is_logged_within_a_heartbeat_period`, `#[ignore]`d): 178 drone wins (84 transfers) in
-  the evaluator's input; 219 takes (85 transfers) in the log.
+  the evaluator's input; 219 takes (84 transfers) in the log, since fix round 1's renumber ruling (85 before: D11's
+  renumber onto T004 at 11,101 named D23 a second time, a tick after D11's take of T027 from D23).
   - Every win is logged exactly one tick later but one: D23's at 11,107. It won the very slot its heartbeat of 11,097
-    already reported, so the station saw the same slot both times.
+    already reported, and the new report moved the station's match onto another track still in the picture, so the
+    filter dropped it as a link move. Had the match not moved, the station would have seen no change at all.
 
 ### What the log names
 Each take's cause, at full length, under the rule as built. The columns are takes (transfers among them).
@@ -294,15 +298,21 @@ Each take's cause, at full length, under the rule as built. The columns are take
 | Cause | VW s1 | VW (radio) s1 | Cut Off s1 | Cut Off s2 | Cut Off s3 |
 |---|---|---|---|---|---|
 | The drone's own win, reported by its heartbeat | 177 (84) | 175 (73) | 111 (48) | 93 (32) | 91 (42) |
-| Renumber: the old number merged into the successor, the same holder on the same slot | 42 (1) | 39 (0) | 4 (0) | 14 (0) | 9 (0) |
+| Renumber: the old number merged into the successor, the same holder on the same slot (none names a previous holder) | 42 (0) | 39 (0) | 4 (0) | 14 (0) | 9 (0) |
 | Regain: a drone heard again (none names a previous holder) | 0 | 0 | 4 (0) | 2 (0) | 2 (0) |
 | Other: a re-link after a gap; one slot change with no win reported | 0 | 0 | 0 | 1 (0) | 2 (1) |
-| Total | 219 (85) | 214 (73) | 119 (48) | 110 (32) | 104 (43) |
+| Total | 219 (84) | 214 (73) | 119 (48) | 110 (32) | 104 (43) |
 
-- **Left out of the log** (measured at `71374a9`, before the filter): the station's own link moves, a drone's unchanged
-  report re-matched onto another track still in the picture. That was 26 on VW s1 (3 of them transfers) and 9 on Cut
-  Off s1, among them D48's T001 at 3,148 and back to T010 at 3,153.
-- **Also left out:** a loss and a win again between two heartbeats, which no station data shows (D23 above).
+- **Fix round 1 moved one cell.** VW s1's renumbers were 42 (1): D11's renumber onto T004 at 11,101 named D23, a tick
+  after D11's take of T027 from D23 at 11,100. A renumber now names no previous holder, the controller's ruling on the
+  engine re-review's m-2, so the total is 219 (84), the drones' own 84 transfers. No other run had a renumber naming
+  one (the re-review's release probe; the ignored tests' counts at `ba05ec6`).
+- **Left out of the log** (measured at `71374a9`, before the filter): the station's own link moves, a report of the
+  same slot re-matched onto another track still in the picture, whether or not a new heartbeat brought it. That was 26
+  on VW s1 (3 of them transfers), among them D48's T001 at 3,148 and back to T010 at 3,153, and 9 on Cut Off s1.
+- **A loss and a win again between two heartbeats is never a take.** The new report names the slot the last one did:
+  the station sees no change, or, as for D23 above, the report moves the match onto another live track and the move is
+  dropped.
 
 ### The previous holder against the drone's record
 Each drone transfer's take, against the previous holder the drone's own record names.
@@ -374,15 +384,16 @@ browser suites' own timeouts.
 | `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` | exit 0: `"mean": 0.8329614583333333`, `"passed": true`, byte-identical to `docs/perf/m2a/custody-keep.json` |
 | `./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20` | exit 0, `"passed": true`, byte-identical to `docs/perf/m2a/check-contact.json` |
 | `./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20` | exit 0, `"passed": true`, byte-identical to `docs/perf/m2a-ui/check-mast.json` |
-| `cargo test --release -p skein-engine --lib -- --ignored --nocapture the_log_names_no_take every_win_on_valley_watch` | 2 passed in 55.8 s: Cut Off seeds 1–3 log 119 (48), 110 (32) and 104 (43) takes (transfers); Valley Watch (radio) seed 1, 214 (73); Valley Watch seed 1, 178 wins (84 transfers) and 219 takes (85), lag `{1: 177}` |
+| `cargo test --release -p skein-engine --lib -- --ignored --nocapture the_log_names_no_take every_win_on_valley_watch` | 2 passed in 55.8 s: Cut Off seeds 1–3 log 119 (48), 110 (32) and 104 (43) takes (transfers); Valley Watch (radio) seed 1, 214 (73); Valley Watch seed 1, 178 wins (84 transfers) and 219 takes (85; 84 since fix round 1, below), lag `{1: 177}` |
 | `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture` | 1 passed: the figures in "The station's custody links against truth" above |
 | `cd web && npm run lint`, then `npm run typecheck` | exit 0, exit 0 |
 | `cd web && npm test` | `Test Files 113 passed (113)`; `Tests 1313 passed \| 10 skipped (1323)` |
 
 So no digest, metrics summary, paired arm or CLI gate moved: the evaluator still reads the drones' own wins.
 
-The browser suites ran after those, through the lane's scratch config (the repository's config on port 5297, never
-5190), one worker, the QoS watcher on, with nothing else of this lane running:
+The browser suites ran through the lane's scratch config (the repository's config on port 5297, never 5190), one
+worker, the QoS watcher on, with nothing else of this lane running: the two focused tests right after the build, before
+the gates above; the full runs after the gates.
 
 | Command, in `web/` | At | Result |
 |---|---|---|
@@ -398,7 +409,9 @@ lane's mark jumps to that lane's mark at its tick, not the tick's first mark in 
 - **Its old premise is gone.** Seed 1's first tick with marks in two lanes was 3,329: T012's confirmation, then D32's
   handoff of T012 to D21. The handoff is now logged at 3,330.
 - **The scan.** Over Valley Watch seed 1's whole log (12,000 ticks, the Node package at this tree, the strip's own
-  `markOf` and lanes), 105 ticks carry marks, 85 handoff marks among them, and no tick carries marks in two lanes.
+  `markOf` and lanes), 105 ticks carry marks, 85 handoff marks among them, and no tick carries marks in two lanes. At
+  `ba05ec6` (fix round 1, a renumber naming no previous holder) it is 104 ticks and 84 handoff marks, the mark at
+  11,101 gone, and still no tick with two lanes.
 - **The new setup.** A patrol order sent paused at 3,329, which the station applies at 3,330, makes the shared tick.
   The premise is asserted as `[3330, ['orders', 'custody']]`: no earlier tick shares lanes, and the order's mark comes
   before the handoff's.
@@ -407,6 +420,41 @@ lane's mark jumps to that lane's mark at its tick, not the tick's first mark in 
   marks were T012's.
 - **The mutant.** A click that ignores its lane (`jumpTo(tick, null)`) failed the test with `Jumped to T+05:33 · Patrol
   area (and 1 more)`. `EventStrip.tsx` was restored with git and the build rebuilt.
+- **Fix round 1 (Task 15 review m-3): the Orders click.** The test also clicks the Orders lane's mark at 3,330 and
+  expects `Jumped to T+05:33 · Patrol area (and 1 more)`.
+  - Two mutants that the Custody click alone let through now fail on it, each with `Received: "Jumped to T+05:33 · D32
+    → D21 · T012 (and 1 more)"`: a click wired to the Custody lane (`jumpTo(tick, 'custody')`), and one that acts on
+    the tick's last mark. Each was restored with git and the build rebuilt.
+  - The test takes 18.1, 18.6 and 18.3 s alone (`--repeat-each=3`), inside its 30.9 s budget figure.
+
+### Fix round 1's gates
+Run on 2026-10-15, 00:35–01:24, at `ba05ec6` (the renumber ruling and the engine re-review's m-1 and n-3) with the
+round's web and document edits on disk, the QoS watcher on.
+
+| Command | Result |
+|---|---|
+| `cargo test -p skein-engine` | exit 0: lib 249 passed, 0 failed, 3 ignored; the integration suites pass |
+| `cargo test -p skein-cli` | exit 0, among them `committed_web_fixtures_match_the_generator`: the web contract did not move |
+| `cargo fmt --all --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `python tools/check_boundary.py` | exit 0; exit 0; `information boundary ok` |
+| `cargo test --release -p skein-engine --lib -- --ignored --nocapture the_log_names_no_take every_win_on_valley_watch` | 2 passed in 44.6 s: Valley Watch seed 1, 178 wins (84 transfers) and 219 takes (84), lag `{1: 177}`; Cut Off seeds 1–3, 119 (48), 110 (32), 104 (43); Valley Watch (radio) seed 1, 214 (73): only Valley Watch seed 1's transfers moved. Before the fix the same pair failed with `wrong_from: [(11101, 11, Some(23), None)]` and 85 transfers |
+| `bash tools/parity/parity.sh` | exit 0, 411 s: 9 `parity ok`, each final digest the one Step 6 recorded |
+| `bash tools/metrics/summaries.sh --check`, then `git status --short docs/metrics` | exit 0, 57 s; nothing changed |
+| `node tools/fixtures/alert-logs.mjs --check` | `up to date (12 + 19 + 7 + 27 + 8 + 5 events)`, 33 s: not regenerated |
+| `cd web && npm run wasm`, `npm run build`, `npm test` | exit 0 (the package's `skein_wasm_bg.wasm` 751,570 B, the Node package's size); exit 0; 113 files, 1,313 passed, 10 skipped |
+| `cd web && npm run lint`, `npm run typecheck` | exit 0, exit 0 |
+| The full smoke, both projects, `T11_PORT=5297`, one worker | chromium `70 passed (18.6m)`; `after` `3 passed (1.6m)` |
+| `CAPTURE=1 … --grep "@capture (b-track-card\|b-jump\|c-lanes\|c-alerts-custody\|c-lost-track\|c-handover-4x\|the selection panel\|the HUD)"` | `8 passed (3.3m)`; `b-track-card` shows the caption "Custody takes, newest first (releases are not logged)" |
+
+Mutants, each restored with `git checkout --` (the tree clean after each):
+
+| Mutant | Killed by |
+|---|---|
+| `from` skips a drone now on another slot of the number (the doc's old rule, the re-review's M13) | the pure `from` test's mover case |
+| The renumber rule off (a renumber names a previous holder again) | the link-move test's renumber case |
+| A renumber is any take whose drone held custody the tick before (slot-blind) | the pure `from` test (a custodian of another track winning a slot) and the link-move test |
+| A renumber is any take whose old number left the picture (number, not slot) | the link-move test's case of a drone that won another slot |
+| The regain check off | 5 tests, among them the link-move test's regain, a real one since n-3 |
+| The strip's click wired to the Custody lane; the strip's click on the tick's last mark | the two-lanes smoke test's Orders click |
 
 ## Step 6: the standing gates
 

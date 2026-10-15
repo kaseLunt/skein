@@ -185,20 +185,26 @@ at the drone's own estimate, and dropped it only when the station's 5 s contact 
   the station lost each drone the next tick.
 - Every other entry came a tick before the heartbeat that reported it.
 
-**The rule as built** (Task 15, `71374a9`, `d403f32`, `1a84451`; U10 restated). The log names a custody take only from
-the station's own data: the fleet entries (each drone's last heartbeat), the operator picture and the ledger.
+**The rule as built** (Task 15, `71374a9`, `d403f32`, `1a84451`, `ba05ec6`; U10 restated). The log names a custody take
+only from the station's own data: the fleet entries (each drone's last heartbeat), the operator picture and the ledger.
 - **A take.** A drone is logged taking a track on the tick the station's custody picture first shows it holding that
-  track's number. The picture is `custody_holders`, the same function the custody links and alerts read.
-- **What a take is.** Three things: the drone's own win, once a heartbeat reports it; its custody carried onto a
-  renumbered track (a merge, so the track's history and a later loss's "last held by" continue); and a drone heard
-  again.
-- **Left out.** The station's own link moves are not takes: an unchanged report re-matched onto another track still in
-  the picture, such as the D48/T010 case. Neither is a loss and a win again between two heartbeats, which no station
-  data shows.
+  track's number, unless the change is a link move (below). The picture is `custody_holders`, the same function the
+  custody links and alerts read.
+- **The usual causes.** The drone's own win, once a heartbeat reports it; its custody carried onto a renumbered track
+  (a merge, so the track's history and a later loss's "last held by" continue); and a drone heard again. A few takes
+  have another cause: a drone re-linked after the station's match lost it, or a slot change no win reported (Cut Off
+  seeds 2 and 3: 1 and 2, the table's "other").
+- **Left out: the station's own link moves.** A report of the same slot re-matched onto another track still in the
+  picture is no take, whether or not a new heartbeat brought it. The D48/T010 case is one. So is D23's re-win at 11,107
+  on Valley Watch seed 1: its new report named the slot its last one did, and it moved the station's match onto
+  another live track, so the move was dropped. Had the match not moved, the station would have seen no change at all. A
+  loss and a win again between two heartbeats is never a take.
 - **The previous holder.** It is the lowest drone the picture showed on the tick before on the taker's very slot,
   still holding it (make-before-break) or let go. A drone on another slot of the track is never the previous holder. A
   drone heard again, or reporting for the first time, names none: such a report says it holds the slot, not whom it
-  took it from.
+  took it from. A renumber names none too: the drone's custody carried onto the successor is continuity, not a
+  handover. That keeps Valley Watch seed 1's handover of T027 from D23 to D11, at 11,100, from being named again on
+  T004 a tick later.
 - **The evaluator still reads the drones' own wins** (H-1), so no digest, summary or gate moved.
 - **No new state.** The take's "before" is a cache that `load_snapshot` rebuilds, so the snapshot format stays 8.
 
@@ -209,7 +215,7 @@ drone, none, or a different drone.
 
 | Run | Takes (transfers) | Their causes | Drone transfers: same / none / a different drone |
 |---|---|---|---|
-| Valley Watch s1 | 219 (85) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
+| Valley Watch s1 | 219 (84) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
 | Valley Watch (radio) s1 | 214 (73) | 175 wins, 39 renumbers | 60 / 0 / 12 of 72 |
 | Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
 | Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
@@ -253,7 +259,11 @@ heartbeat reaches the station. No digest, metrics summary, paired arm or CLI gat
     at 3,330, and its mark is the tick's first.
   - **What it still checks.** A click on the Custody lane must name the handoff and select T012. An order selects no
     track, so the selection now tells the two lanes apart too; at 3,329 both marks were T012's.
-  - **The mutant.** A click that ignored its lane names the order instead and fails.
+  - **What it checks now as well.** A click on the Orders lane's mark at 3,330 must name the order (`Patrol area`).
+  - **The mutants.** A click that ignores its lane names the order on the Custody click and fails. A click wired to the
+    Custody lane, or to the tick's last mark, names the handoff on the Orders click and fails.
+- **The track card's caption** reads "Custody takes, newest first", not "Custody wins": its history lists the log's
+  takes, renumber carries and regains among them.
 
 ## Decisions
 
@@ -465,11 +475,13 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   - **When a take is logged.** On the tick its heartbeat reaches the station: one tick after the win on the ideal
     channel, a heartbeat period or more later when the radio loses one.
   - **What is never logged.** A take the station never hears of: a cut drone's takeover, or a loss and a win again
-    between two heartbeats, as D23's at 11,107 on Valley Watch seed 1.
+    between two heartbeats, as D23's at 11,107 on Valley Watch seed 1, whose new report moved the match onto another
+    live track and was dropped as a link move.
   - **The previous holder is the station's reading.** Where two drones reported one slot it names the lower id. That
     disagrees with the record on 12 of Valley Watch seed 1's 84 drone transfers, each traced case a real double custody.
     A drone heard again names none.
-  - **A renumbered track's custodian is logged as a take** on the successor number, so its history continues.
+  - **A renumbered track's custodian is logged as a take** on the successor number, so its history continues. It names
+    no previous holder.
 - **Guards from heartbeats.** A heard drone's clearance guard in the log is world truth that no heartbeat carries: the
   station never learns of a guard until M2c's heartbeat guard flag, so the entry is no report "up to a heartbeat
   early". View as shows none until then.
