@@ -37,8 +37,9 @@ The answers below are from three runs that read the same: on `ab1c8a6`, on `5d45
 
 - **The silent group.** Its label on the map reads `15 OUT` over `LAST 1:00`. Its members are D36 to D50, the cut's
   nodes, all silent (CONTACT's `contact` 1), and no custody link reaches any of them.
-- **The Drones list's first group** is `Out of contact 15`. Its rows run `D36 last 1:00 · was searching 250 m AGL`
-  through `D50 last 1:01 · was searching 250 m AGL`. D37, D38, D39 and D48 read `was holding`, the rest `was searching`.
+- **The Drones list's first group** is `Out of contact 15`. Its rows run `D36 1:00 · searching 250 m AGL` through
+  `D50 1:01 · searching 250 m AGL`. D37, D38, D39 and D48 read `holding`, the rest `searching`. (Read again in the final
+  fix wave, after the rows' copy fix: they read `last 1:00 · was searching` before, cut to `was s…` at every width.)
 - **The Tracks list's first Needs-attention row** is `T006 lost 0:30`.
 - **The queue, in its order:**
   1. `lost:6:3299`, alert, active: T006 lost at T+05:29, no measurement for 30 s, last measured `11S QA 2269 3334` at

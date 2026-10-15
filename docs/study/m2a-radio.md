@@ -682,8 +682,8 @@ is made at the report's tick: each operator track is moved back along its own ve
 slot was reported, so a passing vehicle no longer takes the link between heartbeats.
 - **The figures, Valley Watch seeds 1–3:** 440,692 link-ticks lie within 100 m of the slot each heartbeat reported,
   and none links a drone the station does not hear.
-- **The first figure is a consistency check.** `custody_quality` copies the match's own gate, so it is 0 by
-  construction (the Step 6 autonomy review's m-3).
+- **The gated figure is a consistency check.** `custody_quality` copies the match's own gate, so the count beyond 100 m
+  is 0 by construction (the Step 6 autonomy review's m-3). The test is `#[ignore]`d, run in release at the close-out.
 - **Against truth,** 2,022 link-ticks (0.46 %) join a neighbouring vehicle, 2,014 of them while the two vehicles are
   within 50 m of each other. That figure is reported, not gated
   ([measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c)).
@@ -707,8 +707,8 @@ measures what the team did.
   - **Not a take: the station's own link move.** A report of the same slot re-matched onto another track still in the
     picture, whether or not a new heartbeat brought it. That is why D23's re-win at 11,107 on Valley Watch seed 1 is
     not logged: its new report named the slot its last one did and moved the match onto another live track. Had the
-    match not moved, the station would have seen no change. A loss and a win again between two heartbeats is never a
-    take.
+    match not moved, the station would have seen no change. A loss and a win again of the same slot between two
+    heartbeats is never a take; a re-win onto another track's slot shows as a normal take.
   - **The previous holder** is the lowest drone the picture showed on the taker's very slot on the tick before, still
     holding it or let go. A drone heard again, or reporting for the first time, names none: its report says it holds
     the slot, not whom it took it from. A renumber names none either: the drone's custody carried onto the successor is
@@ -725,6 +725,11 @@ measures what the team did.
 | Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
 | Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
 | Cut Off s3 | 104 (43) | 91 wins, 9 renumbers, 2 regains, 2 other | 32 / 18 / 9 of 59 |
+
+The logged transfers are the drones' own, less those whose take names none (most of Cut Off's, a cut drone's take that
+no report showed), plus the wins whose take names a holder the drone's record does not, where two drones reported the one
+slot: Valley Watch (radio) s1's 73rd is D11's win of T022 at 9,789, taken from D5, which had reported that slot at 9,785
+and still held it ([the traced cases](../perf/m2a-ui/measurements.md#the-previous-holder-against-the-drones-record)).
 
 - **"None" is an honest reading:** a first report, a regain, or a cut drone's take that no report showed.
 - **Fifteen "different drone" cases were traced, three per run.** Each is real double custody: two drones in custody
@@ -770,7 +775,37 @@ that hears, dotted when weak. Scripted cut links draw only at the selection, bro
 an exercise script, not physics (OD29). The lens bar counts what is not drawn,
 `COMMS · 316 weak · 533 cut by script` on Cut Off seed 1 at T+06:00.
 
-### 11.8 Limits of the UI part
+### 11.8 NEES and position error over the full association (OD39)
+
+Out of the plan, the owner's ruling OD39 changed what the evaluator's NEES and position error measure (main spec §6.8).
+M1 sampled only held vehicles, the pairs inside the track's own 3σ gate. That keeps the samples whose truth lies inside
+the gate, so it cuts off the overconfident tail and biases NEES low: a filter can look consistent because its worst
+moments were never sampled. Now both read the *full association*: every vehicle paired, one-to-one, with an operator track
+whose position covariance is positive definite and whose nearest true vehicle it is, with no age or gate, the most pairs
+and then the least total d²; position error split fresh and stale at 5 s, each with a p95 by bins; one tie rule; and a
+non-finite sample skipped and counted. Every digest moved once, and the snapshot format went from 7 to 8 (the
+[release note](../releases/m2a-ui.md#od39-nees-and-position-error-over-the-full-association)). Straight Road's gate reads
+1.974 over 1,106 steady samples against its bound of 4.168; the maneuvering class, 13.397, is reported, the IMM case.
+
+**Why the nearest vehicle, and not a distance cutoff.** Without any condition, "the most pairs first" forces a complete
+matching, and a duplicate track's displacement passes along a chain of neighbors: on Valley Watch (M0) seed 1 it paired
+fresh tracks with vehicles up to 10 km away. The usual guard is a cutoff. GOSPA caps each pair's distance at c
+(Rahmathullah, García-Fernández and Svensson 2017), and CLEAR MOT counts a correspondence only within a threshold T
+(Bernardin and Stiefelhagen 2008). Both are covariance-free, which is what an evaluator of covariance consistency needs:
+a gate on d² would discard exactly the overconfident samples NEES exists to count. But here no one distance separates
+the pairs to refuse from those to keep. A forced link moves a track one neighbor over, so it is about as long as the
+vehicles' spacing (98 m and 99 m at 100 m spacing in `a_duplicate_track_does_not_push_pairs_along_a_chain_of_neighbors`),
+while a stale track coasting on its last estimate can lie far from its nearest vehicle (Valley Watch (M0) seed 1: 261
+stale samples past 200 m, the farthest 563 m, `docs/metrics/valley-watch-m0.json`). A cutoff short enough to refuse the
+forced links drops those stale pairs, and one long enough to keep them admits the forced links. The nearest-vehicle
+condition asks the question that does separate them, which vehicle the track is nearest, and is just as free of the
+covariance. Its cost is where vehicles pass close: on Crossing seed 1 it leaves 78 vehicle-ticks unpaired (0.33 %), 69
+of them (0.29 %) the vehicle's own custody track
+([measurements](../perf/m2a-ui/measurements.md#od39-what-the-nearest-vehicle-condition-drops-on-crossing)). Two more
+limits: a p95 by bins is an upper bound, by up to the bin's width, and coincident vehicles' tracks all pair to the lower
+id.
+
+### 11.9 Limits of the UI part
 
 - **Alert keys without group lineage** (Task 12). A silent group's alert is keyed by its anchor, the
   member with the newest heartbeat. The row re-annunciates when that anchor is heard while the others
@@ -811,8 +846,13 @@ an exercise script, not physics (OD29). The lens bar counts what is not drawn,
   and the Drones list open).
 - **M1's error lines measure 2.59:1 on lit terrain**, under design §4.1's 3:1 for non-text marks (the
   design batch's probe); not changed here.
+- **A heard drone can draw under a silent holder.** One that takes over custody from a silent holder flies to the same
+  vehicle: in OD26's scene D7, heard, draws under silent D38, 13.7 m away (`m2a-five-seconds-cut-off-1600`). It recurs
+  in every contested world; a stacking rule is M7's.
+- **The strip's message rate counts what the drones send**, not what the station hears, so it keeps counting silent
+  drones' sends: a faint truth channel in every lens, older than M2a. A station-received rate is M2c's.
 
-### 11.9 Questions on the UI part
+### 11.10 Questions on the UI part
 
 <details><summary><b>14. Why does a silent custodian's card name its slot by the drone's own identity, and never by an operator track or station number?</b></summary>
 
@@ -896,6 +936,22 @@ found `15 OUT` over D48's whole symbol and over D44's badge, which broke the 3D 
   second group out pins this).
 </details>
 
+<details><summary><b>21. Why does NEES now sample every vehicle, not only the held ones, and why with a nearest-vehicle condition rather than a distance cutoff, as GOSPA and CLEAR MOT use?</b></summary>
+
+Because sampling only the held vehicles keeps only the samples whose truth lies inside the track's own 3σ gate, which
+cuts off the overconfident tail: a filter can pass a consistency test because its worst moments were never sampled.
+- **The full association** (OD39, main spec §6.8) pairs every vehicle with a track, one-to-one, with no age or gate, so
+  the tail is counted. Straight Road's gate still passes on it: 1.974 over 1,106 steady samples, under 4.168.
+- **Some condition is needed**, or "the most pairs first" pushes a duplicate track's displacement along a chain of
+  neighbors, pairing fresh tracks with vehicles 10 km away on Valley Watch (M0).
+- **A distance cutoff**, the GOSPA and CLEAR MOT practice, is covariance-free, as it must be: a gate on d² would discard
+  the very samples NEES exists to count. But a forced link is about as long as the vehicles' spacing, while a stale
+  track can lie hundreds of metres from its nearest vehicle (563 m on Valley Watch (M0)), so no one distance refuses the
+  first and keeps the second.
+- **The nearest vehicle** asks which vehicle the track is nearest, which is what separates them, and is covariance-free
+  too. Its cost is at crossings: on Crossing seed 1, 78 vehicle-ticks (0.33 %) lose their pair.
+</details>
+
 ---
 
 ## 12. Further reading
@@ -913,3 +969,7 @@ found `15 OUT` over D48's whole symbol and over D44's badge, which broke the 3D 
   (Age of Information).
 - H.-L. Choi, L. Brunet, J. P. How, "Consensus-based decentralized auctions for robust task
   allocation," *IEEE Trans. Robotics*, 2009 (CBBA, whose guarantees assume fixed bids).
+- A. S. Rahmathullah, Á. F. García-Fernández, L. Svensson, "Generalized optimal sub-pattern assignment
+  metric," FUSION 2017 (GOSPA, its cutoff c; §11.8).
+- K. Bernardin, R. Stiefelhagen, "Evaluating multiple object tracking performance: the CLEAR MOT
+  metrics," *EURASIP Journal on Image and Video Processing*, 2008 (the correspondence threshold; §11.8).

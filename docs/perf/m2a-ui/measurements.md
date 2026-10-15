@@ -245,6 +245,30 @@ not committed), stepping Cut Off seed 1 from the start.
 | The 3D hoops, about 34 × 12 px | Cut Off seed 1 at T+06:00, Picture, near tier, in 3D (55° perspective) | Task 13's capture `m2a-outline-3d`, measured on its screenshot at `2675f51` (`dabb8e6`'s message). Since `dabb8e6` no outline draws in 3D, and the capture became `m2a-group-3d`, so the figure can no longer be read at HEAD; it is the measurement behind the ruling |
 | At 30° tilt, frames crossed by up to 1.7 px and badges by up to 5.1 px; top-down, frames cleared by 3.2 px and badges by 10 px | Cut Off seed 1 at T+06:00, near tier (4.5 m/px), top-down and tilted to 30° | Task 13's fix-round probe (`95f5a4a`'s message): the drawn outline, ink to ink, against each member's arch and 10 px badge. West cluster: D39's, D43's and D45's frames crossed by up to 1.7 px, and D45's badge by 5.1 px. East cluster: its frames by up to 1.6 px, and D42's badge by 2.4 px. Since `95f5a4a` no outline draws on a tilted map, so it can no longer be read at HEAD |
 
+## OD39: what the nearest-vehicle condition drops on Crossing
+
+OD39's full association (main spec §6.8) pairs a track only with the true vehicle nearest its estimate. Crossing's four
+vehicles meet at a junction, so it is where that condition costs most. A scratch probe in `mod tests` (never committed)
+measured it on seed 1 at `ec9cfce`, in the final fix wave: after each step it built the full association as the
+evaluator does (`full_pairs`), the same one-to-one rule without the condition (`e269c96`'s: the most pairs, then the
+least total d², over every track with a positive-definite position covariance), and the custody association
+(`CUSTODY_RULE`), and compared them. `cargo test --release -j 2 -p skein-engine --lib -- --ignored --nocapture`, 0.33 s
+of run; the probe, and the two `pub(crate)` markings it needed in `evaluator.rs`, were restored with git after it.
+
+| Crossing seed 1 | |
+|---|---|
+| Vehicle-ticks (4 vehicles × 6,000 ticks) | 24,000 |
+| Pairs made without the condition that the full association drops | 115, the farthest 26.0 m from its vehicle |
+| Of those, vehicle-ticks left with no pair | 78 (0.325 %); the other 37 pair the vehicle with another track |
+| Of the 78, the dropped track the vehicle's own custody track (its holding track) | 69 (0.287 %) |
+| The vehicle the track went to instead, from the vehicle left unpaired | at most 25.9 m, median 11.7 m |
+| The longest unpaired run | 19 ticks (1.9 s), from tick 154 |
+
+- **Geometry, not consistency.** The condition drops a pair by where the vehicles stand, never by its NEES, so it
+  conditions nothing on the covariance (`evaluator.rs`'s module comment).
+- **The figure it feeds.** Crossing's steady NEES on the full association reads 1.995 over 417 samples
+  (`docs/metrics/crossing.json`).
+
 ## Task 15: the operator's log names custody from the station's data
 
 The Step 6 autonomy review's I-1, fixed after the close-out by `71374a9`, `d403f32` and `1a84451` (hashes after the
@@ -310,9 +334,9 @@ Each take's cause, at full length, under the rule as built. The columns are take
 - **Left out of the log** (measured at `71374a9`, before the filter): the station's own link moves, a report of the
   same slot re-matched onto another track still in the picture, whether or not a new heartbeat brought it. That was 26
   on VW s1 (3 of them transfers), among them D48's T001 at 3,148 and back to T010 at 3,153, and 9 on Cut Off s1.
-- **A loss and a win again between two heartbeats is never a take.** The new report names the slot the last one did:
-  the station sees no change, or, as for D23 above, the report moves the match onto another live track and the move is
-  dropped.
+- **A loss and a win again of the same slot between two heartbeats is never a take; a re-win onto another track's slot
+  shows as a normal take.** For the same slot the new report names the slot the last one did: the station sees no
+  change, or, as for D23 above, the report moves the match onto another live track and the move is dropped.
 
 ### The previous holder against the drone's record
 Each drone transfer's take, against the previous holder the drone's own record names.
@@ -325,6 +349,12 @@ Each drone transfer's take, against the previous holder the drone's own record n
 | Cut Off s2 | 38 | 23 | 9 | 6 |
 | Cut Off s3 | 59 | 32 | 18 | 9 |
 
+**Why the logged transfers differ from the drones' own.** Among the wins, the log's transfers are the drones' own less
+those whose take names none (the "names none" column), plus the wins whose take names a previous holder where the drone's
+record names none, two drones having reported the one slot (the six cases below); Cut Off s3 adds one transfer from a
+slot change no win reported (the cause table's "other"). So VW s1 84 − 1 + 1 = 84, VW (radio) s1 72 − 0 + 1 = 73, and
+Cut Off s1 53 − 5 + 0 = 48, s2 38 − 9 + 3 = 32 and s3 59 − 18 + 1 + 1 = 43.
+
 - **"Names none" holds three honest readings.**
   - A first report or a regain: such a report says the drone holds the slot, not whom it took it from.
   - A cut drone's take superseded during the cut, which no report showed.
@@ -334,6 +364,12 @@ Each drone transfer's take, against the previous holder the drone's own record n
   - 4 first reports at tick 3;
   - 12 cut drones' takes (D36–D50) that no take showed, superseded or still unshown at the run's end;
   - 2 takes that name none (D21 at 3,049, D26 at 4,754), not traced.
+
+  Cut Off s1's 5 are all cut drones' wins during the cut (D41–D47): D45's at 3,045 and D47's at 3,553 superseded before
+  any take showed them, D42's at 3,048 and D45's at 3,375 with no take by the run's end, and D41's at 3,049, whose take
+  names none. Cut Off s2's 9 hold 5 such (D37 at 3,043, D44 at 3,046, D45 at 3,055, D38 at 3,542, D42 at 3,868) and 4
+  before the cut. So 22 of Cut Off's 32 are cut drones' takes that no report showed: most of why its log names fewer
+  transfers than the drones made (the Task 15 measure probe's listing).
 - **"Names a different drone": 15 traced** (`trace_cases`, a scratch probe):
   - VW s1 318, 6599, 8729;
   - VW (radio) s1 7198, 9425, 11812;
@@ -349,8 +385,20 @@ Each drone transfer's take, against the previous holder the drone's own record n
   - None is a defect in the rule.
 - **The engine review's identity collision** (Cut Off s2, 2013: D27's slot identity named another vehicle at D7) now
   falls under "names none": D27's own track matches T002, D7's slot T005, so no drone held T002 on the taker's slot.
-- **Wins with no previous holder whose take names one:** VW s1 1, VW (radio) s1 1, Cut Off s2 3 and Cut Off s3 1. Each
-  names a drone the station showed on the taker's very slot on the tick before (not traced).
+- **Wins with no previous holder whose take names one: VW s1 1, VW (radio) s1 1, Cut Off s2 3 and Cut Off s3 1, all six
+  traced** (a scratch probe in `mod tests` in the final fix wave, release, at `ec9cfce`, never committed). In each, two
+  drones reported the one slot: the station's previous holder had reported it in its last heartbeat, while the winner's
+  own round found no live claim on it, so the winner's record names none. In five of the six the previous holder was
+  still in custody of the slot at the win, a real double custody; in VW s1's its own record had moved on.
+  - VW (radio) s1, the run's 73rd logged transfer against the drones' 72: D11 won slot 38.54#1 at 9,789, taken on T022
+    at 9,790 from D5, which had reported the slot at 9,785 and still held it at the win.
+  - VW s1: D35 won 38.96#0 at 9,795, taken on T023 at 9,796 from D5, whose heartbeat of 9,785 had reported the slot. On
+    the tick before the win D5's own record held 11.74#0 instead, and its newer claim, naming that, replaced the one D35
+    knew on 38.96#0.
+  - Cut Off s2: D24, D34 and D44 each won 7.3#0 at 6,916, each taken on T026 at 6,917 from D40, which had reported the
+    slot at 6,910 and still held it.
+  - Cut Off s3: D7 won 21.11#0 at 6,573, taken on T018 at 6,574 from D45, which had reported it at 6,565 and still
+    held it.
 
 ### Two limits of the keyed rule
 The engine re-review's n-1 and n-2. The controller ruled them limits, not fixes: telling them apart would mean carrying
@@ -530,6 +578,33 @@ cargo tests and one focused smoke test in the main checkout meanwhile; no test f
   - So the group label's member rule hid no alert in any gated scene.
 - **The captures on disk:** every file under `web/captures/` was written by this run or the readability run, none older.
   None comes from a mutant build.
+
+## The final fix wave's gates
+
+The fix wave after the final whole-branch review (2026-10-15, from `ec9cfce`): the Out of contact rows' copy (F-6), the
+Comms layer's refused-segment count (F-8), a contract test's order (F-9) and the documents. No engine runtime changed;
+two scratch probes ran in `mod tests` in release and were restored with git (the Crossing drop above, the traces in
+Task 15's section). The browser runs used the lane's scratch config on port 5297, one worker, the QoS watcher on.
+
+In the order run, from 03:10:
+
+| Command | Result |
+|---|---|
+| `bash tools/parity/parity.sh` | 9 `parity ok`, every final digest identical to the run before the wave: Test Ridges `1f298b6f…`, Straight Road `27b81796…`, Valley Watch (M0) `91dbacd9…`, Ridge Handoff `85a466b7…`, Crossing `7cdcccb6…`, Valley Watch `808d633b…`, Valley Watch (radio) `19d5753d…`, Cut Off `27118a50…`, Far Valleys `b77197c3…` |
+| `cargo test --release -p skein-engine --test straight_road -- --nocapture` | 1.974 over 1,106 steady samples (0 skipped), bound 4.168; position 1.471, bound 2.120; maneuvering 13.397 over 86, position 3.898 (OD39's figures, re-read) |
+| `cd web && npm run wasm`, `npm run lint`, `npx tsc --noEmit -p .` | exit 0 each |
+| `npm test` | `Test Files 114 passed (114)`; `Tests 1329 passed \| 10 skipped (1339)`: Task 16's 1,328 and F-8's overfill test |
+| `npm run build` | exit 0 |
+| The contested smoke test, focused (03:41) | 1 passed (52.8 s): the 15 Out of contact rows read `1:0x · holding` or `· searching`, whole at 1280 and 1600 px |
+| `CAPTURE=1 … e2e/capture-m2a.spec.ts --grep "five-seconds\|comms-dimmed"` | 2 passed (56.7 s); the five-second record's Drones-list rows re-read; the dimmed scene 62 segments, `commsDimLinks` 4, `commsCut` 0 |
+| `bash tools/metrics/summaries.sh --check` | exit 0 (80 s); `docs/metrics` unchanged |
+| `node tools/fixtures/alert-logs.mjs --check` | `up to date (12 + 19 + 7 + 27 + 8 + 5 events)` (35 s) |
+| The full smoke, `--project=chromium` (03:48:54) | `71 passed (19.5m)`: the contested test 54.0 s, its row check among it |
+| The full smoke, `--project=after --no-deps` (04:08) | `3 passed (1.6m)`: axe 38.4 s, every state 0 violations; both probe tests. 74 smoke tests in all |
+
+- **The mutants:** the row copy restored, `commsCut` never incremented, never reset per frame and never written to the
+  scene stats each fail a test (`lists.test.ts`, `radioLinks.test.ts`), and the restored copy fails the contested smoke
+  test at 1280 px. Each was restored and the web rebuilt; no capture came from a mutant build.
 
 ## Step 6: the standing gates
 
