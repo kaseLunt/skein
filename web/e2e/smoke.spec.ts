@@ -9013,8 +9013,9 @@ test("the Layers legend's out-of-contact group row says where its outline is dra
 });
 
 test("?at= opens its scene paused at that second: OD26's contested scene, Cut Off at T+06:00, still reads T+06:00 seconds later, the play control offering Play and the rate chip saying Paused; Space then plays it on (U14 as the owner changed it)", async ({ page }) => {
-  // About 14 s here (14.2 and 13.7 s in two runs, one worker): the load, the seek to T+06:00 the URL sends with no
-  // look-ahead, three seconds still and a moment of play. 14.2 s × 5.5 × 1.6 = 125 s (`ciTimeout`), doubled on CI.
+  // About 14 s here (14.2, 13.7 and 14.2 s in three runs, one worker, the last in the full suite): the load, the seek to
+  // T+06:00 the URL sends with no look-ahead, three seconds still and a moment of play. 14.2 s × 5.5 × 1.6 = 125 s
+  // (`ciTimeout`), doubled on CI.
   test.setTimeout(onCi(ciTimeout(14_200)));
   await page.setViewportSize({ width: 1600, height: 900 });
   // The scene's own URL (OD26, `five-seconds-cut-off.md`), with no look-ahead, as these tests open the app.
@@ -9040,9 +9041,9 @@ test("?at= opens its scene paused at that second: OD26's contested scene, Cut Of
   expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
 });
 test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50; T014 again at the head (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
-  // About 26 s here (26.3 s, one worker): Cut Off's load and its seek to T+09:15 with no look-ahead, then three seeks of the
-  // run already simulated. 26.3 s × 5.5 × 1.6 = 232 s (`ciTimeout`), doubled on CI.
-  test.setTimeout(onCi(ciTimeout(26_300)));
+  // About 27 s here (26.3 s alone and 28.7 s in the full suite, one worker): Cut Off's load and its seek to T+09:15 with no
+  // look-ahead, then three seeks of the run already simulated. 28.7 s × 5.5 × 1.6 = 253 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(28_700)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lens=truth&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -9140,9 +9141,9 @@ test("Space plays and pauses after a pointer click on a button: the Layers rail 
   expect(await state()).toEqual({ playing: false, panel: 'drones' });
 });
 test("the watch-area drawing hint covers no chrome: centred in the furniture's second row, clear of the lens bar, Map · 3D, the status strip and the event strip, its words whole in the visible stage, at 1280, 1600 and 1920 px, in Picture, in Truth and in Truth with the Comms words, the longest lens bar (spec §9's no-overlap rule)", async ({ page }) => {
-  // About 12 s here (12.0 s, one worker): Cut Off's load, paused at its start, and nine drawings begun and cancelled at three
-  // widths. 12.0 s × 5.5 × 1.6 = 106 s (`ciTimeout`), doubled on CI.
-  test.setTimeout(onCi(ciTimeout(12_000)));
+  // About 12 s here (12.0 s alone and 12.1 s in the full suite, one worker): Cut Off's load, paused at its start, and nine
+  // drawings begun and cancelled at three widths. 12.1 s × 5.5 × 1.6 = 107 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(12_100)));
   await page.setViewportSize({ width: 1280, height: 800 });
   // Cut Off: Truth's lens bar at its longest, its untracked count's box sized for 12 vehicles and its Comms words for 51 nodes.
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
