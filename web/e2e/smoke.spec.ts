@@ -480,14 +480,25 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // A click on a lane's mark jumps to that lane's mark at its tick, the one its hover names, not the tick's first mark in
-  // any lane (Task 10 review m-3). Seed 1's first tick with marks in two lanes is 3,329: a confirmation, then a handoff. A
-  // seek simulates past it; the click on the handoff, in the Custody lane, names it first and selects its track.
+  // any lane (Task 10 review m-3). Seed 1 has no tick with marks in two lanes since M2a Task 15, which logs each custody
+  // take when the taker's heartbeat reaches the station: the handoff that shared 3,329 with T012's confirmation comes a
+  // tick later, at 3,330. So an order makes the shared tick: a patrol area sent paused at 3,329 is applied at 3,330, its
+  // mark in the Orders lane on the handoff's tick. A seek simulates past it; the click on the handoff, in the Custody lane,
+  // names it first and selects its track.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3329);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3329, undefined, { timeout: 20_000 });
+  const order: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), order);
   await page.evaluate(() => window.__skeinStore.getState().seek(3400));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 3400, undefined, { timeout: 20_000 });
   const twoLanes = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
   const lanesAt = (tick: number) => twoLanes.filter((e) => e.tick === tick && markOf(e) !== null).map((e) => LANE_OF[markOf(e)!]);
   const sharedTick = twoLanes.find((e) => markOf(e) !== null && new Set(lanesAt(e.tick)).size > 1)?.tick;
-  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: seed 1 confirms, then hands over, at 3,329').toEqual([3329, ['tracks', 'custody']]);
+  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: the order and a handoff share 3,330').toEqual([3330, ['orders', 'custody']]);
   const handoff = twoLanes.find((e) => e.tick === sharedTick && markOf(e) === 'handoff')!.kind as { Custody: { drone: number; from: number; number: number; track: { origin: number; seq: number } } };
   const releaseShared = await holdNotices(page);
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
@@ -2531,8 +2542,10 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
     return { tick: firsts[i].tick, before: firsts[i - 1].tick, drones: [c.drone, c.from!], track: `track:${c.track.origin}.${c.track.seq}` };
   });
   // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D7's T004
-  // to D38 at 1012. An engine change that moves it fails here, by name, rather than leaving a check with nothing to check.
-  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1012, before: 969, drones: [38, 7], track: 'track:13.6' });
+  // to D38 at 1013, the marked tick before it 970. An engine change that moves it fails here, by name, rather than leaving a
+  // check with nothing to check. Both moved a tick in M2a Task 15 (1012 and 969 before): the log names a take on the tick
+  // the taker's heartbeat reaches the station, which the station's picture first shows it on.
+  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1013, before: 970, drones: [38, 7], track: 'track:13.6' });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t), handoff!.before);
   await framesSettled(page);
   const pulsed = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
@@ -2585,7 +2598,9 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   const next = strip.getByRole('button', { name: 'Handover T005, D14 to D26, T+01:44', exact: true });
   await expect(next).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1044);
+  // The next handoffs, D14 → D26 at 1045 and D12 → D2 at 1069, each a tick later since M2a Task 15 (1044 and 1068
+  // before), keep their clocks, T+01:44 and T+01:46.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1045);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:38.2', poll);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 14]);
   for (const d of [26, 14]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
@@ -2601,7 +2616,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await expect(strip.getByRole('button', { name: 'Handover T004, D12 to D2, T+01:46', exact: true })).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText(/^T\+01:46 · /);
   await page.keyboard.press(']');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1068);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1069);
   await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveAttribute('role', 'status');

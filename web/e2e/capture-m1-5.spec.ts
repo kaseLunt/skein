@@ -196,8 +196,9 @@ test('@capture b-jump: ] to a handoff at the far tier: paused, its track selecte
   await holdNotices(page);
   await page.getByRole('button', { name: 'Zoom out' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinView.mpp), { timeout: 20_000 }).toBeGreaterThan(16);
-  // From the marked tick before seed 1's handoff of T004 from D7 to D38 at 1012 (the smoke test's premise), playing.
-  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(969));
+  // From the marked tick before seed 1's handoff of T004 from D7 to D38 at 1013 (the smoke test's premise), playing. Both a
+  // tick later since M2a Task 15 (969 and 1012 before): each take is logged when the taker's heartbeat reaches the station.
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(970));
   await still(page);
   await page.evaluate(() => {
     (window as unknown as Win).__skeinStore.getState().play();

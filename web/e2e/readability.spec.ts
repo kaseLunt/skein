@@ -543,8 +543,9 @@ test("@readability a jump's named drones at the far tier: their forced labels an
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     if ((await zoomOut.getAttribute('aria-disabled')) !== 'true') await zoomOut.click();
     await expect.poll(() => mpp(page), { timeout: 20_000 }).toBeGreaterThan(16);
-    // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,012 (the jumps smoke test's premise).
-    await seek(page, 969);
+    // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,013 (the jumps smoke test's premise; both
+    // a tick later since M2a Task 15, 969 and 1,012 before: each take is logged when the taker's heartbeat reaches the station).
+    await seek(page, 970);
     await page.keyboard.press(']');
     for (const d of [38, 7]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(SETTLE_MS);
