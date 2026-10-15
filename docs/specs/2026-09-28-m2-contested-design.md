@@ -1391,7 +1391,7 @@ decisions (OD27, OD28, OD29), U15 a controller's ruling, the rest the plan's, ea
 | U11 | The fleet bar counts the drones' last-heard activity; a never-heard drone is in no segment | Built |
 | U12 | The mast badge in the ground station's NE slot and `MAST 90 M` under `GS`, once the antenna reaches the scenario's mast height | Built |
 | U13 | Far Valleys keeps the Valley of Fire tile and Valley Watch's station site; one 6-drone team alone in the far valley; the mast rises at 481 s, parity resuming at 480 s | Built (OD38) |
-| U14 | URL flags `?lens=truth`, `?comms=1` and `?at=<s>`, applied once at session start | Built; the probe reads `?at=` for its playback (M2a Task 14) |
+| U14 | URL flags `?lens=truth`, `?comms=1` and `?at=<s>`, applied once at session start; `?at=<s>` seeks to that simulated second and stays paused there, until Space or Play plays on; the §8.2 probe plays from it | Built; the probe reads `?at=` for its playback (M2a Task 14); paused at `?at=`, the probe excepted, by the owner's change (M2a Task 17) |
 | U15 | "n inside" from heartbeats: in Picture and Truth the area figures count FLEET, the heartbeats' positions; under View as the viewed drone alone (OD43), since a drone keeps no record of the heartbeats it hears | The controller's ruling: kept as OD43 left it, an honest limit |
 
 ## 17. Open items for plan time

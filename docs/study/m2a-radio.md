@@ -564,7 +564,8 @@ node tools/metrics/arms.mjs --check
 The web app loads any scenario by URL: `cd web && npm run wasm && npm run dev`, then open
 `http://localhost:5190/?scenario=/cut-off.json&seed=1&at=360` for Cut Off a minute into its cut
 (add `&lens=truth&comms=1` for the true links), or `?scenario=/far-valleys.json&seed=1&at=471` for Far
-Valleys ten seconds before the mast rises at 481 s. §11 explains what you see.
+Valleys ten seconds before the mast rises at 481 s. `?at=` stays paused at its second, so the scene can be
+read; Space plays on from it (watch the mast come up). §11 explains what you see.
 
 ```bash
 # Far Valleys: the station's reach before and after the mast, and the gate across the raise
@@ -785,7 +786,9 @@ whose position covariance is positive definite and whose nearest true vehicle it
 and then the least total d²; position error split fresh and stale at 5 s, each with a p95 by bins; one tie rule; and a
 non-finite sample skipped and counted. Every digest moved once, and the snapshot format went from 7 to 8 (the
 [release note](../releases/m2a-ui.md#od39-nees-and-position-error-over-the-full-association)). Straight Road's gate reads
-1.974 over 1,106 steady samples against its bound of 4.168; the maneuvering class, 13.397, is reported, the IMM case.
+1.974 over 1,106 steady samples against its bound of 4.168, below its lower bound of 3.835 too, as its position NEES, 1.471,
+is below 1.884: a conservative filter, its covariance larger than its errors, a side OD39 reports and does not gate; the
+maneuvering class, 13.397, is reported, the IMM case.
 
 **Why the nearest vehicle, and not a distance cutoff.** Without any condition, "the most pairs first" forces a complete
 matching, and a duplicate track's displacement passes along a chain of neighbors: on Valley Watch (M0) seed 1 it paired
@@ -950,6 +953,27 @@ cuts off the overconfident tail: a filter can pass a consistency test because it
   first and keeps the second.
 - **The nearest vehicle** asks which vehicle the track is nearest, which is what separates them, and is covariance-free
   too. Its cost is at crossings: on Crossing seed 1, 78 vehicle-ticks (0.33 %) lose their pair.
+</details>
+
+<details><summary><b>22. Select T014 at the head of Cut Off seed 1 and seek back to T+06:00, before T014 existed. Why does the card still say T014, "not in the operator picture", while the map shows T006 lost?</b></summary>
+
+Because a track selection is the operator track it was made on, and the operator's name for a track is its station number
+(M1.5 design: "the station number, the operator's only track name"). Numbers are never reused; identities are.
+- **The case.** D1·#13 enters the picture as T006 at tick 760 and is dropped at 3,299, its number retired. D25·#5 enters
+  as T014 at 3,966, and at 4,204 T014 takes the lower reported identity, D1·#13, T006's (measured with
+  `skein export-run`).
+- **The old rule.** The selection was keyed by identity, followed through renames forward only, and the card named an
+  absent identity by the number it last held at the tick shown. So a T014 selection read `T006` anywhere in
+  [760, 4,204): T006's full card before 3,299, "T006 not in the picture" after it, even while T014 stood on the map as
+  D25·#5. The naming rule is M1.5b's, over M1c's identity-keyed selection, so it predates M2a; Cut Off's silence, which
+  drops and brings back identities, is what exposed it.
+- **The rule now** (the controller's ruling on M2a Task 17). `select` pins the station number the identity holds at the
+  tick shown. A merge that retires it moves it to the survivor's, going forward only, so a seek back never jumps the
+  selection. One rule (`showsTrack`) finds the track holding that number at the time shown, under whatever identity, or
+  none. The card, the ring, the focus dim, the list row, the custodian query, the HUD and the chevrons all read it, so the
+  card and the map cannot name two tracks.
+- **What stays by identity.** View as, whose tracks are the drone's own and number nothing; a numberless selection; and
+  drones.
 </details>
 
 ---

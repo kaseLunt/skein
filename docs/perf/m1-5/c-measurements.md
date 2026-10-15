@@ -512,7 +512,7 @@ averaged 14.2 % (22.2 % at most), no interfering process.
   259 ms, later as designed (after the first frame) and ungated. The §8.2 probe's "first frame on
   screen" is the page's first paint after an engine frame; it reports neither the canvas's first
   frame, which now comes about 120 ms sooner, nor the context (Task 7a read both beside it).
-- **The alert count** (Task 14): [`c-alerts.json`](c-alerts.json), seeds 1–20 of every world at full
+- **The alert count** (Task 14): [`c-alerts.json`](c-alerts.json) as at `a40ac7a` (the file now holds M2a's counted report, see [`docs/releases/m2a-ui.md`](../../releases/m2a-ui.md)), seeds 1–20 of every world at full
   length; the custody worlds gated, every one inside ISA-18.2's lines:
 
   | World | Annunciated | Per 10 min | Busiest window | Gate |

@@ -12,7 +12,7 @@ answers the screen gives. The cold visitor's run of it is the plan's close-out (
 | World | Cut Off, seed 1 (`scenarios/cut-off.json`: 50 drones and 12 vehicles; D36–D50 cut off by script from 300 to 420 s) |
 | Moment | T+06:00, tick 3600, a minute into the cut |
 | View | 1600 × 900, Picture, nothing selected, Relief, the default framing (15.4 m/px, the middle label tier) |
-| URL for OD30's visitor (U14) | `/?scenario=/cut-off.json&seed=1&at=360` |
+| URL (U14) | `/?scenario=/cut-off.json&seed=1&at=360`: it seeks to T+06:00 and stays paused there, on this scene, until Space or the Play control plays on (M2a Task 17) |
 | Capture | `@capture m2a-five-seconds-cut-off` in `web/e2e/capture-m2a.spec.ts`: `m2a-five-seconds-cut-off-1600.png`, with `-1366` (1366 × 768) and `-1366x630` beside it, in `web/captures/m2a/` (git ignores the folder) |
 | Answers | `web/captures/m2a/m2a-five-seconds.json`, written by that capture from the app at tick 3600, before any visit |
 

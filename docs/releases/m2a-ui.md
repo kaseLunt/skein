@@ -31,7 +31,7 @@ nobody is still out 5 s after it.
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
 | Render frame, Cut Off at the cut, every layer on (design §7: p95 ≤ 16.7 ms at 16×) | Truth with Comms: p95 0.9 ms in Relief, 1.19 ms in Imagery; Picture: 1.09 and 1 ms; no long animation frame over 50 ms; labels p95 0.19 ms | [`ui-desktop.json`](../perf/m2a-ui/ui-desktop.json), [`ui-desktop-picture.json`](../perf/m2a-ui/ui-desktop-picture.json), [measurements](../perf/m2a-ui/measurements.md#step-2-the-render-frame-with-every-layer-on) |
-| Tests | After the final review's fix wave: 1,329 web unit tests; smoke 74 of 74; parity 9 of 9, every digest as before. The web at Task 16's head (its gates): 1,328 unit tests; smoke 74 of 74; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. The Rust, parity and CLI gates: Task 15's, parity 9 of 9. At the close-out: 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; `@capture` 57 of 60, then 60 of 60 after three re-pins | [Gates](#gates) |
+| Tests | At Task 17's head (`e5d557c`, its last code or test commit): 1,340 web unit tests; smoke 78 of 78; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. After the final review's fix wave: smoke 74 of 74; parity 9 of 9, every digest as before. The web at Task 16's head (its gates): 1,328 unit tests; smoke 74 of 74; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. The Rust, parity and CLI gates: Task 15's, parity 9 of 9. At the close-out: 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; `@capture` 57 of 60, then 60 of 60 after three re-pins | [Gates](#gates) |
 
 **The limits that matter most:** with the mast off, Far Valleys' team holds no custody, since the
 station hears nobody; a heard drone's state lags its record by up to the contact time; a silent
@@ -50,7 +50,7 @@ Sections below: [What a reviewer sees](#what-a-reviewer-sees) · [What landed](#
 ## What a reviewer sees
 
 **Moment 3, "jammed and cut off, still working": Cut Off at the cut** (OD26's scene,
-`/?scenario=/cut-off.json&seed=1&at=360`).
+`/?scenario=/cut-off.json&seed=1&at=360`, which opens paused at T+06:00 until Space plays on).
 - **Out.** D36–D50 are silent a minute into the scripted cut. Each stays where the station last heard
   it, in the friendly blue a tone darker, with the broken-ring badge; no custody link reaches any.
 - **Outlined.** Each member and its badge sits in a 16 px bead of the group's outline, in the neutral
@@ -67,7 +67,7 @@ Sections below: [What a reviewer sees](#what-a-reviewer-sees) · [What landed](#
   position, joined to its held symbol by an error line; with D36 selected, its cut links broken at the
   midpoint and its fan from the ghost. The lens bar reads `COMMS · 316 weak · 533 cut by script`.
 
-**Moment 4's mast half: Far Valleys** (`/?scenario=/far-valleys.json&seed=1&at=471`). Ten seconds
+**Moment 4's mast half: Far Valleys** (`/?scenario=/far-valleys.json&seed=1&at=471`, paused there; Space plays on). Ten seconds
 before the raise the whole team, D1–D6, is silent near its launch island, one outline,
 `6 OUT LAST 7:29`, `Mesh 0/6 · 1 group out`. Five seconds after it all six are heard, the ground
 station carries the mast badge and `MAST 90 M`, and no group label is left. The climb, moment 4's
@@ -164,6 +164,25 @@ checks its scene before the shot:
   (`sceneStats.commsCut`), as the outlines count theirs; and this note's carried items: OD39 and `export-run` above, the
   take counts reconciled, the honest limits, and the design review's polish list in the roadmap
   ([its gates](#gates)).
+- **Task 17, the deep link and three UI fixes** (2026-10-15, owner-approved; [its gates](#gates)):
+  - **`?at=<s>` lands paused** (U14 as the owner changed it): the app seeks to that second and stays there, so OD26's
+    scene still reads T+06:00 seconds later; Space or the Play control plays on. The §8.2 probe still plays from `?at=`
+    (`startFlags`' `play`; `startParams.test.ts` and the smoke test that opens the scene's URL).
+  - **Space plays and pauses after a pointer click on a button.** The key handler sampled the input's modality only when
+    the focus moved, and a click on a button the keyboard had already focused moves none, so Space pressed the button
+    again (a Layers click, then Space, closed the panel). A pointer press on the focused control now counts as the
+    latest input (`pointerWent`); a button the keyboard reaches still takes Space and Enter as its press (WAI-ARIA APG),
+    and a text field keeps Space (`keys.test.ts`, a smoke test).
+  - **After a seek the selected track's card names the selected track.** Cut Off seed 1's T014 takes T006's identity,
+    D1·#13, at 4,204, and a selection keyed by identity read `T006` back at T+06:00, "not in the operator picture",
+    beside T006's lost square. The rule predates M2a (M1.5b's naming rule over M1c's identity-keyed selection); a dropped
+    identity's reuse in Cut Off exposed it. A track selection is now the operator track it was made on, keyed by its
+    station number ([Decisions](#decisions)): the card, the ring, the focus, the list row, the custodian query, the HUD
+    and the chevrons read one rule (`showsTrack`), so the card and the map never name two tracks (`selection.test.ts`,
+    the restated follow tests in `store.test.ts`, a smoke test of the seek).
+  - **The watch-area drawing hint covers no chrome:** it stands centred in the furniture's second row, where View as's
+    legend stands, clear of the lens bar (Truth's with its counts reached past a hint centred in the top row at 1280 px)
+    and Map · 3D at 1280, 1600 and 1920 px; the notices step below it (a smoke test).
 
 ## Departure 5 retired
 
@@ -341,8 +360,11 @@ the NEES and position-error figures in all nine metrics summaries (`docs/metrics
 
 **The gate, on the new definition.** Straight Road's steady NEES, seeds 1–10 pooled, reads 1.974 over 1,106 samples,
 none skipped, under its upper bound of 4.168, and its position NEES 1.471 under 2.120
-(`operator_tracks_are_not_overconfident_on_straight_steady_road`, which prints them with `--nocapture`). M1's 1.969 over
-1,102 ([M1 release note](m1.md)) read the held pairs alone, so the two figures are not one measure.
+(`operator_tracks_are_not_overconfident_on_straight_steady_road`, which prints them with `--nocapture`). Both sit below
+their lower 95 % bounds too, 3.835 and 1.884: the filter is conservative, its covariance larger than its errors, while the
+vehicle holds its speed exactly, since its process noise allows for road-vehicle maneuvers. By OD39's ruling the lower side
+is reported, not gated (`straight_road.rs`, `steady_gate` and its test). M1's 1.969 over 1,102 ([M1 release note](m1.md))
+read the held pairs alone, so the two figures are not one measure.
 
 **The maneuvering class, reported, not gated:** 13.397 over 86 samples against bounds of 3.425–4.620, and position 3.898
 against 1.600–2.444 (the same test's print), both above. The constant-velocity filter lags the vehicle after each
@@ -380,7 +402,7 @@ reversal: the failure at turns that spec §13 records as the IMM upgrade case (`
 | U11 | The fleet bar from last-heard activity | Built |
 | U12 | The mast badge and `MAST 90 M` | Built |
 | U13 | Far Valleys on Valley Watch's site, one team | Built (OD38) |
-| U14 | `?lens=truth`, `?comms=1`, `?at=<s>` | Built; the probe reads `?at=` (Task 14) |
+| U14 | `?lens=truth`, `?comms=1`, `?at=<s>` | Built; the probe reads `?at=` (Task 14); the app stays paused at `?at=`, the probe excepted, by the owner's change (Task 17) |
 | U15 | "n inside" from heartbeats | The controller's ruling: from heartbeats in Picture and Truth; under View as the viewed drone alone (OD43), an honest limit |
 
 **The owner's choices of 2026-10-12.**
@@ -393,6 +415,14 @@ reversal: the failure at turns that spec §13 records as the IMM upgrade case (`
   inside at 1600 × 900; seven at 1366 × 630; [`five-seconds-cut-off.md`](../perf/m2a-ui/five-seconds-cut-off.md)).
   Cut Off's group spans 6.5 × 7.2 km, and the hull Task 7 first drew took in the station and most of
   the heard fleet ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)).
+
+**A track selection is its station number** (the controller's ruling on Task 17, option A, from the M1.5 design's "the
+station number, the operator's only track name" and the main spec §7.4). `select` pins the number the selected identity
+holds at the tick shown; a merge that retires it, or a renumber, moves it to its successor going forward only, as the
+identity followed before. At the time shown one rule finds the track holding that number, under whatever identity it
+holds then, or none, and every reader of the selection reads it. So M1d's rule that a seek back "keeps the identity"
+becomes "keeps the number": a seek's preview still follows no rename, and a seek back still never jumps the selection.
+View as, a numberless selection (a drone's own track) and drones go by their identity, as before.
 
 **The design-lead's rulings, and one of the controller's.**
 - **(c), F41's two inks** (Task 11): in Truth, while the Comms layer is on, the out-of-contact outlines
@@ -585,6 +615,23 @@ on port 5294, one worker, the QoS watcher on ([measurements](../perf/m2a-ui/meas
 - **The smoke suite** on port 5297, one worker: chromium 71 passed (19.5 min), the contested test reading the Out of
   contact rows whole at 1280 and 1600 px; `after` 3 passed, axe with every state at 0 violations. 74 in all. The two
   captures the wave touches, the five-second scene and the dimmed comms (`commsCut` 0), passed.
+
+**Task 17's gates**, 2026-10-15, 08:58–10:33, on `e5d557c`: Task 17's code and test commits, rebased onto the fix wave's
+head (`693477e`). No engine change; `npm run wasm` ran once. The browser suites ran through the lane's scratch config on
+port 5294, one worker, the QoS watcher on.
+- **Web.** Lint and typecheck: clean. `npm test`: 1,340 passed and 10 skipped in 115 files. The build: exit 0.
+- **The smoke suite:** 78 of 78 in 22.5 min. Chromium's 75 include Task 17's four tests: the paused deep link (14.2 s),
+  the seek's card (28.7 s), Space after a click (0.6 s) and the drawing hint (12.1 s). `after`'s 3 are axe and both probe
+  specs, the `?at=` one still playing from its second. A first full run read 73 passed, 2 failed and 3 not run behind
+  them: two older tests compared a selection object without its pinned number, restated in `9450380`.
+- **`@capture`:** 61 of 61 (20.6 min).
+- **`@readability`:** 11 of 11 (25.4 min). It reads the track card, so it ran in full. Every gated count is 0 in the 120
+  reference scenes, `hiddenHigh` among them; the card's facts read 3.96 per 100 px for a track and 5.08 for a drone.
+- **Eight mutants, all red, each restored with git:** `?at=` playing again (the smoke test); the probe paused
+  (`startParams.test.ts`); the Space fix reverted, and keyboard Space blocked (`keys.test.ts` and the smoke test); the
+  card resolving by identity again (`selection.test.ts` and the seek's smoke test); the hint back in the top row (the
+  smoke test); the one rule keyed by identity again (`selection.test.ts`, `ListPanel.test.ts` and the seek's smoke test);
+  and `follow` undoing a merge on a seek back (`store.test.ts`). No mutant built a capture.
 
 ## Honest limits
 
