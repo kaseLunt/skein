@@ -250,7 +250,9 @@ export function writeSymbols(
   phase = 1,
   alerts: AlertMarks | null = null,
 ): void {
-  const selection = f.selection;
+  // What shows the selection in this frame (`Focus.shown`): a track selection's station number, wherever it is held; none
+  // when the frame holds none, though the rest still dims.
+  const selection = f.shown;
   // Station alerts only where the frame is the station's picture (the Lenses constraint): the lens the display frame was
   // filled for decides, as the trails read it, so the frame a switch to View as lands in draws no lost mark and no entry's
   // triangle, whatever the caller passes.

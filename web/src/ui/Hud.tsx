@@ -1,5 +1,6 @@
 import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
+import { shownSelection } from '../state/selection';
 import { runEnded, useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
 import { dtg, dtgTitle } from './dtg';
@@ -184,7 +185,8 @@ export function selectNextUnheld(): void {
   const s = useStore.getState();
   const c = s.curr;
   if (!c || s.lens === 'truth') return;
-  const t = nextUnheld(unheldTracks(c.tracks, c.links), s.selection);
+  // From the track that shows the selection in the operator's frame (`shownSelection`): its station number's.
+  const t = nextUnheld(unheldTracks(c.tracks, c.links), shownSelection(s.selection, c.tracks, false));
   if (!t) return;
   if (s.lens === 'view') s.setLens('picture');
   s.select({ kind: 'track', origin: t.origin, seq: t.seq });

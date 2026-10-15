@@ -270,7 +270,9 @@ export function displayFrame(
   // The out-of-contact groups, once per frame and before any layer draws, in every lens (under View as no row is silent, so
   // there are none): the outlines, the symbols and the labels count one set.
   collectGroups(c);
-  updateFocus(f, s.selection, c.links);
+  // What shows the selection among the frame's tracks, by the one rule (`showsTrack`): a track selection's station number,
+  // under View as its identity.
+  updateFocus(f, s.selection, c.links, c.tracks, c.trackCount, s.lens === 'view');
 }
 
 /** What the frame driver reads of the store each frame: the display state, the frames' arrival times and the viewed drone. */

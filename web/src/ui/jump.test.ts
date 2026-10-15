@@ -93,7 +93,8 @@ test('a jump pauses at once and says where it lands; once the seek lands it sele
   expect(useStore.getState().selection).toBeNull();
   await jumped;
   const s = useStore.getState();
-  expect(s.selection).toEqual({ kind: 'track', origin: 3, seq: 0 });
+  // Pinned to T039, the station number the handoff's track holds at the tick it lands on (F38).
+  expect(s.selection).toEqual({ kind: 'track', origin: 3, seq: 0, number: 39 });
   // A selection like any other: counted, so R10 flies it into sight if it lands off the visible stage.
   expect(s.selectSeq).toBe(seq + 1);
   expect(s.named?.drones).toEqual([12, 3]);
@@ -117,7 +118,7 @@ test('a seek that lands after its notice cleared still selects, but names no dro
   const jumped = jumpTo(400);
   useStore.getState().showJump(null);
   await jumped;
-  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 0 });
+  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 0, number: 39 });
   expect(useStore.getState().named).toBeNull();
 });
 
@@ -303,7 +304,7 @@ test('a selection the operator made while a jump to a loss settled stands: the j
     const panel = useStore.getState().listPanel;
     release();
     await jumped;
-    expect([useStore.getState().selection, useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual([{ kind: 'track', origin: 3, seq: 0 }, panel, null]);
+    expect([useStore.getState().selection, useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual([{ kind: 'track', origin: 3, seq: 0, number: 39 }, panel, null]);
     expect(flyTo).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
@@ -330,5 +331,5 @@ test("a click on a lane's mark jumps to that lane's mark at its tick: its notice
   useStore.setState({ selection: null });
   await jumpTo(1500);
   expect(useStore.getState().jumpNote).toBe('Jumped to T+02:30 · T050 confirmed (and 2 more)');
-  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 9, seq: 9 });
+  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 9, seq: 9, number: 50 });
 });

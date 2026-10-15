@@ -5,7 +5,7 @@ import type { Square } from '../scene/contextRing';
 import type { FlyGoal } from '../scene/flight';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
-import { sameSelection, selectionKey } from '../state/selection';
+import { sameSelection, selectionKey, showsTrack } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
@@ -139,9 +139,15 @@ export function countText(rows: ListRow[], count: number, query: string): string
   return query.trim() ? `${rows.filter((r) => !isGhost(r) && !isLost(r)).length} of ${count}` : String(count);
 }
 
-/** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
-export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select'>[], selection: Selection | null): string | null {
-  return rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
+/**
+ * The key of the row of `rows` that shows `selection`, or null while no row read holds it: a drone's row, or the track row the
+ * one rule names (`showsTrack`): the row holding a track selection's station number, whatever identity it holds; under View
+ * as (`own`), whose rows are the drone's own and number nothing, the row of its identity. Pure.
+ */
+export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select' | 'number'>[], selection: Selection | null, own = false): string | null {
+  const shows = (r: (typeof rows)[number]): boolean =>
+    r.select !== null && (r.select.kind === 'track' && selection?.kind === 'track' ? showsTrack(selection, r.select.origin, r.select.seq, r.number ?? 0, own) : sameSelection(r.select, selection));
+  return rows.find(shows)?.key ?? null;
 }
 
 /** A model and the lens it was read for (`lens:viewDrone`): the list shows no row of another lens's frame (M3). */
@@ -241,7 +247,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const rows = groups.flatMap((g) => g.rows);
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
-  const selectedKey = selectedKeyOf(rows, selection);
+  const selectedKey = selectedKeyOf(rows, selection, lens === 'view');
   const tabStop = rows.some((r) => r.key === active) ? active : (selectedKey ?? rows[0]?.key ?? null);
   // A selection made elsewhere (the map, a label, a jump) brings its row into view (notes §4.1), and so does its row's
   // arrival at a later read: a jump to a track the last read held no row for (the final review's m-2).

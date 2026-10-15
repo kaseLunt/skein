@@ -4,6 +4,7 @@ import { Vector3 } from 'three';
 import type * as THREE from 'three';
 import type { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { selectedTrackRow } from '../state/selection';
 import { type ViewMode, useStore } from '../state/store';
 import { FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
@@ -38,7 +39,6 @@ import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
 import { type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, moveMs, scaleAt, stageTarget } from './flight';
 import { findFleet, frameCache } from './frameCache';
-import { findTrack } from './linkSegments';
 
 /** What the camera shows, published every frame for the DOM overlays. Never React state. */
 export const view = {
@@ -444,7 +444,9 @@ function goalPoint(goal: FlyGoal): { e: number; n: number; u: number } | null {
     const o = i * FLEET_STRIDE;
     return i < 0 ? null : { e: c.fleet[o + FLEET.e], n: c.fleet[o + FLEET.n], u: c.fleet[o + FLEET.u] };
   }
-  const t = s ? findTrack(c.tracks, c.trackCount, s.origin, s.seq) : -1;
+  // The track that shows a track selection in the display frame, by the one rule (`selectedTrackRow`): its station number's,
+  // under View as its identity's.
+  const t = s ? selectedTrackRow(s, c.tracks, c.trackCount, c.lens === 'view') : -1;
   const o = t * TRACK_STRIDE;
   return t < 0 ? null : { e: c.tracks[o + TRACK.e], n: c.tracks[o + TRACK.n], u: c.tracks[o + TRACK.u] };
 }

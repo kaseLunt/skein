@@ -80,6 +80,15 @@ describe('the list after a seek or a jump (final review m-2)', () => {
     expect(selectedKeyOf([{ key: 'vehicle:1', select: null } as ListRow], selected)).toBeNull();
     expect(selectedKeyOf([row('track:39', 12, 26)], null)).toBeNull();
   });
+
+  test("the selected row is the one holding the selection's station number, whatever identity it holds; under View as, whose rows number nothing, its identity's (F38)", () => {
+    const row = (number: number | null, origin: number, seq: number) => ({ key: number ? `track:${number}` : `own:${origin}.${seq}`, select: { kind: 'track', origin, seq }, number }) as ListRow;
+    // Cut Off seed 1: T014 selected at the head (D1·#13); in [3966, 4204) its row is D25·#5's; before 3,299 D1·#13 is T006.
+    const t014 = { kind: 'track' as const, origin: 1, seq: 13, number: 14 };
+    expect(selectedKeyOf([row(3, 5, 2), row(14, 25, 5)], t014)).toBe('track:14');
+    expect(selectedKeyOf([row(6, 1, 13), row(3, 5, 2)], t014)).toBeNull();
+    expect(selectedKeyOf([row(null, 1, 13)], t014, true)).toBe('own:1.13');
+  });
 });
 
 // Task 12e saw `Known to D39` stand empty after the switch to View as until the list's next 1 Hz read: the first frame drawn

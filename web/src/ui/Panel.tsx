@@ -5,7 +5,7 @@ import { type Lens, type Selection, useStore } from '../state/store';
 import { DronePanel } from './DronePanel';
 import { CARD_CAPTION_ID } from './Card';
 import { ChevronLeftIcon, CloseIcon } from './icons';
-import { MOVE_KEYS, TITLES, modelOf, railButtonOf } from './ListPanel';
+import { MOVE_KEYS, TITLES, modelOf, railButtonOf, selectedKeyOf } from './ListPanel';
 import { type ListPanel, type SlotPanel, stepRows } from './lists';
 import { filterGroups } from './search';
 import { TrackPanel } from './TrackPanel';
@@ -187,11 +187,15 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
     // The card's own list, filtered as the open list is when it is that list; an entity it does not hold steps nowhere.
     const list = cardList(selection.kind);
     const rows = filterGroups(modelOf(list, s, session).groups, list === s.listPanel ? s.listQuery : '').flatMap((g) => g.rows);
-    if (!rows.some((r) => r.select !== null && selectionKey(r.select) === key)) return;
-    const to = stepRows(rows, key, e.key);
+    // From the row that shows the selection, by the one rule the list's own selected row follows (`selectedKeyOf`).
+    const shown = selectedKeyOf(rows, selection, s.lens === 'view');
+    const at = rows.find((r) => r.key === shown)?.select;
+    if (!at) return;
+    const from = selectionKey(at);
+    const to = stepRows(rows, from, e.key);
     if (!to?.select) return;
     e.preventDefault();
-    if (selectionKey(to.select) === key) return;
+    if (selectionKey(to.select) === from) return;
     s.select(to.select);
     // A drone the station never heard has no position to fly to (OD28): stepping onto its row selects it alone.
     if (to.go !== null) flyTo({ kind: 'selection' });
@@ -233,7 +237,7 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
       </div>
       {/* Keyed by what is shown, so a new selection starts from its own figures. */}
       {selection.kind === 'drone' && <DronePanel key={key} id={selection.id} />}
-      {selection.kind === 'track' && <TrackPanel key={key} origin={selection.origin} seq={selection.seq} />}
+      {selection.kind === 'track' && <TrackPanel key={key} selection={selection} />}
     </aside>
   );
 }

@@ -178,6 +178,8 @@ interface TestMarks {
   behind: Uint8Array;
   /** A drone's height above the ground under it, m. */
   value: Float32Array;
+  /** A track's station number (F38), 0 for none. */
+  num: Float64Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -9031,4 +9033,52 @@ test("?at= opens its scene paused at that second: OD26's contested scene, Cut Of
   await expect(rateChip).toHaveAttribute('title', 'Playing');
   await expect(clock).not.toHaveText('T+06:00', FRAME_WAIT);
   expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
+});
+test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50; T014 again at the head (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
+  // About 26 s here (26.3 s, one worker): Cut Off's load and its seek to T+09:15 with no look-ahead, then three seeks of the
+  // run already simulated. 26.3 s × 5.5 × 1.6 = 232 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(26_300)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/cut-off.json&seed=1&lens=truth&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await seekTo(page, 5550);
+  // T014 selected from its row in the Tracks list, as an operator selects it.
+  await page.getByTestId('list-slot').locator('button.list-row', { has: page.locator('.name', { hasText: /^T014$/ }) }).click();
+  const panel = page.getByTestId('panel');
+  const title = panel.locator('.card-head h2');
+  const summary = panel.getByTestId('summary');
+  const origin = panel.locator('[data-fact="Origin"] dd');
+  const absent = 'Not in the operator picture at the time shown.';
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).not.toHaveText(absent);
+  // Premise: at the head T014 holds D1·#13, the identity T006 held until its drop at 3,299.
+  await expect(origin).toHaveText('origin D1 · #13');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', origin: 1, seq: 13, number: 14 });
+  // T+06:00: the card names T014 and says it is not in the picture; the map shows T006's lost square, and no track the
+  // picture holds is D1·#13 or numbered 14.
+  await seekTo(page, 3600);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).toHaveText(absent);
+  const map = () =>
+    page.evaluate(
+      ({ lost, track }) => {
+        const m = window.__skeinMarks;
+        const kinds = Array.from({ length: m.count }, (_, i) => i);
+        return {
+          t006Lost: kinds.some((i) => m.kind[i] === lost && m.a[i] === 6),
+          t014: kinds.some((i) => m.kind[i] === track && m.num[i] === 14),
+          d1n13: kinds.some((i) => m.kind[i] === track && m.a[i] === 1 && m.b[i] === 13),
+        };
+      },
+      { lost: MARK.lost, track: MARK.track },
+    );
+  expect(await map()).toEqual({ t006Lost: true, t014: false, d1n13: false });
+  // T+06:50, inside [3966, 4204): T014 is in the picture as D25·#5, and its card shows it.
+  await seekTo(page, 4100);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D25 · #5', FRAME_WAIT);
+  // The head again: T014, as D1·#13.
+  await seekTo(page, 5550);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D1 · #13', FRAME_WAIT);
 });

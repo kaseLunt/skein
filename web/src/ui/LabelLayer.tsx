@@ -401,8 +401,9 @@ export function collectLabels(
   groups: ContactRows & SilentGroups = frameCache,
 ): void {
   const b = st.b;
-  const selection = f.selection;
-  const focused = selection !== null;
+  // The selected label is what shows the selection in this frame (`Focus.shown`); anything selected dims the rest.
+  const selection = f.shown;
+  const focused = f.selection !== null;
   if (drawn !== st.drawn) {
     st.drawn = drawn;
     st.cache.clear();

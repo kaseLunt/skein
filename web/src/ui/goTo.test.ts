@@ -23,7 +23,7 @@ beforeEach(() => useStore.setState({ curr: frameWith([{ origin: 12, seq: 3, numb
 test("an entry's Go to selects a track by its station number and centers on it; a number no longer in the picture says so", async () => {
   const { flyTo } = await import('../scene/CameraRig');
   goTo({ kind: 'number', number: 39 });
-  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 12, seq: 3 });
+  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 12, seq: 3, number: 39 });
   expect(flyTo).toHaveBeenLastCalledWith({ kind: 'selection' });
   goTo({ kind: 'number', number: 41 });
   expect(useStore.getState().toast).toBe('T041 is no longer in the picture');

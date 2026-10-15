@@ -2,7 +2,9 @@ import { ellipseInto } from '../scene/ellipse';
 import { trackCell } from '../scene/symbolGeometry';
 import { custodiansPastSlots, custodyClass, isStale, needsMark } from '../scene/trackState';
 import { usableView, viewAgeAt } from '../scene/viewLens';
+import { selectedTrackRow } from '../state/selection';
 import type { SkeinState } from '../state/store';
+import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
 import { alertLog, custodyOpenAt } from './alerts';
 import type { Fact } from './Card';
@@ -10,7 +12,7 @@ import { agoFact, fromGsText, heldSince, measuredText, motionText, positionFact,
 import { type UtmFrame, utmFrameOf } from './mgrs';
 import { NIS_95, nisTitle } from './nis';
 import { type HistoryLine, identityHistory, trackHistory } from './trackHistory';
-import { numberIndex, originText, ownName, trackName } from './trackNames';
+import { numberIndex, numberName, originText, ownName, trackName } from './trackNames';
 import { custodyText, trackSnapshot, vehicleHeldBy } from './trackSnapshot';
 import { queriedDrone } from './useSelectionQuery';
 
@@ -60,6 +62,8 @@ export interface TrackCard {
   highLine: string | null;
 }
 
+const NO_TRACKS = new Float32Array(0);
+
 /** `2 slots`, `1 slot`. */
 const slotsText = (n: number) => `${n} slot${n === 1 ? '' : 's'}`;
 const named = (ids: number[]) => ids.map((d) => `D${d}`).join(', ');
@@ -82,8 +86,12 @@ const OVERLAP_TITLE =
   "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
 
 /**
- * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):
- * - **Picture and Truth:** the station's record, named by its station number: who holds it by the one holder rule
+ * Track selection `sel`'s card (design §4.7, F20) as the lens allows (design §5):
+ * - **Picture and Truth:** the station's record of the track that shows the selection at the time shown, by the one rule
+ *   every reader follows (`selectedTrackRow`, `showsTrack`): the track holding the station number it was selected under,
+ *   under whatever identity it holds then, so the card and the map never name two tracks. Named by that number at every
+ *   tick, so the card never changes identity: when no track holds it at the time shown, it says so for that number. A
+ *   numberless selection goes by its identity, named by the number the log gave it by then. Who holds it by the one holder rule
  *   (`holders.ts`), so the card, the list, the map and the HUD agree, a track only a handover reaches reading held, handing
  *   over (Task 4 review n-2); its chips by the list rows' rules; eight facts, Truth adding the evaluator's vehicle; its custody
  *   history and its merges from the log; the fused identity only as the Origin fact (F38).
@@ -91,13 +99,16 @@ const OVERLAP_TITLE =
  *   and its copy of the intent's HIGH; no station number, link, slot count, custodian's filter, log or evaluator. A track it
  *   does not hold is not in its picture; before its query arrives (or with another drone's), the card asks.
  */
-export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSession): TrackCard {
+export function trackCard(sel: TrackId & { number?: number }, s: TrackCardStore, session: TrackCardSession): TrackCard {
   const tick = s.curr?.tick ?? 0;
   const frame = utmFrameOf(session.terrain.header);
   const gs = session.scenario.ground_station;
-  if (s.lens === 'view') return ownCard(id, s, session, frame);
-  const t = trackSnapshot(s.curr, id.origin, id.seq);
-  const name = trackName(id, t.found ? t.number : numberIndex(s.events).at(id, tick));
+  if (s.lens === 'view') return ownCard(sel, s, session, frame);
+  const tracks = s.curr?.tracks ?? NO_TRACKS;
+  const row = selectedTrackRow(sel, tracks, Math.floor(tracks.length / TRACK_STRIDE), false);
+  const id: TrackId = row < 0 ? sel : { origin: tracks[row * TRACK_STRIDE + TRACK.origin], seq: tracks[row * TRACK_STRIDE + TRACK.seq] };
+  const t = row < 0 ? trackSnapshot(null, id.origin, id.seq) : trackSnapshot(s.curr, id.origin, id.seq);
+  const name = sel.number ? numberName(sel.number) : trackName(sel, t.found ? t.number : numberIndex(s.events).at(sel, tick));
   if (!t.found) return absent('station', name, null, 'Not in the operator picture at the time shown.');
   const stale = isStale(t.age);
   const cls = custodyClass({ custody: t.holders, handover: t.handing }, t.slots);

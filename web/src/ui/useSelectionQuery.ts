@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { lensContact } from '../scene/contact';
 import { askedHolder } from '../scene/holders';
-import { type Selection, useStore } from '../state/store';
+import { type Selection, shownSelectionOf, useStore } from '../state/store';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
 import { QUERY_HZ } from './rates';
 
@@ -152,9 +152,12 @@ export function usePolledQuery<K extends QueryKind>(
  * comes from the station's links, so it is heard by construction.
  */
 export const selectedDrone = (): number | null => {
-  const { selection, curr, lens } = useStore.getState();
+  const s = useStore.getState();
+  const { selection, curr, lens } = s;
   if (selection?.kind === 'drone' && curr && lensContact(lens, curr.contact, selection.id) !== 'heard') return null;
-  return queriedDrone(selection, curr?.links);
+  // A track selection's custodian is the custodian of the track that shows it at the tick shown (`shownSelectionOf`): its
+  // station number's, none when the picture holds none.
+  return queriedDrone(shownSelectionOf(s), curr?.links);
 };
 
 const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => useStore.getState().setDroneInfo(info);

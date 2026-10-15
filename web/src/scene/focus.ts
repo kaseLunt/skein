@@ -1,14 +1,27 @@
+import { type TrackSelection, selectedTrackRow } from '../state/selection';
 import type { Selection } from '../state/store';
-import { LINK, LINK_STRIDE } from '../transport/frame';
+import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import { DIM } from './palette';
 
 /** Most related drones and tracks: a track has at most two custodians and their handovers. */
 const MAX_RELATED = 64;
 
+const NO_TRACKS = new Float32Array(0);
+
 /** What the selection relates to this frame, in buffers allocated once. */
 export function newFocus() {
   return {
+    /** What is selected: with anything selected, what it does not relate to dims, though the frame shows none of it. */
     selection: null as Selection | null,
+    /**
+     * What shows the selection in this frame, the one rule's (`showsTrack`): the selected drone; the track holding a numbered
+     * track selection's station number, under whatever identity it holds here (written into `track`, so nothing is
+     * allocated), or null when no track here holds it; a numberless one, or any under View as, by its identity. The ring,
+     * the selected label and the chevrons read it.
+     */
+    shown: null as Selection | null,
+    /** Where `shown` is written for a numbered track selection. */
+    track: { kind: 'track', origin: 0, seq: 0, number: 0 } as TrackSelection,
     drones: new Float64Array(MAX_RELATED),
     droneCount: 0,
     /** Related tracks as (origin, seq) pairs. */
@@ -30,28 +43,45 @@ export type Focus = ReturnType<typeof newFocus>;
  */
 export const focus: Focus = newFocus();
 
-/** Recompute what `selection` relates to from the frame's custody `links`. Allocates nothing. */
-export function updateFocus(f: Focus, selection: Selection | null, links: Float32Array): void {
+/**
+ * Recompute what `selection` relates to from the frame's custody `links`, and what shows it among the frame's first `rows`
+ * tracks (`tracks`; `own` under View as, whose tracks the drone names itself): `shown`, by the one rule (`selectedTrackRow`).
+ * Allocates nothing.
+ */
+export function updateFocus(f: Focus, selection: Selection | null, links: Float32Array, tracks: Float32Array = NO_TRACKS, rows = 0, own = false): void {
   f.selection = selection;
+  f.shown = selection;
   f.droneCount = 0;
   f.trackCount = 0;
+  if (selection?.kind === 'track' && selection.number && !own) {
+    const row = selectedTrackRow(selection, tracks, rows, own);
+    f.shown = row < 0 ? null : f.track;
+    if (row >= 0) {
+      // Plain assignments: a destructuring one builds an array every frame.
+      f.track.origin = tracks[row * TRACK_STRIDE + TRACK.origin];
+      f.track.seq = tracks[row * TRACK_STRIDE + TRACK.seq];
+      f.track.number = selection.number;
+    }
+  }
+  // Related to what shows it: a track selection the frame holds no track for relates to nothing, and the rest dims.
+  const shown = f.shown;
   const n = Math.floor(links.length / LINK_STRIDE);
-  if (selection?.kind === 'drone') {
-    f.drones[f.droneCount++] = selection.id;
+  if (shown?.kind === 'drone') {
+    f.drones[f.droneCount++] = shown.id;
     for (let i = 0; i < n && f.trackCount < MAX_RELATED; i++) {
       const o = i * LINK_STRIDE;
-      if (links[o + LINK.drone] !== selection.id) continue;
+      if (links[o + LINK.drone] !== shown.id) continue;
       f.tracks[f.trackCount * 2] = links[o + LINK.origin];
       f.tracks[f.trackCount * 2 + 1] = links[o + LINK.seq];
       f.trackCount++;
     }
-  } else if (selection?.kind === 'track') {
-    f.tracks[0] = selection.origin;
-    f.tracks[1] = selection.seq;
+  } else if (shown?.kind === 'track') {
+    f.tracks[0] = shown.origin;
+    f.tracks[1] = shown.seq;
     f.trackCount = 1;
     for (let i = 0; i < n && f.droneCount < MAX_RELATED; i++) {
       const o = i * LINK_STRIDE;
-      if (links[o + LINK.origin] === selection.origin && links[o + LINK.seq] === selection.seq) {
+      if (links[o + LINK.origin] === shown.origin && links[o + LINK.seq] === shown.seq) {
         f.drones[f.droneCount++] = links[o + LINK.drone];
       }
     }
