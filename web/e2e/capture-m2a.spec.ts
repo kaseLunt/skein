@@ -43,7 +43,7 @@ type Win = {
   __skeinRender: { frames: number; request(): void };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; x: Float32Array; y: Float32Array; cell: Uint8Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { commsSegments: number; commsBroken: number; commsDimLinks: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
+  __skeinSceneStats: { commsSegments: number; commsBroken: number; commsDimLinks: number; commsCut: number; outlineSegments: number; outlineCut: number; errorLineSegments: number };
   /** The outline drawn last, projected to the canvas's px (`GroupOutlines`' `outlineProbe`; Task 13 review m-2). */
   __skeinOutlines: () => { full: number; dim: number; xy: Float32Array } | null;
 };
@@ -498,14 +498,15 @@ test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, wher
   });
   expect(rows, 'the one-way rows: the station to the four, weak').toEqual(DIMMED_LINKS.map((id) => [0, id, true]));
   expect(DIMMED_LINKS, 'the selection none of their ends').not.toContain(DIMMED_SELECTION);
-  // What the Comms layer drew (`__skeinSceneStats`): its segments, the links its dim twins drew, and the cut links' halves.
+  // What the Comms layer drew (`__skeinSceneStats`): its segments, the links its dim twins drew, the cut links' halves, and
+  // the segments its buffers refused (none: the final review's F-8).
   const stats = () =>
     page.evaluate(() => {
       const s = (window as unknown as Win).__skeinSceneStats;
-      return { segments: s.commsSegments, dimLinks: s.commsDimLinks, broken: s.commsBroken };
+      return { segments: s.commsSegments, dimLinks: s.commsDimLinks, broken: s.commsBroken, cut: s.commsCut };
     });
   // Nothing selected: the four alone, each a dotted line and its chevron's two arms, none dimmed (D25 as the owner ruled).
-  expect(await stats(), 'nothing selected').toEqual({ segments: 12, dimLinks: 0, broken: 0 });
+  expect(await stats(), 'nothing selected').toEqual({ segments: 12, dimLinks: 0, broken: 0, cut: 0 });
   // D16 selected, its fan full; the selection flies the view to it, so the view is framed again at the middle tier on the box
   // round the station, the four's far ends and D16, every one on the visible stage.
   await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), DIMMED_SELECTION);
@@ -538,6 +539,7 @@ test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, wher
   const selected = await stats();
   expect(selected.dimLinks, 'the four dimmed').toBe(DIMMED_LINKS.length);
   expect(selected.segments, "D16's fan drawn beside them").toBeGreaterThan(12);
+  expect(selected.cut, 'no segment refused').toBe(0);
   console.log(`dimmed: ${JSON.stringify({ tick: DIMMED_TICK, selected: DIMMED_SELECTION, rows, stats: selected, onStage })}`);
   await shot(page, 'm2a-comms-dimmed');
 });

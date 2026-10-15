@@ -70,7 +70,12 @@ export const WEAK_DASH_PX = { on: 1.5, gap: 3 };
 const CHEVRON_PX = 7;
 /** A cut link's break at its midpoint, CSS px. */
 const BREAK_PX = 12;
-/** Most segments per set each frame: a 51-node mesh writes at most 3,825 (all 1,275 rows one-way, at the selection). */
+/**
+ * Most segments per set each frame: a 51-node mesh writes at most 3,825 (all 1,275 rows one-way, at the selection). A
+ * larger radio world can write more (the frame cache holds up to `MAX_DRONES` drones); a frame past it is cut at the
+ * buffer's end, and the segments refused are counted (`CommsOut.cut`, `sceneStats.commsCut`), never dropped silently, as
+ * the outlines' are (`sceneStats.outlineCut`; the final review's F-8).
+ */
 export const MAX_COMMS_SEGMENTS = 16384;
 
 export interface CommsOut {
@@ -86,6 +91,8 @@ export interface CommsOut {
   counts: { solid: number; weak: number; broken: number; solidDim: number; weakDim: number };
   /** The links drawn into the dim twins this frame, each once, its chevron not counted: what a selection set aside (Task 16). */
   dimLinks: number;
+  /** The segments this frame's sets refused, each past its buffer's end (`MAX_COMMS_SEGMENTS`): 0 while every one fits. */
+  cut: number;
   /** Scratch: per node id (0 the station), 1 where it ends a healthy two-way link this frame (`markHealthyEnds`). */
   healthy: Uint8Array;
 }
@@ -95,7 +102,7 @@ export const newHealthyEnds = (): Uint8Array => new Uint8Array(MAX_DRONES + 1);
 
 export function newCommsOut(): CommsOut {
   const buf = () => new Float32Array(MAX_COMMS_SEGMENTS * 6);
-  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, dimLinks: 0, healthy: newHealthyEnds() };
+  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, dimLinks: 0, cut: 0, healthy: newHealthyEnds() };
 }
 
 /**
@@ -148,7 +155,8 @@ export function weakUndrawnCount(rows: Float32Array, healthy: Uint8Array): numbe
  * selected (`focused`: a track, too, which no link touches), a solid or weak link that does not touch `selected` goes to
  * its dim twin (`solidDim`, `weakDim`; design batch Q13), so the links that do, the fan, stand out; those links are counted
  * in `out.dimLinks`, each once. Node 0 stands at `station`, a drone at its true position (the drone layer), so a silent
- * drone's links end at its ghost. Returns the counts. Allocates nothing.
+ * drone's links end at its ghost. A segment past its set's buffer is refused and counted in `out.cut`. Returns the counts.
+ * Allocates nothing.
  */
 export function commsSegmentsInto(
   out: CommsOut,
@@ -165,6 +173,7 @@ export function commsSegmentsInto(
   k.solidDim = 0;
   k.weakDim = 0;
   out.dimLinks = 0;
+  out.cut = 0;
   const rows = c.radioLinks;
   markHealthyEnds(rows, out.healthy);
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
@@ -191,17 +200,17 @@ export function commsSegmentsInto(
     const mz = (z0 + z1) / 2;
     if (st.draw === 'broken') {
       const g = (BREAK_PX * mpp) / 2;
-      k.broken = put(out.broken, k.broken, x0, y0, z0, mx - ux * g, my, mz - uz * g);
-      k.broken = put(out.broken, k.broken, mx + ux * g, my, mz + uz * g, x1, y1, z1);
+      k.broken = put(out, out.broken, k.broken, x0, y0, z0, mx - ux * g, my, mz - uz * g);
+      k.broken = put(out, out.broken, k.broken, mx + ux * g, my, mz + uz * g, x1, y1, z1);
       continue;
     }
     // Full where it touches the selection or nothing is selected; else its set's dim twin.
     const dim = focused && !touches;
     if (dim) out.dimLinks++;
-    if (weak && dim) k.weakDim = put(out.weakDim, k.weakDim, x0, y0, z0, x1, y1, z1);
-    else if (weak) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
-    else if (dim) k.solidDim = put(out.solidDim, k.solidDim, x0, y0, z0, x1, y1, z1);
-    else k.solid = put(out.solid, k.solid, x0, y0, z0, x1, y1, z1);
+    if (weak && dim) k.weakDim = put(out, out.weakDim, k.weakDim, x0, y0, z0, x1, y1, z1);
+    else if (weak) k.weak = put(out, out.weak, k.weak, x0, y0, z0, x1, y1, z1);
+    else if (dim) k.solidDim = put(out, out.solidDim, k.solidDim, x0, y0, z0, x1, y1, z1);
+    else k.solid = put(out, out.solid, k.solid, x0, y0, z0, x1, y1, z1);
     if (st.chevron !== 0) {
       // The chevron points to the end that hears: b for a -> b. Its arms run back from the midpoint, 0.6 of their length aside.
       const sign = st.chevron;
@@ -210,8 +219,8 @@ export function commsSegmentsInto(
       const arm = CHEVRON_PX * mpp;
       const buf = dim ? out.solidDim : out.solid;
       let n = dim ? k.solidDim : k.solid;
-      n = put(buf, n, mx, my, mz, mx - (dx - dz * 0.6) * arm, my, mz - (dz + dx * 0.6) * arm);
-      n = put(buf, n, mx, my, mz, mx - (dx + dz * 0.6) * arm, my, mz - (dz - dx * 0.6) * arm);
+      n = put(out, buf, n, mx, my, mz, mx - (dx - dz * 0.6) * arm, my, mz - (dz + dx * 0.6) * arm);
+      n = put(out, buf, n, mx, my, mz, mx - (dx + dz * 0.6) * arm, my, mz - (dz - dx * 0.6) * arm);
       if (dim) k.solidDim = n;
       else k.solid = n;
     }
@@ -219,9 +228,12 @@ export function commsSegmentsInto(
   return k;
 }
 
-/** One segment into `buf` at segment `n`, unless full; the next free segment. */
-function put(buf: Float32Array, n: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number {
-  if ((n + 1) * 6 > buf.length) return n;
+/** One segment into `buf` at segment `n`, unless full, when it is refused and counted in `out.cut`; the next free segment. */
+function put(out: CommsOut, buf: Float32Array, n: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number {
+  if ((n + 1) * 6 > buf.length) {
+    out.cut++;
+    return n;
+  }
   const o = n * 6;
   buf[o] = x0;
   buf[o + 1] = y0;

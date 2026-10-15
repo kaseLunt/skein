@@ -5,7 +5,7 @@ import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, drawCommsFor, 
 import { contrast, over, parseHex } from '../ui/contrast';
 import { MAX_DRONES, newFrameCache } from './frameCache';
 import { COLORS, DIM } from './palette';
-import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut, weakUndrawnCount } from './radioLinks';
+import { DEFAULT_KIND_STYLE, LINK_STYLES, MAX_COMMS_SEGMENTS, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut, weakUndrawnCount } from './radioLinks';
 import { sceneStats } from './sceneStats';
 import type { WideLines } from './wideLines';
 
@@ -248,6 +248,43 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       c.radioLinks = new Float32Array(0);
       drawComms(res, c, station, 3, 10, 800, 600);
       expect(dimmed()).toEqual([0, 0, 0]);
+    } finally {
+      disposeCommsLayers(res);
+    }
+  });
+
+  test('a set past its buffer is cut at its end, and every segment refused is counted, never dropped silently (`commsCut`, as `outlineCut`; the final review F-8)', () => {
+    const c = newFrameCache();
+    // Drones 1–3 in a row, 1 km apart; one-way 1 → 2, 2 → 3 and 1 → 3: three solid segments each, the link and its chevron's
+    // two arms, so nine; and the weak two-way 0–1, which drone 1, with no healthy two-way link, hangs by.
+    c.drones.set([1000, 0, 300, 0, 0, 2, 2000, 0, 300, 0, 0, 2, 3000, 0, 300, 0, 0, 2]);
+    c.droneCount = 3;
+    c.radioLinks = new Float32Array([1, 2, 20, 9, 1, 2, 3, 20, 9, 1, 1, 3, 20, 9, 1, 0, 1, 16, 15, 7]);
+    const station = { x: 0, y: 0, z: 0 };
+    // The solid set holds two segments, the dotted set none.
+    const out = { ...newCommsOut(), solid: new Float32Array(2 * 6), weak: new Float32Array(0) };
+    expect([{ ...commsSegmentsInto(out, c, station, null, 10) }, out.cut]).toEqual([{ solid: 2, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 8]);
+    // What was kept is the first two: the link 1 → 2 and its first arm.
+    expect([...out.solid.subarray(0, 3)]).toEqual([1000, 300, -0]);
+    // Each frame counts its own: a frame that fits refuses none.
+    c.radioLinks = new Float32Array([0, 1, 30, 25, 3]);
+    expect([{ ...commsSegmentsInto(out, c, station, 1, 10) }, out.cut]).toEqual([{ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 0]);
+    // The layer's buffers at their size (`MAX_COMMS_SEGMENTS`): 5,500 one-way rows among 200 drones write 16,500 solid segments,
+    // of which the set keeps 16,384; the 116 refused are the scene stat the browser tests read, and the next frame's own.
+    const res = commsLayers();
+    try {
+      const n = 200;
+      c.drones.set(Array.from({ length: n * 6 }, (_, k) => (k % 6 === 0 ? 10 * Math.floor(k / 6) : k % 6 === 2 ? 300 : 0)));
+      c.droneCount = n;
+      const rows: number[] = [];
+      for (let a = 1; a <= n && rows.length < 5500 * 5; a++) for (let b = a + 1; b <= n && rows.length < 5500 * 5; b++) rows.push(a, b, 20, 9, 1);
+      c.radioLinks = new Float32Array(rows);
+      drawComms(res, c, station, null, 10, 800, 600);
+      expect([res.solid.geometry.instanceCount, sceneStats.commsCut]).toEqual([MAX_COMMS_SEGMENTS, 3 * 5500 - MAX_COMMS_SEGMENTS]);
+      expect(sceneStats.commsCut).toBe(116);
+      c.radioLinks = new Float32Array(0);
+      drawComms(res, c, station, null, 10, 800, 600);
+      expect(sceneStats.commsCut).toBe(0);
     } finally {
       disposeCommsLayers(res);
     }
