@@ -1,5 +1,5 @@
 import { addAfterEffect, useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Vector3 } from 'three';
 import { type Lens, type SkeinState, type ViewMode, useStore } from '../state/store';
 import { view } from './CameraRig';
@@ -72,19 +72,50 @@ export function outlineState(mode: ViewMode, polar: number, lens: Lens, comms: b
 }
 
 /**
+ * The outline's state as the last frame drew by, for the legend (`useOutlineState`), and its followers: kept only while one
+ * follows it (`stop` ends the after-frame effect that keeps it), and then written only when it changes.
+ */
+const shownState = { value: 'drawn' as GroupOutlineState, listeners: new Set<() => void>(), stop: null as null | (() => void) };
+
+/** After each frame the canvas draws while followed: the state that frame drew by, the followers told only when it changed. */
+function stepOutlineState(): void {
+  const next = outlineStateNow();
+  if (next === shownState.value) return;
+  shownState.value = next;
+  for (const listener of shownState.listeners) listener();
+}
+
+/**
+ * Follow the outline's state (`useSyncExternalStore`'s subscribe): `listener` is told after a frame that changes it, never
+ * after one that leaves it as it was. The first follower reads it now and starts the after-frame effect; the last one gone
+ * stops it. The function returned stops following.
+ */
+export function subscribeOutlineState(listener: () => void): () => void {
+  shownState.listeners.add(listener);
+  if (shownState.stop === null) {
+    shownState.value = outlineStateNow();
+    shownState.stop = addAfterEffect(stepOutlineState);
+  }
+  return () => {
+    shownState.listeners.delete(listener);
+    if (shownState.listeners.size > 0 || shownState.stop === null) return;
+    shownState.stop();
+    shownState.stop = null;
+  };
+}
+
+/** The outline's state (`useSyncExternalStore`'s snapshot): the followed one, or with no follower the state now. */
+const readOutlineState = (): GroupOutlineState => (shownState.stop !== null ? shownState.value : outlineStateNow());
+
+/**
  * The outline's state on screen (`outlineState`) for the legend, read after each frame the canvas draws (r3f's after-frame
  * effect) from what that frame drew by, the camera rig's `view` and the display frame's lens, with the store's Comms layer,
- * as `GroupOutlines` reads them: a tilt, a switch to 3D, a lens or the Comms toggle each draw a frame. React state that changes
- * only when the state does, never per frame.
+ * as `GroupOutlines` reads them: a tilt, a switch to 3D, a lens or the Comms toggle each draw a frame. React is told, and
+ * the legend renders, only after a frame that changes the state; a frame that leaves it as it was tells React nothing, so
+ * nothing is queued while the panel stays open through playback (Task 16 review I-1).
  */
 export function useOutlineState(): GroupOutlineState {
-  const [state, setShown] = useState<GroupOutlineState>(outlineStateNow);
-  useEffect(() => {
-    const step = () => setShown(outlineStateNow());
-    step();
-    return addAfterEffect(step);
-  }, []);
-  return state;
+  return useSyncExternalStore(subscribeOutlineState, readOutlineState);
 }
 
 /** `outlineState` as the last frame drew by: the rig's view, the display frame's lens and the store's Comms layer. */
