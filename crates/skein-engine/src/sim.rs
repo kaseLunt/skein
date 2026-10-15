@@ -5486,6 +5486,72 @@ mod tests {
         );
     }
 
+    /// `custody_takes` alone for the two limits below, every drone heard on the tick before: each take as (drone, number,
+    /// previous holder). A custodian reports slot 0 of its own track 1.48 unless it says otherwise.
+    fn limit_takes(
+        before: &[Option<Custodian>],
+        now: &[Option<Custodian>],
+        live: &[u32],
+    ) -> Vec<(NodeId, u32, Option<NodeId>)> {
+        (custody_takes(before, now, |n| live.contains(&n), |_| true))
+            .map(|k| match k {
+                EventKind::Custody {
+                    drone,
+                    number: Some(n),
+                    from,
+                    ..
+                } => (drone, n, from),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    /// A custodian shown on operator track `seq` numbered `number`, reporting slot 0 of track 1.48.
+    fn on_slot_48(number: u32, seq: u32) -> Option<Custodian> {
+        let id = |seq| TrackId { origin: 1, seq };
+        Some(Custodian {
+            number,
+            track: id(seq),
+            slot: SlotId {
+                track: id(48),
+                index: 0,
+            },
+        })
+    }
+
+    #[test]
+    fn a_limit_a_handover_on_the_tick_its_tracks_number_merges_logs_two_plain_takes() {
+        // A limit of the keyed rule, pinned as it is (engine re-review n-1; the controller's ruling: a limit, not a fix). The
+        // previous holder is looked for on the taker's number on the tick before, and on a merge's tick the tick before held
+        // the retired number, not the survivor's. D1 reports the slot on T010; T010 merges into T012 as D2 takes that slot,
+        // D1 still reporting it (make-before-break). The log shows D1's renumber onto T012 and "D2 took T012", neither
+        // naming a previous holder, where a handover from D1 to D2 happened. Carrying the tick before through the step's
+        // renames would name D1. Counted at full length in measurements.md (Task 15, "Two limits of the keyed rule").
+        assert_eq!(
+            limit_takes(
+                &[on_slot_48(10, 22), None],
+                &[on_slot_48(12, 30), on_slot_48(12, 30)],
+                &[12]
+            ),
+            [(1, 12, None), (2, 12, None)]
+        );
+    }
+
+    #[test]
+    fn a_limit_a_re_match_onto_a_neighbour_as_its_number_merges_away_is_logged_as_a_renumber_take()
+    {
+        // A limit of the link-move filter, pinned as it is (engine re-review n-2; the controller's ruling: a limit, not a
+        // fix). The filter asks whether the drone's old number is still in the picture, not whether its new number is the
+        // old one's successor. D1 reports the slot on T010; T010 merges into T012, but on the same tick the station's match
+        // moves D1's unchanged report onto the neighbour T007. The log shows "D1 took T007", a renumber naming no previous
+        // holder, though D1 reported nothing new. Telling a successor from a neighbour would need the step's renames.
+        // Counted at full length in measurements.md (Task 15, "Two limits of the keyed rule").
+        assert_eq!(
+            limit_takes(&[on_slot_48(10, 22)], &[on_slot_48(7, 7)], &[7, 12]),
+            [(1, 7, None)]
+        );
+    }
+
     #[test]
     fn cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported() {
         // Review I-1's leak in the plain test run: Cut Off seed 1 with its cut moved from 300 s to 60 s, the same drones
