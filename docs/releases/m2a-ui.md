@@ -482,6 +482,14 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
     A drone heard again names none.
   - **A renumbered track's custodian is logged as a take** on the successor number, so its history continues. It names
     no previous holder.
+  - **A handover on the tick its track's number merges names no previous holder.** The log shows two plain takes
+    where a handover happened, since the tick before held the retired number. Once each on Valley Watch seed 1 and
+    Valley Watch (radio) seed 1, never on Cut Off seeds 1–3
+    (`a_limit_a_handover_on_the_tick_its_tracks_number_merges_logs_two_plain_takes`;
+    [measurements](../perf/m2a-ui/measurements.md#two-limits-of-the-keyed-rule)).
+  - **A re-match onto a neighbour as the drone's number merges away is logged as a renumber take.** The log shows the
+    drone taking the neighbour, though it reported nothing new. It never happens in the five full runs measured
+    (`a_limit_a_re_match_onto_a_neighbour_as_its_number_merges_away_is_logged_as_a_renumber_take`; same).
 - **Guards from heartbeats.** A heard drone's clearance guard in the log is world truth that no heartbeat carries: the
   station never learns of a guard until M2c's heartbeat guard flag, so the entry is no report "up to a heartbeat
   early". View as shows none until then.

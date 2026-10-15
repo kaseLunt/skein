@@ -352,6 +352,43 @@ Each drone transfer's take, against the previous holder the drone's own record n
 - **Wins with no previous holder whose take names one:** VW s1 1, VW (radio) s1 1, Cut Off s2 3 and Cut Off s3 1. Each
   names a drone the station showed on the taker's very slot on the tick before (not traced).
 
+### Two limits of the keyed rule
+The engine re-review's n-1 and n-2. The controller ruled them limits, not fixes: telling them apart would mean carrying
+the tick before through the station's renames, new engine surface late in the branch. The evaluator reads the drones'
+own transfers, so no metric depends on either.
+- **n-1: a handover on its track's merge tick names no previous holder.** The previous holder is looked for on the
+  taker's number on the tick before, and on a merge's tick that held the retired number. So the log shows two plain
+  takes where a handover happened. The unit test is
+  `a_limit_a_handover_on_the_tick_its_tracks_number_merges_logs_two_plain_takes`.
+- **n-2: a re-match onto a neighbour as its number merges away counts as a renumber take.** The link-move filter asks
+  whether the old number is still in the picture, not whether the new number is its successor. The log shows "D took"
+  the neighbour, naming no previous holder, though the drone reported nothing new. The unit test is
+  `a_limit_a_re_match_onto_a_neighbour_as_its_number_merges_away_is_logged_as_a_renumber_take`.
+- **Each test fails under a mutant that changes the behaviour.** For n-1, a drone on a number gone from the picture is
+  counted as on the taker's number: D2 then names D1. For n-2, a same-slot re-match is never a take: D1's take goes.
+  Each was restored with git.
+- **The method.** A scratch `#[ignore]`d probe at `afb1900` (a temporary patch to `sim.rs`, restored with git), run in
+  release over the five full runs.
+  - Each tick it reads the station's custody picture (the LINK and TRACK layers), the log's Custody events, and that
+    tick's successors: a `TrackRenamed` merge's retired number to the survivor's, and a likely duplicate's dropped
+    number to its neighbour's, with a same-tick chain followed.
+  - n-1 counts a take that names none, by a drone heard on the tick before, that is no renumber, where another drone
+    was shown on the taker's very slot on the tick before, on a number that became the take's number that tick.
+  - n-2 counts a renumber take (the drone's reported slot unchanged, its old number gone from the picture) onto a
+    number that is no successor of the old one.
+
+| Run | Renumber takes (all onto a merge's survivor) | n-1 | n-2 |
+|---|---|---|---|
+| VW s1 | 42 | 1: D11 at 10,070 takes T004, where D27 was shown on the slot on T024, which merged into T004 that tick | 0 |
+| VW (radio) s1 | 39 | 1: D25 at 5,706 takes T012, where D21 was shown on the slot on T016, which merged into T012 that tick | 0 |
+| Cut Off s1 | 4 | 0 | 0 |
+| Cut Off s2 | 14 | 0 | 0 |
+| Cut Off s3 | 9 | 0 | 0 |
+
+- **The renumber counts match the cause table above** (42, 39, 4, 14 and 9), a check on the probe.
+- **VW s1's n-1 case is its one "names none"** in the previous-holder split: D11's win at 10,069, whose record names
+  D47.
+
 ### The station's custody links against truth (`custody_quality` (c))
 `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture`, at the rebased tree, 50 s.
 - Valley Watch seeds 1–3: 440,692 link-ticks.
