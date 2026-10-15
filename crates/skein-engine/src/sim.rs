@@ -214,9 +214,10 @@ pub enum EventKind {
     },
     /// In the operator's log, a custody take the station's custody picture shows (U10,
     /// `custody_takes`): `drone` is linked to operator track `track` on this tick, the first since
-    /// the picture last showed it holding that number, and not because the station's match of an
-    /// unchanged report moved off another track still in the picture; `from` is the drone it
-    /// displaced (a handoff) or nobody, by the station's picture too. In the evaluator's input (H-1, never the
+    /// the picture last showed it holding that number, and not because the station's match of a
+    /// report of the same slot moved off another track still in the picture (new heartbeat or not);
+    /// `from` is the drone it displaced (a handoff) or nobody (a renumber, a regain or a first report
+    /// names none), by the station's picture too. In the evaluator's input (H-1, never the
     /// log), a drone's own custody win (spec §6.5) with the previous holder its record names, and
     /// `track` the operator track its own track links to, or its own identity when none matches.
     Custody {
@@ -1237,19 +1238,23 @@ struct Custodian {
 /// drones the station heard at the end of the tick before (`heard_before`, by index). A drone shown holding a number it was
 /// not shown holding before takes that track, in drone order; a number, unlike an identity, survives the picture's renames.
 /// Not a take: a link move, the drone shown on another number the tick before that the picture still holds, on the slot it
-/// reports now. The drone reported nothing new; the station's match of its unchanged report moved (the D48/T010 limit of
-/// `picture_held_track`), and a take would write "took custody" on both tracks and name the drone the neighbour's last
-/// custodian. With one tick of memory this also leaves out a loss and a win again between two heartbeats, which no
-/// station data shows. A take onto a number's successor (the old number merged or dropped) and a drone heard again stay
-/// takes: the station's picture continues there. Keyed by number, a drone moving between two slots of one track takes
-/// nothing (engine review n-2), and the drone that takes the slot it left names no previous holder.
+/// reports now, whether or not a new heartbeat brought the move. The drone reports the slot it reported before; the
+/// station's match of it moved (the D48/T010 limit of `picture_held_track`), and a take would write "took custody" on both
+/// tracks and name the drone the neighbour's last custodian. Nor is a loss and a win again between two heartbeats: the new
+/// report names the slot the last one did, so the station sees no change, or, where it moves the match onto another number
+/// still in the picture, a link move (Valley Watch seed 1, D23 at 11,107). A take onto a number's successor (the old number
+/// merged or dropped) and a drone heard again stay takes: the station's picture continues there. Keyed by number, a drone
+/// moving between two slots of one track takes nothing (engine review n-2); the drone that takes the slot it left names it,
+/// as it names any drone that let go of the taker's very slot (engine re-review m-1).
 ///
 /// Its previous holder is the lowest drone shown on the tick before holding that number on the very slot the taker now
 /// reports, whether it still holds it (make-before-break keeps a displaced custodian reporting its slot until its own round
 /// notices the challenger and it hands over, so two drones reporting one slot is what the station sees of a handover) or
 /// has let go of it. A drone that held or let go of another slot of the track is no previous holder: two slots that change
-/// on one tick are no handover (engine review m-1). Nor has a drone the station did not hear on the tick before one: its
-/// first report after a silence says it holds the slot, not that it took it from anyone (engine review I-1). Else none.
+/// on one tick are no handover (engine review m-1). A drone the station did not hear on the tick before names none: its
+/// first report after a silence says it holds the slot, not that it took it from anyone (engine review I-1). Nor does a
+/// renumber, the slot the taker reported the tick before carried onto its old number's successor: continuity, not a
+/// handover (the controller's ruling on engine re-review m-2). Else none.
 /// Station data only: nothing here reads a drone's record, so where two drones reported one slot the lowest is named.
 fn custody_takes<'a>(
     before: &'a [Option<Custodian>],
@@ -1263,9 +1268,11 @@ fn custody_takes<'a>(
         if was.is_some_and(|w| w.number == c.number || (w.slot == c.slot && live(w.number))) {
             return None;
         }
+        // A renumber: the slot it reported the tick before, on a number now gone (on a live one it was a link move, above).
+        let renumber = was.is_some_and(|w| w.slot == c.slot);
         let on_the_slot =
             |b: &Option<Custodian>| b.is_some_and(|b| b.number == c.number && b.slot == c.slot);
-        let from = (heard_before(i))
+        let from = (heard_before(i) && !renumber)
             .then(|| before.iter().position(on_the_slot))
             .flatten()
             .map(|j| j as NodeId + 1);
@@ -4833,7 +4840,8 @@ mod tests {
     /// on its tick the station holds a heartbeat from its drone (`reported_tick` at most the tick) whose held slot it matches
     /// to the event's track (the LINK layer's custody link), which it did not match to that number on the tick before; the
     /// event's number is that track's; its previous holder is the lowest drone the station's picture linked to that number,
-    /// on the slot the taker reports, on the tick before, if the station heard the taker on the tick before, else none.
+    /// on the slot the taker reports, on the tick before, if the station heard the taker on the tick before and the take is
+    /// no renumber (the taker linked the tick before, on the same slot, to a number now gone), else none.
     /// This re-derives the code's own rule from the frame layers (both read `custody_holders`): a consistency check that the
     /// log names what the map draws, not independent evidence that the rule is right (engine review m-3). A link move is
     /// no take: the drone linked the tick before to another number the TRACK layer still holds, on the slot it reports now.
@@ -4921,9 +4929,15 @@ mod tests {
                     continue;
                 }
                 let slot = now[i].map(|h| h.2);
+                // A renumber, the drone's unchanged report carried onto its old number's successor (past `moved`, a slot
+                // it reported the tick before is on a number gone from the picture), names none.
+                let renumber = before[i].is_some_and(|b| Some(b.2) == slot);
                 let station = (0..before.len())
                     .find(|&j| {
-                        heard_before[i] && number(&before, j) == n && before[j].map(|h| h.2) == slot
+                        heard_before[i]
+                            && !renumber
+                            && number(&before, j) == n
+                            && before[j].map(|h| h.2) == slot
                     })
                     .map(|j| j as NodeId + 1);
                 if from != station {
@@ -5214,7 +5228,9 @@ mod tests {
         // moves (3 of them transfers) go, and with them D23's take of 11,108 (D11 its previous holder): D23 won at 11,107 the
         // slot its heartbeat of 11,097 already reported, and the new report moved the station's match to another track still
         // in the picture. The other 42 takes beyond the wins are renumbers, each drone's custody continuing on the number its
-        // own merged into.
+        // own merged into; 84 transfers with a renumber naming no previous holder (the controller's ruling on engine
+        // re-review m-2), the drones' own count: D11's renumber onto T004 at 11,101 named D23 again, a tick after D11's
+        // take of T027 from D23.
         let mut s = Sim::new(committed("valley-watch"), 1);
         let ticks = s.duration_ticks();
         let c = check_log(&mut s, ticks);
@@ -5257,7 +5273,7 @@ mod tests {
             "{missing:?}"
         );
         assert_eq!(missing, [(11107, 23, None)]);
-        assert_eq!((c.wins.len(), c.logged, c.transfers), (178, 219, 85));
+        assert_eq!((c.wins.len(), c.logged, c.transfers), (178, 219, 84));
     }
 
     #[test]
@@ -5316,6 +5332,18 @@ mod tests {
         assert_eq!(
             takes(&[on(7, 1, 1), None], &[on(7, 1, 1), on(7, 1, 0)]),
             [(2, 7, None)]
+        );
+        // A mover (engine re-review m-1): D1 moves from slot 0 of T007 to its slot 1 as D2 takes slot 0. D1 takes nothing
+        // (the same number), and it let go of the taker's very slot, so it is D2's previous holder, as in (i).
+        assert_eq!(
+            takes(&[on(7, 1, 0), None], &[on(7, 1, 1), on(7, 1, 0)]),
+            [(2, 7, Some(1))]
+        );
+        // A custodian of another track wins a slot: D1 left T008 for slot 0 of T007, which D2 still reports. A handover
+        // (ii), though D1 held custody the tick before: a slot it did not report then is no renumber.
+        assert_eq!(
+            takes(&[on(8, 3, 0), on(7, 1, 0)], &[on(7, 1, 0), on(7, 1, 0)]),
+            [(1, 7, Some(2))]
         );
         // Two drones reporting the slot before, both still: the lower is named.
         assert_eq!(
@@ -5377,27 +5405,72 @@ mod tests {
                 slot: reported,
             })
         };
-        let takes = |before: &[Option<Custodian>], now: &[Option<Custodian>], live: &[u32]| {
-            (custody_takes(before, now, |n| live.contains(&n), |_| true))
+        // The takes as (drone, number, previous holder), with the numbers in the picture now (`live`) and the drones, by
+        // index, the station did not hear on the tick before (`silent`).
+        let takes = |before: &[Option<Custodian>],
+                     now: &[Option<Custodian>],
+                     live: &[u32],
+                     silent: &[usize]| {
+            (custody_takes(before, now, |n| live.contains(&n), |i| !silent.contains(&i)))
                 .map(|k| match k {
                     EventKind::Custody {
                         drone,
                         number: Some(n),
+                        from,
                         ..
-                    } => (drone, n),
+                    } => (drone, n, from),
                     other => panic!("{other:?}"),
                 })
                 .collect::<Vec<_>>()
         };
         // The D48 flip (Valley Watch seed 1, ticks 3,148 and 3,153): T010 and T001 both in the picture, the station's match
         // of D1's unchanged report moves to T001 and back. Neither is a take.
-        assert_eq!(takes(&[shown(10, 22)], &[shown(1, 5)], &[1, 10]), []);
-        assert_eq!(takes(&[shown(1, 5)], &[shown(10, 22)], &[1, 10]), []);
+        assert_eq!(takes(&[shown(10, 22)], &[shown(1, 5)], &[1, 10], &[]), []);
+        assert_eq!(takes(&[shown(1, 5)], &[shown(10, 22)], &[1, 10], &[]), []);
         // A renumber: T010 merged into T012 (or dropped beside it), D1's report on the successor. A take: the successor's
         // history and last custodian continue there.
-        assert_eq!(takes(&[shown(10, 22)], &[shown(12, 30)], &[12]), [(1, 12)]);
-        // A drone heard again: shown on nothing the tick before (silent), on T010 now. A take.
-        assert_eq!(takes(&[None], &[shown(10, 22)], &[10]), [(1, 10)]);
+        assert_eq!(
+            takes(&[shown(10, 22)], &[shown(12, 30)], &[12], &[]),
+            [(1, 12, None)]
+        );
+        // ... and it names no previous holder even where another drone reported the slot on the successor the tick before
+        // (the controller's ruling on engine re-review m-2): D1's custody carried onto the successor is continuity, not a
+        // handover. Valley Watch seed 1 at 11,101: D11 renumbered from T027 onto T004, where D23 was shown on the same slot
+        // since a link move at 11,100, would have named D23 a second time, after D11's take of T027 from D23 at 11,100.
+        assert_eq!(
+            takes(
+                &[shown(10, 22), shown(12, 30)],
+                &[shown(12, 30), shown(12, 30)],
+                &[12],
+                &[]
+            ),
+            [(1, 12, None)]
+        );
+        // A renumber is the same slot only: D1's T010 left the picture as D1 won the slot D2 still reports on T012. A new
+        // slot, so a handover, D2 named.
+        let theirs = Some(Custodian {
+            number: 12,
+            track: id(30),
+            slot: SlotId {
+                track: id(30),
+                index: 1,
+            },
+        });
+        assert_eq!(
+            takes(&[shown(10, 22), theirs], &[theirs, theirs], &[12], &[]),
+            [(1, 12, Some(2))]
+        );
+        // A drone heard again: silent on the tick before, so shown on nothing, and on T010 now. A take, and with no previous
+        // holder though D2 reported the slot on T010 the tick before (a regain, engine review I-1).
+        assert_eq!(
+            takes(
+                &[None, shown(10, 22)],
+                &[shown(10, 22), shown(10, 22)],
+                &[10],
+                &[0]
+            ),
+            [(1, 10, None)]
+        );
         // A new slot reported (a win) on another track still in the picture. A take.
         let won = Some(Custodian {
             number: 1,
@@ -5407,7 +5480,10 @@ mod tests {
                 index: 0,
             },
         });
-        assert_eq!(takes(&[shown(10, 22)], &[won], &[1, 10]), [(1, 1)]);
+        assert_eq!(
+            takes(&[shown(10, 22)], &[won], &[1, 10], &[]),
+            [(1, 1, None)]
+        );
     }
 
     #[test]
