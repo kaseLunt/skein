@@ -201,8 +201,9 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
       )}
       {card.history && (
         <CardSection title="Custody history">
-          {/* The log records custody wins and handoffs, not releases: a drone listed may have let go since. */}
-          <p className="muted small">Custody wins, newest first (releases are not logged)</p>
+          {/* The log records custody takes (wins, renumber carries and regains) and handoffs, not releases: a drone listed
+              may have let go since (M2a Task 15, U10). */}
+          <p className="muted small">Custody takes, newest first (releases are not logged)</p>
           <History lines={card.history} hz={hz} none="none logged" testId="history" />
         </CardSection>
       )}

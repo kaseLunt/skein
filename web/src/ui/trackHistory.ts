@@ -9,7 +9,7 @@ export interface HistoryLine {
 
 /**
  * A track's custody history (spec §7.4), newest first and at most `limit` lines, from the log up to `upTo` (after a
- * seek back the log holds the ticks ahead): its confirmation, and each custody win and handoff that names its number.
+ * seek back the log holds the ticks ahead): its confirmation, and each custody take and handoff that names its number.
  */
 export function trackHistory(events: SimEvent[], number: number, limit = 6, upTo = Infinity): HistoryLine[] {
   const out: HistoryLine[] = [];

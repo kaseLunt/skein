@@ -52,7 +52,7 @@ export interface TrackCard {
   facts: Fact[];
   /** The covariance the 2σ glyph draws, m², and its 1σ semi-axes, m. */
   covariance: { cee: number; cen: number; cnn: number; major: number; minor: number } | null;
-  /** The station's log of it, newest first: custody wins and handoffs, and its merges. Null under View as: no drone keeps it. */
+  /** The station's log of it, newest first: custody takes and handoffs, and its merges. Null under View as: no drone keeps it. */
   history: HistoryLine[] | null;
   identity: HistoryLine[] | null;
   /** Its HIGH flag in the record shown; the station's slot line under the facts when HIGH. */
