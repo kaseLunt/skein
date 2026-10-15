@@ -304,10 +304,14 @@ impl Sim {
     /// while the picture moves on, so a match could name another vehicle's track. A silent drone's
     /// slot shows only by its report (M2 spec §9: custody links only to drones the station hears).
     ///
-    /// A known limit: a track re-estimated between two heartbeats (a measurement that turns its
-    /// velocity) is not recovered by the constant-velocity back-prediction, so the link can still
-    /// name a neighbour's track for up to a heartbeat, until the next heartbeat restores it (Valley
-    /// Watch seed 1, D48 and T010, ticks 3,148 to 3,152): always shorter than the alerts' on-delay.
+    /// A known limit of the method, not a leak (it reads the station's data alone): a track
+    /// re-estimated between two heartbeats (a measurement that turns its velocity) is not recovered
+    /// by the constant-velocity back-prediction, so the link can name a neighbour's track until the
+    /// next heartbeat the station receives restores it (Valley Watch seed 1, D48 and T010, ticks
+    /// 3,148 to 3,152). That is a heartbeat period on the ideal channel, but up to the contact time
+    /// on the radio, where heartbeats are lost; and it stays under the alerts' 10 s on-delay only
+    /// while `radio.contact_s` is under 10 s, which nothing ties to the on-delay (Step 6 autonomy
+    /// review m-2). The operator's log names no take for such a move (`custody_takes`).
     pub(crate) fn picture_held_track(&self, e: &FleetEntry) -> Option<TrackId> {
         held_track_at(
             self.operator_picture(),
@@ -417,6 +421,14 @@ pub(crate) fn nearest_track_at(
 /// slot names, while the station hears it by the contact rule at `contact_ticks`: the slot's
 /// reported position matched by `nearest_track_at`, at the report's tick (`e.reported_tick`). The
 /// station's own data alone: the fleet entry and the operator picture.
+///
+/// A departure from the literature (Step 6 autonomy review n-1): the match moves only each track's
+/// mean back to the report's tick, `p − v·dt`, not its covariance, and gates at a fixed
+/// `LINK_MATCH_M` (100 m) Euclidean, each drone taking its nearest track. Bar-Shalom's
+/// out-of-sequence retrodiction (Bar-Shalom 2002, IEEE TAES 38(3); Bar-Shalom, Li and Kirubarajan
+/// 2001) would move the covariance back too, with a process-noise term, and so allow a chi-square
+/// gate that widens with `dt`. A heartbeat's `Held` carries no covariance, so such a gate would need
+/// an assumed drone-side term; the match is presentation only.
 pub(crate) fn held_track_at(
     picture: &[Track],
     e: &FleetEntry,

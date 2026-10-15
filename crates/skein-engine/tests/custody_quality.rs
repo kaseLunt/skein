@@ -16,11 +16,15 @@
 //!   drone's last-heard held slot does not name the linked operator track (no slot, or the track,
 //!   moved back to the report's tick by its own velocity as the station matches it, lies more than
 //!   `LINK_MATCH_M` from the slot the drone's last heartbeat reported); the only gated figure, it
-//!   must be 0. Links to drones the station does not hear: counted on their own, reported (0 by
-//!   construction). Neighbouring-vehicle links: link-ticks whose operator track's nearest true
-//!   vehicle now is not the true vehicle nearest the slot the drone's last heartbeat reported, at
-//!   that report's tick, so the link joins a neighbouring vehicle, and how many of them fall while
-//!   the two vehicles lie within `CLOSE_PAIR_M` of each other; reported, not gated.
+//!   must be 0. It re-implements `held_track_at`'s own gate (the track moved back by its velocity,
+//!   within `LINK_MATCH_M`), so it is 0 by construction unless that copy drifts from the code: a
+//!   consistency check of the match, not evidence that a link names the right vehicle (Step 6
+//!   autonomy review m-3). Links to drones the station does not hear: counted on their own,
+//!   reported (0 by construction). Neighbouring-vehicle links, the figure measured against truth:
+//!   link-ticks whose operator track's nearest true vehicle now is not the true vehicle nearest the
+//!   slot the drone's last heartbeat reported, at that report's tick, so the link joins a
+//!   neighbouring vehicle, and how many of them fall while the two vehicles lie within
+//!   `CLOSE_PAIR_M` of each other; reported, not gated.
 //!
 //! Like the evaluator, it reads truth and feeds nothing back. Three full Valley Watch runs take
 //! about 40 s in release and far longer in the default debug build, so it is ignored by default.
@@ -236,7 +240,8 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
                 .expect("links name operator tracks");
             q.link_ticks += 1;
             // Wrong: the linked track is not the one the drone's last-heard slot names (no slot, or beyond the match at the
-            // report's tick, where the station matches it).
+            // report's tick, where the station matches it). This copies `held_track_at`'s gate, so it checks that copy against
+            // the code (self-consistency); the truth-measured figure is the neighbouring-vehicle count below, reported.
             let age_s = t.saturating_sub(e.reported_tick) as f64 * DT;
             let at_report = op.est.pos() - op.est.vel() * age_s;
             let Some(held) = e
