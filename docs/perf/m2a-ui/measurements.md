@@ -579,10 +579,48 @@ cargo tests and one focused smoke test in the main checkout meanwhile; no test f
 - **The captures on disk:** every file under `web/captures/` was written by this run or the readability run, none older.
   None comes from a mutant build.
 
+## The alert count with the silence rows (the final review's F-1)
+
+The controller's ruling STOP 2 (2026-10-11) bound the alert count to count what the queue counts, the comms rows
+(`queueNow`: the log's entries and `commsExtra`'s rows) as well as the log's annunciations; Task 12's brief dropped it,
+and the final review found it. `alertCount.test.ts` now reads, on every tick of every run, the queue's comms rows from the
+frame's CONTACT and FLEET layers through the app's own `commsEntries`, and reads them through the queue (`alertsAt`),
+which annunciates an entry from outside the log once, at its onset, keyed `key@onset`. A silence Attention row is one
+annunciation, counted again only when the queue annunciates it anew under a new onset; a back-in-contact row is Info,
+never annunciated. `ALERTS=1`, seeds 1–20 of every world:
+
+| World | List | Annunciated: log + comms | Per 10 min | Busiest 10 min | Runs past the flood line |
+|---|---|---|---|---|---|
+| Valley Watch | gated | 15 + 0 | 0.375 | 4 | 0 |
+| Valley Watch (radio) | gated | 22 + 0 | 0.55 | 6 | 0 |
+| Ridge Handoff | gated | 0 | 0 | 0 | 0 |
+| Crossing | gated | 0 | 0 | 0 | 0 |
+| Valley Watch (M0) | patrol | 535 + 0 | 13.375 | 28 | 18 |
+| Test Ridges | patrol | 172 + 0 | 8.6 | 15 | 7 |
+| Straight Road | patrol | 45 + 0 | 2.25 | 10 | 0 |
+| Cut Off | contested | 38 + 21 = 59 | 2.458 | 5 (4 from the log alone) | 0 |
+| Far Valleys | contested | 74 + 40 = 114 | 3.563 | 8 | 0 |
+
+- **Cut Off crossed the manageable line** once its silence rows were counted: 2.458 per 10 min against 2, where the log
+  alone reads 1.583. Its scripted cut (D36–D50 from 300 s to 420 s) raises one silence alarm a run, `silent:42:3298` on
+  every seed; seed 1 adds a one-tick split fragment, `silent:43:3297` at 4,207 (the silence alert's keys' limit (c)), and
+  without it Cut Off would read 2.417, still past the line.
+- **The owner's ruling (2026-10-15): Cut Off is a contested world**, reported, not gated. Its silence is a scripted
+  contingency, and the alarm it raises is the designed one, not a nuisance alarm: the footing of Far Valleys' mast
+  outage, contested since the controller's ruling of 4 October. The report gives each contested world its reason
+  (`contested.reasons`).
+- **The gate holds the custody worlds**, every one inside both lines, unchanged by the count: none has a comms row.
+- **What could bring Cut Off back under the gate:** ISA-18.2's designed suppression, a silent group's alarm suppressing
+  its members' consequential per-track entries, carried to M2c.
+- **The reports.** The test writes `docs/perf/m1-5/c-alerts.json`, which its always-run checks read (they now read the
+  comms cause, `fromComms`); `docs/perf/m2a-ui/alerts.json`, which the release note cites, is the same file. M1.5c's own
+  figures stay in `c-alerts.json`'s history (`0fc3197`, and `a40ac7a` with Far Valleys).
+
 ## The final fix wave's gates
 
 The fix wave after the final whole-branch review (2026-10-15, from `ec9cfce`): the Out of contact rows' copy (F-6), the
-Comms layer's refused-segment count (F-8), a contract test's order (F-9) and the documents. No engine runtime changed;
+Comms layer's refused-segment count (F-8), a contract test's order (F-9), the documents, and the alert count with its
+silence rows (F-1), committed after the owner's ruling on Cut Off. No engine runtime changed;
 two scratch probes ran in `mod tests` in release and were restored with git (the Crossing drop above, the traces in
 Task 15's section). The browser runs used the lane's scratch config on port 5297, one worker, the QoS watcher on.
 
@@ -601,10 +639,17 @@ In the order run, from 03:10:
 | `node tools/fixtures/alert-logs.mjs --check` | `up to date (12 + 19 + 7 + 27 + 8 + 5 events)` (35 s) |
 | The full smoke, `--project=chromium` (03:48:54) | `71 passed (19.5m)`: the contested test 54.0 s, its row check among it |
 | The full smoke, `--project=after --no-deps` (04:08) | `3 passed (1.6m)`: axe 38.4 s, every state 0 violations; both probe tests. 74 smoke tests in all |
+| F-1, after the owner's ruling: `ALERTS=1 npx vitest run src/alertCount.test.ts` | 1,259 s; every world measured, 0 frame mismatches; the gate `[]`, the custody worlds inside both lines; the report written ([above](#the-alert-count-with-the-silence-rows-the-final-reviews-f-1)), each world's figures identical to the run before the ruling, when Cut Off was still gated and the gate read `cut-off: 2.4583… past ISA-18.2's manageable 2`. The run's own committed-report check read the file before the run rewrote it; run again after, it passes |
+| `npm run lint`, `npx tsc --noEmit -p .`, `npm test` | exit 0, exit 0; 114 files, `1330 passed \| 10 skipped`: F-1's comms-count test added |
+| `node tools/fixtures/alert-logs.mjs --check` | up to date |
 
 - **The mutants:** the row copy restored, `commsCut` never incremented, never reset per frame and never written to the
   scene stats each fail a test (`lists.test.ts`, `radioLinks.test.ts`), and the restored copy fails the contested smoke
   test at 1280 px. Each was restored and the web rebuilt; no capture came from a mutant build.
+- **F-1's mutants:** the comms rows dropped from the count, a re-raised row counted once (keyed without its onset),
+  every reading counted and the Info rows annunciated each fail the comms-count test. The gate reading Cut Off again
+  fails on the committed report (`cut-off: 2.4583… past ISA-18.2's manageable 2`), and Cut Off moved back into the
+  gated list fails the gate's test and the report's lists.
 
 ## Step 6: the standing gates
 

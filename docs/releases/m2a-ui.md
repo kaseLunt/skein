@@ -27,7 +27,7 @@ nobody is still out 5 s after it.
 | OD26's five-second scene, Cut Off seed 1 at T+06:00 | `10/12 held · 2 untracked`; one silent group, `15 OUT` over `LAST 1:00`, `Mesh 35/50 · 1 group out` in amber; T006 lost beside it | [`five-seconds-cut-off.md`](../perf/m2a-ui/five-seconds-cut-off.md) |
 | Departure 5 retired: Picture's links, activity and custody alerts from heartbeats | LINK equals CONTACT's held rows on every tick of the cut world; Valley Watch seeds 1–3: 440,692 link-ticks, none to a drone the station does not hear; against truth, 2,022 (0.46 %) join a neighbouring vehicle, reported | `the_custody_links_are_the_stations_and_match_contacts_held_columns_on_every_tick`; `custody_quality` (c) (`#[ignore]`d, run in release at the close-out; its gated figure is a consistency check); [measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c) |
 | The operator's log names a custody take only from the station's data (Task 15) | Cut Off seeds 1–3: 7, 5 and 6 takes that no heartbeat ever reported were logged before, none after; Valley Watch seed 1: each of 178 wins logged a tick after it, but one re-win the station cannot see | `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported` (in CI); [measurements](../perf/m2a-ui/measurements.md#task-15-the-operators-log-names-custody-from-the-stations-data) |
-| The custody worlds' alert rates, seeds 1–20 (ISA-18.2: ≤ 2 per 10 min, no window over 10) | Valley Watch 0.425 → 0.375 per 10 min; Valley Watch (radio) 0.575 → 0.55; Cut Off 1.583, its busiest window 5 → 4; the queue at T+05:10 nothing flagged | [`alerts.json`](../perf/m2a-ui/alerts.json) |
+| The alert rates, seeds 1–20, counted as the queue counts, its silence rows among them (ISA-18.2: ≤ 2 per 10 min, no window over 10) | The gated custody worlds inside both lines: Valley Watch 0.425 → 0.375 per 10 min, Valley Watch (radio) 0.575 → 0.55, Ridge Handoff and Crossing 0. Cut Off, its silence rows counted, reads 2.458 (the log's 38 annunciations and 21 silence alarms; busiest window 5), past the 2.0 line where the log alone read 1.583: by the owner's ruling it is reported, not gated, a contested world beside Far Valleys (3.563), its one silence alarm a run the scripted cut's designed alarm, not a nuisance alarm. The queue at T+05:10 nothing flagged | [`alerts.json`](../perf/m2a-ui/alerts.json), [measurements](../perf/m2a-ui/measurements.md#the-alert-count-with-the-silence-rows-the-final-reviews-f-1) |
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
 | Render frame, Cut Off at the cut, every layer on (design §7: p95 ≤ 16.7 ms at 16×) | Truth with Comms: p95 0.9 ms in Relief, 1.19 ms in Imagery; Picture: 1.09 and 1 ms; no long animation frame over 50 ms; labels p95 0.19 ms | [`ui-desktop.json`](../perf/m2a-ui/ui-desktop.json), [`ui-desktop-picture.json`](../perf/m2a-ui/ui-desktop-picture.json), [measurements](../perf/m2a-ui/measurements.md#step-2-the-render-frame-with-every-layer-on) |
@@ -197,7 +197,7 @@ state: world truth in the operator's picture. Now:
   suite's `ONE_UNHELD_TICK`, 2,600 → 760 (T1.22 → T1.13, on its confirmation tick); the smoke's unheld
   track card, 2,598 → 2,450; the laptop's strip keeps T+04:20 and injects its breakdown. The alert
   rates moved as the table above gives ([`alerts.json`](../perf/m2a-ui/alerts.json); M1.5c's in
-  [`c-alerts.json`](../perf/m1-5/c-alerts.json)). Three capture scenes pinned under the drones' own
+  `c-alerts.json`'s history, `a40ac7a`). Three capture scenes pinned under the drones' own
   duties moved too, found only at this close-out's full capture run, and are re-pinned by a scan on
   their own seeds: Cut Off seed 3's custody entry is `custody:5:1968` (was `:1966`), Valley Watch seed
   3's handover sits at 3884 (was 3879), and Valley Watch seed 1's unheld T010 at 2604 (was 2600)
@@ -679,10 +679,16 @@ on port 5294, one worker, the QoS watcher on ([measurements](../perf/m2a-ui/meas
   (Task 16), faint by design: the dimmed ink reads 1.66:1 on lit terrain against the full ink's 3.28:1
   (`radioLinks.test.ts`), so at 1× the four are hard to see; the capture's test counts them from the
   scene stats.
-- **The contested world's alert rates** are the event log's annunciations: Far Valleys, reported and
-  never gated, 2.313 per 10 min ([`alerts.json`](../perf/m2a-ui/alerts.json)). `alertCount.test.ts`
-  does not count the silence rows, which come from outside the log, though the report's `contested`
-  note says its rates are measured again with the silence alert.
+- **Two worlds' alert rates are reported, not gated.** The alert count counts what the queue counts:
+  the silence rows, which come from outside the log, with the log's annunciations (`alertCount.test.ts`,
+  through `commsEntries` and `alertsAt`). So counted, Cut Off reads 2.458 per 10 min, past ISA-18.2's
+  manageable 2, where the log alone reads 1.583: its scripted cut raises one designed silence alarm a run
+  (`silent:42:3298` on every seed). By the owner's ruling (2026-10-15) it is a contested world, reported
+  and never gated, beside Far Valleys (3.563 counted, 2.313 from the log): its silence is a scripted
+  contingency, as Far Valleys' mast outage is. The custody worlds stay gated, each inside both lines.
+  ISA-18.2's designed suppression, a silent group's alarm suppressing its members' consequential
+  per-track entries, could bring Cut Off back under the gate, and is carried to M2c
+  ([`alerts.json`](../perf/m2a-ui/alerts.json); [measurements](../perf/m2a-ui/measurements.md#the-alert-count-with-the-silence-rows-the-final-reviews-f-1)).
 - **For the owner's inventory:** M1's error lines measure 2.59:1 on lit terrain, under design §4.1's
   3:1 for non-text marks (the design batch's probe). Not changed here.
 - No claim rests on the cold visitor's run: its record is private (OD20, OD30).
