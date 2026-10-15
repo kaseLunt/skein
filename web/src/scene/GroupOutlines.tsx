@@ -58,9 +58,10 @@ export type GroupOutlineState = 'drawn' | 'tilted' | 'comms';
  * Task 16, the design review's answer (a)): drawn only on the top-down tactical map, so not
  * - in perspective (`mode`: 3D and every switch between the modes), or on a tilted map (`polar` over `TOP_DOWN_MAX_POLAR`),
  *   where the discs, laid flat at the group's mean height at the focus's scale, cross members' frames and leave their badges
- *   outside: the tilt's squash and each member's height off the mean (at the map's 30°, Cut Off at T+06:00 near, every east
- *   member's frame crossed by up to 1.6 px, D45's badge by 5.1 px). The controller's ruling on M2a Task 13 review I-2, against
- *   design batch Q4's "no outline crosses a member's frame or badge"; screen-space outlines are the roadmap's: `'tilted'`;
+ *   outside: the tilt's squash and each member's height off the mean (at the map's 30°, Cut Off at T+06:00 near, members'
+ *   frames crossed by up to 1.7 px, D39's in the west, and badges by up to 5.1 px, D45's in the west; Task 13's probe, in
+ *   measurements.md's figures from Tasks 12c to 13). The controller's ruling on M2a Task 13 review I-2, against design batch
+ *   Q4's "no outline crosses a member's frame or badge"; screen-space outlines are the roadmap's: `'tilted'`;
  * - or in Truth (`lens`, the lens the frame was filled for) while the Comms layer is on (`comms`), where the outlines give way
  *   to the true links (the design-lead's ruling (c), M2a Task 11: a hull edge leaving the stage read as a link, and the two
  *   neutral inks, `--link` and `--truth`, are too close in luminance to share a lens; design §6, F41): `'comms'`.

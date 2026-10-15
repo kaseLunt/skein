@@ -80,10 +80,11 @@ checks its scene before the shot:
 | `m2a-far-valleys-before`, `-after` | Far Valleys 10 s before the raise and 5 s after |
 | `m2a-station-card` | D36 selected: the banner and the footprint at the station's position |
 | `m2a-truth-comms`, `-near` | Truth with Comms, D36 selected: the words exact, no outline, the cut fan, `D36 TRUE POSITION` at the near tier |
-| `m2a-comms-chevron`, `-dimmed` | T+08:10: the station's one-way link to D43, dotted with its chevron; D46's fan with the rest dimmed |
+| `m2a-comms-chevron` | T+08:10: the station's one-way link to D43, dotted with its chevron |
+| `m2a-comms-dimmed` | T+07:16 (tick 4360), D16 selected: its fan at full ink, and beside it the station's four weak one-way links to D5, D7, D43 and D47, dimmed, the four faint by design (1.66:1 on lit terrain, `radioLinks.test.ts`), their count read from the scene stats |
 | `m2a-group-label-d1-mid` | The group label placed with a heard drone selected |
 | `m2a-truth-near`, `-near-d1` | Ghost labels beside `15 OUT` at the near tier |
-| `m2a-group-3d` | The silent group in 3D: no outline drawn, `15 OUT` placed, the members with their badges; the top-down map's outline beside it as the control. A tilted map hides the outline too ([Honest limits](#honest-limits)) |
+| `m2a-group-3d` | The silent group in 3D: no outline drawn, `15 OUT` placed clear of every member, each member's no-contact badge visible; the top-down map's outline beside it as the control. A tilted map hides the outline too ([Honest limits](#honest-limits)) |
 | `m2a-lens-bar-1095`, `-1143`, `-picture` | The lens bar's words at its narrowest |
 
 ## What landed
@@ -131,6 +132,20 @@ checks its scene before the shot:
 - **The operator's log from the station's data** (Task 15, after the close-out's autonomy review): the
   log's custody takes come from the station's custody picture, not the drones' records
   ([below](#the-operators-log-from-the-stations-data)).
+- **The group label never covers its own members** (Task 16, the close-out's design review, STOP 2):
+  each member's cell box is a hard obstacle for its group's `n OUT` in both placement passes, the
+  cover pass's too, and before covering anything the label stands by another member on the stage,
+  Task 12c's first, then by screen top; with no place clear of them it hides and counts as a hidden
+  alert. Every capture scene that places the label checks that it covers no member.
+- **The legend says where the outline is drawn** (Task 16, the design review's answer (a)): the Layers
+  legend's out-of-contact group row reads the outline layer's own gate. On the top-down map it says
+  the group is ringed and labeled `N OUT`; in 3D, on a tilted map and in Truth with Comms on, that the
+  outline is not drawn and the badges and `N OUT` mark the group. Each caption is whole in its row at
+  1280 px (the smoke test).
+- **The dimmed mesh shown, and measured** (Task 16, the design review's answer (b)): `m2a-comms-dimmed`
+  is re-pinned at T+07:16, where the station's four weak one-way links draw with nothing selected,
+  dimmed beside D16's fan; the dimmed ink reads 1.66:1 on lit terrain beside the full ink's 3.28:1
+  (`radioLinks.test.ts`), the ink unchanged.
 
 ## Departure 5 retired
 
@@ -535,7 +550,10 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   links drawn with nothing selected, at T+07:16
   ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)). So the selected drone's
   full fan over a dimmed mesh (the design batch's Q13) is pinned by a unit test (`radioLinks.test.ts`),
-  not by a scene; the `m2a-comms-dimmed` capture shows one dimmed link.
+  not by a scene. The `m2a-comms-dimmed` capture shows those four at T+07:16, dimmed beside D16's fan
+  (Task 16), faint by design: the dimmed ink reads 1.66:1 on lit terrain against the full ink's 3.28:1
+  (`radioLinks.test.ts`), so at 1× the four are hard to see; the capture's test counts them from the
+  scene stats.
 - **The contested world's alert rates** are the event log's annunciations: Far Valleys, reported and
   never gated, 2.313 per 10 min ([`alerts.json`](../perf/m2a-ui/alerts.json)). `alertCount.test.ts`
   does not count the silence rows, which come from outside the log, though the report's `contested`

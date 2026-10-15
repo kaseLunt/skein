@@ -659,6 +659,14 @@ breaks the rule that no outline crosses a member's frame or badge. 3D and the ti
 badges, the `n OUT` label and the lists. Running the same disc union in screen pixels over the
 projected marks would be exact in every mode and bring the outlines back to both; it is later work.
 
+**The label never covers its own members** (Task 16, the close-out's design review, STOP 2). Each
+member's cell box (its frame, its badge and their halo) is a hard obstacle for its group's label in
+both placement passes, the cover pass's too, where an alert's name may otherwise lie over symbols.
+Before covering anything, the label tries the other members on the stage as anchors: Task 12c's member
+first, then by screen top, ties by id. With no place clear of them all it hides, counted as a hidden
+alert. So where no outline is drawn, the badges the label counts stay in view beside it. Every capture
+scene that places the label checks that it covers no member's box.
+
 ### 11.4 Custody links from one function
 
 **Before M2a's UI part** the Picture lens drew custody links and drone activity from the drones' own
@@ -870,6 +878,22 @@ Because "heard" by the 5 s contact rule is not "reported".
   Nor does a renumber, the drone's custody carried onto its track's successor.
 - **The cost.** A take is a tick late, or later when a heartbeat is lost, and a take the station never hears of is never
   logged. The evaluator keeps the drones' own wins, so the team's churn is still measured in full.
+</details>
+
+<details><summary><b>20. An alert's label may lie over symbols in the cover pass. Why may the `n OUT` label never lie over its own members?</b></summary>
+
+Because it would hide what it counts. Where the outline is not drawn (3D, a tilted map, Truth with
+Comms), the members' no-contact badges and the label are all that mark the group. The design review
+found `15 OUT` over D48's whole symbol and over D44's badge, which broke the 3D ruling's premise that
+3D "keeps the badges".
+- **The rule.** A member's cell box is a hard obstacle for its own group's label in both passes. The
+  cover pass may still lay the label over any other symbol, as it does for every alert.
+- **The cost of no place.** The label first stands by another member on the stage. With no place
+  clear of them all it hides and counts in `data-hidden-high` as a hidden alert, which the readability
+  gate counts against its scene, rather than lying over the drones it names.
+- **Why only its own group.** Another group's silent drone is coverable as any symbol, and is no
+  anchor: a label beside it would read as naming drones it does not count (the unit test that keeps a
+  second group out pins this).
 </details>
 
 ---
