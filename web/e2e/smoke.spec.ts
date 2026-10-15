@@ -9134,3 +9134,59 @@ test("Space plays and pauses after a pointer click on a button: the Layers rail 
   await expect(search).toHaveValue('D1 ');
   expect(await state()).toEqual({ playing: false, panel: 'drones' });
 });
+test("the watch-area drawing hint covers no chrome: centred in the furniture's second row, clear of the lens bar, Map · 3D, the status strip and the event strip, its words whole in the visible stage, at 1280, 1600 and 1920 px, in Picture, in Truth and in Truth with the Comms words, the longest lens bar (spec §9's no-overlap rule)", async ({ page }) => {
+  // About 12 s here (12.0 s, one worker): Cut Off's load, paused at its start, and nine drawings begun and cancelled at three
+  // widths. 12.0 s × 5.5 × 1.6 = 106 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(12_000)));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Cut Off: Truth's lens bar at its longest, its untracked count's box sized for 12 vehicles and its Comms words for 51 nodes.
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const hint = page.locator('.draw-banner');
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const boxes = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => {
+        const r = document.querySelector(selector)!.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      return {
+        hint: box('.draw-banner'),
+        chrome: { lensBar: box('[data-testid="lens-bar"]'), mapOr3d: box('.mode-switch'), statusStrip: box('.status-strip'), eventStrip: box('[data-testid="timeline"]') },
+        stage: box('[data-testid="visible-stage"]'),
+      };
+    });
+  const meets = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const inside = (a: Box, b: Box) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+  const lensTag = page.getByTestId('lens-tag');
+  const readings: Record<string, { hint: Box; lensBarRight: number }> = {};
+  for (const [width, height] of [
+    [1280, 800],
+    [1600, 900],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const lens of ['picture', 'truth', 'truth with Comms'] as const) {
+      await page.evaluate((l) => {
+        const s = window.__skeinStore.getState();
+        s.setLens(l === 'picture' ? 'picture' : 'truth');
+        if (s.layers.comms !== (l === 'truth with Comms')) s.toggleLayer('comms');
+      }, lens);
+      await expect(lensTag).toHaveAttribute('data-lens', lens === 'picture' ? 'picture' : 'truth');
+      await expect(page.getByTestId('comms-count')).toHaveCount(lens === 'truth with Comms' ? 1 : 0);
+      await page.keyboard.press('w');
+      await expect(hint).toHaveText(/^Drawing a watch area · click to add points/);
+      const b = await boxes();
+      const met = Object.entries(b.chrome)
+        .filter(([, box]) => meets(b.hint, box))
+        .map(([name]) => name);
+      expect(met, `${width} px, ${lens}: ${JSON.stringify(b)}`).toEqual([]);
+      expect(inside(b.hint, b.stage), `${width} px, ${lens}: the hint whole in the visible stage`).toBe(true);
+      readings[`${width} ${lens}`] = { hint: b.hint, lensBarRight: b.chrome.lensBar.right };
+      await page.keyboard.press('Escape');
+      await expect(hint).toHaveCount(0);
+    }
+  }
+  console.log(`the drawing hint: ${JSON.stringify(readings)}`);
+});

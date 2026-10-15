@@ -483,10 +483,15 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  * DrawTool.tsx) and the place popover. The overlay lets the pointer through to the map, so it still
  * pans and zooms.
  */
-/* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
+/*
+ * The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. Its banner stands centred in the
+ * furniture's second row, 12 px below the top row's 24 px pieces, where View as's legend stands (drawing leaves View as):
+ * the top row holds the lens bar, as long as Truth's with its counts, and Map · 3D, which a banner centred in it met at
+ * 1280 px (spec §9's no-overlap rule). The notices step below it while it shows.
+ */
 .draw-tool { position: absolute; inset: 0; pointer-events: none; }
 .draw-frame { position: absolute; top: 4px; bottom: 4px; left: calc(var(--vs-left) + 4px); right: calc(var(--vs-right) + 4px); border: var(--line-rule) solid var(--intent); }
-.draw-banner { position: absolute; top: 16px; left: calc(var(--vs-left) + (100% - var(--vs-left) - var(--vs-right)) / 2); transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--intent); white-space: nowrap; }
+.draw-banner { position: absolute; top: 52px; left: calc(var(--vs-left) + (100% - var(--vs-left) - var(--vs-right)) / 2); transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--intent); white-space: nowrap; }
 .draw-outline { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--intent); }
 .draw-outline rect { fill: var(--intent); stroke: none; }
 .draw-popover { position: absolute; display: flex; gap: 8px; align-items: center; padding: 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); pointer-events: auto; }
@@ -611,7 +616,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  * only there: from `left: 50%` an automatic width would wrap at half the stage.
  */
 .toast { position: absolute; top: 16px; left: 50%; z-index: 3; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 4px; background: var(--panel-raised); color: var(--text); font-size: 13px; line-height: 18px; }
-.stage:has(.draw-banner) .toast { top: 52px; }
+.stage:has(.draw-banner) .toast { top: 88px; }
 /*
  * A lost track's red toast (design §4.9): where the neutral notice stands, above it (the neutral one steps below it,
  * `keepClear`), on the raised ground, its words in the text ink and the red on its square icon and a 2 px rule at its left
@@ -623,7 +628,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alert-toast .icon-button:hover { background: var(--line); color: var(--text); }
 .alert-toast .icon-button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
 .alert-toast .severity { flex: none; }
-.stage:has(.draw-banner) .alert-toast { top: 52px; }
+.stage:has(.draw-banner) .alert-toast { top: 88px; }
 .keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
 .keys-overlay:focus { outline: none; }
 .keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }
