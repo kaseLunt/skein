@@ -506,7 +506,8 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   const releaseShared = await holdNotices(page);
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
   await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · D${handoff.Custody.from} → D${handoff.Custody.drone} · ${numberName(handoff.Custody.number)} (and 1 more)`);
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track });
+  // Selected by the station number the handoff names, which the selection keeps (F38; Task 17's ruling).
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track, number: handoff.Custody.number });
   // And a click on the Orders lane's mark at the same tick acts on the order, not the handoff: the click follows the lane
   // under the pointer, not one lane wired in, nor the tick's last mark (Task 15 review m-3).
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 24);
@@ -8183,7 +8184,11 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // frame send it to Not yet held (unheld, with no custody entry in the log: under 10 s, M1.5c Task 6's C5), and the frame
   // given back returns it to Held.
   const moved = (await rows.nth(1).getAttribute('data-key'))!;
-  const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
+  // The selected track by its identity: the row's hover names it so (`sameHover`), the selection its station number too (F38).
+  const own = await page.evaluate(() => {
+    const { kind, origin, seq } = window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number };
+    return { kind, origin, seq };
+  });
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
   const kept = () => page.evaluate(() => ({ focus: document.activeElement?.getAttribute('data-key'), hover: window.__skeinStore.getState().hover }));
   const startGroup = await groupOf();
