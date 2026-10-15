@@ -339,9 +339,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
   // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons, nine hovers and its fix round's seek to 3,400
-  // and lane click: 14.5–16.0 s alone over three runs, under that figure, which stays the budget's. The larger canvas and
-  // the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s
-  // × 5.5 × 1.6 = 272 s.
+  // and lane click: 14.5–16.0 s alone over three runs. Re-timed with M2a Task 15's seek back to 3,329, its planted order
+  // and its review's click on the Orders lane: 18–21 s (18.1–18.6 s alone over three runs; 21.3 s once in the full suite,
+  // before the Orders click), under that figure, which stays the budget's. The larger canvas and the context ring make every Valley Watch frame
+  // costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -504,6 +505,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
   await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · D${handoff.Custody.from} → D${handoff.Custody.drone} · ${numberName(handoff.Custody.number)} (and 1 more)`);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track });
+  // And a click on the Orders lane's mark at the same tick acts on the order, not the handoff: the click follows the lane
+  // under the pointer, not one lane wired in, nor the tick's last mark (Task 15 review m-3).
+  await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 24);
+  await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · Patrol area (and 1 more)`);
   await releaseShared();
   await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
   // At the live edge nothing is simulated beyond: next is disabled and says why.
