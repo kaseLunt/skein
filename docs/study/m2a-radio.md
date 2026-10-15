@@ -671,15 +671,57 @@ custodian linked to nothing.
 **What a link promises** is restated: "the station heard this drone report holding this track in its
 last heartbeat", not "this drone is holding this track now" (the controller's H-2 ruling). The match
 is made at the report's tick: each operator track is moved back along its own velocity to when the
-slot was reported, so a passing vehicle no longer takes the link between heartbeats. Over Valley
-Watch seeds 1–3, 440,692 link-ticks lie within 100 m of the slot each heartbeat reported, and none
-links a drone the station does not hear.
+slot was reported, so a passing vehicle no longer takes the link between heartbeats.
+- **The figures, Valley Watch seeds 1–3:** 440,692 link-ticks lie within 100 m of the slot each heartbeat reported,
+  and none links a drone the station does not hear.
+- **The first figure is a consistency check.** `custody_quality` copies the match's own gate, so it is 0 by
+  construction (the Step 6 autonomy review's m-3).
+- **Against truth,** 2,022 link-ticks (0.46 %) join a neighbouring vehicle, 2,014 of them while the two vehicles are
+  within 50 m of each other. That figure is reported, not gated
+  ([measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c)).
 
-**Two counts, kept apart on purpose.** The operator's log stops naming a custody win or a clearance
-guard of a drone the station does not hear (U10): those were drone truth on the operator's timeline.
-The filter sits after the evaluator's loop, so the churn metrics still count every transfer (H-1);
-Cut Off's committed churn and final digest did not move. The log tells the operator what the station
-knows; the evaluator measures what the team did.
+**A departure from the literature** (n-1). The match moves only each track's mean back to the report's tick,
+`p − v·dt`, and gates at a fixed 100 m, each drone taking its nearest track. Bar-Shalom's out-of-sequence retrodiction
+(Bar-Shalom 2002; Bar-Shalom, Li and Kirubarajan 2001) would move the covariance back too, with a process-noise term,
+for a chi-square gate that widens with `dt`. A heartbeat's held slot carries no covariance, so that gate would need an
+assumed drone-side term; the match is presentation only.
+
+**Two counts, kept apart on purpose.** The operator's log tells the operator what the station knows; the evaluator
+measures what the team did.
+- **The churn metrics** still read the drones' own wins (H-1), so every transfer counts, and Cut Off's committed churn
+  and final digest did not move.
+- **The log** (U10, as Task 15 restated it after the Step 6 autonomy review's I-1) names a custody take only from the
+  station's own data.
+  - **A take.** A drone is logged taking a track on the tick the station's custody picture first shows it holding that
+    track's number. That is the drone's own win once a heartbeat reports it; its custody carried onto a renumbered
+    track; or a drone heard again.
+  - **Not a take.** The station's own link move, an unchanged report re-matched onto another track still in the picture.
+    Nor a loss and a win again between two heartbeats, which no station data shows.
+  - **The previous holder** is the lowest drone the picture showed on the taker's very slot on the tick before, still
+    holding it or let go. A drone heard again, or reporting for the first time, names none: its report says it holds
+    the slot, not whom it took it from.
+- **Why Task 4's version leaked.** It took each entry from the drone's record at the drone's own estimate, and dropped
+  it only for a drone the 5 s contact rule no longer heard. In Cut Off the 5 s lease lapses on the very tick the rule
+  last hears a cut drone. So the log named 7, 5 and 6 takeovers on seeds 1–3 that no heartbeat ever reported, and every
+  other entry a tick early.
+
+| Run | Takes (transfers) | Causes | Drone transfers: same previous holder / none / a different drone |
+|---|---|---|---|
+| Valley Watch s1 | 219 (85) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
+| Valley Watch (radio) s1 | 214 (73) | 175 wins, 39 renumbers | 60 / 0 / 12 of 72 |
+| Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
+| Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
+| Cut Off s3 | 104 (43) | 91 wins, 9 renumbers, 2 regains, 2 other | 32 / 18 / 9 of 59 |
+
+- **"None" is an honest reading:** a first report, a regain, or a cut drone's take that no report showed.
+- **Fifteen "different drone" cases were traced, three per run.** Each is real double custody: two drones in custody
+  of one slot, their own estimates of its track within 18 m. The station names the lower id; the record names the
+  holder in the winner's claims.
+- **Where the figures come from.** The causes and the three-way split come from a scratch probe that compares each take
+  with the drones' own records. The soundness behind the table (no take unshown on its tick, none with a wrong
+  previous holder) is `check_log`'s: a consistency check of the code's own rule, since it reads the same frame layers.
+  The independent evidence is the red runs against the old rule, the pure unit cases and these traces
+  ([measurements](../perf/m2a-ui/measurements.md#task-15-the-operators-log-names-custody-from-the-stations-data)).
 
 ### 11.5 A drone never heard
 
@@ -724,14 +766,26 @@ an exercise script, not physics (OD29). The lens bar counts what is not drawn,
   need a stable silent-group id the landed frame does not carry (to M2c or M2d).
 - **The time-aligned match can still mislink** when a track is re-estimated between two heartbeats:
   constant-velocity back-prediction does not recover where it stood at the report. Valley Watch seed
-  1, D48 and T010, ticks 3,148–3,152, is the measured case; it lasts under the 10 s on-delay, so no
-  alert fires. A trail-sample match is parked to M2d.
+  1, D48 and T010, ticks 3,148–3,152, is the measured case.
+  - **A limit of the method, not a leak:** the match reads the station's data alone.
+  - **How long it lasts.** Until the next heartbeat the station receives: a heartbeat period on the ideal channel, up
+    to the contact time on the radio.
+  - **The alerts.** It stays under the 10 s on-delay, so no alert fires, only while `radio.contact_s` is under 10 s
+    (the Step 6 autonomy review's m-2).
+  - **The log** names no take for it.
+  - A trail-sample match is parked to M2d.
 - **"n inside" under View as** counts the viewed drone alone (OD43; U15): a drone keeps no record of
   the heartbeats it hears.
 - **A heard drone lags its record** by up to the contact time (on the radio, up to 5 s), so a handover
-  shorter than that may never show, and the timeline's custody wins are still timed by the drone's
-  record (to M2d). A heard drone's clearance guard is timed by the truth step, and View as shows none,
-  until M2c's heartbeat guard flag.
+  shorter than that may never show.
+- **The log's custody takes come from the station's picture** (§11.4).
+  - **When a take is logged.** When its heartbeat arrives: a tick after the win on the ideal channel, later when a
+    heartbeat is lost.
+  - **What is never logged.** A take the station never hears of.
+  - **The previous holder is the station's reading.** Where two drones reported one slot it names the lower id.
+- **Guards in the log are world truth.** A heard drone's clearance guard in the log is world truth that no heartbeat
+  carries. The station never learns of a guard before M2c's heartbeat guard flag, so the entry is not a report up to a
+  heartbeat early. View as shows none until then.
 - **Outlines only on the top-down map.** The outlines are drawn only on the top-down tactical map,
   hidden in 3D and on a tilted map alike (§11.3): at 30° tilt the discs cross members' frames by up to
   1.7 px and badges by up to 5.1 px, against 3.2 px and 10 px of clearance top-down. There a silent
@@ -764,8 +818,9 @@ match while silent, and pinned by the Rust test that holds the LINK layer equal 
 on every tick of the cut world. And a heard drone between heartbeats: its slot was reported at the
 heartbeat's tick, but matched against the picture now, a passing vehicle could take the link. The
 match now moves each operator track back along its own velocity to the report's tick. What remains is
-a track re-estimated between heartbeats (D48 and T010, 3,148–3,152), shorter than the 10 s on-delay,
-so no alert fires on it; a trail-sample match is M2d's.
+a track re-estimated between heartbeats (D48 and T010, 3,148–3,152). It lasts until the next heartbeat the station
+receives, a heartbeat period on the ideal channel and up to the contact time on the radio. So it stays under the 10 s
+on-delay only while `radio.contact_s` is under 10 s. The log names no take for it, and a trail-sample match is M2d's.
 </details>
 
 <details><summary><b>16. Why is the Comms layer Truth-only in M2a?</b></summary>
@@ -794,6 +849,21 @@ group and that group's policy. Never a field of a drone record, since the statio
 position: Center on and Footprint are `aria-disabled` with "No position reported", the row selects
 without flying, and `F` says so. Under the Picture lens's poison test a roster card shows nothing
 from the drone's own state.
+</details>
+
+<details><summary><b>19. The log once dropped a drone's custody win only when the station no longer heard the drone. Why was that not enough, and what replaced it?</b></summary>
+
+Because "heard" by the 5 s contact rule is not "reported".
+- **The coincidence.** In Cut Off the custody lease and the contact time are both 5 s. So a cut drone sees its
+  teammates' leases lapse, and takes their slots, on the very tick the station last counts it heard.
+- **The result.** The filter kept those entries: 7, 5 and 6 on seeds 1–3, each a take no heartbeat ever reported. Every
+  other entry also came a tick before its report.
+- **What replaced it.** The log now diffs the station's own custody picture. A take is logged when the picture first
+  shows the drone on that track's number, so it waits for the heartbeat.
+- **The previous holder** comes from the same picture, the drone shown on the taker's very slot the tick before. A drone
+  heard again names none, because its first report after the silence says it holds the slot, not whom it took it from.
+- **The cost.** A take is a tick late, or later when a heartbeat is lost, and a take the station never hears of is never
+  logged. The evaluator keeps the drones' own wins, so the team's churn is still measured in full.
 </details>
 
 ---

@@ -25,7 +25,8 @@ nobody is still out 5 s after it.
 | Same, from the raise to the end: mesh contact with the mast, without it | 0.9984 and 0.0 on every seed (gate: a gain of at least 0.9) | same |
 | Far Valleys with the mast off, the whole run | mesh contact 0.026 and custody 0.0 on seed 1 (0.0 on seeds 1–3): the station hears nobody, so the picture holds no track | [`far-valleys-mast-off.json`](../perf/m2a-ui/far-valleys-mast-off.json), [design record](../perf/m2a-ui/far-valleys-design.md) |
 | OD26's five-second scene, Cut Off seed 1 at T+06:00 | `10/12 held · 2 untracked`; one silent group, `15 OUT` over `LAST 1:00`, `Mesh 35/50 · 1 group out` in amber; T006 lost beside it | [`five-seconds-cut-off.md`](../perf/m2a-ui/five-seconds-cut-off.md) |
-| Departure 5 retired: Picture's links, activity and custody alerts from heartbeats | LINK equals CONTACT's held rows on every tick of the cut world; Valley Watch seeds 1–3: 440,692 link-ticks, none to a drone the station does not hear | `the_custody_links_are_the_stations_and_match_contacts_held_columns_on_every_tick`; `custody_quality` (c) |
+| Departure 5 retired: Picture's links, activity and custody alerts from heartbeats | LINK equals CONTACT's held rows on every tick of the cut world; Valley Watch seeds 1–3: 440,692 link-ticks, none to a drone the station does not hear; against truth, 2,022 (0.46 %) join a neighbouring vehicle, reported | `the_custody_links_are_the_stations_and_match_contacts_held_columns_on_every_tick`; `custody_quality` (c); [measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c) |
+| The operator's log names a custody take only from the station's data (Task 15) | Cut Off seeds 1–3: 7, 5 and 6 takes that no heartbeat ever reported were logged before, none after; Valley Watch seed 1: each of 178 wins logged a tick after it, but one re-win the station cannot see | `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported` (in CI); [measurements](../perf/m2a-ui/measurements.md#task-15-the-operators-log-names-custody-from-the-stations-data) |
 | The custody worlds' alert rates, seeds 1–20 (ISA-18.2: ≤ 2 per 10 min, no window over 10) | Valley Watch 0.425 → 0.375 per 10 min; Valley Watch (radio) 0.575 → 0.55; Cut Off 1.583, its busiest window 5 → 4; the queue at T+05:10 nothing flagged | [`alerts.json`](../perf/m2a-ui/alerts.json) |
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
@@ -94,9 +95,10 @@ checks its scene before the shot:
   Valley Watch's radio shadow, designed from it ([design record](../perf/m2a-ui/far-valleys-design.md));
   `skein check-mast`, gated in CI on a runner of its own; a parity case resuming at 480 s, a second
   before the raise.
-- **Contact events and the operator's log** (Task 4, U10): `ContactLost` and `ContactRegained`; the
-  log names no win or guard of a drone the station does not hear, while the churn count still sees
-  every transfer.
+- **Contact events and the operator's log** (Task 4, U10; restated by Task 15): `ContactLost` and
+  `ContactRegained`; the log names a custody take only from the station's data, and a guard only of a
+  drone the station hears, while the churn count still sees every transfer
+  ([below](#the-operators-log-from-the-stations-data)).
 - **The contract** (Task 4): CONTACT, RADIO_LINK and MESH join `frameStrides` and the web's
   `STRIDES`; the fixtures pin the contact, held-kind, link-kind and radio-flag tables and the station
   card's 13 keys.
@@ -126,6 +128,9 @@ checks its scene before the shot:
   under `?at=` the probe waits for the start seek to land and the canvas to rest before it measures the
   page at rest; three capture scenes re-pinned where the station's links moved them; this note, the
   study note's §11, the spec amendments and the roadmap.
+- **The operator's log from the station's data** (Task 15, after the close-out's autonomy review): the
+  log's custody takes come from the station's custody picture, not the drones' records
+  ([below](#the-operators-log-from-the-stations-data)).
 
 ## Departure 5 retired
 
@@ -146,7 +151,12 @@ state: world truth in the operator's picture. Now:
   custodian linked to nothing; and the two link tests restated against the heartbeat's slot,
   `custody_links_join_custodians_to_operator_tracks` and `custody_quality`'s (c). On Valley Watch
   seeds 1–3, (c) finds 440,692 link-ticks, none more than 100 m from the slot the drone's last
-  heartbeat reported at its tick, and none to a drone the station does not hear.
+  heartbeat reported at its tick, and none to a drone the station does not hear. The first of those is
+  a consistency check: (c) copies the match's own gate, so it is 0 unless the copy drifts from the
+  code (the Step 6 autonomy review's m-3). The figure measured against truth is reported, not gated:
+  2,022 link-ticks (0.46 %) join a neighbouring vehicle, 2,014 of them while the two vehicles are
+  within 50 m of each other
+  ([measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c)).
 - **The figures that moved.** Unheld tracks under the station's links fall on other ticks, so Task 5
   re-pinned the scenes that needed one, each to the first sampled tick where its condition holds
   ([`unheld-scan.md`](../perf/m2a-ui/unheld-scan.md)): the smoke reference scene and the readability
@@ -165,6 +175,86 @@ state: world truth in the operator's picture. Now:
   `alerts.json`'s `queueAt0510`, reads `counted` 0, `worst` null, `nothingFlagged` true and no
   `active` row, as M1.5c's did: nothing flagged.
 
+## The operator's log from the station's data
+
+**The leak** (the Step 6 autonomy review's I-1). Task 4 built each custody entry from the drone's own decision record,
+at the drone's own estimate, and dropped it only when the station's 5 s contact rule no longer heard the drone.
+- In Cut Off the 5 s custody lease equals the 5 s contact time. So the cut drones saw their teammates' leases lapse on
+  the very tick the station last counted them heard.
+- The log named their takeovers at ticks 3,040–3,048: 7, 5 and 6 on seeds 1–3. No heartbeat ever reported them, and
+  the station lost each drone the next tick.
+- Every other entry came a tick before the heartbeat that reported it.
+
+**The rule as built** (Task 15, `71374a9`, `d403f32`, `1a84451`; U10 restated). The log names a custody take only from
+the station's own data: the fleet entries (each drone's last heartbeat), the operator picture and the ledger.
+- **A take.** A drone is logged taking a track on the tick the station's custody picture first shows it holding that
+  track's number. The picture is `custody_holders`, the same function the custody links and alerts read.
+- **What a take is.** Three things: the drone's own win, once a heartbeat reports it; its custody carried onto a
+  renumbered track (a merge, so the track's history and a later loss's "last held by" continue); and a drone heard
+  again.
+- **Left out.** The station's own link moves are not takes: an unchanged report re-matched onto another track still in
+  the picture, such as the D48/T010 case. Neither is a loss and a win again between two heartbeats, which no station
+  data shows.
+- **The previous holder.** It is the lowest drone the picture showed on the tick before on the taker's very slot,
+  still holding it (make-before-break) or let go. A drone on another slot of the track is never the previous holder. A
+  drone heard again, or reporting for the first time, names none: such a report says it holds the slot, not whom it
+  took it from.
+- **The evaluator still reads the drones' own wins** (H-1), so no digest, summary or gate moved.
+- **No new state.** The take's "before" is a cache that `load_snapshot` rebuilds, so the snapshot format stays 8.
+
+**What it names** ([measurements](../perf/m2a-ui/measurements.md#task-15-the-operators-log-names-custody-from-the-stations-data)).
+
+The last column compares each drone transfer's take with the previous holder the drone's own record names: the same
+drone, none, or a different drone.
+
+| Run | Takes (transfers) | Their causes | Drone transfers: same / none / a different drone |
+|---|---|---|---|
+| Valley Watch s1 | 219 (85) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
+| Valley Watch (radio) s1 | 214 (73) | 175 wins, 39 renumbers | 60 / 0 / 12 of 72 |
+| Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
+| Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
+| Cut Off s3 | 104 (43) | 91 wins, 9 renumbers, 2 regains, 2 other | 32 / 18 / 9 of 59 |
+
+- **Cut Off seeds 1–3: 119, 110 and 104 takes, from 115, 100 and 91 entries.** None is a take no heartbeat reported,
+  and none comes before its report.
+- **Valley Watch (ideal) seed 1** logs each of its 178 wins exactly one tick after it, but one: D23's at 11,107 won the
+  very slot its last heartbeat already reported.
+- **"None" is an honest reading:** a first report, a regain, or a cut drone's take no report showed.
+- **"A different drone" was traced in 15 cases, three per run:** each is real double custody, two drones in custody of
+  the one slot. The station names the lower id; the record names the holder in the winner's claims. None is an identity
+  collision or a defect.
+
+**The tests.**
+- `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported` runs in plain `cargo test`. It is Cut Off seed
+  1 with its cut moved to 60 s, the same drones and mechanism. It is 8.1 s in a debug build, and red against the old
+  rule with 10 such takes.
+- The full-length runs are `#[ignore]`d release measurements, not CI gates:
+  `the_log_names_no_take_the_station_never_heard_at_cut_off_or_on_valley_watch_radio` (Cut Off seeds 1–3 and Valley
+  Watch (radio) seed 1) and `every_win_on_valley_watch_is_logged_within_a_heartbeat_period` (Valley Watch seed 1).
+- The pure `custody_takes` cases pin each arm, and a restore on a take's tick, or the tick before one, logs what a
+  straight run logs.
+- The full-length figures from `check_log` (no take unshown, no wrong previous holder) are a consistency check of the
+  code's own rule, not independent evidence. The independent checks are the red runs, the pure cases and the traces.
+
+**The pins that moved.** A take is logged a tick after Task 4's entry for the same win, on the tick the taker's
+heartbeat reaches the station. No digest, metrics summary, paired arm or CLI gate moved
+([measurements](../perf/m2a-ui/measurements.md#task-15s-gates)).
+- **The alert logs' fixture** (`alert-logs.json`, its lost-track excerpt): Cut Off seed 1's T006 takes move from
+  3,045 D15, 3,045 D25 and 3,047 D33 (from D25) to 3,046 D15, 3,046 D25 and 3,048 D33 (from D15).
+- **The web contract's custody example** (`events.json`) is a numbered take with no previous holder, the shape the log
+  emits.
+- **The `]` jump** (the smoke test, M1.5's `b-jump` capture and the readability jump scene). Seed 1's handoff of T004
+  from D7 to D38 moves from 1,012 to 1,013, and the marked tick before it from 969 to 970. The next two, D14 → D26 and
+  D12 → D2, move from 1,044 to 1,045 and from 1,068 to 1,069, and keep their clocks, T+01:44 and T+01:46.
+- **The strip's lane click** (the smoke test's Task 10 review m-3 check). Seed 1 no longer has a tick with marks in two
+  lanes in any of its 12,000 ticks: T012's handoff from D32 to D21, which shared 3,329 with T012's confirmation, comes
+  at 3,330.
+  - **The new setup.** The test makes the shared tick with a patrol order sent paused at 3,329. The station applies it
+    at 3,330, and its mark is the tick's first.
+  - **What it still checks.** A click on the Custody lane must name the handoff and select T012. An order selects no
+    track, so the selection now tells the two lanes apart too; at 3,329 both marks were T012's.
+  - **The mutant.** A click that ignored its lane names the order instead and fails.
+
 ## Decisions
 
 **The plan's choices** (M2 spec §16(b) now lists them):
@@ -180,7 +270,7 @@ state: world truth in the operator's picture. Now:
 | U7 | Scripted cuts drawn only at the selection, counted in the lens bar | Owner decision, OD29 |
 | U8 | A silent drone's card is the station's; a heard drone's gains a RADIO section | Built; WHY's "not yet received" note to M2c |
 | U9 | The Mesh readout and its forms | Built; its widths measured (below) |
-| U10 | Contact display events; the operator's log keeps to what the station heard | Built; guards from heartbeats to M2c |
+| U10 | Contact display events; the operator's log keeps to what the station heard | Built, its custody takes restated from the station's data by Task 15 (the Step 6 autonomy review's I-1); guards from heartbeats to M2c |
 | U11 | The fleet bar from last-heard activity | Built |
 | U12 | The mast badge and `MAST 90 M` | Built |
 | U13 | Far Valleys on Valley Watch's site, one team | Built (OD38) |
@@ -370,11 +460,19 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   nobody and the operator picture holds no track.
 - **A heard drone's state lags its record** by up to the contact time: one heartbeat on the ideal
   channel; on the radio up to 5 s, the default `radio.contact_s` that Valley Watch (radio) and Cut Off
-  keep. A handover shorter than that may never show. The timeline's custody wins are still timed by
-  the drone's record, at most that lag before the station knows them (to M2d, with the display-event
-  checker).
-- **Guards from heartbeats.** A heard drone's clearance guard is timed by the truth step, and View as
-  shows none, until M2c's heartbeat guard flag.
+  keep. A handover shorter than that may never show.
+- **The log's custody takes wait for the station** (Task 15).
+  - **When a take is logged.** On the tick its heartbeat reaches the station: one tick after the win on the ideal
+    channel, a heartbeat period or more later when the radio loses one.
+  - **What is never logged.** A take the station never hears of: a cut drone's takeover, or a loss and a win again
+    between two heartbeats, as D23's at 11,107 on Valley Watch seed 1.
+  - **The previous holder is the station's reading.** Where two drones reported one slot it names the lower id. That
+    disagrees with the record on 12 of Valley Watch seed 1's 84 drone transfers, each traced case a real double custody.
+    A drone heard again names none.
+  - **A renumbered track's custodian is logged as a take** on the successor number, so its history continues.
+- **Guards from heartbeats.** A heard drone's clearance guard in the log is world truth that no heartbeat carries: the
+  station never learns of a guard until M2c's heartbeat guard flag, so the entry is no report "up to a heartbeat
+  early". View as shows none until then.
 - **A drone never heard** has no place on the map, only its `NO REPORT` row and roster card (OD28),
   listed once the run passes the contact time. No shipped radio scenario has a never-heard drone after
   its first contact time (Task 13 scanned Cut Off, Far Valleys and Valley Watch (radio), seeds 1–3,
@@ -385,8 +483,16 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   the row re-annunciates; a split fragment without the anchor opens a new row; and a freshly silent
   drone whose last report links into a long-silent group hides that group's row for up to 30 s.
 - **The station's time-aligned link match still mislinks** when a track is re-estimated between
-  heartbeats: Valley Watch seed 1, D48 and T010, ticks 3,148–3,152, is the measured case, shorter than
-  the 10 s on-delay. A trail-sample match is parked to M2d.
+  heartbeats: Valley Watch seed 1, D48 and T010, ticks 3,148–3,152, is the measured case. This is a limit of the
+  method, not a leak: the match reads the station's data alone (the Step 6 autonomy review's m-2).
+  - **How long it lasts.** Until the next heartbeat the station receives: a heartbeat period on the ideal channel, up to
+    the contact time on the radio.
+  - **The alerts.** It stays under the alerts' 10 s on-delay only while `radio.contact_s` is under 10 s, a scenario
+    parameter nothing ties to the on-delay.
+  - **The log.** It names no take for such a move.
+  - **The method.** The match moves only the track's mean back to the report's tick, gated at a fixed 100 m.
+    Bar-Shalom's out-of-sequence retrodiction would move its covariance too and allow a chi-square gate (n-1).
+  - A trail-sample match is parked to M2d.
 - **The scripted cut draws only at the selection**, and Truth's links keep no far-tier filter (to
   M2b). The Comms and Exercise lanes wait for M2b. Stalks keep the identity tint.
 - **"n inside" under View as** still counts the viewed drone alone (OD43), as M1.5d left it: the
@@ -428,7 +534,8 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   and a ghost's error line beside a solid one-way link (every one-way row seen so far is weak).
 - **To M2c or M2d:** a stable silent-group id (group lineage) in the engine and the contract, for the
   silence alert's keys.
-- **To M2d:** the custody wins' timing, with the display-event checker; the trail-sample match.
+- **To M2d:** the display-event checker; the trail-sample match. The custody takes' timing, carried here at the
+  close-out, is the station's since Task 15.
 - **To M4:** the RADIO_LINK bytes at scale; the Drones list's render at 200 rows.
 - **To M7:** a lighter friendly blue, the M1.5c ruling's tier-3 proposal.
 - **Not yet scheduled:** screen-space outlines, the disc union run in screen pixels over the projected

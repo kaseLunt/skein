@@ -245,6 +245,169 @@ not committed), stepping Cut Off seed 1 from the start.
 | The 3D hoops, about 34 × 12 px | Cut Off seed 1 at T+06:00, Picture, near tier, in 3D (55° perspective) | Task 13's capture `m2a-outline-3d`, measured on its screenshot at `2675f51` (`dabb8e6`'s message). Since `dabb8e6` no outline draws in 3D, and the capture became `m2a-group-3d`, so the figure can no longer be read at HEAD; it is the measurement behind the ruling |
 | At 30° tilt, frames crossed by up to 1.7 px and badges by up to 5.1 px; top-down, frames cleared by 3.2 px and badges by 10 px | Cut Off seed 1 at T+06:00, near tier (4.5 m/px), top-down and tilted to 30° | Task 13's fix-round probe (`95f5a4a`'s message): the drawn outline, ink to ink, against each member's arch and 10 px badge. West cluster: D39's, D43's and D45's frames crossed by up to 1.7 px, and D45's badge by 5.1 px. East cluster: its frames by up to 1.6 px, and D42's badge by 2.4 px. Since `95f5a4a` no outline draws on a tilted map, so it can no longer be read at HEAD |
 
+## Task 15: the operator's log names custody from the station's data
+
+The Step 6 autonomy review's I-1, fixed after the close-out by `71374a9`, `d403f32` and `1a84451` (hashes after the
+rebase onto `7895673`). The figures come from debug runs: the committed tests, and scratch probes run in a
+`git archive` copy, not committed.
+- **Caution on `check_log`'s figures** (the unshown, never-heard, wrong-previous-holder and missed counts). They
+  re-derive the code's own rule from the frame layers, which read the same `custody_holders`. So they show that the log
+  names what the map draws, not that the rule is right (the engine review's m-3).
+- **The independent checks:**
+  - the red runs against `0c92739`;
+  - the pure `custody_takes` cases;
+  - `tally_events`, against the drones' own slots;
+  - the traces below.
+
+### Before and after
+The committed probe `the_log_names_no_take_the_station_never_heard_at_cut_off_or_on_valley_watch_radio` is `#[ignore]`d,
+a release measurement. Its red half ran on a build of `0c92739`'s engine with this branch's tests. Run once in release
+at the final tree, it prints the After column's counts ("Task 15's gates", below).
+- **Before:** a logged event is "never reported" when no heartbeat the drone sent at or after it reached the station
+  before the station lost the drone.
+- **After:** "unshown" counts takes the station's picture did not show on their tick.
+
+| Run | Before (`0c92739`) | After (`1a84451`) |
+|---|---|---|
+| Cut Off s1 | 115 logged: 7 never reported (D40 3040, D49 3041, D47 3043, D36 3044, D45 3045, D43 3047, D42 3048), the other 108 a tick before their report | 119 takes (48 transfers); 0 never reported, 0 unshown |
+| Cut Off s2 | 100 logged: 5 never reported (D38 3042, D37 3043, D47 3043, D45 3045, D44 3046), 95 a tick early | 110 takes (32 transfers); 0, 0 |
+| Cut Off s3 | 91 logged: 6 never reported (D40 3040, D50 3040, D48 3042, D45 3045, D43 3047, D42 3048), 85 a tick early | 104 takes (43 transfers); 0, 0 |
+| Valley Watch (radio) s1 | 174 logged: 0 never reported, all 174 a tick early | 214 takes (73 transfers); 0, 0 |
+
+- **The never-reported 18 are every cut drone (D36–D50) at the cut.** Each took a slot whose lease it saw lapse, on the
+  tick the station's 5 s contact rule last heard it, and the station lost it on the next tick.
+- **The plain suite's version** is `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported`: Cut Off seed
+  1 with its cut moved from 300 s to 60 s (the same drones and 120 s), run to tick 700.
+  - Before, it logged 10 never-reported takes at ticks 640–648; now 0.
+  - It takes 8.1 s in a debug build.
+  - Other placements took longer, red against `0c92739`: the cut at 100 s took 14.2 s with 11 never reported; at
+    150 s, 20.4 s with 8. Run to tick 3100 unmoved, it would take 45.9 s.
+- **Valley Watch (ideal) seed 1**
+  (`every_win_on_valley_watch_is_logged_within_a_heartbeat_period`, `#[ignore]`d): 178 drone wins (84 transfers) in
+  the evaluator's input; 219 takes (85 transfers) in the log.
+  - Every win is logged exactly one tick later but one: D23's at 11,107. It won the very slot its heartbeat of 11,097
+    already reported, so the station saw the same slot both times.
+
+### What the log names
+Each take's cause, at full length, under the rule as built. The columns are takes (transfers among them).
+
+| Cause | VW s1 | VW (radio) s1 | Cut Off s1 | Cut Off s2 | Cut Off s3 |
+|---|---|---|---|---|---|
+| The drone's own win, reported by its heartbeat | 177 (84) | 175 (73) | 111 (48) | 93 (32) | 91 (42) |
+| Renumber: the old number merged into the successor, the same holder on the same slot | 42 (1) | 39 (0) | 4 (0) | 14 (0) | 9 (0) |
+| Regain: a drone heard again (none names a previous holder) | 0 | 0 | 4 (0) | 2 (0) | 2 (0) |
+| Other: a re-link after a gap; one slot change with no win reported | 0 | 0 | 0 | 1 (0) | 2 (1) |
+| Total | 219 (85) | 214 (73) | 119 (48) | 110 (32) | 104 (43) |
+
+- **Left out of the log** (measured at `71374a9`, before the filter): the station's own link moves, a drone's unchanged
+  report re-matched onto another track still in the picture. That was 26 on VW s1 (3 of them transfers) and 9 on Cut
+  Off s1, among them D48's T001 at 3,148 and back to T010 at 3,153.
+- **Also left out:** a loss and a win again between two heartbeats, which no station data shows (D23 above).
+
+### The previous holder against the drone's record
+Each drone transfer's take, against the previous holder the drone's own record names.
+
+| Run | Drone transfers | Agrees | Names none (no previous holder, or never shown) | Names a different drone |
+|---|---|---|---|---|
+| VW s1 | 84 | 71 | 1 | 12 |
+| VW (radio) s1 | 72 | 60 | 0 | 12 |
+| Cut Off s1 | 53 | 41 | 5 | 7 |
+| Cut Off s2 | 38 | 23 | 9 | 6 |
+| Cut Off s3 | 59 | 32 | 18 | 9 |
+
+- **"Names none" holds three honest readings.**
+  - A first report or a regain: such a report says the drone holds the slot, not whom it took it from.
+  - A cut drone's take superseded during the cut, which no report showed.
+  - A slot matching no operator track, so the take never shows.
+
+  Cut Off s3's 18 are:
+  - 4 first reports at tick 3;
+  - 12 cut drones' takes (D36–D50) that no take showed, superseded or still unshown at the run's end;
+  - 2 takes that name none (D21 at 3,049, D26 at 4,754), not traced.
+- **"Names a different drone": 15 traced** (`trace_cases`, a scratch probe):
+  - VW s1 318, 6599, 8729;
+  - VW (radio) s1 7198, 9425, 11812;
+  - Cut Off s1 3047, 3048, 5777;
+  - Cut Off s2 2201, 5324, 6920;
+  - Cut Off s3 386, 1783, 2467.
+- **What the traces found: every one is real double custody.**
+  - The record's previous holder and the station's were both in `Duty::Custody` of the taker's very slot on the tick
+    before. Their own estimates of the track lay 0–18 m from the taker's, so neither is an identity collision.
+  - The station names the lower id; the record names the holder in the taker's claims table.
+  - In one case (Cut Off s3, 2467) the station's choice, D33, let go of the slot on the win's tick. D43, the record's
+    choice, held on.
+  - None is a defect in the rule.
+- **The engine review's identity collision** (Cut Off s2, 2013: D27's slot identity named another vehicle at D7) now
+  falls under "names none": D27's own track matches T002, D7's slot T005, so no drone held T002 on the taker's slot.
+- **Wins with no previous holder whose take names one:** VW s1 1, VW (radio) s1 1, Cut Off s2 3 and Cut Off s3 1. Each
+  names a drone the station showed on the taker's very slot on the tick before (not traced).
+
+### The station's custody links against truth (`custody_quality` (c))
+`cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture`, at the rebased tree, 50 s.
+- Valley Watch seeds 1–3: 440,692 link-ticks.
+- 0 lie more than 100 m from the slot the drone's last heartbeat reported. This is the gated figure, a consistency check
+  that copies `held_track_at`'s own gate (Step 6 review m-3).
+- Against truth, 2,022 (0.46 %) join a neighbouring vehicle, 2,014 of them while the two vehicles are within 50 m of
+  each other. These are reported, not gated: 1,083, 464 and 475 on seeds 1–3.
+- 0 link a drone the station does not hear.
+
+## Task 15's gates
+
+Run once on 2026-10-14, 22:40–23:04 for the build, the Rust and tool gates and the web unit gates, at `2f35143` with the
+phase-2 documents, code comments and e2e pins on disk (committed after it). The QoS watcher was on. Every check
+`ci.yml` runs, plus `arms.mjs --check` and the two `#[ignore]`d release measurements. No gate here is timed but the
+browser suites' own timeouts.
+
+| Command | Result |
+|---|---|
+| `cd web && npm run wasm`, then `npm run build` | exit 0; cargo had nothing to rebuild, and the package's `skein_wasm_bg.wasm` is 751,480 B, the size of the Node package `parity.sh` builds |
+| `cargo fmt --all --check` | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace` | exit 0, 155 s: the `test result` lines sum to 526 passed, 0 failed, 4 ignored (Step 6's 518 and 2, plus Task 15's eight tests and its two `#[ignore]`d measurements) |
+| `python tools/check_boundary.py` | `information boundary ok` |
+| `bash tools/parity/parity.sh` | exit 0, 446 s: 9 `parity ok`, each final digest the one Step 6 recorded at `e62ee2a` (below) |
+| `bash tools/metrics/summaries.sh --check`, then `git status --short docs/metrics` | exit 0, 72 s; `git status` printed nothing |
+| `node tools/metrics/arms.mjs --check` | `docs/perf/m2a/arms.json is current`, 150 s |
+| `node --test 'tools/metrics/*.test.mjs'` | 6 tests, 6 passed |
+| `node tools/fixtures/alert-logs.mjs --check` | `up to date (12 + 19 + 7 + 27 + 8 + 5 events)`, 40 s: the lost-track excerpt as `2f35143` regenerated it |
+| `./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` | exit 0: 100 crossings, 100 successes, `"success_fraction": 1.0` |
+| `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` | exit 0: `"mean": 0.8329614583333333`, `"passed": true`, byte-identical to `docs/perf/m2a/custody-keep.json` |
+| `./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20` | exit 0, `"passed": true`, byte-identical to `docs/perf/m2a/check-contact.json` |
+| `./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20` | exit 0, `"passed": true`, byte-identical to `docs/perf/m2a-ui/check-mast.json` |
+| `cargo test --release -p skein-engine --lib -- --ignored --nocapture the_log_names_no_take every_win_on_valley_watch` | 2 passed in 55.8 s: Cut Off seeds 1–3 log 119 (48), 110 (32) and 104 (43) takes (transfers); Valley Watch (radio) seed 1, 214 (73); Valley Watch seed 1, 178 wins (84 transfers) and 219 takes (85), lag `{1: 177}` |
+| `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture` | 1 passed: the figures in "The station's custody links against truth" above |
+| `cd web && npm run lint`, then `npm run typecheck` | exit 0, exit 0 |
+| `cd web && npm test` | `Test Files 113 passed (113)`; `Tests 1313 passed \| 10 skipped (1323)` |
+
+So no digest, metrics summary, paired arm or CLI gate moved: the evaluator still reads the drones' own wins.
+
+The browser suites ran after those, through the lane's scratch config (the repository's config on port 5297, never
+5190), one worker, the QoS watcher on, with nothing else of this lane running:
+
+| Command, in `web/` | At | Result |
+|---|---|---|
+| `T11_PORT=5297 npx playwright test -c playwright.lane.config.ts e2e/smoke.spec.ts --project=chromium -g "the HUD sums up custody\|handoff pauses, selects the track" --workers=1` | 22:41 | 2 passed (1.1 min): the rebuilt two-lanes check and the `]` jump with its pins at 1,013, 970, 1,045 and 1,069 |
+| `T11_PORT=5297 npx playwright test -c playwright.lane.config.ts --project=chromium --workers=1 --reporter=list` | 23:03:56 | `70 passed (20.5m)` |
+| `T11_PORT=5297 npx playwright test -c playwright.lane.config.ts --project=after --no-deps --workers=1 --reporter=list` | 23:24:46 | `3 passed (1.6m)`: the axe contrast check and both probe tests; 73 smoke tests in all |
+| `CAPTURE=1 T11_PORT=5297 npx playwright test -c playwright.lane.config.ts --grep @capture --workers=1 --reporter=list` | 23:26:34 | `60 passed (21.8m)`; `b-jump` asserts `Jumped to T+01:41 · D7 → D38 · T004` from its seek to 970 |
+| `READABILITY=1 T11_PORT=5297 npx playwright test -c playwright.lane.config.ts e2e/readability.spec.ts -g "named drones at the far" --workers=1` | 23:49:04 | 1 passed (56.5 s): the jump scene from its seek to 970 |
+
+### The two-lanes check, rebuilt
+The smoke test "the HUD sums up custody and the timeline marks and steps through events" checks that a click on a
+lane's mark jumps to that lane's mark at its tick, not the tick's first mark in any lane (Task 10 review m-3).
+- **Its old premise is gone.** Seed 1's first tick with marks in two lanes was 3,329: T012's confirmation, then D32's
+  handoff of T012 to D21. The handoff is now logged at 3,330.
+- **The scan.** Over Valley Watch seed 1's whole log (12,000 ticks, the Node package at this tree, the strip's own
+  `markOf` and lanes), 105 ticks carry marks, 85 handoff marks among them, and no tick carries marks in two lanes.
+- **The new setup.** A patrol order sent paused at 3,329, which the station applies at 3,330, makes the shared tick.
+  The premise is asserted as `[3330, ['orders', 'custody']]`: no earlier tick shares lanes, and the order's mark comes
+  before the handoff's.
+- **What it checks.** A click on the Custody lane must name the handoff (`Jumped to T+05:33 · D32 → D21 · T012 (and 1
+  more)`) and select T012. An order selects no track, so the selection now tells the lanes apart as well. At 3,329 both
+  marks were T012's.
+- **The mutant.** A click that ignores its lane (`jumpTo(tick, null)`) failed the test with `Jumped to T+05:33 · Patrol
+  area (and 1 more)`. `EventStrip.tsx` was restored with git and the build rebuilt.
+
 ## Step 6: the standing gates
 
 ### The Rust and tool gates at `e62ee2a`, 06:06–06:18
