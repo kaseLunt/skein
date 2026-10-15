@@ -660,7 +660,8 @@ export const SIDE_LEFT = (1 << 1) | (1 << 5);
 
 /**
  * The out-of-contact group labels' share of the other anchors (`MAX_ALTS`): half. They are offered first, in `collectLabels`,
- * so the areas' and the grid's, offered after them, keep the 1024 they had before a group label offered any (Task 16).
+ * so the areas' and the grid's, offered after them, keep at least the 1024 they had before a group label offered any: whatever
+ * the group labels leave, the whole `MAX_ALTS` with none on the stage (Task 16).
  */
 const GROUP_ALTS = MAX_ALTS >> 1;
 /** The anchors a member's box gives a group label: its four sides (`addGroupMembers`). */

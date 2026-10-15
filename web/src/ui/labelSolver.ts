@@ -72,8 +72,8 @@ export const LABEL_GAP_PX = 2;
 const LEADER_PX = LINE_PX.labelLeader;
 /**
  * Most other anchors stored per frame, over every label (`altX`); one label offers at most `MAX_LABEL_ALTS`. The out-of-contact
- * group labels, placed first, take at most half (the label layer's `GROUP_ALTS`, Task 16), so the areas and the grid keep the
- * 1024 they had.
+ * group labels, offered first, take at most half (the label layer's `GROUP_ALTS`, Task 16), so the areas and the grid keep at
+ * least the 1024 they had: whatever the group labels leave, the whole 2048 with none on the stage.
  */
 export const MAX_ALTS = 2048;
 export const MAX_LABEL_ALTS = 255;
