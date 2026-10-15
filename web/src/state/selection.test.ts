@@ -138,5 +138,7 @@ describe('a track selection is the operator track it was made on, by its station
     expect(followSelection(merge([7, 1], [3, 4]), t012, 400, 600)).toBe(t012);
     expect(followSelection(merge([3, 4], [7, 1]), t012, 400, 600)).toEqual({ kind: 'track', origin: 7, seq: 1, number: 12 });
     expect(followSelection(merge([3, 4], [7, 1]), { kind: 'track', origin: 7, seq: 1, number: 20 }, 400, 600)).toEqual({ kind: 'track', origin: 7, seq: 1, number: 12 });
+    // A merge followed forward is never undone: asked from after it back to before it, T012 stays T012.
+    expect(followSelection(merge([7, 1], [3, 4]), t012, 600, 400)).toBe(t012);
   });
 });

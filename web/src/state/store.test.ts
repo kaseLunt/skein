@@ -381,6 +381,9 @@ describe('the store', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 20 });
     s.receiveFrame(frame(2000, [], 0), 400);
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 4, number: 12 });
+    // Back to 1,700, before the merge: followed forward, never undone backward, so it stays T012 and never reverts to T020.
+    s.receiveFrame(frame(1700, [], 0), 500);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 4, number: 12 });
   });
 
   test('a numberless selection (a drone\'s own track) follows its identity through the renames, as every selection did before numbers', () => {
