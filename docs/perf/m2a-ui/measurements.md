@@ -493,6 +493,44 @@ Mutants, each restored with `git checkout --` (the tree clean after each):
 | The regain check off | 5 tests, among them the link-move test's regain, a real one since n-3 |
 | The strip's click wired to the Custody lane; the strip's click on the tick's last mark | the two-lanes smoke test's Orders click |
 
+## Task 16's gates
+
+Task 16 (the close-out's design review: STOP 2, answers (a) and (b)) changes the web and the documents only. Its full gates
+ran once on 2026-10-15, 01:31–02:38, at `a4468ec`: Task 16's commits on Task 15's fix round (`b58b91f`), the WASM
+package rebuilt from that engine. Task 15's last two commits, `afb1900` (engine unit tests) and `44bb8b1` (documents),
+change no runtime code. So after the rebase onto them, at `08cc184`, only lint, typecheck, the unit tests and the build
+ran again (the controller's ruling). The browser suites ran through the lane's scratch config (the repository's config
+on port 5294, never 5190), one worker, the QoS watcher on, with no other Playwright run of this lane. Another session ran
+cargo tests and one focused smoke test in the main checkout meanwhile; no test failed, so none was re-run.
+
+| Command, in `web/` | At | Result |
+|---|---|---|
+| `npm run wasm` | 01:30:06 | exit 0: Task 15's engine at `b58b91f` |
+| `npm run lint`, `npm run typecheck` | 01:30:13, 01:30:18 | exit 0, exit 0 |
+| `npm test` | 01:30:29 | `Test Files 114 passed (114)`; `Tests 1328 passed \| 10 skipped (1338)`: Task 15's 1,313, plus Task 16's 15 (the group label's members, the legend's three states and its store, the dimmed links' count and ink) |
+| `npm run build` | 01:30:42 | exit 0 |
+| `T11_PORT=5294 npx playwright test -c playwright.lane.config.ts --project=chromium --workers=1 --reporter=list` | 01:31:39 | `71 passed (19.3m)`: the contested test 52.0 s, Far Valleys 11.0 s, Task 16's legend test 20.8 s |
+| `T11_PORT=5294 npx playwright test -c playwright.lane.config.ts --project=after --no-deps --workers=1 --reporter=list` | 01:51:38 | `3 passed (1.7m)`: axe 45.5 s, every state 0 violations, the Layers panel scenes among them; both probe tests. 74 smoke tests in all |
+| `CAPTURE=1 T11_PORT=5294 npx playwright test -c playwright.lane.config.ts --grep @capture --workers=1 --reporter=list` | 01:53:44 | `61 passed (20.0m)`: the close-out's 60, and `m2a-comms-dimmed`, now a test of its own |
+| `READABILITY=1 T11_PORT=5294 npx playwright test -c playwright.lane.config.ts --grep @readability --workers=1 --reporter=list` | 02:13:58 | `11 passed (24.2m)` |
+| After the rebase onto `44bb8b1`: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` | 02:39:01–02:39:21 | exit 0, exit 0, 114 files with 1,328 passed and 10 skipped, exit 0 |
+
+- **The group label covers no member** in any of the 10 capture scenes that place it (`covered: []`). The members drawn:
+  - 15 at each of the five-second scene's three viewports, in `m2a-truth-comms` and in `m2a-lens-bar-picture`;
+  - 5 in `m2a-truth-comms-near`, 14 in `m2a-group-label-d1-mid`, 3 in `m2a-truth-near`, 5 in `m2a-truth-near-d1`;
+  - 7 in `m2a-group-3d`.
+- **The dimmed links** (`m2a-comms-dimmed`): tick 4360, D16 selected, the rows 0–5, 0–7, 0–43 and 0–47 one way and
+  weak, 62 segments with `commsDimLinks` 4, the station, D5, D7, D16, D43 and D47 on the stage.
+- **The readability suite holds Step 6's figures:**
+  - The 120 reference scenes: `overlaps`, `outside`, `underChrome`, `closePairs` and `hiddenHigh` 0; `minGapPx` 2;
+    `smallestFontPx` 12; `fewestFriendlyPx` 48.
+  - The Imagery scenes: every gated count 0; `fewestFriendlyPx` 76, 78 and 56; `sidesOffInk` 0.
+  - The 1472H block's gated pair passed, with held against hollow at drones 3.22:1 in Relief and 3.24:1 in Imagery, and
+    tracks 4.12:1.
+  - So the group label's member rule hid no alert in any gated scene.
+- **The captures on disk:** every file under `web/captures/` was written by this run or the readability run, none older.
+  None comes from a mutant build.
+
 ## Step 6: the standing gates
 
 ### The Rust and tool gates at `e62ee2a`, 06:06–06:18

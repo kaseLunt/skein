@@ -31,7 +31,7 @@ nobody is still out 5 s after it.
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
 | Render frame, Cut Off at the cut, every layer on (design §7: p95 ≤ 16.7 ms at 16×) | Truth with Comms: p95 0.9 ms in Relief, 1.19 ms in Imagery; Picture: 1.09 and 1 ms; no long animation frame over 50 ms; labels p95 0.19 ms | [`ui-desktop.json`](../perf/m2a-ui/ui-desktop.json), [`ui-desktop-picture.json`](../perf/m2a-ui/ui-desktop-picture.json), [measurements](../perf/m2a-ui/measurements.md#step-2-the-render-frame-with-every-layer-on) |
-| Tests | 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; parity 9 of 9; `@readability` 11 of 11; `@capture` 57 of 60, then the affected tests re-pinned by a scan and green on re-run: 60 of 60 after the re-pins | [Gates](#gates) |
+| Tests | The web at the lane's head (Task 16's gates): 1,328 unit tests; smoke 74 of 74; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. The Rust, parity and CLI gates: Task 15's, parity 9 of 9. At the close-out: 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; `@capture` 57 of 60, then 60 of 60 after three re-pins | [Gates](#gates) |
 
 **The limits that matter most:** with the mast off, Far Valleys' team holds no custody, since the
 station hears nobody; a heard drone's state lags its record by up to the contact time; a silent
@@ -476,6 +476,22 @@ code. Every output is in [measurements](../perf/m2a-ui/measurements.md#step-6-th
   (`playback.target`) and its wait for the start seek (`restAfterStartSeek`), as probe `m2a-2`. `probe.spec.ts` runs it
   with and without `?at=`, so a call site that plays from the wrong tick, or a rest wait that never runs, fails
   headless (both mutants red; the two tests green in 56.4 s). The committed perf results are `m2a-1`, from `af9efa7`.
+
+**Task 15's gates** (the Rust, tool, parity and CLI gates on its engine change) are in
+[measurements](../perf/m2a-ui/measurements.md#task-15s-gates): no digest, metrics summary, paired arm or CLI gate moved.
+
+**Task 16's gates**, 2026-10-15, 01:31–02:38, on `a4468ec`: Task 16's commits on Task 15's fix round (`b58b91f`). Task
+15's last two commits add engine unit tests and documents only. So after the rebase onto them, at `08cc184`, only lint,
+typecheck, the unit tests and the build ran again, all green. The browser suites ran through the lane's scratch config
+on port 5294, one worker, the QoS watcher on ([measurements](../perf/m2a-ui/measurements.md#task-16s-gates)).
+- **Web.** `npm run wasm`, `npm run lint` and `npm run typecheck`: clean. `npm test`: 1,328 passed and 10 skipped in 114
+  files. `npm run build`: exit 0.
+- **The smoke suite:** chromium 71 passed (19.3 min), Task 16's legend test among them; `after` 3 passed (1.7 min), axe
+  with every state at 0 violations. 74 in all.
+- **`@capture`:** 61 of 61 (20.0 min). The 10 scenes that place the group label all read `covered: []`.
+- **`@readability`:** 11 of 11 (24.2 min), with Step 6's figures: every gated count 0 in the 120 reference scenes,
+  `hiddenHigh` among them, and the most isolated drone at 48 friendly pixels; the Imagery scenes at 76, 78 and 56; the
+  1472H block's gated pair passes.
 
 ## Honest limits
 
