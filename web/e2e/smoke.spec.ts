@@ -9082,3 +9082,55 @@ test("after a seek the selected track's card names the selected track: Cut Off s
   await expect(title).toHaveText('T014', FRAME_WAIT);
   await expect(origin).toHaveText('origin D1 · #13', FRAME_WAIT);
 });
+test("Space plays and pauses after a pointer click on a button: the Layers rail button clicked, Space plays and pauses the run, the panel staying open, the button pressed again by nothing, also where the keyboard had brought the focus to it first; a button the keyboard reaches still takes Space as its press, and a text field keeps it for typing (WAI-ARIA APG; the keys list's Space)", async ({ page }) => {
+  // About 1 s here (0.93, 0.89 and 0.64 s in three runs, one worker): the small test world's load, paused, and a dozen presses;
+  // the 60 s floor (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(930)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const rateChip = page.getByTestId('rate-chip');
+  const layers = page.locator('.tool-rail button[data-panel="layers"]');
+  const state = () => page.evaluate(() => ({ playing: window.__skeinStore.getState().playing, panel: window.__skeinStore.getState().listPanel }));
+  // A pointer click opens Layers and leaves the focus on its button; Space plays, then pauses, the panel open throughout.
+  await layers.click();
+  await expect.poll(state).toEqual({ playing: false, panel: 'layers' });
+  await expect(layers).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: true, panel: 'layers' });
+  await expect(rateChip).toHaveAttribute('title', 'Playing');
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'layers' });
+  await expect(rateChip).toHaveAttribute('title', 'Paused');
+  await expect(layers).toBeFocused();
+  // The keyboard brings the focus to the Tracks button (↑ along the rail, from Layers): Space presses it, as WAI-ARIA has a
+  // button pressed, and plays nothing.
+  const tracks = page.locator('.tool-rail button[data-panel="tracks"]');
+  await page.keyboard.press('Home');
+  await expect(tracks).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  // Enter presses it too: the slot collapses.
+  await page.keyboard.press('Enter');
+  await expect.poll(state).toEqual({ playing: false, panel: null });
+  // A pointer click on that same button, which already holds the focus the keyboard gave it: the latest press was the
+  // pointer's, so Space plays again and the panel the click opened stays open.
+  await tracks.click();
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: true, panel: 'tracks' });
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  // Tab to the next control (the rail's Drones button): Space presses it.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.tool-rail button[data-panel="drones"]')).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'drones' });
+  // A text field keeps Space for typing, the pointer's click on it notwithstanding.
+  const search = page.getByTestId('list-search');
+  await search.click();
+  await page.keyboard.type('D1 ');
+  await expect(search).toHaveValue('D1 ');
+  expect(await state()).toEqual({ playing: false, panel: 'drones' });
+});

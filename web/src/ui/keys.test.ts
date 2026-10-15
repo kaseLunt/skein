@@ -8,7 +8,7 @@ import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, keyupPrevented, pressesSpace, routeKey, shortcutFor, shortcuts, typing } from './keys';
+import { KEY_PLAN, type Modality, focusMoved, keyWent, keyupPrevented, pointerWent, pressesSpace, routeKey, shortcutFor, shortcuts, typing } from './keys';
 import { openPanel, togglePanel } from './ToolRail';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
@@ -354,6 +354,37 @@ describe('every key means one thing (design §5, F36)', () => {
     // A button the mouse clicked, the slider, the page: Space plays and pauses.
     expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
+  });
+
+  test("Space's modality is the latest input's: a pointer press on the control that holds the focus gives Space back to play and pause, though no focus moved; a press elsewhere (the map) leaves a keyboard's focus its own Space; a key that moves the focus gives it Space again", () => {
+    vi.stubGlobal('Node', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const button = new El('button');
+    const icon = new El('svg');
+    const map = new El('canvas');
+    const active = { contains: (n: Node | null) => n === (button as unknown as Node) || n === (icon as unknown as Node) };
+    // Tab to the Layers button: the keyboard's, so Space presses it.
+    const m: Modality = { key: false, byKey: false };
+    keyWent(m);
+    focusMoved(m);
+    expect(m).toEqual({ key: true, byKey: true });
+    // A press on the map, which takes no focus: the button keeps its own Space.
+    pointerWent(m, active, map);
+    expect(m).toEqual({ key: false, byKey: true });
+    // Clicked, on its icon, while it holds the focus: no focus moves, and Space plays and pauses there.
+    keyWent(m);
+    pointerWent(m, active, icon);
+    expect(m).toEqual({ key: false, byKey: false });
+    // A click on another control moves the focus there, the pointer's; a key that moves it on gives Space to the control.
+    focusMoved(m);
+    expect(m.byKey).toBe(false);
+    keyWent(m);
+    focusMoved(m);
+    expect(m.byKey).toBe(true);
+    pointerWent(m, null, button);
+    expect(m.byKey).toBe(true);
   });
 
   // Two of three cold visitors pressed Space with a list row focused, and the row took it (it selected itself) while the run

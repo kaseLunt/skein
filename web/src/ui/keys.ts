@@ -132,7 +132,8 @@ const ROVING = '[role="option"], [role="toolbar"] button';
  * Whether Space belongs to the focused control rather than to play and pause (Task 6 review m-2): a button, a summary, a
  * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions, the rail's
  * buttons and the Layers panel's checkboxes, whose one key it is. A control the mouse clicked keeps the focus, and there
- * Space still plays and pauses, as on the map and the page. (Chromium's `:focus-visible` cannot tell the two apart here: a
+ * Space still plays and pauses, as on the map and the page, one the keyboard had reached before the click too (`pointerWent`).
+ * (Chromium's `:focus-visible` cannot tell the two apart here: a
  * key pressed on a clicked button makes it match.) Outside text fields Space plays and pauses everywhere else, the roving
  * controls included however the focus came there (`ROVING`; the owner's ruling, 2026-10-09: two of three cold visitors
  * pressed it with a row focused, and the row took it): a row selects, and a mark jumps, by Enter or a click. The timeline's
@@ -179,8 +180,38 @@ export function keyupPrevented(e: Pick<KeyboardEvent, 'key' | 'target'>, taken: 
   return e.key === ' ' && (taken || roving(e.target));
 }
 
-/** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */
-const focusFrom = { key: false, byKey: false };
+/**
+ * How the focus came to where it is, as Space reads it (`pressesSpace`): `key`, whether a key was the latest input; `byKey`,
+ * whether one was when the focus moved there (Tab, a list's arrows, a script after a key) and no pointer has pressed the
+ * focused control since.
+ */
+export interface Modality {
+  key: boolean;
+  byKey: boolean;
+}
+
+/** A key went down: the latest input is a key's. */
+export function keyWent(m: Modality): void {
+  m.key = true;
+}
+
+/**
+ * A pointer went down on `target`, `active` holding the focus: the latest input is the pointer's. A press on the focused
+ * control itself (a rail button the keyboard reached, then clicked) moves no focus, so no `focusin` follows to say so: it is
+ * said here, and Space plays and pauses there again, as on any control a click focused. A press elsewhere, on the map, which
+ * takes no focus, leaves the focused control's own Space to the keyboard that gave it the focus.
+ */
+export function pointerWent(m: Modality, active: Pick<Element, 'contains'> | null, target: EventTarget | null): void {
+  m.key = false;
+  if (active !== null && target instanceof Node && active.contains(target)) m.byKey = false;
+}
+
+/** The focus moved: brought by a key or not, as the latest input was. */
+export function focusMoved(m: Modality): void {
+  m.byKey = m.key;
+}
+
+const focusFrom: Modality = { key: false, byKey: false };
 
 /** Route key presses on the page to the operator view's shortcuts (`routeKey`), and guard Space's keyup (`keyupPrevented`). */
 export function useShortcuts(): void {
@@ -199,9 +230,9 @@ export function useShortcuts(): void {
       if (e.key === ' ') spaceTaken = false;
     };
     // Captured before any element's own handler (a list's arrows stop theirs), so every key and press is seen.
-    const keyed = () => (focusFrom.key = true);
-    const pointed = () => (focusFrom.key = false);
-    const focused = () => (focusFrom.byKey = focusFrom.key);
+    const keyed = () => keyWent(focusFrom);
+    const pointed = (e: PointerEvent) => pointerWent(focusFrom, document.activeElement, e.target);
+    const focused = () => focusMoved(focusFrom);
     window.addEventListener('keydown', keyed, true);
     window.addEventListener('pointerdown', pointed, true);
     window.addEventListener('focusin', focused, true);
