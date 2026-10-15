@@ -1,3 +1,5 @@
+import { probeRequested } from './probe/observe';
+
 /** The scenario the app opens without `?scenario=`. */
 export const DEFAULT_SCENARIO = '/valley-watch.json';
 
@@ -8,12 +10,15 @@ export function startParams(search: string = window.location.search): { scenario
 }
 
 /**
- * URL flags for tests, captures, devices and the cold visitor (U14), applied once when a session starts: `?lens=truth`,
- * `?comms=1`, and `?at=<s>`, a simulated second to seek to first (OD30's visitor gets only a URL, so OD26's scene must open
- * from one). View as needs a drone, so `?lens=view` is ignored; a negative or unreadable `at` is too.
+ * URL flags for tests, captures, devices and shared links (U14), applied once when a session starts: `?lens=truth`,
+ * `?comms=1`, and `?at=<s>`, a simulated second to seek to. View as needs a drone, so `?lens=view` is ignored; a negative or
+ * unreadable `at` is too. `play` is whether the session plays at its start: it does, as at any start, unless `at` opens a
+ * scene, which stays paused at that second so it can be read, until Space or the Play control plays it. The §8.2 probe
+ * (`?probe=1`, `?probe=light`) plays from `at`, as its measured playback starts there (`playbackTick`).
  */
-export function startFlags(search: string = window.location.search): { lens: 'picture' | 'truth'; comms: boolean; at: number | null } {
+export function startFlags(search: string = window.location.search): { lens: 'picture' | 'truth'; comms: boolean; at: number | null; play: boolean } {
   const q = new URLSearchParams(search);
-  const at = Number(q.get('at') ?? NaN);
-  return { lens: q.get('lens') === 'truth' ? 'truth' : 'picture', comms: q.get('comms') === '1', at: Number.isFinite(at) && at >= 0 ? at : null };
+  const raw = Number(q.get('at') ?? NaN);
+  const at = Number.isFinite(raw) && raw >= 0 ? raw : null;
+  return { lens: q.get('lens') === 'truth' ? 'truth' : 'picture', comms: q.get('comms') === '1', at, play: at === null || probeRequested(search) !== null };
 }

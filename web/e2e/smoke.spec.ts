@@ -9004,3 +9004,31 @@ test("the Layers legend's out-of-contact group row says where its outline is dra
   await shows('Truth, Comms off again', words.drawn);
   console.log(`the group row at 1280 px: ${JSON.stringify(readings)}`);
 });
+
+test("?at= opens its scene paused at that second: OD26's contested scene, Cut Off at T+06:00, still reads T+06:00 seconds later, the play control offering Play and the rate chip saying Paused; Space then plays it on (U14 as the owner changed it)", async ({ page }) => {
+  // About 14 s here (14.2 and 13.7 s in two runs, one worker): the load, the seek to T+06:00 the URL sends with no
+  // look-ahead, three seconds still and a moment of play. 14.2 s × 5.5 × 1.6 = 125 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(14_200)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The scene's own URL (OD26, `five-seconds-cut-off.md`), with no look-ahead, as these tests open the app.
+  await page.goto('/?scenario=/cut-off.json&seed=1&at=360&lookahead=0');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed), { timeout: 120_000 }).toBe(3600);
+  const clock = page.getByTestId('clock');
+  const control = page.locator('.timeline > button').first();
+  const rateChip = page.getByTestId('rate-chip');
+  await expect(clock).toHaveText('T+06:00');
+  await expect(control).toHaveAccessibleName('Play');
+  await expect(rateChip).toHaveAttribute('title', 'Paused');
+  // Three seconds on, nothing has played: at the app's 4× an opened scene would read T+06:12 by now.
+  await page.waitForTimeout(3000);
+  await expect(clock).toHaveText('T+06:00');
+  await expect(control).toHaveAccessibleName('Play');
+  expect(await page.evaluate(() => [window.__skeinStore.getState().playing, window.__skeinStore.getState().curr!.tick])).toEqual([false, 3600]);
+  // Space, the focus on the page, plays it on from there.
+  expect(await page.evaluate(() => document.activeElement === document.body), 'premise: the focus is on the page').toBe(true);
+  await page.keyboard.press(' ');
+  await expect(control).toHaveAccessibleName('Pause');
+  await expect(rateChip).toHaveAttribute('title', 'Playing');
+  await expect(clock).not.toHaveText('T+06:00', FRAME_WAIT);
+  expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
+});

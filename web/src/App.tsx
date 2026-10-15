@@ -70,12 +70,12 @@ export function App() {
           const epoch = sessionEpoch(window.location.search, Date.now());
           useStore.getState().setSession(transport, s, epoch.epochMs, epoch.ignored);
           // The URL's start flags (U14), once, over the session's defaults: Truth, the Comms layer, and a second to seek to (a
-          // seek past the end clamps; playback then runs as it does at any start).
+          // seek past the end clamps), where the run stays paused until Space or Play; the probe plays from it (`startFlags`).
           const f = startFlags();
           if (f.lens === 'truth') useStore.getState().setLens('truth');
           if (f.comms) useStore.getState().toggleLayer('comms');
           if (f.at !== null) void useStore.getState().seek(Math.round(f.at * s.tickHz));
-          useStore.getState().play();
+          if (f.play) useStore.getState().play();
         })
         .catch((e: Error) => {
           if (active) useStore.getState().setError(e.message);
