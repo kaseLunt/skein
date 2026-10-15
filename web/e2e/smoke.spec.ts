@@ -7401,6 +7401,22 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect(slot).toHaveAttribute('data-panel', 'drones', FRAME_WAIT);
   await expect(slot.locator('.list-group h3').first()).toHaveText(/^Out of contact 15$/, FRAME_WAIT);
   await contrastOk(page, '[data-testid="list-slot"]');
+  // Each row reads how long since the station heard the drone and what it was doing, `1:00 · searching`, its group's header
+  // saying the rest, and the words are whole at 1280 and 1600 px (the final review's F-6: `last 1:00 · was s…` before).
+  const outStatuses = () =>
+    slot
+      .locator('.list-group')
+      .first()
+      .locator('.list-row .status')
+      .evaluateAll((els) => els.map((el) => `${el.textContent} ${el.scrollWidth <= el.clientWidth ? 'whole' : 'cut'}`));
+  for (const width of [1280, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    const odd = async () => {
+      const all = await outStatuses();
+      return [all.length, all.filter((s) => !/^1:0[01] · (holding|searching) whole$/.test(s))];
+    };
+    await expect.poll(odd, { ...FRAME_WAIT, message: `${width} px` }).toEqual([15, []]);
+  }
   // A silent drone's card is the station's, frozen; its live record only in View as.
   await slot.locator('button.list-row', { hasText: /^D36/ }).click();
   await expect(page.getByTestId('contact-banner')).toHaveText(/^Out of contact · last 1:0[01] — as last heard at the station$/, FRAME_WAIT);

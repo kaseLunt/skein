@@ -256,8 +256,13 @@ export function noPosition(selection: Selection | null, lens: Lens, contact: Flo
   return selection?.kind === 'drone' && lensContact(lens, contact, selection.id) === 'never';
 }
 
-/** What a silent drone was doing when last heard, by its last activity (no track: a silent drone has no link, `holdingOf`). */
-const WAS: Readonly<Record<DroneState, string>> = { custody: 'was holding', handover: 'was handing over', search: 'was searching', idle: 'was idle' };
+/**
+ * What a silent drone was doing when last heard, by its last activity (no track: a silent drone has no link, `holdingOf`).
+ * The row reads `1:00 · searching`: its group's header, Out of contact, already says the drone is not heard, so the row
+ * spends its width on the age and the activity, whole in the list's width (the final review's F-6; it read
+ * `last 1:00 · was s…` before).
+ */
+const LAST_ACTIVITY: Readonly<Record<DroneState, string>> = { custody: 'holding', handover: 'handing over', search: 'searching', idle: 'idle' };
 
 /**
  * The Drones list (design §4.8, F23) from the display frame the lens filled: Out of contact first (M2a, design §4.8: each
@@ -299,7 +304,7 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     // and it flies there as any drone row does.
     if (rowSilent(c, i)) {
       const age = c.fleet[i * FLEET_STRIDE + FLEET.age];
-      out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true), ink: 'friendly-silent' }, status: `last ${ageClock(age)} · ${WAS[state]}`, attention: age >= MESH_ATTENTION_S } });
+      out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true), ink: 'friendly-silent' }, status: `${ageClock(age)} · ${LAST_ACTIVITY[state]}`, attention: age >= MESH_ATTENTION_S } });
       continue;
     }
     groups[guard !== undefined ? 'attention' : state].push(row);

@@ -245,7 +245,13 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     const m = droneModel(c, [], 1000, 10, 'picture');
     const out = m.groups[0];
     expect(out.title).toBe('Out of contact');
-    expect(out.rows.map((r) => `${r.name} ${r.chip ?? r.status} ${r.attention}`)).toEqual(['D2 last 0:42 · was holding true', 'D3 last 0:12 · was searching false', 'D4 NO REPORT false', 'D5 NO REPORT false']);
+    // How long since heard and what it was doing then, in the present tense: the group's header says it is out of contact,
+    // so the row's width goes to the age and the activity (the final review's F-6: `last 0:42 · was holding` cut short).
+    expect(out.rows.map((r) => `${r.name} ${r.chip ?? r.status} ${r.attention}`)).toEqual(['D2 0:42 · holding true', 'D3 0:12 · searching false', 'D4 NO REPORT false', 'D5 NO REPORT false']);
+    // The other two activity words, D2 handing over and D3 idle when last heard.
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 4, -1, -1, 1, 2, 3, 1, 0, -1, -1, 0, 2]);
+    expect(droneModel(c, [], 1000, 10, 'picture').groups[0].rows.slice(0, 2).map((r) => r.status)).toEqual(['0:42 · handing over', '0:12 · idle']);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
     expect(out.rows.map((r) => r.icon)).toEqual([
       { cell: droneCell('custody', true), ink: 'friendly-silent' },
       { cell: droneCell('search', true), ink: 'friendly-silent' },
