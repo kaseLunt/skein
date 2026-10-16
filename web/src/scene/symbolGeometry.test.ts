@@ -45,8 +45,9 @@ function reach(spec: SymbolSpec): number {
 describe('symbols (spec §9 rule 2)', () => {
   test('every frame is at least 14 px across, stroked at least 1.5 px, and fits its cell with its halo', () => {
     for (const spec of SYMBOLS) {
-      // The stalk's foot: a 4 px dot, not a frame; the lost mark: a 10 px point, not a frame (ruling 4).
-      if (spec.name === 'foot' || spec.name === 'lost') continue;
+      // The stalk's foot: a 4 px dot, not a frame; the lost mark: a 10 px point, not a frame (ruling 4); a cell with no
+      // shapes, the group anchor (M2a), draws nothing to measure.
+      if (spec.name === 'foot' || spec.name === 'lost' || spec.shapes.length === 0) continue;
       const { width, height } = frameSize(spec);
       expect(Math.max(width, height), spec.name).toBeGreaterThanOrEqual(14);
     }
@@ -68,17 +69,20 @@ describe('symbols (spec §9 rule 2)', () => {
   test('each shape is stroked at the LINE_PX width of its role, and symbolGeometry.ts writes no width number', () => {
     for (const spec of SYMBOLS) {
       spec.shapes.forEach((s, i) => {
-        // The ghosts' frames have their own widths; a high-priority track's second frame is its outer one; a drone's badge
-        // strokes are lighter than its frame.
+        // The ghosts' frames have their own widths, a drone's ghost the vehicle ghost's (M2a); a high-priority track's second
+        // frame is its outer one; a drone's badge strokes are lighter than its frame.
+        // The station's mast (M2a) is its one path past the installation's shapes, a badge stroke at the NE anchor.
         const role =
-          spec.name === 'ghost' ? 'symbolGhost'
+          spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
+          : spec.name === 'ghost' || spec.name === 'drone-ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
-          : spec.name === 'drone-handover' && i > 0 ? 'badge'
+          : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
           : 'symbolStroke';
         expect(s.width, `${spec.name} shape ${i}`).toBe(LINE_PX[role]);
       });
-      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(LINE_PX.symbolStroke);
+      // The no-contact badge is a badge stroke in the mark channel (M2a); the triangle stays `symbolStroke`.
+      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(spec.name.endsWith('-silent') ? LINE_PX.badge : LINE_PX.symbolStroke);
     }
     expect([STROKE_PX, HALO_PX]).toEqual([LINE_PX.symbolStroke, LINE_PX.symbolHalo]);
     // The badge's and the untracked ghost's widths (design §4.5; S5: M2a reuses the badge's, never redefines it).
@@ -138,6 +142,91 @@ describe('symbols (spec §9 rule 2)', () => {
     expect((['search', 'custody', 'idle'] as const).map((st) => SYMBOLS[droneCell(st)].shapes.length)).toEqual([1, 1, 2]);
   });
 
+  test('each drone state has a silent cell: the same frame, fill and NW badge, the no-contact badge (one broken ring) in the mark channel at the NE anchor, inside the cell', () => {
+    for (const state of ['search', 'custody', 'handover', 'idle'] as const) {
+      const [heard, silent] = [SYMBOLS[droneCell(state)], SYMBOLS[droneCell(state, true)]];
+      expect(silent.shapes).toEqual(heard.shapes);
+      // One open arc: a ring with a gap, never a slash, a chord or a second stroke (M1.5c's content-boundary rule).
+      expect(silent.attention.length).toBe(1);
+      const [ring] = silent.attention;
+      expect(ring.closed).toBe(false);
+      expect(ring.points.length).toBeGreaterThan(3);
+      const r = (BADGE_PX - LINE_PX.badge) / 2;
+      expect(ring.points.every((p) => Math.abs(Math.hypot(p[0] - BADGE_NE[0], p[1] - BADGE_NE[1]) - r) < 1e-6)).toBe(true);
+      // The gap is about 60 degrees, centered on the upper right (screen y down: -45 degrees), and no point lies inside it.
+      const ang = (p: Point) => (Math.atan2(p[1] - BADGE_NE[1], p[0] - BADGE_NE[0]) * 180) / Math.PI;
+      expect(ring.points.some((p) => ang(p) > -75 + 1e-6 && ang(p) < -15 - 1e-6)).toBe(false);
+      const [a0, a1] = [ang(ring.points[0]), ang(ring.points[ring.points.length - 1])];
+      expect(Math.abs(a0 - -15)).toBeLessThan(1e-6);
+      expect(Math.abs(a1 - -75)).toBeLessThan(1e-6);
+      const xs = silent.attention.flatMap((s) => s.points.map((p) => p[0]));
+      const ys = silent.attention.flatMap((s) => s.points.map((p) => p[1]));
+      // The ink box, its stroke included, is the badge's (the 7.5 degree steps hit every axis, so its box is the full ring's: BADGE_PX − the stroke across).
+      expect(Math.max(...xs) - Math.min(...xs) + LINE_PX.badge).toBeCloseTo(BADGE_PX, 1);
+      expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(BADGE_NE[0], 1);
+      expect((Math.max(...ys) + Math.min(...ys)) / 2).toBeCloseTo(BADGE_NE[1], 1);
+      const e = EXTENTS.subarray(droneCell(state, true) * 4, droneCell(state, true) * 4 + 4);
+      expect([...e].every((v) => Math.abs(v) <= BOX_PX / 2)).toBe(true);
+    }
+  });
+
+  test("the station's mast cell: the installation's shapes and one path more, a stalk up to a 3 px ring in the NE slot, in the frame's ink at the badge stroke; never a bare stroke (U12; S5)", () => {
+    const [plain, mast] = [SYMBOLS[cellOf('ground-station')], SYMBOLS[cellOf('ground-station-mast')]];
+    expect([mast.sidc, mast.halo, mast.backed, mast.attention]).toEqual([SIDC.station, true, true, []]);
+    // The installation's frame and block, unchanged, then exactly one shape more.
+    expect(mast.shapes.length).toBe(plain.shapes.length + 1);
+    expect(mast.shapes.slice(0, plain.shapes.length)).toEqual(plain.shapes);
+    const path = mast.shapes[plain.shapes.length];
+    expect([path.closed, path.fill, path.dashed, path.width]).toEqual([false, 0, false, LINE_PX.badge]);
+    // One open path of more than two points, not on one line (M1.5c's collinearity rule rejects a bare stalk).
+    expect(path.points.length).toBeGreaterThan(2);
+    const [a, b] = [path.points[0], path.points[path.points.length - 1]];
+    const off = path.points.map(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / Math.hypot(b[0] - a[0], b[1] - a[1]));
+    expect(Math.max(...off)).toBeGreaterThan(1);
+    // The stalk's foot 5 px below the anchor, straight up to the ring's bottom, then once around the ring (r 1.5 about 3.5 px
+    // above the anchor), ending where it began: a stalk `BADGE_PX` tall with a 3 px ring at its top.
+    const [x, y] = BADGE_NE;
+    expect(path.points.slice(0, 2)).toEqual([
+      [x, y + 5],
+      [x, y - 2],
+    ]);
+    const ring = path.points.slice(1);
+    expect(ring.length).toBe(25);
+    expect(ring.every(([px, py]) => Math.abs(Math.hypot(px - x, py - (y - 3.5)) - 1.5) < 1e-9)).toBe(true);
+    expect(ring[ring.length - 1][0]).toBeCloseTo(x, 9);
+    expect(ring[ring.length - 1][1]).toBeCloseTo(y - 2, 9);
+    const ys = path.points.map((p) => p[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(BADGE_PX, 9);
+    // Its ink box, the stroke's half-width about each point, inside the NE badge's box with its stroke (`slotBox('ne')`).
+    const h = BADGE_PX / 2 + LINE_PX.badge;
+    const w = path.width / 2;
+    expect(path.points.every(([px, py]) => px - w >= x - h && px + w <= x + h && py - w >= y - h && py + w <= y + h)).toBe(true);
+  });
+
+  test("Truth's drone ghost: the drones' friend-air arch, hollow and solid at the vehicle ghost's width, haloed and unbacked, no badge and no SIDC (U1; S5)", () => {
+    const [ghost, drone] = [SYMBOLS[cellOf('drone-ghost')], SYMBOLS[droneCell('search')]];
+    expect([ghost.attention, ghost.halo, ghost.backed, ghost.sidc]).toEqual([[], true, false, null]);
+    expect(ghost.shapes).toHaveLength(1);
+    const [arch] = ghost.shapes;
+    // The drone's own arch, point for point, open at its base: read by its geometry as friend air (2525D Table I).
+    expect(arch.points).toEqual(drone.shapes[0].points);
+    expect([arch.closed, arch.fill, arch.dashed, arch.width]).toEqual([false, 0, false, LINE_PX.symbolGhost]);
+    expect(familyOf(ghost)).toBe('friend-air');
+    // The arch's 7 px each side and 8.5 px up and down, a 0.75 px half-stroke and the halo.
+    const e = Array.from(EXTENTS.subarray(cellOf('drone-ghost') * 4, cellOf('drone-ghost') * 4 + 4));
+    [-9.75, -11.25, 9.75, 11.25].forEach((v, k) => expect(e[k], `[${k}]`).toBeCloseTo(v, 5));
+    // M2a appends after the lost point, so no earlier cell index moves: the drone ghost last (Task 10).
+    expect(SYMBOLS.slice(cellOf('lost') + 1).map((s) => s.name)).toEqual([
+      'drone-search-silent',
+      'drone-custody-silent',
+      'drone-handover-silent',
+      'drone-idle-silent',
+      'group-anchor',
+      'ground-station-mast',
+      'drone-ghost',
+    ]);
+  });
+
   test('a track cell is 4 + 4·held + 2·high + mark, and names what it draws (S5)', () => {
     for (const held of [false, true]) {
       for (const high of [false, true]) {
@@ -168,8 +257,11 @@ describe('symbols (spec §9 rule 2)', () => {
     close('ghost', [-11.75, -11.75, 11.75, 11.75]);
     close('ghost-untracked', [-12.25, -12.25, 12.25, 12.25]);
     close('lost', [-8, -8, 8, 8]);
+    // A cell with no points covers nothing: the group anchor's box is its anchor (M2a), never infinities.
+    expect(extent('group-anchor')).toEqual([0, 0, 0, 0]);
     // Every cell's ink lies inside its extent, and the extent touches it on every side.
     SYMBOLS.forEach((spec, cell) => {
+      if (spec.shapes.length === 0 && spec.attention.length === 0) return;
       const [x0, y0, x1, y1] = EXTENTS.subarray(cell * 4, cell * 4 + 4);
       const reach = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       for (const s of [...spec.shapes, ...spec.attention]) {
@@ -280,8 +372,9 @@ test('every symbol with a SIDC draws the frame its identity and symbol set name:
     // An unknown names no entity: the sensors classify nothing, and no vehicle class is claimed.
     if (identity === '1') expect(entity, spec.name).toBe('000000');
   }
-  // The evaluator's ghosts, the lost point, the selection ring and the foot are no entity symbols.
-  expect(['ghost', 'ghost-untracked', 'lost', 'selection', 'foot'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null]);
+  // The evaluator's ghosts (a vehicle's and a drone's, M2a), the lost point, the selection ring, the foot and the group anchor
+  // are no entity symbols.
+  expect(['ghost', 'ghost-untracked', 'drone-ghost', 'lost', 'selection', 'foot', 'group-anchor'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null, null, null]);
 });
 
 test('the frames read as 2525D draws them at their size: the arch open at its base, four lobes with notches 2.8 px deep, a block not a bar (rulings 1, 2)', () => {
@@ -531,6 +624,9 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   const want = SYMBOLS.flatMap((s) => [...s.shapes, ...(s.halo ? [...s.shapes, ...s.attention] : []), ...s.attention].map((sh) => sh.closed));
   expect(strokes.map((x) => x.closed)).toEqual(want);
   expect(strokes.map((x) => x.cap)).toEqual(want.map((c) => (c ? 'butt' : 'round')));
-  // The open ones: the four arches and the badge's two half-arrows, each in two passes.
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2));
+  // The open ones, each in two passes: the four arches and the handover badge's two half-arrows, each in the frame's pass and
+  // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
+  // mark, stroked in the halo's pass and its own (M2a); the station's mast, one open path, in the frame's pass and the
+  // halo's (M2a Task 8); and the drone ghost's arch, the same (M2a Task 10).
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1));
 });

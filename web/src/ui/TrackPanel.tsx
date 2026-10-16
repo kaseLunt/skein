@@ -3,7 +3,8 @@ import { flyTo } from '../scene/CameraRig';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { answersKey, cardInfo, standsStill } from '../state/queryRule';
-import { type SkeinState, noticeTrackName, refusedAtEnd, runEnded, useStore } from '../state/store';
+import type { TrackSelection } from '../state/selection';
+import { type SkeinState, noticeTrackName, refusedAtEnd, runEnded, shownSelectionOf, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { CardActions, CardHead, CardSection, Facts } from './Card';
 import { formatClock } from './format';
@@ -28,9 +29,10 @@ const TO_PICTURE = 'Return to the operator picture, where high priority is set (
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
  * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
  * until it applies it; while one is pending for the track, nothing more is sent (the button says
- * Pending…). Without a selected track, or with one the picture does not hold at the time shown,
+ * Pending…). Sent for the track the card shows, the one holding the station number the selection was
+ * made on (`shownSelectionOf`). Without a selected track, or with one the picture does not hold at the time shown,
  * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10), naming
- * the track as every notice does (`noticeTrackName`: the station number the log gave it, F38). Under
+ * the track as every notice does (`noticeTrackName`: the station number it was selected under, F38). Under
  * View as nothing is sent, and the notice says where it is set: the card there is the drone's own
  * record, which names no station track (design §5).
  */
@@ -45,9 +47,12 @@ export function toggleHighPriority(): void {
     s.showToast(FROM_PICTURE);
     return;
   }
-  if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
-  const high = trackHigh(curr, selection.origin, selection.seq);
-  if (high === null) {
+  // The track the card shows (`shownSelectionOf`, the one rule): its station number's at the tick shown, never another's.
+  const shown = shownSelectionOf(s);
+  const id = shown?.kind === 'track' ? { origin: shown.origin, seq: shown.seq } : null;
+  if (!curr || (id !== null && waitingFor(s, id.origin, id.seq))) return;
+  const high = id === null ? null : trackHigh(curr, id.origin, id.seq);
+  if (id === null || high === null) {
     s.showToast(`High priority refused: ${noticeTrackName(s, selection)} is not in the operator picture at the time shown`);
     return;
   }
@@ -55,7 +60,7 @@ export function toggleHighPriority(): void {
     s.showToast(refusedAtEnd('High priority'));
     return;
   }
-  void sendInput(trackPriorityInput(selection, !high));
+  void sendInput(trackPriorityInput(id, !high));
 }
 
 /** Whether a priority input for track (origin, seq), as the frame shown names it, is pending. */
@@ -114,10 +119,17 @@ const EYEBROW = 'Track · ground vehicle';
  * nothing: its action returns to the operator picture (design §5; review m-4). Its words and facts come from `trackCard`;
  * its figures change once a second (`FIGURE_HZ`, D4), its custodian's NIS among them, though that query lands twice a second.
  */
-export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
-  // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
-  const sent = useStore((s) => waitingFor(s, origin, seq));
-  const liveHigh = useStore((s) => trackHigh(s.curr, origin, seq) === true);
+export function TrackPanel({ selection }: { selection: TrackSelection }) {
+  // Live, as a click reads them, for the track that shows the selection at the tick shown (`shownSelectionOf`, the one
+  // rule): whether a priority input for it is pending, and its HIGH flag.
+  const sent = useStore((s) => {
+    const shown = shownSelectionOf(s);
+    return shown?.kind === 'track' && waitingFor(s, shown.origin, shown.seq);
+  });
+  const liveHigh = useStore((s) => {
+    const shown = shownSelectionOf(s);
+    return shown?.kind === 'track' && trackHigh(s.curr, shown.origin, shown.seq) === true;
+  });
   // Paused, a pending order says it applies on play (Task 12d B2); at the run's end the button is off (B3).
   const playing = useStore((s) => s.playing);
   const ended = useStore(runEnded);
@@ -156,7 +168,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
     `${liveHigh}:${answers}`,
   );
   const info = sampled.info;
-  const card = useMemo(() => trackCard({ origin, seq }, { ...sampled, lens, viewDrone, coordFormat, info }, session), [origin, seq, sampled, lens, viewDrone, coordFormat, info, session]);
+  const card = useMemo(() => trackCard(selection, { ...sampled, lens, viewDrone, coordFormat, info }, session), [selection, sampled, lens, viewDrone, coordFormat, info, session]);
   const own = card.source === 'own';
   const button = priorityButton({ sent, sampled: { high: own ? liveHigh : card.high }, liveHigh });
   const action = priorityWords(button, playing);
@@ -201,8 +213,9 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
       )}
       {card.history && (
         <CardSection title="Custody history">
-          {/* The log records custody wins and handoffs, not releases: a drone listed may have let go since. */}
-          <p className="muted small">Custody wins, newest first (releases are not logged)</p>
+          {/* The log records custody takes (wins, renumber carries and regains) and handoffs, not releases: a drone listed
+              may have let go since (M2a Task 15, U10). */}
+          <p className="muted small">Custody takes, newest first (releases are not logged)</p>
           <History lines={card.history} hz={hz} none="none logged" testId="history" />
         </CardSection>
       )}

@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
 import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
-import type { Frame, TrailLayer } from '../transport/frame';
+import { type Frame, TRACK, TRACK_STRIDE, type TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
@@ -16,8 +16,8 @@ import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { lensName, numberIndex } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
-import { followRenames } from './renames';
-import { sameHover, selectionKey } from './selection';
+import { followSelection } from './renames';
+import { sameHover, selectionKey, shownSelection } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -28,8 +28,12 @@ export type ViewMode = 'map' | '3d';
 /** The ground the terrain draws (design §4.4, §4.11): Relief's hillshade, or the Imagery drape. */
 export type Basemap = 'relief' | 'imagery';
 
-/** What the operator selected: a drone by id, or an operator track by identity. */
-export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+/**
+ * What the operator selected: a drone by id, or an operator track (F38): the station number it was made on (`number`, which
+ * `select` pins; absent for a numberless track, a drone's own or one selected under View as) and the identity it holds,
+ * followed forward. Every reader shows the track holding that number at the time shown (`showsTrack`).
+ */
+export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number; number?: number };
 
 /**
  * What a list row's hover or focus rings (E9): an entity it would select, a vehicle not in the picture by its index in the
@@ -48,14 +52,31 @@ export type Lens = 'picture' | 'truth' | 'view';
 export const MAX_NIS_SAMPLES = 60;
 
 /**
- * `selection` in the frame at `to`: a selected track follows the operator picture's renames logged
- * after `from` (the tick of the latest frame that was not a preview, `landed`), so a merge keeps it
- * selected. Only forward: after a seek back the selection keeps the identity it has.
+ * `selection` in the frame at `to`: a selected track follows the operator picture's renames logged after `from` (the tick
+ * of the latest frame that was not a preview, `landed`) by its station number (`followSelection`), so a merge keeps it
+ * selected, on the survivor, and no other track's rename moves it. Only forward: after a seek back the selection keeps the
+ * number it has, which its readers find in the frame at the tick shown (`showsTrack`).
  */
 function follow(selection: Selection | null, events: SimEvent[], from: number | undefined, to: number): Selection | null {
   if (selection?.kind !== 'track' || from === undefined || to <= from) return selection;
-  const id = followRenames(events, selection, from, to);
-  return id === selection ? selection : { kind: 'track', origin: id.origin, seq: id.seq };
+  return followSelection(events, selection, from, to);
+}
+
+/**
+ * A selection as `select` keeps it: a track's station number pinned (F38), the one its identity holds at the tick shown, in
+ * the frame, else by the log (a track the picture no longer holds keeps the number it last held), unless the caller gave
+ * one. None under View as, whose tracks are the drone's own and name no station number (design §5), nor for an identity
+ * that never held one: those go by their identity (`showsTrack`).
+ */
+function pinned(s: Pick<SkeinState, 'lens' | 'curr' | 'events'>, selection: Selection | null): Selection | null {
+  if (selection?.kind !== 'track' || selection.number !== undefined || s.lens === 'view') return selection;
+  const t = s.curr?.tracks;
+  let number: number | null = null;
+  for (let o = 0; t && o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
+    if (t[o + TRACK.origin] === selection.origin && t[o + TRACK.seq] === selection.seq) number = t[o + TRACK.number];
+  }
+  number ||= numberIndex(s.events).at(selection, s.curr?.tick ?? 0);
+  return number ? { ...selection, number } : selection;
 }
 
 /**
@@ -164,6 +185,12 @@ export interface SkeinState {
   /** Whether the selected drone's sensor footprint is drawn (spec §7.2). */
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
+  /**
+   * The station's card for the selected drone (the `station` query, 2 Hz, Picture and Truth): what it last heard from it
+   * (M2 §9, D12). Drawn only by `answersFor`; a seek frame and a new selection drop it.
+   */
+  stationInfo: StationDroneInfo | null;
+  setStationInfo(info: StationDroneInfo | null): void;
   toggleFootprint(): void;
   /**
    * The Layers panel's toggles (design §4.11; C13): what each layer that may hide shows, all on at the start and in a new
@@ -212,7 +239,7 @@ export interface SkeinState {
   seeks: number;
   /**
    * The tick of the latest frame that was not a seek's preview: a selected track follows renames
-   * from there, so a seek back that shows an earlier snapshot first still keeps the identity.
+   * from there, so a seek back that shows an earlier snapshot first still keeps its station number.
    */
   landed: number | null;
   /**
@@ -285,7 +312,8 @@ export interface SkeinState {
   select(selection: Selection | null): void;
   /**
    * The selection key (`selectionKey`, `track:12.3`) a card just closed hands the keyboard's focus back to: its list row, or
-   * where the card was opened from (design §3.2 F3; R10). Set by `closeCard` alone and null after any `select`; the panel
+   * where the card was opened from (design §3.2 F3; R10); `none` for a track selection whose station number the picture
+   * does not hold at the tick shown, so no row takes it. Set by `closeCard` alone and null after any `select`; the panel
    * clears it once the focus is handed back (`focusReturned`). The panel alone reads it; the canvas draws none of it.
    */
   returnTo: string | null;
@@ -456,6 +484,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
+  stationInfo: null,
+  setStationInfo: (stationInfo) => set({ stationInfo }),
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
   layers: LAYER_DEFAULTS,
   toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } }),
@@ -564,8 +594,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // has sent shows the run the answer comes from, at or before the answer's tick: an answer is
       // never drawn with a frame older than its tick. One answered while a seek settles is drawn only
       // with a frame at or after its tick, and the next preview or the landing frame drops it. So
-      // only a frame that is no preview counts as a seek, for both pollers to ask again at once.
-      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1 } : {}),
+      // only a frame that is no preview counts as a seek, for both pollers to ask again at once. The station's card of the
+      // selected drone answers for a tick too, and goes with them (M2a Task 9).
+      ...(snap ? { viewResult: null, droneInfo: null, stationInfo: null, nisSamples: [], nisTick: -1 } : {}),
       ...(snap && !frame.stats.preview ? { seeks: seeks + 1 } : {}),
     });
     // The run reached its end while a watch area was being drawn: nothing drawn now could be applied,
@@ -602,7 +633,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       for (const t of was.textures) t.dispose();
       closeImages(was.textures.map((t) => t.image));
     }
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
   },
   setError: (message) => set({ error: message }),
   play: () => {
@@ -635,12 +666,16 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   selectSeq: 0,
-  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
+  select: (selection) => set({ selection: pinned(get(), selection), selectSeq: get().selectSeq + 1, droneInfo: null, stationInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
   returnTo: null,
   closeCard: () => {
-    const was = get().selection;
+    // The row of what the card showed: the track its number names at the tick shown (`shownSelectionOf`), never another
+    // track's row by the identity it shares. With none in the picture, `none`, which no row holds: the focus goes to where
+    // the card came from, else the rail (`handBack`).
+    const shown = shownSelectionOf(get());
+    const had = get().selection !== null;
     get().select(null);
-    set({ returnTo: was ? selectionKey(was) : null });
+    set({ returnTo: shown ? selectionKey(shown) : had ? 'none' : null });
   },
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
@@ -713,15 +748,25 @@ function contoursFor(prev: SkeinState, next: Pick<SkeinState, 'basemap' | 'image
 }
 
 /**
- * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by the station number the log gave
- * it by the tick shown, else its own identity; under View as by its own identity alone, as everything there names a track.
- * The one lens-aware namer (`lensName`, D2), wrapped: it reads the store, and looks the number up at the tick shown, which
- * the pure derivations cannot.
+ * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by its station number, a track
+ * selection's own (`number`, the one it names at every tick), else the one the log gave the identity by the tick shown,
+ * else its own identity; under View as by its own identity alone, as everything there names a track. The one lens-aware
+ * namer (`lensName`, D2), wrapped: it reads the store, and looks the number up at the tick shown, which the pure
+ * derivations cannot.
  */
-export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
+export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId & { number?: number }): string {
   const own = s.lens === 'view';
   // Under View as no number is looked up: the lens names the identity alone.
-  return lensName(own)(id, own ? null : numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+  return lensName(own)(id, own ? null : id.number || numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+}
+
+/**
+ * The selection as the frame shown shows it (`shownSelection`, by the lens): a drone; the track its number names at the tick
+ * shown, or null when the picture holds none; a numberless track by its identity. Allocates only when that identity is not
+ * the selection's own: React readers select what they need of it, never the object itself.
+ */
+export function shownSelectionOf(s: Pick<SkeinState, 'selection' | 'curr' | 'lens'>): Selection | null {
+  return shownSelection(s.selection, s.curr?.tracks, s.lens === 'view');
 }
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

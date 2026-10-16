@@ -1,7 +1,8 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
 use skein_engine::frame::{
-    DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE,
+    CONTACT_STRIDE, DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, MESH_STRIDE, RADIO_LINK_STRIDE,
+    TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE,
 };
 use skein_engine::links::{LossMethod, bench_nodes, bench_round};
 use skein_engine::scenario::ScenarioBundle;
@@ -49,7 +50,7 @@ impl WasmSim {
     #[wasm_bindgen(js_name = frameStrides)]
     pub fn frame_strides() -> String {
         format!(
-            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE},"trail":{TRAIL_STRIDE}}}"#
+            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE},"trail":{TRAIL_STRIDE},"contact":{CONTACT_STRIDE},"radioLink":{RADIO_LINK_STRIDE},"mesh":{MESH_STRIDE}}}"#
         )
     }
 
@@ -409,7 +410,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121, "contact": 7, "radioLink": 5, "mesh": 5 })
         );
     }
 }

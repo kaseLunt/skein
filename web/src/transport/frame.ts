@@ -41,9 +41,10 @@ export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
 
 /**
- * A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`):
- * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. Activity
- * codes are drone state, not station knowledge (plan departure 5).
+ * A decision record's activity as the drone layer and CONTACT code it (`activity_code` in `skein_engine::frame`):
+ * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. The views read
+ * a drone's activity from CONTACT, the station's in Picture and Truth (its last heartbeat's); under View as,
+ * the viewed drone's own.
  */
 export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
 
@@ -72,6 +73,30 @@ export function droneState(code: number): DroneState {
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
+/** Floats per row of the M2a layers (`skein_engine::frame`): CONTACT, RADIO_LINK and MESH. */
+export const CONTACT_STRIDE = 7; // id, contact, activity, held_origin, held_seq, held_kind, group
+export const RADIO_LINK_STRIDE = 5; // a, b, sinr_ab, sinr_ba, flags (truth)
+export const MESH_STRIDE = 5; // heard, fleet, groups_out, longest_silent_s, station_antenna_m
+
+/**
+ * The station's knowledge of each drone it has heard, one row per fleet row in the same order (M2 §9). `heldOrigin` and
+ * `heldSeq` name the operator track its last heartbeat's slot matched, only while heard (−1 otherwise); `heldKind` is
+ * the slot as reported, heard or silent; `group` a silent drone's display group, labeled by its lowest member (0 heard).
+ */
+export const CONTACT = { id: 0, contact: 1, activity: 2, heldOrigin: 3, heldSeq: 4, heldKind: 5, group: 6 } as const;
+/** `CONTACT.contact` (`station::Contact`), pinned by `frame-codes.json`. */
+export const CONTACT_CODE = { heard: 0, silent: 1 } as const;
+/** `CONTACT.heldKind`, pinned by `frame-codes.json`: not the custody-link `kind`, which codes the same states 0 and 1. */
+export const HELD_KIND = { none: 0, custody: 1, handover: 2 } as const;
+/** `LINK.kind`, pinned by the same fixture. */
+export const LINK_KIND = { custody: 0, handover: 1 } as const;
+/** One true radio link, `a < b` by node id (0 the station): the Truth lens only (M2 D1). */
+export const RADIO_LINK = { a: 0, b: 1, sinrAb: 2, sinrBa: 3, flags: 4 } as const;
+/** `RADIO_LINK.flags` bits. A cut row keeps bits 1 and 2, so a drawer reads `cut` first (`linkKind`). Bit 16 is M2b's, reserved for a bridge flag. `scene/radioLinks.ts`'s `LINK_STYLES` is the one place a bit maps to a style (Task 11). */
+export const RADIO_FLAG = { abUp: 1, baUp: 2, weak: 4, cut: 8 } as const;
+/** The one MESH row: the `Mesh 46/50 · 1 group out` readout and the station's antenna, m. `fleet` is N, never-heard drones in it. */
+export const MESH = { heard: 0, fleet: 1, groupsOut: 2, longestSilent: 3, antenna: 4 } as const;
+
 /** Trail samples per track: 60 s at 1 Hz (`skein_autonomy::ledger::TRAIL_SAMPLES`). */
 export const TRAIL_SAMPLES = 60;
 /** A trail sample every whole second (`skein_autonomy::ledger::TRAIL_PERIOD_TICKS`): sample `s` of a row is from `tick − s × 10`. */
@@ -98,6 +123,9 @@ export const STRIDES: Readonly<Record<string, number>> = {
   track: TRACK_STRIDE,
   link: LINK_STRIDE,
   trail: TRAIL_STRIDE,
+  contact: CONTACT_STRIDE,
+  radioLink: RADIO_LINK_STRIDE,
+  mesh: MESH_STRIDE,
 };
 
 /** Layers whose stride differs between the engine (`WasmSim.frameStrides()`) and this file. */
@@ -142,8 +170,14 @@ export interface Frame {
   fleet: Float32Array;
   /** The operator picture, in track-identity order. */
   tracks: Float32Array;
-  /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
+  /** Custody links, the station's (`Sim::custody_holders`): each drone it hears whose last heartbeat's slot matched an operator track, in drone order. */
   links: Float32Array;
+  /** The station's knowledge of each fleet row (CONTACT), codes never interpolated. Picture and Truth. */
+  contact: Float32Array;
+  /** The true radio links (RADIO_LINK): world truth, which only the Truth lens copies into the display frame. */
+  radioLinks: Float32Array;
+  /** The mesh row (MESH). Picture. */
+  mesh: Float32Array;
   /** The trail layer, on the frames `trailDue` names; absent otherwise, and the view keeps its copy. */
   trail?: TrailLayer;
   /** Timeline events logged since the previous frame (spec §7.5). */

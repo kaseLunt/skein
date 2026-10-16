@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { insetRect } from '../scene/flight';
+import { focus } from '../scene/focus';
 import { MARK, type Marks, marks } from '../scene/marks';
 import { sameHover } from '../state/selection';
 import { type Hover, type Selection, useStore } from '../state/store';
@@ -52,7 +53,8 @@ export function HoverChevron() {
       const d = el.current;
       if (!d) return;
       const s = useStore.getState();
-      const m = hoverMark(s.hover, s.selection, marks);
+      // The selection as the frame drawn shows it (`Focus.shown`): the hover of its row is the off-screen chevron's.
+      const m = hoverMark(s.hover, s.selection && focus.shown, marks);
       const inside = insetRect(stageBounds);
       const q = m < 0 ? null : sightPoint(inside, marks.x[m], marks.y[m], marks.behind[m] === 1);
       let at: ReturnType<typeof chevronAt> = null;

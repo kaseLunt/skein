@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { LINE_PX } from '../scene/lineWidths';
 import { DASH_PX } from '../scene/symbolAtlas';
 import { BOX_PX, EXTENTS, SYMBOLS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { DronesIcon } from './icons';
@@ -65,4 +66,16 @@ test('its ink is a token: a class for friendly and truth, a ramp colour passed i
     expect([...m.matchAll(/(?:fill|stroke)="([^"]+)"/g)].map((x) => x[1]).filter((v) => v !== 'currentColor' && v !== 'none')).toEqual([]);
     expect(m).toContain('vector-effect="non-scaling-stroke"');
   }
+});
+
+test("a silent drone's glyph (M2a; for Task 9's rows and cards): its own ink by class, the no-contact ring stroked in the attention class at the badge's width with round ends and no fill; a track's triangle stays filled, unstroked", () => {
+  const ring = glyphGeometry(droneCell('custody', true)).paths.filter((p) => p.attention);
+  expect(ring.map((p) => [p.fill, p.width, p.closed])).toEqual([[0, LINE_PX.badge, false]]);
+  const markup = renderToStaticMarkup(createElement(SymbolGlyph, { cell: droneCell('custody', true), ink: 'friendly-silent' }));
+  expect(markup).toMatch(/^<svg class="glyph friendly-silent"/);
+  expect(markup).not.toMatch(/style=/);
+  const [mark] = [...markup.matchAll(/<path class="attention-mark"[^>]*>/g)].map((m) => m[0]);
+  expect(['fill="none"', 'stroke="currentColor"', `stroke-width="${LINE_PX.badge}"`, 'stroke-linecap="round"', 'vector-effect="non-scaling-stroke"'].filter((a) => !mark.includes(a))).toEqual([]);
+  const [triangle] = [...renderToStaticMarkup(createElement(SymbolGlyph, { cell: trackCell({ held: false, high: false, mark: true }), ink: '#e8c547' })).matchAll(/<path class="attention-mark"[^>]*>/g)].map((m) => m[0]);
+  expect([triangle.includes('fill="currentColor"'), triangle.includes('stroke=')]).toEqual([true, false]);
 });

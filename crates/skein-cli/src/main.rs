@@ -1,7 +1,9 @@
+use skein_cli::coverage::reach_margin_db;
+use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world,
-    run, write_test_world, write_web_fixtures,
+    check_mast, coverage_map, custody_series, custody_svg, digest_stream, export_run, handoff,
+    load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -21,7 +23,10 @@ commands:
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
+  check-mast    --scenario FILE --seeds N
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
+  coverage-map  --scenario FILE --out FILE [--cells true]
+  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -188,7 +193,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 flags.number("seed", 1u64)?,
                 flags.number("warm-up", 0u64)?,
                 flags.number("ticks", 1000u64)?,
-            );
+            )?;
             emit(to_json(&result), None)
         }
         "bench-los" => {
@@ -278,6 +283,19 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
             Ok(())
         }
+        "check-mast" => {
+            flags.accept(command, &["scenario", "seeds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let c = check_mast(&bundle, flags.number("seeds", 20u64)?)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "before the raise fewer than {MAST_MIN_OUT} silent drones were in groups of two or more, a drone the station did not hear was still unheard {} s after it, or the station heard less than {MAST_MIN_GAIN} more of the fleet with the mast than without it",
+                    c.bound_s
+                )));
+            }
+            Ok(())
+        }
         "custody-series" => {
             flags.accept(command, &["scenario", "seed", "out", "svg"])?;
             let (out, seed) = (flags.required("out")?, flags.number("seed", 1u64)?);
@@ -289,6 +307,45 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                     .map_err(|e| CliError(format!("{path}: {e}"))),
                 None => Ok(()),
             }
+        }
+        "coverage-map" => {
+            flags.accept(command, &["scenario", "out", "cells"])?;
+            let out = flags.required("out")?;
+            let cells = match flags.get("cells") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--cells takes true, found {v}"))),
+            };
+            let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
+            let map = coverage_map(&bundle, cells, reach_margin_db(&bundle.scenario.radio));
+            emit(to_json(&map), Some(out))
+        }
+        "export-run" => {
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seed", "out", "every", "ticks"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            // Refused before the scenario is read, so a typo costs no run.
+            let out = flags.required("out")?;
+            let every = flags.number("every", 1u64)?;
+            if every == 0 {
+                return Err(CliError("--every must be at least 1".into()));
+            }
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let seed = flags.number("seed", 1u64)?;
+            let ticks = flags.number("ticks", bundle.duration_ticks())?;
+            let scenario = Path::new(flags.required("scenario")?);
+            let end = export_run(bundle, scenario, seed, ticks, every, &arm, Path::new(out))?;
+            println!(
+                "wrote {out}: {} tick records to tick {}, final digest {}",
+                end.records, end.last_tick, end.final_digest
+            );
+            Ok(())
         }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
@@ -562,6 +619,226 @@ mod tests {
         assert!(
             err.0.starts_with("unknown flag --seeds for custody-series"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn coverage_map_takes_cells_true_or_nothing_and_needs_its_out_file() {
+        // Both are refused before the scenario is read, so no map is computed.
+        let err = |list: &[&str]| cli(&args(list)).unwrap_err().0;
+        let base = [
+            "coverage-map",
+            "--scenario",
+            "none.json",
+            "--out",
+            "map.json",
+        ];
+        assert_eq!(
+            err(&[&base[..], &["--cells", "yes"]].concat()),
+            "--cells takes true, found yes"
+        );
+        assert!(err(&base[..3]).starts_with("missing --out"));
+        assert!(
+            err(&base).starts_with("none.json: "),
+            "only then is the scenario read"
+        );
+    }
+
+    /// A directory of this test process's own under the system's temporary directory, removed when dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Far Valleys' scenario with its tiles by absolute path, so a copy runs from a scratch directory.
+    fn far_valleys_json() -> serde_json::Value {
+        let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        let mut json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(scenarios.join("far-valleys.json")).unwrap(),
+        )
+        .unwrap();
+        for key in ["terrain", "roads"] {
+            json[key] = scenarios
+                .join(json[key].as_str().unwrap())
+                .to_str()
+                .unwrap()
+                .into();
+        }
+        json
+    }
+
+    #[test]
+    fn coverage_map_writes_the_map_at_the_scenarios_own_margin_and_no_cells_unless_asked() {
+        // Far Valleys with its tiles by absolute path and a radio whose hysteresis is 3.5 dB: the command reads the map
+        // at the scenario's own margin (`reach_margin_db`), and without `--cells` writes no cell margins.
+        let dir = Scratch::new("skein-cli-coverage");
+        let mut json = far_valleys_json();
+        json["radio"] = serde_json::json!({ "hysteresis_db": 3.5 });
+        let (scenario, out) = (dir.0.join("far-valleys.json"), dir.0.join("map.json"));
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        cli(&args(&[
+            "coverage-map",
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        // The same map through the same JSON, so equal values mean equal figures.
+        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5);
+        let expected: serde_json::Value = serde_json::from_str(&to_json(&map)).unwrap();
+        assert_eq!(written["margin_db"], 3.5);
+        assert_eq!(written["layers"], expected["layers"]);
+        assert_eq!(written["areas"], expected["areas"]);
+        let layers = written["layers"].as_array().unwrap();
+        assert!(
+            !layers.is_empty()
+                && layers.iter().all(|l| l["base_db"] == serde_json::json!([])
+                    && l["mast_db"] == serde_json::json!([]))
+        );
+    }
+
+    #[test]
+    fn check_mast_fails_the_command_when_the_gate_fails() {
+        // Far Valleys with the mast raised at 60 s and the run lasting 40 s past it, as `mast`'s tests cut it: the team,
+        // silent since about 25 s, is heard within the bound.
+        let dir = Scratch::new("skein-cli-mast");
+        let mut json = far_valleys_json();
+        json["mast"]["up_at_s"] = 60.0.into();
+        json["duration_s"] = 100.0.into();
+        let scenario = dir.0.join("far-valleys.json");
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = || cli(&args(&["check-mast", "--scenario", path, "--seeds", "1"]));
+        assert!(check().is_ok());
+        // Drone 6 cut from every node until 8 s after the raise is not heard within the bound: the gate fails, and the
+        // command with it.
+        json["link_cuts"] = serde_json::json!([{ "nodes": [6], "from_s": 0.0, "to_s": 68.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let err = check().unwrap_err();
+        assert!(
+            err.0
+                .contains("a drone the station did not hear was still unheard 5 s after it"),
+            "{err}"
+        );
+        let err = cli(&args(&["check-mast", "--scenario", path, "--min", "1"])).unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --min for check-mast"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn export_run_writes_the_arm_and_refuses_every_0_an_unknown_flag_and_a_missing_out() {
+        let err = |list: &[&str]| cli(&args(list)).unwrap_err().0;
+        // Each refused before the scenario is read: there is none.
+        let base = [
+            "export-run",
+            "--scenario",
+            "none.json",
+            "--out",
+            "run.jsonl",
+        ];
+        assert!(err(&base[..3]).starts_with("missing --out"));
+        assert_eq!(
+            err(&[&base[..], &["--every", "0"]].concat()),
+            "--every must be at least 1"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--every", "x"]].concat()),
+            "--every: not a number: x"
+        );
+        assert!(
+            err(&[&base[..], &["--seeds", "2"]].concat())
+                .starts_with("unknown flag --seeds for export-run")
+        );
+        assert!(
+            err(&base).starts_with("none.json: "),
+            "only then is the scenario read"
+        );
+        // Crossing for 20 ticks, a record every 10, on its radio arm: the header names the arm. A cadence
+        // longer than the run, or one that does not divide it, is refused.
+        let dir = World::new("skein-cli-export-run");
+        let (scenario, out) = (dir.join("crossing.json"), dir.join("run.jsonl"));
+        let (scenario, out) = (scenario.to_str().unwrap(), out.to_str().unwrap());
+        let export = |extra: &[&str]| {
+            let base = ["export-run", "--scenario", scenario, "--out", out];
+            cli(&args(&[&base[..], &["--ticks", "20"], extra].concat()))
+        };
+        export(&["--every", "10", "--channel", "radio", "--seed", "3"]).unwrap();
+        let text = std::fs::read_to_string(out).unwrap();
+        let lines: Vec<serde_json::Value> = (text.lines())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let header = &lines[0];
+        assert_eq!(
+            (
+                &header["scenario"]["file"],
+                &header["arm"],
+                &header["channel"],
+                &header["seed"],
+                &header["ticks"],
+                &header["every"]
+            ),
+            (
+                &"crossing.json".into(),
+                &"radio".into(),
+                &"radio".into(),
+                &3.into(),
+                &20.into(),
+                &10.into()
+            )
+        );
+        let ticks: Vec<&serde_json::Value> = lines[1..3].iter().map(|r| &r["tick"]).collect();
+        assert_eq!(ticks, [10, 20]);
+        assert_eq!((lines.len(), &lines[3]["records"]), (4, &2.into()));
+        assert_eq!(
+            export(&["--every", "21"]).unwrap_err().0,
+            format!("{out}: an export every 21 ticks of a 20-tick run would hold no tick record")
+        );
+        assert_eq!(
+            export(&["--every", "7"]).unwrap_err().0,
+            format!(
+                "{out}: an export every 7 ticks of a 20-tick run would drop the changes after its \
+                 last record, at tick 14: the cadence must divide the run"
+            )
+        );
+    }
+
+    #[test]
+    fn export_run_runs_the_scenarios_duration_at_seed_1_by_default() {
+        // Crossing 2 s long, with neither `--ticks` nor `--seed`: the run is the scenario's 20 ticks at
+        // seed 1, as `skein run`'s. Kills a default `--ticks` other than the scenario's duration (review
+        // M-3's R20); full-length exports rely on it.
+        let dir = World::new("skein-cli-export-run-defaults");
+        let path = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["duration_s"] = 2.0.into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        let out = dir.join("run.jsonl");
+        let (path, out) = (path.to_str().unwrap(), out.to_str().unwrap());
+        cli(&args(&["export-run", "--scenario", path, "--out", out])).unwrap();
+        let text = std::fs::read_to_string(out).unwrap();
+        let line = |l: Option<&str>| serde_json::from_str::<serde_json::Value>(l.unwrap()).unwrap();
+        let (header, end) = (line(text.lines().next()), line(text.lines().last()));
+        assert_eq!(
+            (&header["ticks"], &header["seed"], &end["last_tick"]),
+            (&20.into(), &1.into(), &20.into())
         );
     }
 

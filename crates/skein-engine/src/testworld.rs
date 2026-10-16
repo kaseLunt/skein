@@ -13,7 +13,7 @@
 //!   it on the radio channel with scripted cuts.
 
 use crate::scenario::{
-    ChannelKind, FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec,
+    ChannelKind, Fleet, FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec,
 };
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
@@ -96,12 +96,12 @@ pub fn test_ridges_files() -> TestWorldFiles {
         roads: "tiles/test-ridges/roads.json".to_owned(),
         duration_s: 600.0,
         ground_station: center,
-        fleet: FleetSpec {
+        fleet: Fleet::One(FleetSpec {
             count: 8,
             launch_center: center,
             launch_radius: 200.0,
             policy: Policy::Patrol,
-        },
+        }),
         vehicles: VehicleSpec {
             count: 4,
             start_edges: Vec::new(),
@@ -177,12 +177,12 @@ pub fn straight_road_files() -> TestWorldFiles {
         roads: "tiles/straight-road/roads.json".to_owned(),
         duration_s: 600.0,
         ground_station: center,
-        fleet: FleetSpec {
+        fleet: Fleet::One(FleetSpec {
             count: 3,
             launch_center: center,
             launch_radius: 100.0,
             policy: Policy::Patrol,
-        },
+        }),
         vehicles: VehicleSpec {
             count: 1,
             start_edges: Vec::new(),
@@ -301,12 +301,12 @@ pub fn ridge_handoff_files_with(ridge_m: f64) -> TestWorldFiles {
         roads: "tiles/ridge-handoff/roads.json".to_owned(),
         duration_s: 400.0,
         ground_station: Vec2::new(RIDGE_CREST_E, 1900.0),
-        fleet: FleetSpec {
+        fleet: Fleet::One(FleetSpec {
             count: 5,
             launch_center: launch,
             launch_radius: 300.0,
             policy: Policy::Custody,
-        },
+        }),
         vehicles: VehicleSpec {
             count: 1,
             start_edges: vec![0],
@@ -389,12 +389,12 @@ pub fn crossing_files() -> TestWorldFiles {
         roads: "tiles/crossing/roads.json".to_owned(),
         duration_s: 600.0,
         ground_station: c,
-        fleet: FleetSpec {
+        fleet: Fleet::One(FleetSpec {
             count: 6,
             launch_center: c,
             launch_radius: 200.0,
             policy: Policy::Custody,
-        },
+        }),
         vehicles: VehicleSpec {
             count: 4,
             start_edges: Vec::new(),

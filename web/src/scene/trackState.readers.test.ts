@@ -5,6 +5,7 @@ import type { DroneViewResult, TerrainHeader } from '../transport/types';
 import { collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
 import { alertLog } from '../ui/alerts';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { trackModel } from '../ui/lists';
 import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
@@ -47,7 +48,7 @@ function row(n: number, age: number): number[] {
 function frameOf(tick: number, rows: number[][]): Frame {
   const none = new Float32Array(0);
   const links = rows.flatMap((r) => [r[TRACK.number] - 30, 1, r[TRACK.seq], 0]);
-  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
 }
 
 const header = { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader;
@@ -57,7 +58,7 @@ const measure = (text: string) => 7 * text.length;
 /** The display frame of `f` in `lens`, as the frame driver fills it. */
 function shown(f: Frame, lens: 'picture' | 'view' = 'picture', viewResult: DroneViewResult | null = null): FrameCache {
   const c = newFrameCache();
-  displayFrame(c, newFocus(), viewLayers(), { prev: f, curr: f, selection: null, lens, viewResult }, 1, session);
+  displayFrame(c, newFocus(), viewLayers(), { prev: f, curr: f, selection: null, lens, viewResult, layers: LAYER_DEFAULTS }, 1, session);
   c.lens = lens;
   return c;
 }
@@ -75,7 +76,7 @@ function symbols(c: FrameCache): { m: Marks; w: SymbolWriter } {
   w.begin(cam, 800, 600);
   const focus = newFocus();
   updateFocus(focus, null, c.links);
-  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus);
+  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus);
   expect(w.count).toBe(m.count);
   return { m, w };
 }

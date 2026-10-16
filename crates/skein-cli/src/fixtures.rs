@@ -5,17 +5,25 @@
 //! `cargo run -p skein-cli -- web-fixtures --out web/src/transport/fixtures`.
 
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
-use skein_engine::frame::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, activity_code};
-use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
-use skein_engine::sim::{
-    DroneInfo, Event, EventKind, LastMeasured, Neighbor, TRACK_STALE_S, TrackNumber,
+use skein_engine::frame::{
+    Contact, RADIO_CUT, RADIO_UP_AB, RADIO_UP_BA, RADIO_WEAK, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES,
+    TRAIL_STRIDE, activity_code, contact_code, held_kind_code, link_kind_code,
 };
+use skein_engine::query::{
+    CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
+};
+use skein_engine::scenario::{Fleet, FleetSpec, LinkCut, Policy};
+use skein_engine::sim::{
+    DroneInfo, Event, EventKind, LastMeasured, Neighbor, Sim, TRACK_STALE_S, TrackNumber,
+};
+use skein_engine::testworld::radio_crossing_bundle;
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, OperatorInput, PatrolArea, SlotId, TrackId};
+use skein_model::msg::{Claim, Held, OperatorInput, PatrolArea, SlotId, TrackId};
 use skein_model::params::{CustodyParams, SearchParams, SensorParams};
 use skein_model::sensor::TARGET_HEIGHT_M;
 use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
+use std::sync::Arc;
 
 const T: TrackId = TrackId { origin: 12, seq: 3 };
 const U: TrackId = TrackId { origin: 7, seq: 1 };
@@ -99,11 +107,13 @@ fn events() -> Vec<Event> {
             from: Some(7),
             number: Some(39),
         },
+        // A take with no previous holder, as the operator's log emits it: always a numbered operator track (U10). Only
+        // the evaluator's input, which never reaches the web, carries a take with no number.
         EventKind::Custody {
             drone: 7,
-            track: U,
+            track: T,
             from: None,
-            number: None,
+            number: Some(39),
         },
         EventKind::CustodyShort {
             track: T,
@@ -123,6 +133,14 @@ fn events() -> Vec<Event> {
             track: T,
             number: 39,
         },
+        EventKind::ContactLost {
+            drone: 37,
+            last: 2980,
+        },
+        EventKind::ContactRegained {
+            drone: 37,
+            last: 2980,
+        },
     ]);
     for k in &kinds {
         match k {
@@ -135,7 +153,9 @@ fn events() -> Vec<Event> {
             | EventKind::CustodyShort { .. }
             | EventKind::CustodyMet { .. }
             | EventKind::TrackStale { .. }
-            | EventKind::TrackFresh { .. } => {}
+            | EventKind::TrackFresh { .. }
+            | EventKind::ContactLost { .. }
+            | EventKind::ContactRegained { .. } => {}
         }
     }
     kinds
@@ -372,6 +392,126 @@ fn trail_layer() -> serde_json::Value {
     })
 }
 
+/// The frame's code tables (`frame.rs`): CONTACT's `contact` and `held_kind`, the custody-link `kind` and
+/// RADIO_LINK's flags; the web app's tables are held to these (M2a Task 12 review M-2).
+fn frame_codes() -> serde_json::Value {
+    let held = |handover| Held {
+        slot: SlotId {
+            track: TrackId { origin: 1, seq: 1 },
+            index: 0,
+        },
+        pos: Vec2::new(0.0, 0.0),
+        handover,
+    };
+    serde_json::json!({
+        "contact": { "heard": contact_code(Contact::Heard), "silent": contact_code(Contact::Silent) },
+        "held_kind": { "none": held_kind_code(None), "custody": held_kind_code(Some(held(false))), "handover": held_kind_code(Some(held(true))) },
+        "link_kind": { "custody": link_kind_code(false), "handover": link_kind_code(true) },
+        "radio_flags": { "ab_up": RADIO_UP_AB, "ba_up": RADIO_UP_BA, "weak": RADIO_WEAK, "cut": RADIO_CUT },
+    })
+}
+
+/// The station's card (`StationDroneInfo`): a silent drone, its slot shown by its report alone, and a heard
+/// one handing over, its slot matched to an operator track. The web decoder pins the 13 keys and the nested
+/// `held` (M2a Task 12 review M-5).
+fn station_drones() -> Vec<StationDroneInfo> {
+    let held = Held {
+        slot: SlotId {
+            track: TrackId { origin: 12, seq: 3 },
+            index: 0,
+        },
+        pos: Vec2::new(4100.0, 3900.0),
+        handover: false,
+    };
+    let silent = StationDroneInfo {
+        id: 37,
+        tick: 3600,
+        reported_tick: 3180,
+        contact: Contact::Silent,
+        group: Some(36),
+        pos: Vec3::new(4000.0, 3800.0, 950.0),
+        vel: Vec3::new(4.0, -3.0, 0.0),
+        picture_pos: Vec3::new(4020.0, 3785.0, 950.0),
+        activity: Activity::Custody,
+        held: Some(held),
+        held_track: None,
+        heard_station: Some(3170),
+        footprint: vec![4140, 4141, 4243],
+    };
+    let heard = StationDroneInfo {
+        id: 5,
+        reported_tick: 3595,
+        contact: Contact::Heard,
+        group: None,
+        held: Some(Held {
+            handover: true,
+            ..held
+        }),
+        held_track: Some(TrackId { origin: 12, seq: 3 }),
+        heard_station: Some(3590),
+        ..silent.clone()
+    };
+    vec![silent, heard]
+}
+
+/// One engine run's CONTACT and MESH rows at one tick, beside the station's card for every CONTACT row's drone at that
+/// tick (M2a Task 4 review m-5). The web test reads each column by `frame.ts`'s offsets and checks it against a reading
+/// that does not depend on the column order: a CONTACT column against the card's named field for its drone, a MESH
+/// column against a count from the CONTACT rows and the cards, and the antenna against the world's setting. The world is
+/// the radio Crossing, seed 1, with drones 1 and 6 cut apart from 20 s to 50 s and a weak drone radio (2 dBm), so that at
+/// tick 300 the station hears four drones, the two silent ones form two groups, a silent drone reports a held slot and a
+/// heard one holds a matched track. Its 12 m station antenna keeps the MESH row's five values apart. The cards'
+/// footprints are left out: no column reads them.
+fn contact_layer() -> serde_json::Value {
+    let cut = |node| LinkCut {
+        nodes: vec![node],
+        from_s: 20.0,
+        to_s: 50.0,
+    };
+    let mut b = radio_crossing_bundle(vec![cut(1), cut(6)]);
+    b.scenario.radio.drone_tx_dbm = 2.0;
+    b.scenario.radio.station_antenna_m = 12.0;
+    let antenna = b.scenario.radio.station_antenna_m;
+    let mut sim = Sim::new(Arc::new(b), 1);
+    while sim.tick() < 300 {
+        sim.step();
+    }
+    let (mut contact, mut mesh) = (Vec::new(), Vec::new());
+    sim.write_contact(&mut contact);
+    sim.write_mesh(&mut mesh);
+    let station: Vec<StationDroneInfo> = (sim.station_fleet().keys())
+        .filter_map(|&id| sim.station_drone_info(id))
+        .map(|card| StationDroneInfo {
+            footprint: Vec::new(),
+            ..card
+        })
+        .collect();
+    serde_json::json!({
+        "tick": sim.tick(),
+        "tick_hz": sim.tick_hz(),
+        "station_antenna_m": antenna,
+        "contact": contact,
+        "mesh": mesh,
+        "station": station,
+    })
+}
+
+/// Fleet groups (D23): a two-group fleet and each id's group by `Fleet::group_of`, ids 0 to N + 1 (`None` outside the
+/// fleet). The web's `fleetGroupOf`, which the roster card's tasking reads, is held to it.
+fn fleet_groups() -> serde_json::Value {
+    let group = |count: u32, policy: Policy| FleetSpec {
+        count,
+        launch_center: Vec2::new(5115.0, 5115.0),
+        launch_radius: 300.0,
+        policy,
+    };
+    let fleet = Fleet::Groups(vec![group(3, Policy::Custody), group(2, Policy::Patrol)]);
+    let groups: Vec<Option<usize>> = (0..=fleet.count() + 1)
+        .map(|id| fleet.group_of(id))
+        .collect();
+    serde_json::json!({ "fleet": fleet, "groups": groups })
+}
+
 fn pretty<T: serde::Serialize>(value: &T) -> String {
     format!(
         "{}\n",
@@ -392,5 +532,9 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("drone-view.json", pretty(&drone_view())),
         ("view-config.json", pretty(&view_config())),
         ("trail-layer.json", pretty(&trail_layer())),
+        ("frame-codes.json", pretty(&frame_codes())),
+        ("station-drone.json", pretty(&station_drones())),
+        ("contact-layer.json", pretty(&contact_layer())),
+        ("fleet-groups.json", pretty(&fleet_groups())),
     ]
 }

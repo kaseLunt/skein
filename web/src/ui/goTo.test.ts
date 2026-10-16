@@ -15,7 +15,7 @@ function frameWith(rows: { origin: number; seq: number; number: number }[]): Fra
     tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
   });
   const none = new Float32Array(0);
-  return { tick: 400, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 400 } };
+  return { tick: 400, drones: none, vehicles: none, fleet: none, tracks, links: none, contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 400 } };
 }
 
 beforeEach(() => useStore.setState({ curr: frameWith([{ origin: 12, seq: 3, number: 39 }]), selection: null, lens: 'picture', toast: null }));
@@ -23,7 +23,7 @@ beforeEach(() => useStore.setState({ curr: frameWith([{ origin: 12, seq: 3, numb
 test("an entry's Go to selects a track by its station number and centers on it; a number no longer in the picture says so", async () => {
   const { flyTo } = await import('../scene/CameraRig');
   goTo({ kind: 'number', number: 39 });
-  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 12, seq: 3 });
+  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 12, seq: 3, number: 39 });
   expect(flyTo).toHaveBeenLastCalledWith({ kind: 'selection' });
   goTo({ kind: 'number', number: 41 });
   expect(useStore.getState().toast).toBe('T041 is no longer in the picture');

@@ -350,8 +350,10 @@ A scenario may also commit an input log whose entries carry either `input` or `e
   reprojects to the local ENU frame, quantizes elevation to a 16-bit height map at 0.1 m
   resolution and builds the road graph snapped to the terrain.
 - The engine and web app load the same tile file, so terrain queries and rendering agree.
-- Terrain queries: bilinear height, surface normal, and line of sight by stepping along the ray
-  at half-cell spacing.
+- Terrain queries: bilinear height, surface normal, and line of sight. A ray is tested at its n − 1
+  interior points i/n of the way along it (i = 1 … n − 1), where n is its horizontal length over
+  half a cell, rounded up, and at least 1. It is blocked where such a point is at or below the
+  bilinear height; its end points are not tested (owner ruling OD39, 2026-10-03).
 - From M1.5, display-only context terrain and, from M1.5d, imagery sit beside the tile; the tile
   never names them, and the engine never reads them (M1.5 design §4.4).
 
@@ -373,7 +375,7 @@ An abstract gimbaled electro-optical sensor:
 |---|---|
 | Maximum slant range R | 1,500 m |
 | Field of regard | Depression angle ≥ 10° below horizontal |
-| Line of sight | Required; terrain ray test from sensor to vehicle |
+| Line of sight | Required; terrain ray test from the sensor to a point 2 m above the vehicle's ground position (§5.6; owner ruling OD39, 2026-10-03) |
 | Detection probability | `Pd(r) = 0.95 · (1 − (r/R)²)` per tick |
 | Position noise (per axis) | `σ(r) = 3 m + 0.01 · r` |
 
@@ -473,13 +475,13 @@ Computed from truth and ground-station state; unreachable from `skein-autonomy`.
 
 | Metric | Definition |
 |---|---|
-| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate, has a contributing measurement at most 5 s old, and is associated with that vehicle (owner decision at the M1b plan review, 2026-09-25; the other candidate rules are reported beside it) |
-| Time to first detection | Per vehicle, from scenario start or first entry into a mission area |
-| Track breaks / ID swaps | Count of custody losses and identity changes per vehicle |
-| NEES | Per track, against truth; reported against chi-square bounds |
-| Operator-picture error / age | Position error and age distribution of operator tracks |
+| Custody fraction | Per vehicle, the fraction of ticks 1 … T (every tick of the run, on the state at the end of the tick) on which the vehicle is *held*. On each tick a track and a vehicle form a *gated pair* when both of these hold. First, the track's newest contributing measurement is at most 5 s old: t − `meas_tick` ≤ 50 ticks. Second, the vehicle's true ground position is inside the track's 3σ gate: d² ≤ 9, where d² is the squared Mahalanobis distance of that position from the track's estimated position over the track's 2 × 2 position covariance; a covariance that is not positive definite forms no pair. The *custody association* is a one-to-one assignment over the gated pairs (global nearest neighbor, §6.10). Among all sets of gated pairs in which each track and each vehicle appears at most once, it is the set with the most pairs, and among those the least total d². When several sets tie on both, it is the first of them in this order: compare two sets vehicle by vehicle in increasing id, and at the first vehicle they treat differently, the set that pairs that vehicle comes first, and if both pair it, the set whose track for it has the lower identity `(origin, seq)`. Each tick is assigned afresh. A vehicle is held when the custody association pairs it with a track, its *holding track*. The run's figure is the mean of the per-vehicle fractions (owner decision at the M1b plan review, 2026-09-25). Reported beside it, under the same association, are the other candidate rules, each in place of the 5 s age condition: none (the 3σ gate alone); age at most 10 s; and a position standard deviation along the covariance's largest axis of at most 25 m, or of at most 50 m. The same one-to-one rule, its tie order included, applied to every track–vehicle pair whose track has a positive-definite 2 × 2 position covariance and whose vehicle is the true vehicle nearest the track's estimated position (horizontal distance, ties to the lower vehicle id, as for duplicate custody, M2 spec §13), with no age or gate condition, is the *full association*. NEES and position error use it. One of its pairs is *fresh* when the track's newest contributing measurement is at most 5 s old (t − `meas_tick` ≤ 50 ticks), and *stale* otherwise (owner ruling OD39, 2026-10-03) |
+| Time to first detection | Per vehicle, from its first entry into a mission area (the first tick its true position lies inside an area; with no areas, tick 1) to the first tick on which some drone's sensor detects it (§5.1, step 3), and 0 when the detection came first. The first detection's time from the scenario start is reported per vehicle too. A run reports how many vehicles entered and how many of those were detected, with the mean and maximum time over the detected (owner ruling OD39, 2026-10-03) |
+| Track breaks, identity changes, ID swaps | Per vehicle, from the custody association above. A *track break* is a tick on which the vehicle is unheld after a held tick. An *identity change* is a held tick whose holding track's identity `(origin, seq)` differs from the identity that last held the vehicle on any earlier tick; the first held tick has no identity to change from. Identities are compared as `(origin, seq)`, so a station rename of the holding track is an identity change. An *ID swap* is an identity change to an identity whose most recently held vehicle is a different one. An identity's most recently held vehicle is remembered while the identity stays in the operator picture, and forgotten at the end of the first tick it is absent. A *crowded* swap is one on a tick when another vehicle's true position is less than 100 m from this vehicle's. Each count is reported per vehicle and summed over the vehicles (owner ruling OD39, 2026-10-03) |
+| NEES | Sampled on the ticks divisible by 50 (every 5 s): one sample for each vehicle that the full association (Custody fraction, above) pairs with an operator track, against that track. With x̂ and P the track's estimate and 4 × 4 covariance over `[e, n, ve, vn]` at the end of the tick, and x the vehicle's true position and ground velocity, the sample is ε = (x̂ − x)ᵀ P⁻¹ (x̂ − x), with 4 degrees of freedom. The position sample ε_pos is the same over position alone, with P's 2 × 2 position block (2 degrees of freedom). A sample whose covariance is not positive definite, or whose ε or ε_pos is not finite, is skipped, and the skipped samples are counted per class. A sample is *steady* when the vehicle's true ground velocity v (zero while dwelling) has changed by at most 0.05 m/s from tick to tick over the last 100 ticks (10 s): ‖v(k) − v(k − 1)‖ ≤ 0.05 m/s for k = t − 99 … t. No vehicle is steady before tick 101. Every other sample is *maneuvering*. Per class, the mean of the n samples is reported against two-sided 95 % chi-square bounds for the mean of n independent values with d degrees of freedom each: [q(0.025, dn) / n, q(0.975, dn) / n]. The quantile is q(p, k) = k · (1 − 2/(9k) + z_p · √(2/(9k)))³ (Wilson–Hilferty), with z_0.975 = −z_0.025 = 1.959963984540054 (owner ruling OD39, 2026-10-03) |
+| Operator-picture error / age | *Position error:* on every tick, for each pair of the full association (above), the horizontal distance between the track's estimated position and the vehicle's true position. It is reported over all pairs, over the fresh pairs and over the stale pairs. *Age:* on every tick, for every operator track, t − `meas_tick` in seconds. Each summary gives the sample count, mean, maximum (the mean and maximum none when there are no samples) and counts in fixed bins, a value going to the first bin whose edge exceeds it: error 5, 10, 20, 50, 100, 200 m and the rest; age 1, 2, 5, 10, 20, 30 s and the rest. Each position-error summary adds the p95, the nearest rank over its bins: the upper edge of the first bin at which the bins' running count reaches ⌈0.95 n⌉ of the n samples, and none when that bin is the last or there are no samples. Picture age (M2 spec §13) adds the p95 (owner ruling OD39, 2026-10-03) |
 | Message load | Messages and bytes per node per second |
-| Identity and communication (M2) | Duplicate-custody episodes over 30 s (an identity metric, moved into the evaluator), intent delivery, time to reconnect, picture age, and the other communication metrics of M2 spec §13 |
+| Identity and communication (M2) | Duplicate-custody episodes over 30 s (an identity metric, moved into the evaluator; defined in M2 spec §13), intent delivery, time to reconnect, picture age, and the other communication metrics of M2 spec §13 |
 
 ### 6.9 M1 simplifications (published in "About the model")
 
@@ -680,7 +682,7 @@ held Space toggles once. The keys list is a modal dialog: while it is open, only
 |---|---|
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
 | Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis. From M2, heal convergence and relay non-oscillation (M2 spec §13) |
-| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
+| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥ 95 % of 100 seeds, as defined in §13 (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated; owner ruling OD39, 2026-10-03). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate). From M1.5c, the display events are restore-invariant: a run restored at a snapshot emits the events a straight run does (`display_events_regenerate_identically_after_a_restore`) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
 | Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`). From M1.5d, the imagery header test (`budgets.test.ts`: one gray component, its size, its checksums) |
@@ -877,17 +879,41 @@ Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicl
 20 min), Ridge Handoff, Crossing and Convergence.
 
 Exit criteria:
-- Ridge Handoff: the held vehicle stays in the view of some custodian (a drone holding or handing
-  over its slot) from 300 m before the crest to 400 m past it in ≥95% of 100 seeds. The number of
-  seeds in which custody changes hands, and a tall-ridge diagnostic that classifies every lost tick
-  as infeasible (no allowed observation point sees the vehicle) or missed, are reported, not
-  gated.
+- Ridge Handoff: the held vehicle stays in the view of some custodian from 300 m before the crest
+  to 400 m past it in ≥ 95 % of 100 seeds (seeds 1–100). Each seed is judged on the state at the
+  end of every tick (§5.1, step 8):
+  - **Custodian:** a drone whose own duty on that tick is custody of a slot or its handover (§6.5,
+    §6.6). Ridge Handoff has one vehicle and no false alarms (§6.1), so every slot is on a track
+    of that vehicle. The duty alone makes a drone a custodian. This custodian is Ridge Handoff's;
+    duplicate custody (M2 spec §13) defines its own.
+  - **Crossing window:** x is the vehicle's true east coordinate minus 2,000 m; the crest is the
+    line e = 2,000 m. The window opens on the first tick at which x passes the 300 m mark toward the
+    crest (x < −300 m on the tick before and x ≥ −300 m on this tick, or x > 300 m before and
+    x ≤ 300 m now) while some drone is a custodian. The vehicle is then *held by a custodian*. The
+    window closes on the first later tick at which the vehicle is at least 400 m past the crest, on
+    the side opposite the one it approached from. Only the first such crossing counts. A seed whose
+    window never opens, or does not close before the run ends, fails.
+  - **In view:** a custodian has the vehicle in view when the sensor geometry of §6.1 allows a
+    detection, without the detection draw. The geometry: horizontal distance at most R; the target
+    point 2 m above the ground at the vehicle's true position; slant range to that point at most R;
+    depression to it at least 10°; and terrain line of sight to it (§5.6).
+  - **Pass:** on every tick after the opening tick, up to and including the closing tick, some
+    custodian has the vehicle in view. A tick on which none has is *lost*. A seed passes with no
+    lost tick.
+  Reported, not gated: the number of seeds in which custody changes hands (more than one distinct
+  drone is a custodian on some tick of the window, the opening tick included), and a tall-ridge
+  diagnostic that classifies every lost tick as infeasible (no allowed observation point sees the
+  vehicle) or missed (owner ruling OD39, 2026-10-03).
 - Convergence: conflict-free, non-oscillating assignments (property tests pass).
 - Valley Watch: custody fraction meets the threshold set from its first recorded baseline.
-- NEES on straight road segments does not exceed the chi-square upper bound (no overconfidence).
-  A filter tuned for real maneuvers is conservative while a vehicle holds its velocity, so the
-  lower side is reported, not gated; the filter's two-sided consistency is shown against truth
-  generated from its own model. Failures at turns are recorded as the IMM upgrade case.
+- Steady NEES (§6.8) does not exceed its chi-square upper bound (no overconfidence). Steady samples
+  stand in for straight road at constant speed. A filter tuned for real maneuvers is conservative
+  while a vehicle holds its velocity, so the lower side is reported, not gated. Over Straight Road
+  seeds 1–10, the steady samples of the ten runs are pooled, n of them; the criterion holds when
+  n ≥ 500, no steady sample is skipped, the mean ε ≤ q(0.975, 4n) / n and the mean
+  ε_pos ≤ q(0.975, 2n) / n. The filter's two-sided consistency is shown against truth generated
+  from its own model. Failures at turns (the maneuvering class) are recorded as the IMM upgrade
+  case (owner ruling OD39, 2026-10-03).
 - Determinism: parity and exact seek/replay pass.
 - All §8.2 budgets met.
 - Readability: automated checks pass; the `cold-visitor`, run against a local preview, passes

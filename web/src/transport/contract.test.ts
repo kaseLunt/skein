@@ -14,12 +14,27 @@ import {
   decodeEvents,
   decodeInput,
   decodeReason,
+  decodeStationDrone,
   decodeViewConfig,
 } from './decode';
 import { FRESH_S } from '../scene/trackState';
-import { ACTIVITY_CODE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
+import {
+  ACTIVITY_CODE,
+  CONTACT,
+  CONTACT_CODE,
+  CONTACT_STRIDE,
+  HELD_KIND,
+  LINK_KIND,
+  MESH,
+  MESH_STRIDE,
+  RADIO_FLAG,
+  STRIDES,
+  TRAIL_PERIOD_TICKS,
+  TRAIL_SAMPLES,
+  TRAIL_STRIDE,
+} from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
-import type { OperatorInput } from './types';
+import type { OperatorInput, StationDroneInfo } from './types';
 
 /** A fixture the Rust side generates (`skein web-fixtures`); `committed_web_fixtures_match_the_generator` keeps it current. */
 function fixture(name: string): unknown {
@@ -54,16 +69,56 @@ const trailLayer = (raw: unknown) => {
   return { period_ticks: count('period_ticks'), samples: count('samples'), stride: count('stride') };
 };
 
+/** The frame's code tables by name, numbers as written: the app decodes no such file, it codes with the tables below. */
+const frameCodes = (raw: unknown) =>
+  Object.fromEntries(Object.entries(raw as Record<string, Record<string, unknown>>).map(([k, t]) => [k, Object.fromEntries(Object.entries(t).map(([n, v]) => [n, Number(v)]))]));
+
+/**
+ * One engine run's CONTACT and MESH rows at one tick, with the station's card for each CONTACT row's drone at that tick
+ * (Task 4 review m-5). The app decodes no such file: it reads the layers through `CONTACT` and `MESH`, which the test
+ * below holds to the cards.
+ */
+const contactLayer = (raw: unknown) => {
+  const r = raw as Record<string, unknown>;
+  const number = (v: unknown, path: string): number => {
+    if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`contact-layer.${path}: expected a finite number, got ${JSON.stringify(v)}`);
+    return v;
+  };
+  const numbers = (key: string) => (r[key] as unknown[]).map((v, i) => number(v, `${key}[${i}]`));
+  return {
+    tick: number(r.tick, 'tick'),
+    tick_hz: number(r.tick_hz, 'tick_hz'),
+    station_antenna_m: number(r.station_antenna_m, 'station_antenna_m'),
+    contact: numbers('contact'),
+    mesh: numbers('mesh'),
+    station: (r.station as unknown[]).map((v, i) => decodeStationDrone(v, `contact-layer.station[${i}]`)),
+  };
+};
+
+/**
+ * Fleet groups (D23): a two-group fleet and each id's group by `Fleet::group_of`, ids 0 to N + 1. The app decodes no
+ * such file: the roster card's `fleetGroupOf` is held to it (`stationCard.test.ts`).
+ */
+const fleetGroups = (raw: unknown) => {
+  const r = raw as { fleet: unknown; groups: unknown };
+  if (!Array.isArray(r.fleet) || !Array.isArray(r.groups)) throw new Error('fleet-groups: expected a list of groups and a group per id');
+  return { fleet: r.fleet, groups: r.groups };
+};
+
 /** Every fixture file and the decoder the app runs over it. */
 const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'activities.json': each(decodeActivity),
   'activity-codes.json': activityCodes,
   'alternatives.json': each(decodeAlternative),
+  'contact-layer.json': contactLayer,
   'drone-info.json': decodeDroneInfo,
   'drone-view.json': decodeDroneView,
   'events.json': decodeEvents,
+  'fleet-groups.json': fleetGroups,
+  'frame-codes.json': frameCodes,
   'inputs.json': each(decodeInput),
   'reasons.json': each(decodeReason),
+  'station-drone.json': each(decodeStationDrone),
   'trail-layer.json': trailLayer,
   'view-config.json': decodeViewConfig,
 };
@@ -183,7 +238,8 @@ describe('the engine contract', () => {
     expect(kinds.find((k) => 'TrackRenamed' in k)).toEqual({
       TrackRenamed: { old: { origin: 7, seq: 1 }, new: { origin: 12, seq: 3 }, number: 39, retired: 41 },
     });
-    expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, null]);
+    // Every take in the operator's log names a numbered track (U10, Task 15); the decoder still admits the type's null.
+    expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, 39]);
     expect(decodeDroneInfo(fixture('drone-info.json')).numbers).toEqual([{ track: { origin: 12, seq: 3 }, number: 39 }]);
     expect(decodeViewConfig(fixture('view-config.json')).forecast_s).toBe(20);
   });
@@ -193,5 +249,63 @@ describe('the engine contract', () => {
     expect(kinds.find((k) => 'CustodyShort' in k)).toEqual({ CustodyShort: { track: { origin: 12, seq: 3 }, number: 39, held: 1, slots: 2 } });
     expect(kinds.flatMap((k) => ('TrackDropped' in k ? [k.TrackDropped.neighbor] : []))).toEqual([null, { number: 39, distance_m: 40 }]);
     expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(FRESH_S);
+  });
+});
+
+describe('the M2a frame layers (M2a Task 12)', () => {
+  test("the web app's code tables are the engine's: contact, both held kinds, the radio flags", () => {
+    expect(fixture('frame-codes.json')).toStrictEqual({
+      contact: { ...CONTACT_CODE },
+      held_kind: { ...HELD_KIND },
+      link_kind: { ...LINK_KIND },
+      radio_flags: { ab_up: RADIO_FLAG.abUp, ba_up: RADIO_FLAG.baUp, weak: RADIO_FLAG.weak, cut: RADIO_FLAG.cut },
+    });
+  });
+
+  test("the station's card decodes with its 13 keys, a silent drone's slot by its report alone", () => {
+    const [silent, heard] = (fixture('station-drone.json') as unknown[]).map((v) => decodeStationDrone(v));
+    expect(Object.keys(silent).sort()).toEqual(['activity', 'contact', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'reported_tick', 'tick', 'vel']);
+    expect([silent.contact, silent.group, silent.held_track, silent.held?.slot.track]).toEqual(['Silent', 36, null, { origin: 12, seq: 3 }]);
+    expect([heard.contact, heard.group, heard.held_track, heard.held?.handover]).toEqual(['Heard', null, { origin: 12, seq: 3 }, true]);
+  });
+
+  test("the web's STRIDES list the three layers at 7, 5 and 5 floats a row (the engine's report: the wasm test, the smoke test)", () => {
+    expect([STRIDES.contact, STRIDES.radioLink, STRIDES.mesh]).toEqual([7, 5, 5]);
+  });
+
+  test("CONTACT's and MESH's columns, read by frame.ts's offsets, are the station's: each against its drone's card or what the rows count (Task 4 review m-5)", () => {
+    const f = contactLayer(fixture('contact-layer.json'));
+    // The frame's floats, as the worker posts them, and one card per CONTACT row in the rows' order.
+    const contact = Float32Array.from(f.contact);
+    const mesh = Float32Array.from(f.mesh);
+    const rows = Array.from({ length: contact.length / CONTACT_STRIDE }, (_, i) => contact.subarray(i * CONTACT_STRIDE, (i + 1) * CONTACT_STRIDE));
+    expect([contact.length % CONTACT_STRIDE, mesh.length, rows.length]).toEqual([0, MESH_STRIDE, f.station.length]);
+    // Each CONTACT column against its drone's card, field by name.
+    const read = (r: Float32Array) => ({ id: r[CONTACT.id], contact: r[CONTACT.contact], activity: r[CONTACT.activity], heldOrigin: r[CONTACT.heldOrigin], heldSeq: r[CONTACT.heldSeq], heldKind: r[CONTACT.heldKind], group: r[CONTACT.group] });
+    const card = (c: StationDroneInfo) => ({
+      id: c.id,
+      contact: c.contact === 'Heard' ? CONTACT_CODE.heard : CONTACT_CODE.silent,
+      activity: ACTIVITY_CODE[c.activity],
+      heldOrigin: c.held_track?.origin ?? -1,
+      heldSeq: c.held_track?.seq ?? -1,
+      heldKind: c.held === null ? HELD_KIND.none : c.held.handover ? HELD_KIND.handover : HELD_KIND.custody,
+      group: c.group ?? 0,
+    });
+    expect(rows.map(read)).toEqual(f.station.map(card));
+    // Each MESH column against a count from the rows and the cards, and the antenna against the world's setting. Every
+    // drone of the fleet has been heard, so each has a row and N is the rows' count.
+    const silent = f.station.filter((c) => c.contact === 'Silent');
+    // What makes a swap of any two columns fail above and here: a silent drone holding a slot, two groups, every pair of
+    // CONTACT columns apart in some row, and the MESH row's five values apart. The first two first, so a fixture with no
+    // silent drone fails on its premise, not on the longest silence's `Math.max` of none (-Infinity; the final review's F-9).
+    expect([silent.some((c) => c.held !== null), mesh[MESH.groupsOut]]).toEqual([true, 2]);
+    expect(mesh[MESH.heard]).toBe(rows.filter((r) => r[CONTACT.contact] === CONTACT_CODE.heard).length);
+    expect(mesh[MESH.fleet]).toBe(rows.length);
+    expect(mesh[MESH.groupsOut]).toBe(new Set(rows.map((r) => r[CONTACT.group]).filter((g) => g > 0)).size);
+    expect(mesh[MESH.longestSilent]).toBeCloseTo(Math.max(...silent.map((c) => (f.tick - c.reported_tick) / f.tick_hz)), 5);
+    expect(mesh[MESH.antenna]).toBe(f.station_antenna_m);
+    const columns = [...Array(CONTACT_STRIDE).keys()];
+    expect(columns.flatMap((a) => columns.filter((b) => b > a && rows.every((r) => r[a] === r[b])).map((b) => [a, b]))).toEqual([]);
+    expect(new Set(mesh).size).toBe(MESH_STRIDE);
   });
 });

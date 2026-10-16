@@ -2,13 +2,14 @@
  * The status strip's crowding rule (R2, the controller's ruling; one rule for M1.5d and the M2a UI lane; its last step the
  * owner's ruling OD42 3): when the strip lacks room its parts give way in one order. The exercise name truncates, down to
  * its floor; then the message rate folds into the fleet's tooltip and leaves the row; then M2a's Mesh readout takes its
- * compact form, then its icon-only form (the glyph and the count of groups out, its words on its tooltip and its live
- * region); then the exercise name leaves the strip, never standing as a stub under its floor: SKEIN's tooltip names it, and
- * it is still read out. The bell, `T+`, the DTG and every other part never shrink (the DTG compacts below 1500 px, as the
- * strip's compact layout always has). Pure: the strip measures, this decides. Each width shows the most that fits there, a
- * function of the width alone with no memory of the last, so no answer feeds back into the next reading (no resize loop).
- * So the Mesh may show fuller just below 1500 px than at it: the compact layout's short DTG and scenario name free width
- * (at R2's widths, compact at 1500 px, full from 1499 down to 1,477.6 px).
+ * compact form, then its icon-only form (the glyph and the count of groups out, its full words on its tooltip and as its
+ * accessible name); then the exercise name leaves the strip, never standing as a stub under its floor: SKEIN's tooltip
+ * names it, and it is still read out. The bell, `T+`, the DTG and every other part never shrink (the DTG compacts below
+ * 1500 px, as the strip's compact layout always has). Pure: the strip measures, this decides. Each width shows the most
+ * that fits there, a function of the width alone with no memory of the last, so no answer feeds back into the next reading
+ * (no resize loop). So the Mesh may show fuller just below 1500 px than at it: the compact layout's short DTG and scenario
+ * name free width (at R2's reference widths with the Mesh as measured, amber with a group out: compact at 1500 px, full
+ * from 1499 down to 1,447.6 px; `stripLayout.test.ts`).
  */
 
 /** The exercise name never truncates below this, px: `Valley W…`; the scenario's own name below 1500 px while room allows. */
@@ -63,7 +64,8 @@ export function stripLayout(width: number, w: StripWidths): StripForms {
     // 3. The Mesh compacts.
     const third = room(0, w.mesh.compact);
     if (third >= floor) return forms('folded', 'compact', third);
-    // 4. The Mesh takes its icon-only form: the glyph and the count of groups out; its words on its tooltip and live region.
+    // 4. The Mesh takes its icon-only form: the glyph and the count of groups out; its full words on its tooltip and as its
+    // accessible name.
     const fourth = room(0, w.mesh.icon);
     if (fourth >= floor) return forms('folded', 'icon', fourth);
   }

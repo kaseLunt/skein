@@ -1,0 +1,93 @@
+[
+  {
+    "id": 37,
+    "tick": 3600,
+    "reported_tick": 3180,
+    "contact": "Silent",
+    "group": 36,
+    "pos": {
+      "e": 4000.0,
+      "n": 3800.0,
+      "u": 950.0
+    },
+    "vel": {
+      "e": 4.0,
+      "n": -3.0,
+      "u": 0.0
+    },
+    "picture_pos": {
+      "e": 4020.0,
+      "n": 3785.0,
+      "u": 950.0
+    },
+    "activity": "Custody",
+    "held": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      },
+      "pos": {
+        "e": 4100.0,
+        "n": 3900.0
+      },
+      "handover": false
+    },
+    "held_track": null,
+    "heard_station": 3170,
+    "footprint": [
+      4140,
+      4141,
+      4243
+    ]
+  },
+  {
+    "id": 5,
+    "tick": 3600,
+    "reported_tick": 3595,
+    "contact": "Heard",
+    "group": null,
+    "pos": {
+      "e": 4000.0,
+      "n": 3800.0,
+      "u": 950.0
+    },
+    "vel": {
+      "e": 4.0,
+      "n": -3.0,
+      "u": 0.0
+    },
+    "picture_pos": {
+      "e": 4020.0,
+      "n": 3785.0,
+      "u": 950.0
+    },
+    "activity": "Custody",
+    "held": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      },
+      "pos": {
+        "e": 4100.0,
+        "n": 3900.0
+      },
+      "handover": true
+    },
+    "held_track": {
+      "origin": 12,
+      "seq": 3
+    },
+    "heard_station": 3590,
+    "footprint": [
+      4140,
+      4141,
+      4243
+    ]
+  }
+]

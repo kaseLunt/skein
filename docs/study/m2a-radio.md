@@ -4,7 +4,9 @@ A study note explains one milestone's mechanisms well enough to defend them in a
 interview: the idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one covers M2a's engine part, branch `m2a-engine` at `3b55ea7`; code links point at that
 commit's line numbers. The [release note](../releases/m2a-radio-engine.md) lists the evidence, and
-the [M2 spec](../specs/2026-09-28-m2-contested-design.md) §3 the design.
+the [M2 spec](../specs/2026-09-28-m2-contested-design.md) §3 the design. §11 adds the UI part, branch
+`m2a-ui` ([its release note](../releases/m2a-ui.md)): what the operator sees of the station's
+knowledge, and why.
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
 §9 aloud before expanding the answers. If you can't explain a number in §7, reread the section that
@@ -20,7 +22,8 @@ produced it.
 8. [Limits, and the stronger models](#8-limits-and-the-stronger-models)
 9. [Questions to be able to answer](#9-questions-to-be-able-to-answer)
 10. [Try it](#10-try-it)
-11. [Further reading](#11-further-reading)
+11. [What the operator sees](#11-what-the-operator-sees)
+12. [Further reading](#12-further-reading)
 
 ---
 
@@ -394,8 +397,8 @@ heartbeat schedule and the 5 s rule. What the 20 seeds test is that nothing else
 | Delivery trees grow as n³ in the worst case | 511 thousand / 7.0 million checks a tick at 200 / 500 drones | Test the hop before the link, or adjacency lists once a tick; skip the regroup when nothing changed | M4 |
 | Labelling the components is n² a tick, the same order as relinking every pair and the due check | 2,601 / 40,401 / 251,001 iterations a tick at 51 / 201 / 501 nodes (`bench.json`) | Adjacency lists, with the trees | M4 |
 | The regroup is O(S²) in silent drones | 0.065 ms at 50, 1.41 ms at 200, 42 ms at 1,000 (the Task 10 review's probe) | Skip it when no report changed | M4 |
-| A scripted cut ignores antennas | `links.rs`, `relink` | Far Valleys' terrain shadow, and M2c's jammer partition with the climb | UI part, M2c |
-| The cut group is by id (36–50) | The plan's R10 | Fleet groups (D23) | UI part |
+| A scripted cut ignores antennas | `links.rs`, `relink` | Far Valleys' terrain shadow (done in the UI part, §11.6), and M2c's jammer partition with the climb | M2c |
+| The cut group is by id (36–50) | The plan's R10 | Fleet groups (D23), built in the UI part; no committed scenario uses two (OD38), so Cut Off keeps its ids | When a scenario needs two groups |
 | The packet-error key has no hop index | §6 | Add a hop or attempt index | With retries or multipath |
 | Keep-station flies at `max_speed` | CD-M2a-1 | Match the vehicle's speed, measured | Later refinement |
 | Churn's merge rule loses a flip | 1 in 268 | A per-track history | M2d |
@@ -558,9 +561,17 @@ node tools/perf/bench-links.mjs scenarios/valley-watch.json
 node tools/metrics/arms.mjs --check
 ```
 
-The web app loads any scenario by URL. Its UI for M2a arrives with the UI part, but the engine
-already runs: `cd web && npm run wasm && npm run dev`, then open
-`http://localhost:5190/?scenario=/cut-off.json`.
+The web app loads any scenario by URL: `cd web && npm run wasm && npm run dev`, then open
+`http://localhost:5190/?scenario=/cut-off.json&seed=1&at=360` for Cut Off a minute into its cut
+(add `&lens=truth&comms=1` for the true links), or `?scenario=/far-valleys.json&seed=1&at=471` for Far
+Valleys ten seconds before the mast rises at 481 s. `?at=` stays paused at its second, so the scene can be
+read; Space plays on from it (watch the mast come up). §11 explains what you see.
+
+```bash
+# Far Valleys: the station's reach before and after the mast, and the gate across the raise
+./target/release/skein coverage-map --scenario scenarios/far-valleys.json --out target/far-valleys-coverage.json
+./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
+```
 
 **Break the hysteresis on purpose.** In [`next_up`](../../crates/skein-engine/src/links.rs#L39),
 compare against `radio.sinr_up_db()` in both branches, so a link goes down as soon as it falls below
@@ -574,7 +585,400 @@ compare against `radio.sinr_up_db()` in both branches, so a link goes down as so
 
 ---
 
-## 11. Further reading
+## 11. What the operator sees
+
+"What does the operator see of all that?":
+
+> Only what the station knows. The Picture lens draws each drone from its last heartbeat at the
+> station: heard drones in the friendly blue, silent ones in the same blue a tone darker, held where
+> they were last heard, with a broken-ring badge and `LAST 0:42` in amber. Silent drones the model
+> says can still reach each other are ringed together on the top-down map and counted, `15 OUT`. The strip reads
+> `Mesh 35/50 · 1 group out`, amber after 30 s. Custody links and custody alerts come from the same
+> engine function over the heartbeats the station heard, so a link means "the station heard this
+> drone report holding this track". The Truth lens shows where the silent drones really are and
+> the true radio links. Far Valleys shows the mast: a team the station cannot hear is heard again a
+> second after the mast goes up.
+
+### 11.1 The station's knowledge against truth
+
+When the station stops hearing a drone, it has nothing newer to place it by. FLEET dead-reckons it
+from its last heartbeat's sent tick for 5 s, then holds it at its `picture_position`, and the symbol
+stays there until a heartbeat arrives; then it snaps to the reported position. Truth draws a ghost at
+the true position, joined to the held symbol by an error line (U1, OD27). So the two lenses show "the
+station's picture" and "what happened" side by side, and the cut-off drones carrying on show only in
+Truth, as they should.
+
+**A silent custodian's slot names no operator track and no station number.** Its last heartbeat said
+"I hold slot D12·#3", in the drone's own track identity, at the position it reported then. Matching
+that position against the operator picture now is a stale match: the vehicle has moved on, and
+another track may be the nearer. The engine part's Task 12 review measured it: re-matched every tick,
+1,926 silent rows over seeds 1–6 named a different vehicle's track. So the engine blanks the match
+while the drone is silent, no web layer rebuilds one (Review Focus 1), and the card reads
+`holding D12·#3`, the drone's own identity as last heard, under the banner
+`Out of contact · last 1:00 — as last heard at the station`.
+
+### 11.2 Two tones and a badge, not a ramp
+
+The spec first asked silent drones to "age on the staleness ramp". The build draws two tones at a
+constant hue instead (OD22, the M1.5c age ruling; U3): heard `--friendly` `#4da3ff`, silent
+`--friendly-silent` `#4492e5`, each channel at 0.78 of its linear-light value, so the chromaticity
+stays and only the tone drops. That step is small, 1.23:1 (relative luminance 0.3499 against
+0.2744), and on purpose it is not the code. MIL-STD-1472H allows brightness coding with at most two
+levels at least 2:1 apart (§5.17.26.2), and a friendly blue 2:1 darker would fall to about 2:1 on lit
+terrain, under the 3:1 a symbol needs. The silent tone keeps 3.16:1. The meaning is carried by shape
+and words: the NE no-contact badge, a ring broken at its upper right in the attention ink, and
+`LAST 0:42`, aged from the heartbeat's reported tick. Amber stays a status (the badge, the words,
+the Mesh readout) and never an identity, so no drone turns into an "amber thing" (OD22).
+
+### 11.3 Why the outline uses the planning model's links
+
+The station cannot see the links of drones it cannot hear. It groups silent drones by single linkage
+on the same radio model the engine uses, fed their last reported positions and the noise floor
+(spec §3.6): two silent drones share a group when the model predicts a two-way link between their
+reports. `separately_cut_drones_share_a_group_by_their_reports_not_by_truth` proves the grouping
+reads reports, not truth.
+
+**The shape: beads, not a hull** (X1, the owner's choice, 2026-10-12). Task 7 first drew the padded
+convex hull of each group. Cut Off's group, D36–D50, spans 6.5 × 7.2 km
+([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)), and its hull took in the
+ground station and most of the heard fleet: the outline answered "which drones are out of contact?"
+with "everything in here". The outline is now the union of 16 px discs round each member and its
+badge (`groupOutlineGeometry.ts`): a tight group is one blob, a scattered one a string of beads, and
+no edge crosses open ground. In OD26's scene the station stands 51.7 px outside the outline at
+1600 × 900, and every member clears it by 15.75 px, the 16 px pad less a chord's sagitta
+([five-second scene](../perf/m2a-ui/five-seconds-cut-off.md)). The outline never encloses the station,
+but a heard drone flying within a pad of a member stands in that member's bead: D7, 13.7 m from D38,
+14.9 px inside at 1600 × 900, and seven heard drones at 1366 × 630, where a pad covers more ground. The
+design-lead allowed that, since no pad can leave such a drone out. In Truth with the Comms layer on, the outlines are not drawn:
+`--link` and `--truth` are 1.9:1 apart, and an outline's edge would read as a link (ruling (c)). And
+they are drawn only on the top-down tactical map, hidden in 3D and on a tilted map alike (the
+controller's ruling on Task 13's review). The discs are ground geometry: under 3D's 55° perspective
+they flattened into ellipses that crossed the members' symbols, and at 30° tilt (Cut Off seed 1,
+T+06:00, near tier) they cross members' frames by up to 1.7 px and badges by up to 5.1 px, from the
+squash plus the height offset, where top-down they clear frames by 3.2 px and badges by 10 px. Either
+breaks the rule that no outline crosses a member's frame or badge. 3D and the tilted map keep the
+badges, the `n OUT` label and the lists. Running the same disc union in screen pixels over the
+projected marks would be exact in every mode and bring the outlines back to both; it is later work.
+
+**The label never covers its own members** (Task 16, the close-out's design review, STOP 2). Each
+member's cell box (its frame, its badge and their halo) is a hard obstacle for its group's label in
+both placement passes, the cover pass's too, where an alert's name may otherwise lie over symbols.
+Before covering anything, the label tries the other members on the stage as anchors: Task 12c's member
+first, then by screen top, ties by id. With no place clear of them all it hides, counted as a hidden
+alert. So where no outline is drawn, the badges the label counts stay in view beside it. Every capture
+scene that places the label checks that it covers no member's box.
+
+### 11.4 Custody links from one function
+
+**Before M2a's UI part** the Picture lens drew custody links and drone activity from the drones' own
+state: departure 5, a known leak since M1c. Now `Sim::custody_holders` reads the station's heard
+fleet whose last heartbeat matched an operator track, and the LINK layer, the custody events and so
+the custody alerts all come from it (U6). Two layers cannot disagree when they are one function. A
+Rust test holds the LINK layer equal to CONTACT's held rows on every tick of the cut world, a silent
+custodian linked to nothing.
+
+**What a link promises** is restated: "the station heard this drone report holding this track in its
+last heartbeat", not "this drone is holding this track now" (the controller's H-2 ruling). The match
+is made at the report's tick: each operator track is moved back along its own velocity to when the
+slot was reported, so a passing vehicle no longer takes the link between heartbeats.
+- **The figures, Valley Watch seeds 1–3:** 440,692 link-ticks lie within 100 m of the slot each heartbeat reported,
+  and none links a drone the station does not hear.
+- **The gated figure is a consistency check.** `custody_quality` copies the match's own gate, so the count beyond 100 m
+  is 0 by construction (the Step 6 autonomy review's m-3). The test is `#[ignore]`d, run in release at the close-out.
+- **Against truth,** 2,022 link-ticks (0.46 %) join a neighbouring vehicle, 2,014 of them while the two vehicles are
+  within 50 m of each other. That figure is reported, not gated
+  ([measurements](../perf/m2a-ui/measurements.md#the-stations-custody-links-against-truth-custody_quality-c)).
+
+**A departure from the literature** (n-1). The match moves only each track's mean back to the report's tick,
+`p − v·dt`, and gates at a fixed 100 m, each drone taking its nearest track. Bar-Shalom's out-of-sequence retrodiction
+(Bar-Shalom 2002; Bar-Shalom, Li and Kirubarajan 2001) would move the covariance back too, with a process-noise term,
+for a chi-square gate that widens with `dt`. A heartbeat's held slot carries no covariance, so that gate would need an
+assumed drone-side term; the match is presentation only.
+
+**Two counts, kept apart on purpose.** The operator's log tells the operator what the station knows; the evaluator
+measures what the team did.
+- **The churn metrics** still read the drones' own wins (H-1), so every transfer counts, and Cut Off's committed churn
+  and final digest did not move.
+- **The log** (U10, as Task 15 restated it after the Step 6 autonomy review's I-1) names a custody take only from the
+  station's own data.
+  - **A take.** A drone is logged taking a track on the tick the station's custody picture first shows it holding that
+    track's number, unless the change is a link move. The usual causes are the drone's own win once a heartbeat
+    reports it, its custody carried onto a renumbered track, and a drone heard again. A few have another, such as a
+    drone re-linked after the station's match lost it (the table's "other").
+  - **Not a take: the station's own link move.** A report of the same slot re-matched onto another track still in the
+    picture, whether or not a new heartbeat brought it. That is why D23's re-win at 11,107 on Valley Watch seed 1 is
+    not logged: its new report named the slot its last one did and moved the match onto another live track. Had the
+    match not moved, the station would have seen no change. A loss and a win again of the same slot between two
+    heartbeats is never a take; a re-win onto another track's slot shows as a normal take.
+  - **The previous holder** is the lowest drone the picture showed on the taker's very slot on the tick before, still
+    holding it or let go. A drone heard again, or reporting for the first time, names none: its report says it holds
+    the slot, not whom it took it from. A renumber names none either: the drone's custody carried onto the successor is
+    continuity, not a handover.
+- **Why Task 4's version leaked.** It took each entry from the drone's record at the drone's own estimate, and dropped
+  it only for a drone the 5 s contact rule no longer heard. In Cut Off the 5 s lease lapses on the very tick the rule
+  last hears a cut drone. So the log named 7, 5 and 6 takeovers on seeds 1–3 that no heartbeat ever reported, and every
+  other entry a tick early.
+
+| Run | Takes (transfers) | Causes | Drone transfers: same previous holder / none / a different drone |
+|---|---|---|---|
+| Valley Watch s1 | 219 (84) | 177 wins, 42 renumbers | 71 / 1 / 12 of 84 |
+| Valley Watch (radio) s1 | 214 (73) | 175 wins, 39 renumbers | 60 / 0 / 12 of 72 |
+| Cut Off s1 | 119 (48) | 111 wins, 4 renumbers, 4 regains | 41 / 5 / 7 of 53 |
+| Cut Off s2 | 110 (32) | 93 wins, 14 renumbers, 2 regains, 1 other | 23 / 9 / 6 of 38 |
+| Cut Off s3 | 104 (43) | 91 wins, 9 renumbers, 2 regains, 2 other | 32 / 18 / 9 of 59 |
+
+The logged transfers are the drones' own, less those whose take names none (most of Cut Off's, a cut drone's take that
+no report showed), plus the wins whose take names a holder the drone's record does not, where two drones reported the one
+slot: Valley Watch (radio) s1's 73rd is D11's win of T022 at 9,789, taken from D5, which had reported that slot at 9,785
+and still held it ([the traced cases](../perf/m2a-ui/measurements.md#the-previous-holder-against-the-drones-record)).
+
+- **"None" is an honest reading:** a first report, a regain, or a cut drone's take that no report showed.
+- **Fifteen "different drone" cases were traced, three per run.** Each is real double custody: two drones in custody
+  of one slot, their own estimates of its track within 18 m. The station names the lower id; the record names the
+  holder in the winner's claims.
+- **Where the figures come from.** The causes and the three-way split come from a scratch probe that compares each take
+  with the drones' own records. The soundness behind the table (no take unshown on its tick, none with a wrong
+  previous holder) is `check_log`'s: a consistency check of the code's own rule, since it reads the same frame layers.
+  The independent evidence is the red runs against the old rule, the pure unit cases and these traces
+  ([measurements](../perf/m2a-ui/measurements.md#task-15-the-operators-log-names-custody-from-the-stations-data)).
+
+### 11.5 A drone never heard
+
+A drone the station has never heard has no position the station knows. Drawing it anywhere, its
+launch point say, would invent one. The roster knows it exists, so it is counted in N (`Mesh 35/50`
+counts the fleet) and listed as a `NO REPORT` row in Out of contact, with a roster card: its id,
+class, fleet group and that group's policy, never a field of a drone record (OD28). Its row selects
+without flying, the card's Center on and Footprint say "No position reported", and `F` says so too.
+It is listed only once MESH counts it silent, past the run's first contact time, so the first second
+of every run does not flash 50 `NO REPORT` rows. One function, `namesNeverHeard`, decides it for the
+Mesh tooltip, the Drones list and Truth's ghosts.
+
+### 11.6 The mast, and why a mesh hides it
+
+Raising the station's antenna from 2 m to 90 m grows its direct reach from 54.0 % to 90.8 % of the
+tile at 250 m AGL (§3.3, `bench-links.json`). Yet on Valley Watch (radio) the mast changes nothing the
+operator sees: custody 0.8797 and mesh contact 0.99954 with it and without it (`arms.json`). A
+50-drone mesh relays everyone in at most two hops, so a drone the station cannot reach directly is
+heard through a teammate. The mast only shows where no teammate can bridge: Far Valleys' six drones,
+alone in the station's radio shadow (OD38). They are heard at launch, fall silent as one group within
+half a minute, read `Mesh 0/6 · 1 group out` until the raise at 481 s, and are heard again 1.0 s after it
+on every one of 20 seeds. From the raise on the station hears 99.8 % of the team's drone-seconds,
+against none with the mast down (`check-mast.json`).
+
+### 11.7 The Comms layer, and the links it leaves out
+
+The Comms layer (`C`, off by default) draws true links in Truth only. Healthy two-way links are not
+drawn, or a 50-drone mesh would be about 1,200 lines. As the owner amended D25 (2026-10-12), a weak
+two-way link is drawn whole only where one of its ends, the station among them, has no healthy
+two-way link: where a drone hangs by a weak link. Otherwise it appears only at the selection, with
+the selected drone's own links, the rest dimmed. One-way links draw with a chevron toward the end
+that hears, dotted when weak. Scripted cut links draw only at the selection, broken, since a cut is
+an exercise script, not physics (OD29). The lens bar counts what is not drawn,
+`COMMS · 316 weak · 533 cut by script` on Cut Off seed 1 at T+06:00.
+
+### 11.8 NEES and position error over the full association (OD39)
+
+Out of the plan, the owner's ruling OD39 changed what the evaluator's NEES and position error measure (main spec §6.8).
+M1 sampled only held vehicles, the pairs inside the track's own 3σ gate. That keeps the samples whose truth lies inside
+the gate, so it cuts off the overconfident tail and biases NEES low: a filter can look consistent because its worst
+moments were never sampled. Now both read the *full association*: every vehicle paired, one-to-one, with an operator track
+whose position covariance is positive definite and whose nearest true vehicle it is, with no age or gate, the most pairs
+and then the least total d²; position error split fresh and stale at 5 s, each with a p95 by bins; one tie rule; and a
+non-finite sample skipped and counted. Every digest moved once, and the snapshot format went from 7 to 8 (the
+[release note](../releases/m2a-ui.md#od39-nees-and-position-error-over-the-full-association)). Straight Road's gate reads
+1.974 over 1,106 steady samples against its bound of 4.168, below its lower bound of 3.835 too, as its position NEES, 1.471,
+is below 1.884: a conservative filter, its covariance larger than its errors, a side OD39 reports and does not gate; the
+maneuvering class, 13.397, is reported, the IMM case.
+
+**Why the nearest vehicle, and not a distance cutoff.** Without any condition, "the most pairs first" forces a complete
+matching, and a duplicate track's displacement passes along a chain of neighbors: on Valley Watch (M0) seed 1 it paired
+fresh tracks with vehicles up to 10 km away. The usual guard is a cutoff. GOSPA caps each pair's distance at c
+(Rahmathullah, García-Fernández and Svensson 2017), and CLEAR MOT counts a correspondence only within a threshold T
+(Bernardin and Stiefelhagen 2008). Both are covariance-free, which is what an evaluator of covariance consistency needs:
+a gate on d² would discard exactly the overconfident samples NEES exists to count. But here no one distance separates
+the pairs to refuse from those to keep. A forced link moves a track one neighbor over, so it is about as long as the
+vehicles' spacing (98 m and 99 m at 100 m spacing in `a_duplicate_track_does_not_push_pairs_along_a_chain_of_neighbors`),
+while a stale track coasting on its last estimate can lie far from its nearest vehicle (Valley Watch (M0) seed 1: 261
+stale samples past 200 m, the farthest 563 m, `docs/metrics/valley-watch-m0.json`). A cutoff short enough to refuse the
+forced links drops those stale pairs, and one long enough to keep them admits the forced links. The nearest-vehicle
+condition asks the question that does separate them, which vehicle the track is nearest, and is just as free of the
+covariance. Its cost is where vehicles pass close: on Crossing seed 1 it leaves 78 vehicle-ticks unpaired (0.33 %), 69
+of them (0.29 %) the vehicle's own custody track
+([measurements](../perf/m2a-ui/measurements.md#od39-what-the-nearest-vehicle-condition-drops-on-crossing)). Two more
+limits: a p95 by bins is an upper bound, by up to the bin's width, and coincident vehicles' tracks all pair to the lower
+id.
+
+### 11.9 Limits of the UI part
+
+- **Alert keys without group lineage** (Task 12). A silent group's alert is keyed by its anchor, the
+  member with the newest heartbeat. The row re-annunciates when that anchor is heard while the others
+  stay out; a fragment that splits off without the anchor opens a new row; and a freshly silent drone
+  whose last report links into a long-silent group hides that group's row for up to 30 s. All three
+  need a stable silent-group id the landed frame does not carry (to M2c or M2d).
+- **The time-aligned match can still mislink** when a track is re-estimated between two heartbeats:
+  constant-velocity back-prediction does not recover where it stood at the report. Valley Watch seed
+  1, D48 and T010, ticks 3,148–3,152, is the measured case.
+  - **A limit of the method, not a leak:** the match reads the station's data alone.
+  - **How long it lasts.** Until the next heartbeat the station receives: a heartbeat period on the ideal channel, up
+    to the contact time on the radio.
+  - **The alerts.** It stays under the 10 s on-delay, so no alert fires, only while `radio.contact_s` is under 10 s
+    (the Step 6 autonomy review's m-2).
+  - **The log** names no take for it.
+  - A trail-sample match is parked to M2d.
+- **"n inside" under View as** counts the viewed drone alone (OD43; U15): a drone keeps no record of
+  the heartbeats it hears.
+- **A heard drone lags its record** by up to the contact time (on the radio, up to 5 s), so a handover
+  shorter than that may never show.
+- **The log's custody takes come from the station's picture** (§11.4).
+  - **When a take is logged.** When its heartbeat arrives: a tick after the win on the ideal channel, later when a
+    heartbeat is lost.
+  - **What is never logged.** A take the station never hears of.
+  - **The previous holder is the station's reading.** Where two drones reported one slot it names the lower id.
+- **Guards in the log are world truth.** A heard drone's clearance guard in the log is world truth that no heartbeat
+  carries. The station never learns of a guard before M2c's heartbeat guard flag, so the entry is not a report up to a
+  heartbeat early. View as shows none until then.
+- **Outlines only on the top-down map.** The outlines are drawn only on the top-down tactical map,
+  hidden in 3D and on a tilted map alike (§11.3): at 30° tilt the discs cross members' frames by up to
+  1.7 px and badges by up to 5.1 px, against 3.2 px and 10 px of clearance top-down. There a silent
+  group is read from its badges, its `n OUT` label and the lists.
+- **No shipped world draws a dense dimmed mesh** under the amended D25: Cut Off peaks at 4 weak one-way
+  links drawn with nothing selected, at T+07:16
+  ([measurements](../perf/m2a-ui/measurements.md#figures-from-tasks-12c-to-13)). The selected drone's
+  full fan over a dimmed mesh is pinned by a unit test (`radioLinks.test.ts`), not by a scene.
+- **The lens bar meets Map · 3D** below about 1,100 px wide (measured at 1,095 px, Truth with Comms on
+  and the Drones list open).
+- **M1's error lines measure 2.59:1 on lit terrain**, under design §4.1's 3:1 for non-text marks (the
+  design batch's probe); not changed here.
+- **A heard drone can draw under a silent holder.** One that takes over custody from a silent holder flies to the same
+  vehicle: in OD26's scene D7, heard, draws under silent D38, 13.7 m away (`m2a-five-seconds-cut-off-1600`). It recurs
+  in every contested world; a stacking rule is M7's.
+- **The strip's message rate counts what the drones send**, not what the station hears, so it keeps counting silent
+  drones' sends: a faint truth channel in every lens, older than M2a. A station-received rate is M2c's.
+
+### 11.10 Questions on the UI part
+
+<details><summary><b>14. Why does a silent custodian's card name its slot by the drone's own identity, and never by an operator track or station number?</b></summary>
+
+Because naming an operator track would be a match the station cannot make honestly. The heartbeat
+said "I hold D12·#3" at a position that is now stale; the vehicle has moved, and the nearest operator
+track to that old position may be a different vehicle. Re-matched every tick, 1,926 silent rows over
+seeds 1–6 named the wrong vehicle's track. So the engine blanks the match while the drone is silent,
+the custody links give a silent drone no link, and the card says only what the station heard:
+`holding D12·#3`, the drone's own identity as last heard, under "as last heard at the station".
+</details>
+
+<details><summary><b>15. Where could a stale match mislead an operator, and what stops it?</b></summary>
+
+Two places. A silent drone's held slot matched against the moving picture: stopped by blanking the
+match while silent, and pinned by the Rust test that holds the LINK layer equal to CONTACT's held rows
+on every tick of the cut world. And a heard drone between heartbeats: its slot was reported at the
+heartbeat's tick, but matched against the picture now, a passing vehicle could take the link. The
+match now moves each operator track back along its own velocity to the report's tick. What remains is
+a track re-estimated between heartbeats (D48 and T010, 3,148–3,152). It lasts until the next heartbeat the station
+receives, a heartbeat period on the ideal channel and up to the contact time on the radio. So it stays under the 10 s
+on-delay only while `radio.contact_s` is under 10 s. The log names no take for it, and a trail-sample match is M2d's.
+</details>
+
+<details><summary><b>16. Why is the Comms layer Truth-only in M2a?</b></summary>
+
+Because the station does not know the links in M2a. It knows whom it hears, not who hears whom: that
+needs each drone's neighbor table in its heartbeat, the radio observations that are M2's one
+boundary change, landing in M2c (D1). Drawing true links in Picture would put world truth in the
+operator's picture. So M2a draws them in Truth, in `--truth`; station-known links come later in
+`--link`, and since the two inks are only 1.9:1 apart, a lens never draws both (F41).
+</details>
+
+<details><summary><b>17. Why does Far Valleys need a sparse geometry to show the mast?</b></summary>
+
+Because a mesh hides the mast. The plan's layout put a heard team beside a shadowed one, but read
+strictly (a link that came up holds down to −2 dB, so "no link" has to be judged there), no two-team
+site on the tile passes, and the plan's candidate was bridged in the engine: 18 of 18 drones heard
+before the raise, over Near–Far links at −1.5 to +1.0 dB, inside the hysteresis band. With any
+teammate in reach, the shadowed drones are relayed and the mast changes nothing. So one 6-drone team
+stands alone in the shadow (OD38; [`far-valleys-design.md`](../perf/m2a-ui/far-valleys-design.md)).
+</details>
+
+<details><summary><b>18. What may a card say about a drone the station has never heard?</b></summary>
+
+Only roster facts: its id, its class, and the tasking the station knows from the scenario, its fleet
+group and that group's policy. Never a field of a drone record, since the station has none, and no
+position: Center on and Footprint are `aria-disabled` with "No position reported", the row selects
+without flying, and `F` says so. Under the Picture lens's poison test a roster card shows nothing
+from the drone's own state.
+</details>
+
+<details><summary><b>19. The log once dropped a drone's custody win only when the station no longer heard the drone. Why was that not enough, and what replaced it?</b></summary>
+
+Because "heard" by the 5 s contact rule is not "reported".
+- **The coincidence.** In Cut Off the custody lease and the contact time are both 5 s. So a cut drone sees its
+  teammates' leases lapse, and takes their slots, on the very tick the station last counts it heard.
+- **The result.** The filter kept those entries: 7, 5 and 6 on seeds 1–3, each a take no heartbeat ever reported. Every
+  other entry also came a tick before its report.
+- **What replaced it.** The log now diffs the station's own custody picture. A take is logged when the picture first
+  shows the drone on that track's number, so it waits for the heartbeat.
+- **The previous holder** comes from the same picture, the drone shown on the taker's very slot the tick before. A drone
+  heard again names none, because its first report after the silence says it holds the slot, not whom it took it from.
+  Nor does a renumber, the drone's custody carried onto its track's successor.
+- **The cost.** A take is a tick late, or later when a heartbeat is lost, and a take the station never hears of is never
+  logged. The evaluator keeps the drones' own wins, so the team's churn is still measured in full.
+</details>
+
+<details><summary><b>20. An alert's label may lie over symbols in the cover pass. Why may the `n OUT` label never lie over its own members?</b></summary>
+
+Because it would hide what it counts. Where the outline is not drawn (3D, a tilted map, Truth with
+Comms), the members' no-contact badges and the label are all that mark the group. The design review
+found `15 OUT` over D48's whole symbol and over D44's badge, which broke the 3D ruling's premise that
+3D "keeps the badges".
+- **The rule.** A member's cell box is a hard obstacle for its own group's label in both passes. The
+  cover pass may still lay the label over any other symbol, as it does for every alert.
+- **The cost of no place.** The label first stands by another member on the stage. With no place
+  clear of them all it hides and counts in `data-hidden-high` as a hidden alert, which the readability
+  gate counts against its scene, rather than lying over the drones it names.
+- **Why only its own group.** Another group's silent drone is coverable as any symbol, and is no
+  anchor: a label beside it would read as naming drones it does not count (the unit test that keeps a
+  second group out pins this).
+</details>
+
+<details><summary><b>21. Why does NEES now sample every vehicle, not only the held ones, and why with a nearest-vehicle condition rather than a distance cutoff, as GOSPA and CLEAR MOT use?</b></summary>
+
+Because sampling only the held vehicles keeps only the samples whose truth lies inside the track's own 3σ gate, which
+cuts off the overconfident tail: a filter can pass a consistency test because its worst moments were never sampled.
+- **The full association** (OD39, main spec §6.8) pairs every vehicle with a track, one-to-one, with no age or gate, so
+  the tail is counted. Straight Road's gate still passes on it: 1.974 over 1,106 steady samples, under 4.168.
+- **Some condition is needed**, or "the most pairs first" pushes a duplicate track's displacement along a chain of
+  neighbors, pairing fresh tracks with vehicles 10 km away on Valley Watch (M0).
+- **A distance cutoff**, the GOSPA and CLEAR MOT practice, is covariance-free, as it must be: a gate on d² would discard
+  the very samples NEES exists to count. But a forced link is about as long as the vehicles' spacing, while a stale
+  track can lie hundreds of metres from its nearest vehicle (563 m on Valley Watch (M0)), so no one distance refuses the
+  first and keeps the second.
+- **The nearest vehicle** asks which vehicle the track is nearest, which is what separates them, and is covariance-free
+  too. Its cost is at crossings: on Crossing seed 1, 78 vehicle-ticks (0.33 %) lose their pair.
+</details>
+
+<details><summary><b>22. Select T014 at the head of Cut Off seed 1 and seek back to T+06:00, before T014 existed. Why does the card still say T014, "not in the operator picture", while the map shows T006 lost?</b></summary>
+
+Because a track selection is the operator track it was made on, and the operator's name for a track is its station number
+(M1.5 design: "the station number, the operator's only track name"). Numbers are never reused; identities are.
+- **The case.** D1·#13 enters the picture as T006 at tick 760 and is dropped at 3,299, its number retired. D25·#5 enters
+  as T014 at 3,966, and at 4,204 T014 takes the lower reported identity, D1·#13, T006's (measured with
+  `skein export-run`).
+- **The old rule.** The selection was keyed by identity, followed through renames forward only, and the card named an
+  absent identity by the number it last held at the tick shown. So a T014 selection read `T006` anywhere in
+  [760, 4,204): T006's full card before 3,299, "T006 not in the picture" after it, even while T014 stood on the map as
+  D25·#5. The naming rule is M1.5b's, over M1c's identity-keyed selection, so it predates M2a; Cut Off's silence, which
+  drops and brings back identities, is what exposed it.
+- **The rule now** (the controller's ruling on M2a Task 17). `select` pins the station number the identity holds at the
+  tick shown. A merge that retires it moves it to the survivor's, going forward only, so a seek back never jumps the
+  selection. One rule (`showsTrack`) finds the track holding that number at the time shown, under whatever identity, or
+  none. The card, the ring, the focus dim, the list row, the custodian query, the HUD and the chevrons all read it, so the
+  card and the map cannot name two tracks.
+- **What stays by identity.** View as, whose tracks are the drone's own and number nothing; a numberless selection; and
+  drones.
+</details>
+
+---
+
+## 12. Further reading
 
 - ITU-R P.525, *Calculation of free-space attenuation*; ITU-R P.526, *Propagation by diffraction*
   (the knife-edge J(ν), delta-Bullington and Deygout).
@@ -589,3 +993,7 @@ compare against `radio.sinr_up_db()` in both branches, so a link goes down as so
   (Age of Information).
 - H.-L. Choi, L. Brunet, J. P. How, "Consensus-based decentralized auctions for robust task
   allocation," *IEEE Trans. Robotics*, 2009 (CBBA, whose guarantees assume fixed bids).
+- A. S. Rahmathullah, Á. F. García-Fernández, L. Svensson, "Generalized optimal sub-pattern assignment
+  metric," FUSION 2017 (GOSPA, its cutoff c; §11.8).
+- K. Bernardin, R. Stiefelhagen, "Evaluating multiple object tracking performance: the CLEAR MOT
+  metrics," *EURASIP Journal on Image and Video Processing*, 2008 (the correspondence threshold; §11.8).

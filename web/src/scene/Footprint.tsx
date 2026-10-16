@@ -1,10 +1,11 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { usableInfo } from '../state/queryRule';
+import { answersFor, usableInfo } from '../state/queryRule';
 import { type Lens, type SkeinState, useStore } from '../state/store';
-import type { DroneInfo, SessionInfo } from '../transport/types';
+import type { DroneInfo, SessionInfo, StationDroneInfo, TerrainHeader } from '../transport/types';
 import { drapedLoop } from './areaLines';
+import { lensContact } from './contact';
 import { heightAt } from './coords';
 import { drapeLoopsInto, newOutlineInputs, outlineDue, smoothOutline } from './footprintOutline';
 import { frameCache } from './frameCache';
@@ -45,7 +46,13 @@ export const FOOTPRINT_STYLES: { outline: WideLineStyle; ring: WideLineStyle } =
 const NO_CELLS: readonly number[] = [];
 
 /** What the footprint reads of the store. */
-export type FootprintState = Pick<SkeinState, 'lens' | 'selection' | 'showFootprint' | 'droneInfo' | 'curr'>;
+export type FootprintState = Pick<SkeinState, 'lens' | 'selection' | 'showFootprint' | 'droneInfo' | 'stationInfo' | 'curr'>;
+
+/** The record a footprint is drawn from: a heard drone's own query, or a silent drone's station record (D12). */
+export type FootprintAnswer = DroneInfo | StationDroneInfo;
+
+/** Whether an answer is the station's record of a silent drone (it carries the station's position for it). */
+export const isStationRecord = (a: FootprintAnswer): a is StationDroneInfo => 'picture_pos' in a;
 
 /**
  * Whether a frame filled for `lens` shows the footprint: the operator's lenses do; View as does not, whose stage draws the
@@ -56,13 +63,42 @@ export function drawsFootprint(lens: Lens): boolean {
 }
 
 /**
- * The drone query the footprint draws (design §4.6 F19): in Picture and Truth, the selected drone's own, while the
- * footprint is shown, and only with a frame at or after the tick it answers for (`usableInfo`; a seek drops it), so the
+ * The record the footprint draws (design §4.6 F19; M2 §9, §10, D12), in Picture and Truth, while the footprint is shown and
+ * a drone is selected: a heard drone's live query (the named exception, while heard; `usableInfo`), a silent drone's
+ * station record with a frame at or after the tick it answers for (`answersFor`), and nothing for a drone the station
+ * never heard (OD28: no position). Each only with a frame at or after the tick it answers for (a seek drops it), so the
  * footprint waits for the query asked again rather than trail the drone's old position. Under View as none. Null for none.
+ * It returns the store's own record, never a new object, so `useStore(footprintAnswer)` sees one identity per answer.
  */
-export function footprintAnswer(s: FootprintState): DroneInfo | null {
+export function footprintAnswer(s: FootprintState): FootprintAnswer | null {
   const sel = s.selection;
-  return drawsFootprint(s.lens) && sel?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === sel.id ? usableInfo(s.droneInfo, s.curr) : null;
+  if (!drawsFootprint(s.lens) || sel?.kind !== 'drone' || !s.showFootprint || !s.curr) return null;
+  const contact = lensContact(s.lens, s.curr.contact, sel.id);
+  if (contact === 'heard') return s.droneInfo?.id === sel.id ? usableInfo(s.droneInfo, s.curr) : null;
+  if (contact === 'silent') return s.stationInfo?.id === sel.id && answersFor(s.stationInfo.tick, s.curr) ? s.stationInfo : null;
+  return null;
+}
+
+/**
+ * Where the field of regard stands and from how high: a heard drone at its own position and height above the ground; a
+ * silent one where the station holds it (`picture_pos`), its height over the tile there. Pure.
+ */
+export function footprintCenter(a: FootprintAnswer, terrain: { header: TerrainHeader; heights: Uint16Array }): { e: number; n: number; agl: number } {
+  if (!isStationRecord(a)) return { e: a.pos.e, n: a.pos.n, agl: a.agl };
+  const p = a.picture_pos;
+  return { e: p.e, n: p.n, agl: p.u - heightAt(terrain.header, terrain.heights, p.e, p.n) };
+}
+
+/**
+ * Whether the footprint drawn (`drawn`, for session `drawnFor`; undefined before the first) already shows answer `info` in
+ * `session`, so nothing is rebuilt and no frame is asked for: an answer again for the same drone and tick (`sameAnswer`), as
+ * the paused pollers give, of the same kind. An answer of the other kind for the same drone and tick is no repeat: a drone
+ * silenced at the tick its live answer was for (both pollers answering at one engine tick) gives the station's record,
+ * which stands elsewhere (`footprintCenter`), and its live footprint must go at once (D12). Pure.
+ */
+export function footprintCurrent(info: FootprintAnswer | null, drawn: FootprintAnswer | null | undefined, drawnFor: SessionInfo | null, session: SessionInfo): boolean {
+  const sameKind = !info || !drawn || isStationRecord(info) === isStationRecord(drawn);
+  return sameAnswer(info, drawn) && sameKind && drawnFor === session;
 }
 
 /**
@@ -74,7 +110,9 @@ export function footprintAnswer(s: FootprintState): DroneInfo | null {
  * Nothing inside the ring is filled unless it is seen, and no part takes a hue: coverage is the selection's, not an
  * affiliation. The grid and the sensor limits are the ones the engine resolved (`session.search`, `session.sensor`).
  * Picture and Truth draw it; View as does not (`footprintAnswer`), and the frame a switch to it lands in hides it at once,
- * by the lens that frame was filled for (`drawsFootprint` of `frameCache.lens`).
+ * by the lens that frame was filled for (`drawsFootprint` of `frameCache.lens`). A silent drone's is the station's record
+ * (the `station` query, 2 Hz; D12): its cells as the station computes them from where it holds the drone, its ring there
+ * (`footprintCenter`), in the same premixed inks.
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
@@ -92,7 +130,7 @@ export function Footprint({ session }: { session: SessionInfo }) {
       /** The cell set the cells and outline were last built for (`outlineDue`). */
       outlined: newOutlineInputs(),
       /** The answer drawn, and for which session (undefined: none yet). */
-      drawn: undefined as DroneInfo | null | undefined,
+      drawn: undefined as FootprintAnswer | null | undefined,
       drawnFor: null as SessionInfo | null,
     }),
     [],
@@ -109,12 +147,13 @@ export function Footprint({ session }: { session: SessionInfo }) {
 
   // Rebuilt when a query lands (2 Hz) or the footprint is hidden, never per frame, and drawn at once: the canvas renders
   // on demand (Task 8b). An answer again for the same drone and tick, as the paused poller's are, shows what is drawn, so
-  // nothing is rebuilt and no frame is asked for (`sameAnswer`). The cells and their outline are built only for another cell
-  // set (`outlineDue`): a hovering drone's new answers move nothing but the ring. Everything is uploaded before the frame
-  // is asked for, so that frame draws it.
+  // nothing is rebuilt and no frame is asked for (`footprintCurrent`). The cells and their outline are built only for another
+  // cell set (`outlineDue`): a hovering drone's new answers move nothing but the ring. Everything is uploaded before the frame
+  // is asked for, so that frame draws it. An answer of the other kind for the same drone and tick (a drone that falls silent
+  // at the tick its live answer was asked for) is no repeat: the station's record stands elsewhere (`footprintCenter`).
   useEffect(() => {
     const mesh = cells.current;
-    if (!mesh || (sameAnswer(info, res.drawn) && res.drawnFor === session)) return;
+    if (!mesh || footprintCurrent(info, res.drawn, res.drawnFor, session)) return;
     res.drawn = info;
     res.drawnFor = session;
     const { header, heights } = session.terrain;
@@ -141,11 +180,13 @@ export function Footprint({ session }: { session: SessionInfo }) {
       sceneStats.footprintBuilds++;
     }
     res.segments = 0;
-    const radius = info ? fieldOfRegardM(session.sensor, info.agl) : 0;
-    if (info && radius > 0) {
+    // A heard drone's ring about itself; a silent one's where the station holds it (`footprintCenter`, D12).
+    const at = info ? footprintCenter(info, session.terrain) : null;
+    const radius = at ? fieldOfRegardM(session.sensor, at.agl) : 0;
+    if (at && radius > 0) {
       const ring = Array.from({ length: RING_POINTS }, (_, k) => {
         const a = (2 * Math.PI * k) / RING_POINTS;
-        return { e: info.pos.e + radius * Math.cos(a), n: info.pos.n + radius * Math.sin(a) };
+        return { e: at.e + radius * Math.cos(a), n: at.n + radius * Math.sin(a) };
       });
       const segs = drapedLoop(ring, Infinity, LIFT_M, ground);
       res.segments = Math.min(RING_POINTS, segs.length / 6);

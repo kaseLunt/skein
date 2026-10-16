@@ -110,8 +110,8 @@ export function sameAnswer(a: { id: number; tick: number } | null | undefined, b
 /**
  * Whether the store's change from `prev` to `next` changes what the canvas or its labels show, so it draws a frame. A
  * swapped action (a test holding the notices, the probe timing the store) changes nothing drawn, nor does a drone query
- * answered again for the same drone and tick (`sameAnswer`), as the selection's and View as's pollers answer twice a second
- * while paused. Allocates nothing.
+ * answered again for the same drone and tick (`sameAnswer`), as the selection's, the station card's and View as's pollers
+ * answer twice a second while paused. Allocates nothing.
  */
 export function drawnChange(next: SkeinState, prev: SkeinState): boolean {
   for (const k in next) {
@@ -119,6 +119,8 @@ export function drawnChange(next: SkeinState, prev: SkeinState): boolean {
     const value = next[key];
     if (value === prev[key] || typeof value === 'function' || QUIET_KEYS.has(key)) continue;
     if (key === 'droneInfo' && sameAnswer(next.droneInfo, prev.droneInfo)) continue;
+    // The station card's answer (M2a Task 9), drawn: a silent drone's footprint reads it.
+    if (key === 'stationInfo' && sameAnswer(next.stationInfo, prev.stationInfo)) continue;
     if (key === 'viewResult' && sameAnswer(next.viewResult?.view, prev.viewResult?.view)) continue;
     return true;
   }

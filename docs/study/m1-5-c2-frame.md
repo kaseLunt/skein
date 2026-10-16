@@ -732,9 +732,9 @@ Mesh's from its built readout.
 
 | Figure | Value | Source |
 |---|---|---|
-| Custody worlds' alert rate, per 10 min (seeds 1–20) | 0.425 Valley Watch, 0.575 radio, 1.583 Cut Off, 0 Ridge Handoff and Crossing; busiest windows 4, 6, 5, 0, 0 | `docs/perf/m1-5/c-alerts.json` |
+| Custody worlds' alert rate, per 10 min (seeds 1–20) | 0.425 Valley Watch, 0.575 radio, 1.583 Cut Off, 0 Ridge Handoff and Crossing; busiest windows 4, 6, 5, 0, 0 | `docs/perf/m1-5/c-alerts.json` as at `a40ac7a` (the file now holds M2a's counted report, see `docs/releases/m2a-ui.md`) |
 | Patrol worlds (reported) | 13.375 / 28, 8.6 / 15, 2.25 / 10 | the same file |
-| Events against frames | 0 disagreements on every tick of 160 runs | the same file's `mismatches` |
+| Events against frames | 0 disagreements on every tick of 160 runs | the same file's `mismatches`, as at `0fc3197` (`a40ac7a` added Far Valleys' 20 runs) |
 | The T+05:10 queue | Nothing counted, nothing under Active | `queueAt0510` |
 | The stale ink | `#a78d31`, 3.16:1 on lit terrain; fresh 6.09:1; 2.09:1 apart | `readability.test.ts` |
 | The dotted tail | Test Ridges seed 1, T001: 10 dotted segments of 240 at the step (tick 1,049), 21 at 1,150, 30 at 1,249; none once dropped at 1,250 | `sceneStats.drSegments`, [measurements](../perf/m1-5/c-measurements.md) |

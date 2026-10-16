@@ -8,6 +8,7 @@ import { type CustodyClass, custodyClass, isStale } from './scene/trackState';
 import { LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from './transport/frame';
 import type { SimEvent, SimEventKind } from './transport/types';
 import { type AlertCause, type AlertLevel, type AlertLog, type Episode, TOAST_GROUP_S, alertLog, alertsAt, annunciations } from './ui/alerts';
+import { commsEntries } from './ui/commsAlerts';
 import { formatClock } from './ui/format';
 import { localText } from './ui/mgrs';
 import { numberName } from './ui/trackNames';
@@ -16,11 +17,16 @@ import { numberName } from './ui/trackNames';
  * The alert count (notes §3.3; standards ruling 6; C17). The opt-in run steps the WASM Node build over seeds 1 to 20 of
  * every committed world at full length, as the perf and readability suites are run on request:
  *   bash tools/parity/parity.sh && cd web && ALERTS=1 npx vitest run src/alertCount.test.ts
- * It reads each run's log through the web's own derivation (`alertLog`, `annunciations`) and measures ISA-18.2's figures:
+ * It reads each run's log through the web's own derivation (`alertLog`, `annunciations`), and the queue's comms rows (M2a's
+ * silence alert) from each tick's CONTACT and FLEET layers through the queue's own (`commsEntries`, `alertsAt`), so it counts
+ * what the queue counts (`queueNow`: the log's entries and `commsExtra`'s rows; the controller's ruling STOP 2 of 11 October,
+ * 23:05). It measures ISA-18.2's figures:
  * annunciated entries (Attention and Alert; Info is a log) per 10 minutes, the busiest 10-minute window, the tier split,
  * reopens, how long an entry holds, the red toasts and their busiest two minutes, and how many drops the likely-duplicate
  * rule downgraded that were real losses. ISA's lines GATE the custody worlds, whose fleets take custody as tasked; the
- * patrol worlds are measured and reported apart, a known limit (the controller's ruling of 2 October, 22:40). On every tick
+ * patrol worlds are measured and reported apart, a known limit (the controller's ruling of 2 October, 22:40), and so are
+ * the contested worlds, whose silence is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
+ * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted). On every tick
  * it checks that the transition events and the frame's layers agree, read as every view reads them (`trackState.ts`;
  * Review Focus 2). At T+05:10 of Valley Watch seed 1, the five-second test's scene, it records the queue as the operator
  * would find it, nothing acknowledged: the figure the North-star check and the release note quote (OD26; M22). It writes
@@ -45,11 +51,17 @@ const DUPLICATE_WATCH_S = 30;
 const TOAST_WATCH_S = 120;
 
 /** The worlds whose fleets take custody as tasked (`fleet.policy` custody): the gate holds them to ISA-18.2's lines. */
-const CUSTODY_WORLDS = ['valley-watch', 'valley-watch-radio', 'cut-off', 'ridge-handoff', 'crossing'] as const;
+const CUSTODY_WORLDS = ['valley-watch', 'valley-watch-radio', 'ridge-handoff', 'crossing'] as const;
 /** The patrol worlds (`fleet.policy` patrol, its default): measured and reported apart, never gated. */
 const PATROL_WORLDS = ['valley-watch-m0', 'test-ridges', 'straight-road'] as const;
-type World = (typeof CUSTODY_WORLDS)[number] | (typeof PATROL_WORLDS)[number];
-const isCustodyWorld = (w: string) => (CUSTODY_WORLDS as readonly string[]).includes(w);
+/**
+ * The contested worlds (`fleet.policy` custody, built to cut the team off): measured and reported apart, never gated, each
+ * for its reason (`CONTESTED_REASONS`).
+ */
+const CONTESTED_WORLDS = ['cut-off', 'far-valleys'] as const;
+type World = (typeof CUSTODY_WORLDS)[number] | (typeof PATROL_WORLDS)[number] | (typeof CONTESTED_WORLDS)[number];
+/** A world's fleet policy, as its scenario states it: the custody and contested worlds take custody, the patrol worlds patrol. */
+const policyOf = (w: string): 'custody' | 'patrol' => ((PATROL_WORLDS as readonly string[]).includes(w) ? 'patrol' : 'custody');
 
 /** Why the patrol worlds are reported, not gated (the controller's ruling of 2 October, 22:40). */
 const PATROL_LIMIT =
@@ -58,6 +70,21 @@ const PATROL_LIMIT =
   "truthfully, and it is most of these worlds' rate: past ISA-18.2's manageable mean in all three, and past its flood " +
   'line in Valley Watch (M0) and Test Ridges. The fix, custody demand from tasking (an untasked fleet asks none), is ' +
   "M3's, in the owner-decision batch. The app opens Valley Watch, a custody world; the patrol worlds open by URL only.";
+
+/** Why each contested world is reported, not gated, in the report's `contested.reasons`. */
+const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], string>> = {
+  'cut-off':
+    "Reported, not gated (the owner's ruling of 15 October). Cut Off's silence is a scripted contingency: its 15 drones, " +
+    'D36-D50, are cut off from the team and the station from 300 s to 420 s. Counted as the queue counts, with its comms ' +
+    'rows, the cut raises one designed silence alarm a run (silent:42:3298 on every seed), not a nuisance alarm, and ' +
+    "counting it takes the world past ISA-18.2's manageable mean. It stands where Far Valleys' mast outage stands. " +
+    "Designed suppression, a silent group's alarm suppressing its members' consequential per-track entries, could bring " +
+    "it back under the gate: M2c's.",
+  'far-valleys':
+    "Reported, not gated (the controller's ruling of 4 October, 22:00). Far Valleys' fleet takes custody, but its team " +
+    "falls silent for about 460 s before the mast is raised: that silence is the scenario's design, not the steady-state " +
+    "operation ISA-18.2's rate lines describe.",
+};
 
 /**
  * Every tick an Attention or Alert entry annunciated by `end`, in order: each entry's `annunciations`, the queue's own rule.
@@ -69,6 +96,34 @@ function annunciatedBy(log: AlertLog, end: number): number[] {
     .filter((ep) => !ep.void && ep.level !== 'info')
     .flatMap((ep) => annunciations(ep).filter((t) => t <= end))
     .sort((a, b) => a - b);
+}
+
+/** One comms row the queue annunciated: its tier and the tick it annunciated (its onset). */
+interface CommsRow {
+  level: AlertLevel;
+  annunciated: number;
+}
+
+/**
+ * An empty log, for the queue read with the comms rows alone: made at each reading, never kept, since `alertLog` grows one
+ * shared log in place as the log it is given grows (`grow`), and a kept empty one would fill with the next run's.
+ */
+const noLog = () => alertLog([], HZ);
+
+/**
+ * The comms rows' annunciations (M2a's silence alert and its back-in-contact log), fed one tick at a time as the run steps.
+ * The tick's rows are the queue's own (`commsEntries` over the frame's CONTACT and FLEET at the tick, as `commsExtra` reads
+ * the landed frame), read through the queue (`alertsAt`), which annunciates an entry from outside the log once, at its
+ * onset, and names that annunciation `key@onset` (`ackKey`). Each new `ackKey` is kept in `seen` with its tier and tick. So
+ * a row that holds is one annunciation however long it holds; one cleared and raised again under a new onset is annunciated
+ * anew, and counted again; one back under the same `ackKey` is the queue's same annunciation (an acknowledgment of it
+ * still holds), counted once.
+ */
+function commsStep(seen: Map<string, CommsRow>, events: SimEvent[], contact: Float32Array, fleet: Float32Array, tick: number, duration: number): void {
+  const extra = commsEntries(events, contact, fleet, tick, HZ);
+  if (extra.length === 0) return;
+  const v = alertsAt({ log: noLog(), tick, duration, acks: new Map(), place: localText, extra });
+  for (const e of [...v.active, ...v.earlier]) if (e.cause === 'external' && !seen.has(e.ackKey)) seen.set(e.ackKey, { level: e.level, annunciated: e.annunciated });
 }
 
 /** The most of `ticks` inside any window `span` ticks long, [t, t + span), taken in time order: the busiest 10 minutes. */
@@ -196,6 +251,7 @@ interface SeedFigures {
   fromStale: number;
   fromLost: number;
   fromGuard: number;
+  fromComms: number;
   alerts: number;
   attentions: number;
   infos: number;
@@ -209,12 +265,14 @@ interface SeedFigures {
 
 /** What the report's fields mean. */
 const LEGEND = {
-  annunciated: 'Attention and Alert annunciations: each entry opening, reopening within 30 s, or falling from short to unheld',
+  annunciated:
+    "Attention and Alert annunciations: each log entry opening, reopening within 30 s, or falling from short to unheld, and each comms row's onset (a silent group's Attention, once per key@onset)",
   per10Min: 'annunciated per 10 minutes of the run',
   busiest10Min: 'the most annunciated in any 10-minute window [t, t + 10 min)',
-  'fromCustody, fromStale, fromLost, fromGuard': 'the annunciations by cause: custody (short or unheld past the on-delay), staleness, losses, guards',
-  'alerts, attentions, infos': 'entries by tier (a voided spell, over inside the 10 s on-delay, is none)',
-  reopens: 'annunciations after an entry first opened: reopens and falls to unheld',
+  'fromCustody, fromStale, fromLost, fromGuard, fromComms':
+    'the annunciations by cause: custody (short or unheld past the on-delay), staleness, losses, guards, comms (a group out of contact 30 s or more)',
+  'alerts, attentions, infos': "entries by tier, the comms rows among them (a voided spell, over inside the 10 s on-delay, is none; a back-in-contact row is Info)",
+  reopens: 'annunciations after a log entry first opened: reopens and falls to unheld (a comms row annunciates once)',
   meanHeldS: 'custody and staleness entries: mean seconds from opening to the end of the last span, or the run',
   redToasts: 'red toasts raised at 1x with nothing acknowledged (losses within 5 s of a toast\'s first share it)',
   busiestToasts2Min: 'the most red toasts in any two minutes',
@@ -238,15 +296,20 @@ interface WorldFigures {
   seeds: SeedFigures[];
 }
 
-/** One run's figures from its log, its length and its downgraded drops. */
-function seedFigures(seed: number, log: AlertLog, ticks: number, downgrades: readonly Downgrade[]): SeedFigures {
+/**
+ * One run's figures from its log, its length, its downgraded drops and the comms rows the queue annunciated (`commsStep`):
+ * an Attention or Alert comms row is one annunciation at its onset and one entry of its tier, never reopened.
+ */
+function seedFigures(seed: number, log: AlertLog, ticks: number, downgrades: readonly Downgrade[], comms: readonly CommsRow[] = []): SeedFigures {
   const entries = log.episodes.filter((ep) => !ep.void && ep.onset <= ticks);
   const loud = entries.filter((ep) => ep.level !== 'info');
-  const told = annunciatedBy(log, ticks);
+  const rows = comms.filter((r) => r.annunciated <= ticks);
+  const commsTold = rows.filter((r) => r.level !== 'info').map((r) => r.annunciated);
+  const told = [...annunciatedBy(log, ticks), ...commsTold].sort((a, b) => a - b);
   const lasting = loud.filter((ep) => ep.cause === 'custody' || ep.cause === 'stale');
   const heldS = (ep: Episode) => ((ep.spans[ep.spans.length - 1][1] ?? ticks) - ep.onset) / HZ;
   const toasts = toastRaises(log, ticks);
-  const tier = (level: AlertLevel) => entries.filter((ep) => ep.level === level).length;
+  const tier = (level: AlertLevel) => entries.filter((ep) => ep.level === level).length + rows.filter((r) => r.level === level).length;
   const from = (cause: AlertCause) => annunciatedBy({ ...log, episodes: log.episodes.filter((ep) => ep.cause === cause) }, ticks).length;
   return {
     seed,
@@ -257,10 +320,11 @@ function seedFigures(seed: number, log: AlertLog, ticks: number, downgrades: rea
     fromStale: from('stale'),
     fromLost: from('lost'),
     fromGuard: from('guard'),
+    fromComms: commsTold.length,
     alerts: tier('alert'),
     attentions: tier('attention'),
     infos: tier('info'),
-    reopens: told.length - loud.length,
+    reopens: told.length - loud.length - commsTold.length,
     meanHeldS: lasting.length === 0 ? 0 : round(lasting.reduce((s, ep) => s + heldS(ep), 0) / lasting.length, 1),
     redToasts: toasts.length,
     busiestToasts2Min: busiest(toasts, TOAST_WATCH_S * HZ),
@@ -274,7 +338,7 @@ function worldFigures(name: World, ticks: number, seeds: SeedFigures[], found: {
   const annunciated = seeds.reduce((n, s) => n + s.annunciated, 0);
   return {
     world: name,
-    policy: isCustodyWorld(name) ? 'custody' : 'patrol',
+    policy: policyOf(name),
     ticks,
     annunciated,
     meanPer10Min: round(per10Min(annunciated, ticks * seeds.length), 3),
@@ -290,7 +354,8 @@ function worldFigures(name: World, ticks: number, seeds: SeedFigures[], found: {
 
 /**
  * What fails ISA-18.2's lines, over the custody worlds alone (each must be measured): a mean past 2 annunciated per 10
- * minutes over its runs, or more than 10 in any 10-minute window of any run. The patrol worlds are never read here.
+ * minutes over its runs, or more than 10 in any 10-minute window of any run. The patrol and contested worlds are never
+ * read here.
  */
 function gateFailures(worlds: readonly WorldFigures[]): string[] {
   const out: string[] = [];
@@ -337,7 +402,10 @@ function revisitOf(vw: WorldFigures) {
   };
 }
 
-/** The report: the custody worlds gated, the patrol worlds apart with their known limit, the revisit and the queue. */
+/**
+ * The report: the custody worlds gated, the patrol worlds apart with their known limit, the contested worlds apart with
+ * their reason, the revisit and the queue.
+ */
 function reportOf(worlds: readonly WorldFigures[], queue: (Queue & { world: World; seed: number }) | null) {
   const pick = (names: readonly World[]) => names.flatMap((n) => worlds.filter((w) => w.world === n));
   const vw = worlds.find((w) => w.world === 'valley-watch');
@@ -348,6 +416,7 @@ function reportOf(worlds: readonly WorldFigures[], queue: (Queue & { world: Worl
     legend: LEGEND,
     gated: { worlds: pick(CUSTODY_WORLDS) },
     reported: { knownLimit: PATROL_LIMIT, worlds: pick(PATROL_WORLDS) },
+    contested: { reasons: CONTESTED_REASONS, worlds: pick(CONTESTED_WORLDS) },
     revisit: vw === undefined ? null : revisitOf(vw),
     queueAt0510: queue,
     generated: 'bash tools/parity/parity.sh && cd web && ALERTS=1 npx vitest run src/alertCount.test.ts',
@@ -366,6 +435,10 @@ interface NodeSim {
   vehicles(): Float32Array;
   operatorTracks(): Float32Array;
   custodyLinks(): Float32Array;
+  /** The CONTACT layer, as the worker posts it in each frame (`Frame.contact`). */
+  contact(): Float32Array;
+  /** The FLEET layer, as the worker posts it in each frame (`Frame.fleet`). */
+  fleetPicture(): Float32Array;
   free(): void;
 }
 type NodeSimClass = new (scenario: string, header: string, heights: Uint8Array, roads: string, seed: bigint) => NodeSim;
@@ -384,7 +457,8 @@ function filesOf(name: World): Files {
 
 /**
  * One run of world `name` at `seed` to its end: its figures, and at T+05:10 of Valley Watch seed 1 the queue. On every tick
- * the frame's operator tracks are checked against the events (`disagreements`, counted into `found`).
+ * the frame's operator tracks are checked against the events (`disagreements`, counted into `found`), and the queue's comms
+ * rows are read from the frame (`commsStep`).
  */
 function run(Sim: NodeSimClass, files: Files, name: World, seed: number, found: { count: number; first: string[] }): { figures: SeedFigures; queue: Queue | null; ticks: number } {
   const sim = new Sim(...files, BigInt(seed));
@@ -392,6 +466,7 @@ function run(Sim: NodeSimClass, files: Files, name: World, seed: number, found: 
   const events: SimEvent[] = [];
   const told = new Map<number, Told>();
   const watch = downgradeWatch();
+  const comms = new Map<string, CommsRow>();
   let queue: Queue | null = null;
   for (let t = 1; t <= ticks; t++) {
     sim.step();
@@ -403,13 +478,14 @@ function run(Sim: NodeSimClass, files: Files, name: World, seed: number, found: 
       if ('TrackDropped' in e.kind && e.kind.TrackDropped.neighbor !== null) dropped.push(`${e.kind.TrackDropped.track.origin}.${e.kind.TrackDropped.track.seq}`);
     }
     watch.step(t, dropped, vehicleHolders(sim.vehicles()));
+    commsStep(comms, events, sim.contact(), sim.fleetPicture(), t, ticks);
     if (name === 'valley-watch' && seed === 1 && t === T0510) queue = queueAt(alertLog(events, HZ), T0510, ticks);
     for (const d of disagreements(told, sim.operatorTracks(), sim.custodyLinks())) {
       found.count++;
       if (found.first.length < 10) found.first.push(`seed ${seed} tick ${t} ${d}`);
     }
   }
-  const figures = seedFigures(seed, alertLog(events, HZ), ticks, watch.downgrades);
+  const figures = seedFigures(seed, alertLog(events, HZ), ticks, watch.downgrades, [...comms.values()]);
   sim.free();
   return { figures, queue, ticks };
 }
@@ -422,6 +498,19 @@ const short = (tick: number, number: number, held: number, slots = 2) => ev(tick
 const met = (tick: number, number: number) => ev(tick, { CustodyMet: { track: id(number), number } });
 const drop = (tick: number, number: number, neighbor: { number: number; distance_m: number } | null = null) =>
   ev(tick, { TrackDropped: { track: id(number), number, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor } });
+const regained = (tick: number, drone: number, last: number) => ev(tick, { ContactRegained: { drone, last } });
+
+/**
+ * A frame's CONTACT and FLEET layers (`CONTACT_STRIDE`, `FLEET_STRIDE`) from rows `[id, group, age]`, ascending by id as the
+ * engine writes them: group 0 is a drone the station hears, any other its display group's label; `age` is the seconds since
+ * its newest heartbeat; each drone at (100·id, 100·id).
+ */
+function commsFrame(rows: [id: number, group: number, age: number][]): { contact: Float32Array; fleet: Float32Array } {
+  return {
+    contact: new Float32Array(rows.flatMap(([id, group]) => [id, group === 0 ? 0 : 1, 2, -1, -1, 0, group])),
+    fleet: new Float32Array(rows.flatMap(([id, , age]) => [id, 100 * id, 100 * id, 300, age])),
+  };
+}
 
 /** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (`--check` says whether they are current). */
 const LOGS = JSON.parse(readFileSync(new URL('./ui/fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'patrol', { events: SimEvent[] }>;
@@ -429,7 +518,7 @@ const LOGS = JSON.parse(readFileSync(new URL('./ui/fixtures/alert-logs.json', im
 /** A world's figures as a test needs them: only the fields the gate reads are given. */
 const world = (name: World, annunciated: number, busiest10Min: number, ticks = 12_000, seeds = 20): WorldFigures => ({
   world: name,
-  policy: isCustodyWorld(name) ? 'custody' : 'patrol',
+  policy: policyOf(name),
   ticks,
   annunciated,
   meanPer10Min: per10Min(annunciated, ticks * seeds),
@@ -492,8 +581,10 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
     // Valley Watch seed 1, T008 to T010 from 2,450 to 3,315: every spell voided, short of custody or stale (T010's two).
     expect(annunciatedBy(alertLog(LOGS.custody.events, HZ), 3315)).toEqual([]);
     // Valley Watch seed 2, T013 from 3,880 to 4,619: three stale spells voided, the fourth annunciated 10 s on, at 4,563;
-    // its custody, unheld from 4,514 to 4,619, outlasts the on-delay and opens at 4,614 (its shorter spells are voided).
-    expect(annunciatedBy(alertLog(LOGS.reopens.events, HZ), 4619)).toEqual([4563, 4614]);
+    // its custody, unheld from 4,519 to 4,619 under the station's links, lasts exactly the on-delay and is voided, as its
+    // shorter spells are: one cleared on its onset was never an entry, since a span is half-open, [on, off), so a
+    // condition gone on the onset tick never held there (`clear`).
+    expect(annunciatedBy(alertLog(LOGS.reopens.events, HZ), 4619)).toEqual([4563]);
     // Test Ridges seed 1, a patrol world's whole run: 12 in its one 10 minutes, past the flood line (13 in Task 6's n-3,
     // before T002's staleness of exactly 10 s fell inside the on-delay).
     const patrol = annunciatedBy(alertLog(LOGS.patrol.events, HZ), 6000);
@@ -568,6 +659,7 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
       fromStale: 1,
       fromLost: 1,
       fromGuard: 1,
+      fromComms: 0,
       alerts: 1,
       attentions: 3,
       infos: 1,
@@ -580,7 +672,43 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
     });
   });
 
-  test("ISA-18.2's lines gate the custody worlds alone, each of them, and the patrol worlds never", () => {
+  test("the comms rows are counted as the queue annunciates them: once per key@onset while one holds, again under a new onset, once when the same key@onset is read again (STOP 2)", () => {
+    const seen = new Map<string, CommsRow>();
+    const step = (tick: number, rows: [id: number, group: number, age: number][], events: SimEvent[] = []) => {
+      const f = commsFrame(rows);
+      commsStep(seen, events, f.contact, f.fleet, tick, 12_000);
+    };
+    // Nobody silent: no row.
+    step(3400, [[2, 0, 0.1], [3, 0, 0.1]]);
+    expect(seen.size).toBe(0);
+    // D2 and D3 silent in group 2, the newest heartbeat (D3's) 30 s old at 3,480: one row, annunciated at its onset, however
+    // long it holds.
+    for (let t = 3480; t <= 3600; t += 10) step(t, [[2, 2, (t - 3080) / 10], [3, 2, (t - 3180) / 10]]);
+    expect([...seen]).toEqual([['silent:3:3480@3480', { level: 'attention', annunciated: 3480 }]]);
+    // Both heard at 3,610: the row clears, and the back-in-contact row (Info, a log) is kept by its own key.
+    const back = [regained(3610, 2, 3300), regained(3610, 3, 3290)];
+    step(3610, [[2, 0, 0.1], [3, 0, 0.1]], back);
+    // Silent again, 30 s on from new heartbeats at 3,910, under the same anchor, D3: a new onset, which the queue
+    // annunciates anew, counted again.
+    step(3910, [[2, 2, 30.5], [3, 2, 30]], back);
+    // The same key@onset read again after a tick whose frame named no row (both heard at 3,920, silent again by 3,930 with
+    // the same heartbeats): the queue's same annunciation, whose acknowledgment would still hold, so not counted again.
+    step(3920, [[2, 0, 31.5], [3, 0, 31]], back);
+    step(3930, [[2, 2, 32.5], [3, 2, 32]], back);
+    expect([...seen]).toEqual([
+      ['silent:3:3480@3480', { level: 'attention', annunciated: 3480 }],
+      ['regained:2:3610@3610', { level: 'info', annunciated: 3610 }],
+      ['silent:3:3910@3910', { level: 'attention', annunciated: 3910 }],
+    ]);
+    // Counted with the log's: T001's custody entry at 100, and the two Attention rows, one entry each, never a reopen; the
+    // Info row an entry of its tier, never annunciated. All three inside one 10-minute window.
+    const f = seedFigures(1, alertLog([short(0, 1, 1)], HZ), 12_000, [], [...seen.values()]);
+    expect([f.annunciated, f.busiest10Min, f.fromCustody, f.fromComms, f.attentions, f.infos, f.reopens]).toEqual([3, 3, 1, 2, 3, 1, 0]);
+    // A row annunciated after the run's end is no annunciation of it.
+    expect(seedFigures(1, noLog(), 3900, [], [...seen.values()]).annunciated).toBe(1);
+  });
+
+  test("ISA-18.2's lines gate the custody worlds alone, each of them, and the patrol and contested worlds never", () => {
     expect(gateFailures(allCustody())).toEqual([]);
     // At the lines: a mean of 2 per 10 minutes (40 in Crossing's 20 runs of 10 minutes) and 10 in the busiest window pass.
     const at = allCustody().map((w) => (w.world === 'crossing' ? world('crossing', 40, 10, 6000) : w));
@@ -589,22 +717,36 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
     expect(gateFailures(allCustody().map((w) => (w.world === 'crossing' ? world('crossing', 41, 10, 6000) : w)))).toEqual([
       "crossing: 2.05 annunciated per 10 min on average, past ISA-18.2's manageable 2",
     ]);
-    expect(gateFailures(allCustody().map((w) => (w.world === 'cut-off' ? world('cut-off', 0, 11, 7200) : w)))).toEqual([
-      'cut-off: 11 annunciated in one 10-minute window, a flood (more than 10)',
+    expect(gateFailures(allCustody().map((w) => (w.world === 'valley-watch-radio' ? world('valley-watch-radio', 0, 11) : w)))).toEqual([
+      'valley-watch-radio: 11 annunciated in one 10-minute window, a flood (more than 10)',
     ]);
     // A patrol world's flood is reported, never gated (Valley Watch (M0) annunciates about 20 in each 10 minutes).
     expect(gateFailures([...allCustody(), world('valley-watch-m0', 740, 20), world('test-ridges', 260, 13, 6000)])).toEqual([]);
+    // So is a contested world's, whatever its rate: Cut Off's 59 annunciations in 20 runs of 7,200 ticks (2.458 per 10
+    // minutes, its silence rows counted) among them, the owner's ruling of 15 October.
+    expect(gateFailures([...allCustody(), world('cut-off', 59, 5, 7200), world('far-valleys', 200, 15, 9600)])).toEqual([]);
+    expect(CUSTODY_WORLDS as readonly string[]).not.toContain('cut-off');
     // A custody world left unmeasured fails: the gate never passes by omission.
     expect(gateFailures(allCustody().filter((w) => w.world !== 'ridge-handoff'))).toEqual(['ridge-handoff: not measured']);
   });
 
-  test("the gate's worlds are every committed world whose fleet takes custody, and the reported ones every patrol world", () => {
+  test('every committed world is in exactly one list: gated as a custody world, or reported apart as a patrol or contested world', () => {
     const dir = join(ROOT, 'scenarios');
     const policies = readdirSync(dir)
       .filter((f) => f.endsWith('.json'))
       .map((f) => [f.slice(0, -5), (JSON.parse(readFileSync(join(dir, f), 'utf8')) as { fleet: { policy?: string } }).fleet.policy ?? 'patrol']);
-    const named = (policy: string) => policies.filter(([, p]) => p === policy).map(([w]) => w).sort();
-    expect([named('custody'), named('patrol'), policies.length]).toEqual([[...CUSTODY_WORLDS].sort(), [...PATROL_WORLDS].sort(), CUSTODY_WORLDS.length + PATROL_WORLDS.length]);
+    const lists: [string, readonly string[]][] = [
+      ['custody', CUSTODY_WORLDS],
+      ['patrol', PATROL_WORLDS],
+      ['contested', CONTESTED_WORLDS],
+    ];
+    // Each world in one list, and that list's policy its fleet's (the custody and contested worlds take custody).
+    for (const [w, policy] of policies) {
+      expect(lists.filter(([, names]) => names.includes(w)).map(([list]) => list), w).toHaveLength(1);
+      expect(policyOf(w), w).toBe(policy);
+    }
+    // No list names a world that is not committed.
+    expect(lists.reduce((n, [, names]) => n + names.length, 0)).toBe(policies.length);
   });
 
   test('the events told and the frame agree, custody and age read as every view reads them; any difference is named', () => {
@@ -656,7 +798,7 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
       nothingFlagged: false,
       active: [{ name: 'T013', cause: 'stale', level: 'attention', state: 'active', message: 'not measured for 0:23' }],
     });
-    // At 4,700 both its entries have cleared: nothing counted, the bell at none, yet two listed under Active, so not
+    // At 4,700 its one entry has cleared: nothing counted, the bell at none, yet it is listed under Active, so not
     // "nothing flagged".
     expect(queueAt(reopens, 4700, 12_000)).toEqual({
       tick: 4700,
@@ -664,41 +806,43 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
       counted: 0,
       worst: null,
       nothingFlagged: false,
-      active: [
-        { name: 'T013', cause: 'custody', level: 'attention', state: 'cleared', message: 'unheld for 0:10' },
-        { name: 'T013', cause: 'stale', level: 'attention', state: 'cleared', message: 'not measured for 0:25' },
-      ],
+      active: [{ name: 'T013', cause: 'stale', level: 'attention', state: 'cleared', message: 'not measured for 0:25' }],
     });
-    // At Valley Watch seed 1's one-unheld scene (2,600), T010 unheld 0.4 s and stale 5.5 s, both inside the on-delay, and
-    // before it: nothing flagged.
-    for (const tick of [2500, 2600]) expect(queueAt(alertLog(LOGS.custody.events, HZ), tick, 12_000)).toMatchObject({ counted: 0, worst: null, nothingFlagged: true, active: [] });
+    // Inside Valley Watch seed 1's spell short of custody beside the one-unheld scene (2,603 to 2,606 under the station's
+    // links), T010 unheld 0.1 s and stale 5.9 s at 2,604, both inside the on-delay, and before it: nothing flagged.
+    for (const tick of [2500, 2604]) expect(queueAt(alertLog(LOGS.custody.events, HZ), tick, 12_000)).toMatchObject({ counted: 0, worst: null, nothingFlagged: true, active: [] });
   });
 
-  test.skipIf(!existsSync(REPORT))("the committed report holds the gate's figures, the patrol worlds apart, and the queue at T+05:10", () => {
+  test.skipIf(!existsSync(REPORT))("the committed report holds the gate's figures, the patrol and contested worlds apart, and the queue at T+05:10", () => {
     const report = JSON.parse(readFileSync(REPORT, 'utf8')) as {
       seeds: number;
       gated: { worlds: WorldFigures[] };
       reported: { knownLimit: string; worlds: WorldFigures[] };
+      contested: { reasons: Record<string, string>; worlds: WorldFigures[] };
       revisit: Record<string, boolean>;
       queueAt0510: { world: string; seed: number } & ReturnType<typeof queueAt>;
     };
-    const all = [...report.gated.worlds, ...report.reported.worlds];
-    expect([report.seeds, report.gated.worlds.map((w) => w.world), report.reported.worlds.map((w) => w.world)]).toEqual([20, [...CUSTODY_WORLDS], [...PATROL_WORLDS]]);
-    expect(report.reported.knownLimit).toBe(PATROL_LIMIT);
+    const all = [...report.gated.worlds, ...report.reported.worlds, ...report.contested.worlds];
+    const names = (worlds: WorldFigures[]) => worlds.map((w) => w.world);
+    expect([report.seeds, names(report.gated.worlds), names(report.reported.worlds), names(report.contested.worlds)]).toEqual([20, [...CUSTODY_WORLDS], [...PATROL_WORLDS], [...CONTESTED_WORLDS]]);
+    expect([report.reported.knownLimit, report.contested.reasons]).toEqual([PATROL_LIMIT, CONTESTED_REASONS]);
     // Each world's figures follow from its runs' (a figure edited by hand fails here), and no run's frames disagreed.
     for (const w of all) {
       const seeds = w.seeds;
-      expect([w.policy, seeds.map((s) => s.seed), w.mismatches], w.world).toEqual([isCustodyWorld(w.world) ? 'custody' : 'patrol', [...Array(20).keys()].map((i) => i + 1), 0]);
+      expect([w.policy, seeds.map((s) => s.seed), w.mismatches], w.world).toEqual([policyOf(w.world), [...Array(20).keys()].map((i) => i + 1), 0]);
       expect([w.annunciated, w.busiest10Min, w.seedsOverFlood], w.world).toEqual([
         seeds.reduce((n, s) => n + s.annunciated, 0),
         Math.max(...seeds.map((s) => s.busiest10Min)),
         seeds.filter((s) => s.busiest10Min > ISA.flood).length,
       ]);
-      expect(w.meanPer10Min, w.world).toBeCloseTo(per10Min(w.annunciated, w.ticks * 20), 3);
+      // Rounded as the report rounds them: a rate exactly halfway, as Far Valleys' 3.1875, is written 3.188, outside a
+      // closeness of 0.0005.
+      expect(w.meanPer10Min, w.world).toBe(round(per10Min(w.annunciated, w.ticks * 20), 3));
       for (const s of seeds) {
-        expect(s.per10Min, `${w.world} seed ${s.seed}`).toBeCloseTo(per10Min(s.annunciated, w.ticks), 3);
-        // Each annunciation has one cause, and each past an entry's first is a reopen or a fall to unheld (review m-3).
-        expect([s.fromCustody + s.fromStale + s.fromLost + s.fromGuard, s.reopens], `${w.world} seed ${s.seed}`).toEqual([s.annunciated, s.annunciated - s.alerts - s.attentions]);
+        expect(s.per10Min, `${w.world} seed ${s.seed}`).toBe(round(per10Min(s.annunciated, w.ticks), 3));
+        // Each annunciation has one cause, the comms rows' among them, and each past an entry's first is a reopen or a fall
+        // to unheld (review m-3).
+        expect([s.fromCustody + s.fromStale + s.fromLost + s.fromGuard + s.fromComms, s.reopens], `${w.world} seed ${s.seed}`).toEqual([s.annunciated, s.annunciated - s.alerts - s.attentions]);
       }
     }
     expect(gateFailures(all)).toEqual([]);
@@ -721,7 +865,7 @@ describe.skipIf(!ALERTS)(`the alert count over seeds 1 to ${SEEDS} of every worl
   const measured: WorldFigures[] = [];
   let queue: (Queue & { world: World; seed: number }) | null = null;
 
-  for (const name of [...CUSTODY_WORLDS, ...PATROL_WORLDS]) {
+  for (const name of [...CUSTODY_WORLDS, ...PATROL_WORLDS, ...CONTESTED_WORLDS]) {
     test(`${name}: ISA-18.2's figures per seed; the events agree with the frames on every tick`, { timeout: 3_600_000 }, () => {
       const { WasmSim } = require(join(ROOT, 'crates/skein-wasm/pkg-node/skein_wasm.js')) as { WasmSim: NodeSimClass };
       const files = filesOf(name);
@@ -737,12 +881,12 @@ describe.skipIf(!ALERTS)(`the alert count over seeds 1 to ${SEEDS} of every worl
       const w = worldFigures(name, ticks, seeds, found);
       measured.push(w);
       console.log(`${name} (${w.policy}): ${w.meanPer10Min} annunciated per 10 min, busiest window ${w.busiest10Min}, ${w.seedsOverFlood} of ${SEEDS} runs over ${ISA.flood}; frame disagreements ${w.mismatches}`);
-      console.table(seeds.map((s) => ({ seed: s.seed, per10Min: s.per10Min, busiest: s.busiest10Min, custody: s.fromCustody, stale: s.fromStale, lost: s.fromLost, guard: s.fromGuard, alert: s.alerts, attention: s.attentions, info: s.infos, reopens: s.reopens, heldS: s.meanHeldS, toasts: s.redToasts, downgraded: `${s.downgradedRealLosses}/${s.downgraded}` })));
+      console.table(seeds.map((s) => ({ seed: s.seed, per10Min: s.per10Min, busiest: s.busiest10Min, custody: s.fromCustody, stale: s.fromStale, lost: s.fromLost, guard: s.fromGuard, comms: s.fromComms, alert: s.alerts, attention: s.attentions, info: s.infos, reopens: s.reopens, heldS: s.meanHeldS, toasts: s.redToasts, downgraded: `${s.downgradedRealLosses}/${s.downgraded}` })));
       expect([w.mismatches, w.firstMismatches]).toEqual([0, []]);
     });
   }
 
-  test("the custody worlds within ISA-18.2's lines, the patrol worlds reported apart, the queue at T+05:10; the report written", () => {
+  test("the custody worlds within ISA-18.2's lines, the patrol and contested worlds reported apart, the queue at T+05:10; the report written", () => {
     const report = reportOf(measured, queue);
     // A shorter run (`ALERTS_SEEDS`) is printed, never committed.
     if (SEEDS === 20) writeFileSync(REPORT, reportText(report));

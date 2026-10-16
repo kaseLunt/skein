@@ -1,13 +1,21 @@
 use skein_cli::{
-    Arm, CONTACT_BOUND_S, bench_links, bench_los, bench_steps, bench_steps_on, check_contact,
-    check_custody, custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs,
-    ridge_world, run, station_coverage, test_worlds, write_test_world,
+    Arm, CONTACT_BOUND_S, base64, bench_links, bench_los, bench_steps, bench_steps_on,
+    check_contact, check_custody, custody_series, custody_svg, digest_stream, export_run, handoff,
+    load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
-use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
+use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
+use skein_engine::scenario::{
+    ChannelKind, Fleet, FleetSpec, LinkCut, MastSpec, Scenario, ScenarioBundle, tick_of,
+};
+use skein_engine::sim::{EventKind, Sim};
 use skein_engine::testworld::{
     crossing_bundle, radio_crossing_bundle, ridge_handoff_bundle, straight_road_bundle,
     test_ridges_bundle,
 };
+use skein_engine::vehicles;
+use skein_model::geom::Vec2;
+use skein_model::terrain::TerrainHeader;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -73,6 +81,85 @@ fn committed_web_fixtures_match_the_generator() {
             .unwrap_or_else(|e| panic!("{name}: {e}; run skein web-fixtures"));
         assert_eq!(committed, text, "{name} is stale: run skein web-fixtures");
     }
+}
+
+/// The cases a `tools/*/cases.txt` lists, each as its white-space separated fields; comments and blank lines skipped,
+/// as the scripts that read them skip them.
+fn case_lines(path: &str) -> Vec<Vec<String>> {
+    std::fs::read_to_string(repo().join(path))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split_whitespace().map(str::to_owned).collect())
+        .collect()
+}
+
+/// The names of a repository directory's files with extension `ext`, sorted.
+fn files_in(dir: &str, ext: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(repo().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(ext))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_raise() {
+    // `name scenario seed ticks inputs`. run-wasm.mjs resumes each case from a snapshot at floor(ticks / 2), so a
+    // mast raised during the run must rise after that tick and within the run for the case to resume across it.
+    let cases = case_lines("tools/parity/cases.txt");
+    for c in &cases {
+        let (name, ticks) = (&c[0], c[3].parse::<u64>().unwrap());
+        let s = Scenario::from_json(&std::fs::read_to_string(repo().join(&c[1])).unwrap()).unwrap();
+        assert_eq!(
+            ticks,
+            tick_of(s.duration_s),
+            "{name} runs its scenario's full duration"
+        );
+        if let Some(raise) = s.mast.map(|m| tick_of(m.up_at_s)).filter(|&r| r > 0) {
+            assert!(
+                ticks / 2 < raise && raise <= ticks,
+                "{name} resumes at tick {} before its raise at {raise}, inside its {ticks} ticks",
+                ticks / 2
+            );
+        }
+    }
+    // Far Valleys' case is the one across a raise (M2a UI Task 3).
+    let far = cases
+        .iter()
+        .find(|c| c[1] == "scenarios/far-valleys.json")
+        .expect("a Far Valleys parity case");
+    let s = Scenario::from_json(&std::fs::read_to_string(repo().join(&far[1])).unwrap()).unwrap();
+    assert!(
+        tick_of(s.mast.unwrap().up_at_s) > 0,
+        "Far Valleys raises its mast during the run"
+    );
+    // Every committed scenario has its case.
+    let mut listed: Vec<String> = cases.iter().map(|c| c[1].clone()).collect();
+    listed.sort();
+    let committed: Vec<String> = files_in("scenarios", ".json")
+        .into_iter()
+        .map(|n| format!("scenarios/{n}"))
+        .collect();
+    assert_eq!(listed, committed);
+}
+
+#[test]
+fn every_committed_metrics_summary_has_its_case() {
+    // summaries.sh --check compares only the cases it lists, so a summary whose case were dropped would go stale
+    // unseen. Its custody figure, cut-off-custody.json, the script writes itself, outside the list.
+    let mut listed: Vec<String> = case_lines("tools/metrics/cases.txt")
+        .iter()
+        .map(|c| format!("{}.json", c[0]))
+        .collect();
+    listed.sort();
+    let committed: Vec<String> = files_in("docs/metrics", ".json")
+        .into_iter()
+        .filter(|n| n != "cut-off-custody.json")
+        .collect();
+    assert_eq!(listed, committed);
 }
 
 #[test]
@@ -227,6 +314,17 @@ fn run_summary_reports_tracking_quality_and_message_load() {
     );
     let json = serde_json::to_value(&summary).unwrap();
     assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
+    // Position error over the full association, and its fresh and stale parts (spec §6.8).
+    let (fresh, stale) = (&e.position_error_fresh_m, &e.position_error_stale_m);
+    assert_eq!(e.position_error_m.samples, fresh.samples + stale.samples);
+    for key in [
+        "position_error_m",
+        "position_error_fresh_m",
+        "position_error_stale_m",
+    ] {
+        assert!(json["evaluation"][key]["samples"].is_u64(), "{key}");
+        assert!(json["evaluation"][key].get("p95").is_some(), "{key}");
+    }
 }
 
 #[test]
@@ -234,7 +332,7 @@ fn the_bench_times_the_ticks_after_an_untimed_warm_up() {
     let b = test_ridges_bundle();
     // A clock that reads the sim's tick as its time, in ms: the timer opens after the 30 warm-up
     // ticks and closes after the 20 timed ones, so it measures exactly 20, 1 ms (1,000 µs) a tick.
-    let r = bench_steps_on(&b, None, 1, 30, 20, |tick| tick as f64);
+    let r = bench_steps_on(&b, None, 1, 30, 20, |tick| tick as f64).unwrap();
     assert_eq!(
         (
             r.warm_up_ticks,
@@ -253,14 +351,37 @@ fn the_bench_times_the_ticks_after_an_untimed_warm_up() {
             .final_digest
     };
     assert_eq!(r.final_digest, after(50));
-    let cold = bench_steps_on(&b, None, 1, 0, 20, |tick| tick as f64);
+    let cold = bench_steps_on(&b, None, 1, 0, 20, |tick| tick as f64).unwrap();
     assert_eq!(
         (cold.warm_up_ticks, cold.total_ms, cold.final_digest),
         (0, 20.0, after(20))
     );
     // The wall clock, and the scale probe's fleet override.
-    let wall = bench_steps(&b, Some(12), 1, 0, 1);
+    let wall = bench_steps(&b, Some(12), 1, 0, 1).unwrap();
     assert!(wall.drones == 12 && wall.total_ms >= 0.0, "{wall:?}");
+}
+
+#[test]
+fn bench_drones_refuses_a_fleet_of_groups() {
+    let mut b = test_ridges_bundle();
+    let g = b.scenario.fleet.groups()[0].clone();
+    b.scenario.fleet = Fleet::Groups(vec![
+        FleetSpec {
+            count: 2,
+            ..g.clone()
+        },
+        FleetSpec { count: 3, ..g },
+    ]);
+    let err = bench_steps_on(&b, Some(12), 1, 0, 1, |tick| tick as f64).unwrap_err();
+    assert!(
+        err.0.contains("bench --drones needs a one-group fleet"),
+        "{}",
+        err.0
+    );
+    assert!(
+        bench_steps_on(&b, None, 1, 0, 1, |tick| tick as f64).is_ok(),
+        "without --drones the groups run as written"
+    );
 }
 
 #[test]
@@ -327,6 +448,31 @@ fn station_coverage_on_valley_watch_is_the_specs_table() {
             (100.0 * c.share - pct).abs() <= 0.05,
             "{agl} m AGL, {antenna} m: {} %, the table {pct} %",
             100.0 * c.share
+        );
+    }
+    // The committed figure D2 cites (`bench-links.json`, the release note's 54.0 → 90.8 %) is this
+    // function's, share for share: the table's tolerance alone would let a shifted closure rule pass.
+    let committed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("docs/perf/m2a/bench-links.json")).unwrap(),
+    )
+    .unwrap();
+    let committed = committed["coverage"].as_array().unwrap();
+    assert_eq!(committed.len(), measured.len());
+    for (c, k) in measured.iter().zip(committed) {
+        assert_eq!(
+            (c.drone_agl_m, c.antenna_m),
+            (
+                k["drone_agl_m"].as_f64().unwrap(),
+                k["antenna_m"].as_f64().unwrap()
+            )
+        );
+        let share = k["share"].as_f64().unwrap();
+        assert!(
+            (c.share - share).abs() <= 1e-12,
+            "{} m AGL, {} m: {} against the committed {share}",
+            c.drone_agl_m,
+            c.antenna_m,
+            c.share
         );
     }
 }
@@ -524,6 +670,35 @@ fn check_contact_passes_when_a_cut_pair_falls_silent_and_is_heard_again() {
             .contains("check-contact needs a scenario with link cuts"),
         "it needs a cut"
     );
+}
+
+#[test]
+fn check_contact_reads_every_group() {
+    // The cut names drones 5 and 6, both in the second group of a 3 + 3 fleet: the check finds them
+    // and reads the run as it reads the object form's.
+    let mut one = radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 10.0,
+        to_s: 25.0,
+    }]);
+    one.scenario.duration_s = 40.0;
+    let g = one.scenario.fleet.groups()[0].clone();
+    let mut two = one.clone();
+    two.scenario.fleet = Fleet::Groups(vec![
+        FleetSpec {
+            count: 3,
+            ..g.clone()
+        },
+        FleetSpec { count: 3, ..g },
+    ]);
+    let read = |b: ScenarioBundle| {
+        check_contact(&Arc::new(b), 1)
+            .map(|c| serde_json::to_string(&c).unwrap())
+            .map_err(|e| e.0)
+    };
+    let a = read(one);
+    assert!(a.is_ok(), "{a:?}");
+    assert_eq!(read(two), a);
 }
 
 #[test]
@@ -832,7 +1007,7 @@ fn the_mast_and_cut_arms_each_leave_the_other_section_and_the_radio() {
     );
     // An arm is validated as a loaded scenario is: the radio takes at most 1,000 drones.
     let mut big = test_ridges_bundle();
-    big.scenario.fleet.count = 1001;
+    big.scenario.fleet.one_mut().unwrap().count = 1001;
     let radio = Arm {
         channel_radio: true,
         ..Arm::default()
@@ -844,4 +1019,1132 @@ fn the_mast_and_cut_arms_each_leave_the_other_section_and_the_radio() {
             .0
             .contains("the radio channel takes at most 1000 drones")
     );
+}
+
+// The run export (OD36): `skein export-run`, read back against the format and a second run.
+
+/// The run export read back strictly, as `EXPORT-FORMAT.md` describes it: every field named, none
+/// extra (`deny_unknown_fields`), none defaulted, and a nullable field present even when it is null.
+/// Lines are read through `quote_numbers`, so each number is parsed from its own text.
+mod format {
+    use serde::Deserialize;
+    use serde::de::{Deserializer, Error};
+
+    /// A JSON number, parsed from its own text by Rust's exact parser: serde_json's default parse
+    /// can miss a double's last bit, and the export's numbers are compared bit for bit.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct F(pub f64);
+
+    /// A JSON integer: digits only, so a float written where the format has an integer is refused.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct I(pub u64);
+
+    fn number_text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+        let s = String::deserialize(d)?;
+        match s.strip_prefix('#') {
+            Some(t) => Ok(t.to_owned()),
+            None => Err(D::Error::custom(format!(
+                "expected a number, found the string {s:?}"
+            ))),
+        }
+    }
+
+    impl<'de> Deserialize<'de> for F {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let t = number_text(d)?;
+            t.parse()
+                .map(F)
+                .map_err(|_| D::Error::custom(format!("not a number: {t}")))
+        }
+    }
+
+    impl<'de> Deserialize<'de> for I {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let t = number_text(d)?;
+            t.parse()
+                .map(I)
+                .map_err(|_| D::Error::custom(format!("not an integer: {t}")))
+        }
+    }
+
+    /// A field that must be present and may be null: serde would read a missing `Option` as `None`.
+    pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+        d: D,
+    ) -> Result<Option<T>, D::Error> {
+        Option::deserialize(d)
+    }
+
+    pub type Point = [F; 2];
+    pub type Ident = [I; 2];
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Header {
+        #[serde(rename = "type")]
+        pub kind: String,
+        pub format: String,
+        pub engine_version: String,
+        pub scenario: ScenarioName,
+        pub seed: I,
+        #[serde(deserialize_with = "nullable")]
+        pub arm: Option<String>,
+        pub channel: String,
+        pub tick_hz: I,
+        pub ticks: I,
+        pub every: I,
+        pub station: Station,
+        pub drones: Vec<I>,
+        pub fleet_groups: Vec<Vec<I>>,
+        pub vehicles: Vec<I>,
+        pub areas: Vec<Area>,
+        pub params: Params,
+        pub link_cuts: Vec<Cut>,
+        pub roads: Roads,
+        pub terrain: Terrain,
+        #[serde(deserialize_with = "nullable")]
+        pub ridge_crest: Option<RidgeCrest>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ScenarioName {
+        pub name: String,
+        pub file: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Station {
+        pub id: I,
+        pub e: F,
+        pub n: F,
+        #[serde(deserialize_with = "nullable")]
+        pub mast: Option<Mast>,
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct Mast {
+        pub height_m: F,
+        pub up_at_s: F,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Area {
+        pub name: String,
+        pub priority: F,
+        pub polygon: Vec<Point>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Params {
+        pub sensor: Sensor,
+        pub tracking: Tracking,
+        pub radio: Radio,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Sensor {
+        pub max_range_m: F,
+        pub min_depression_deg: F,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Tracking {
+        pub station_drop_s: F,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Radio {
+        pub contact_s: F,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Cut {
+        pub nodes: Vec<I>,
+        pub from_s: F,
+        pub to_s: F,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Roads {
+        pub nodes: Vec<Point>,
+        pub edges: Vec<Edge>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Edge {
+        pub a: I,
+        pub b: I,
+        pub points: Vec<Point>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Terrain {
+        pub cols: I,
+        pub rows: I,
+        pub cell_m: F,
+        pub height_scale_m: F,
+        pub height_offset_m: F,
+        pub heights_b64: String,
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct RidgeCrest {
+        pub points: Vec<Point>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Tick {
+        #[serde(rename = "type")]
+        pub kind: String,
+        pub tick: I,
+        pub vehicles: Vec<Vehicle>,
+        pub drones: Vec<Drone>,
+        pub detected: Vec<I>,
+        pub tracks: Vec<Track>,
+        pub renames: Vec<Rename>,
+        pub links: Vec<Link>,
+        pub fleet_updates: Vec<FleetUpdate>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Vehicle {
+        pub id: I,
+        pub e: F,
+        pub n: F,
+        pub u: F,
+        pub ve: F,
+        pub vn: F,
+        pub heading_deg: F,
+        pub edge: I,
+        pub dwelling: bool,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Drone {
+        pub id: I,
+        pub e: F,
+        pub n: F,
+        pub u: F,
+        #[serde(deserialize_with = "nullable")]
+        pub duty: Option<Duty>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Duty {
+        pub kind: String,
+        pub track: Ident,
+        pub slot: I,
+        #[serde(deserialize_with = "nullable")]
+        pub e: Option<F>,
+        #[serde(deserialize_with = "nullable")]
+        pub n: Option<F>,
+        #[serde(deserialize_with = "nullable")]
+        pub cov: Option<[[F; 2]; 2]>,
+        #[serde(deserialize_with = "nullable")]
+        pub to: Option<I>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Track {
+        pub id: Ident,
+        pub number: I,
+        pub e: F,
+        pub n: F,
+        pub ve: F,
+        pub vn: F,
+        pub cov: [[F; 4]; 4],
+        pub meas_tick: I,
+        pub slots: I,
+        pub high: bool,
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct Rename {
+        pub tick: I,
+        pub old: Ident,
+        pub new: Ident,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Link {
+        pub drone: I,
+        pub track: Ident,
+        pub kind: String,
+    }
+
+    #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct FleetUpdate {
+        pub id: I,
+        pub reported_tick: I,
+        pub received_tick: I,
+        #[serde(deserialize_with = "nullable")]
+        pub heard_station: Option<I>,
+        #[serde(deserialize_with = "nullable")]
+        pub held: Option<Held>,
+    }
+
+    #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct Held {
+        pub track: Ident,
+        pub slot: I,
+        pub e: F,
+        pub n: F,
+        pub handover: bool,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct End {
+        #[serde(rename = "type")]
+        pub kind: String,
+        pub records: I,
+        pub last_tick: I,
+        pub final_digest: String,
+    }
+}
+
+/// `line` with every JSON number outside a string written as a string marked `#`, so `format`'s
+/// number types read each one's own text.
+fn quote_numbers(line: &str) -> String {
+    let mut out = String::with_capacity(2 * line.len());
+    let mut chars = line.chars().peekable();
+    let (mut in_string, mut escaped) = (false, false);
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '-' | '0'..='9' => {
+                out.push_str("\"#");
+                out.push(c);
+                while let Some(&d) = chars.peek() {
+                    if !(d.is_ascii_digit() || matches!(d, '.' | 'e' | 'E' | '+' | '-')) {
+                        break;
+                    }
+                    out.push(d);
+                    chars.next();
+                }
+                out.push('"');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn parse<'a, T: serde::Deserialize<'a>>(quoted: &'a str) -> Result<T, serde_json::Error> {
+    serde_json::from_str(quoted)
+}
+
+/// A JSON value's object keys in the order written, to hold each object to the format's field order.
+enum Shape {
+    Object(Vec<(String, Shape)>),
+    Array(Vec<Shape>),
+    Leaf,
+}
+
+impl<'de> serde::Deserialize<'de> for Shape {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Shape;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_unit<E>(self) -> Result<Shape, E> {
+                Ok(Shape::Leaf)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Shape, A::Error> {
+                let mut items = Vec::new();
+                while let Some(s) = a.next_element()? {
+                    items.push(s);
+                }
+                Ok(Shape::Array(items))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Shape, A::Error> {
+                let mut fields = Vec::new();
+                while let Some(kv) = a.next_entry()? {
+                    fields.push(kv);
+                }
+                Ok(Shape::Object(fields))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// Every object of the format, its fields in the order `EXPORT-FORMAT.md` lists them. No two share a
+/// set of names, so an object is matched to its order by its names.
+const FIELD_ORDERS: [&[&str]; 24] = [
+    &[
+        "type",
+        "format",
+        "engine_version",
+        "scenario",
+        "seed",
+        "arm",
+        "channel",
+        "tick_hz",
+        "ticks",
+        "every",
+        "station",
+        "drones",
+        "fleet_groups",
+        "vehicles",
+        "areas",
+        "params",
+        "link_cuts",
+        "roads",
+        "terrain",
+        "ridge_crest",
+    ],
+    &["name", "file"],
+    &["id", "e", "n", "mast"],
+    &["height_m", "up_at_s"],
+    &["name", "priority", "polygon"],
+    &["sensor", "tracking", "radio"],
+    &["max_range_m", "min_depression_deg"],
+    &["station_drop_s"],
+    &["contact_s"],
+    &["nodes", "from_s", "to_s"],
+    &["nodes", "edges"],
+    &["a", "b", "points"],
+    &[
+        "cols",
+        "rows",
+        "cell_m",
+        "height_scale_m",
+        "height_offset_m",
+        "heights_b64",
+    ],
+    &["points"],
+    &[
+        "type",
+        "tick",
+        "vehicles",
+        "drones",
+        "detected",
+        "tracks",
+        "renames",
+        "links",
+        "fleet_updates",
+    ],
+    &[
+        "id",
+        "e",
+        "n",
+        "u",
+        "ve",
+        "vn",
+        "heading_deg",
+        "edge",
+        "dwelling",
+    ],
+    &["id", "e", "n", "u", "duty"],
+    &["kind", "track", "slot", "e", "n", "cov", "to"],
+    &[
+        "id",
+        "number",
+        "e",
+        "n",
+        "ve",
+        "vn",
+        "cov",
+        "meas_tick",
+        "slots",
+        "high",
+    ],
+    &["tick", "old", "new"],
+    &["drone", "track", "kind"],
+    &[
+        "id",
+        "reported_tick",
+        "received_tick",
+        "heard_station",
+        "held",
+    ],
+    &["track", "slot", "e", "n", "handover"],
+    &["type", "records", "last_tick", "final_digest"],
+];
+
+fn check_field_order(shape: &Shape, line: usize) {
+    match shape {
+        Shape::Leaf => {}
+        Shape::Array(items) => items.iter().for_each(|s| check_field_order(s, line)),
+        Shape::Object(fields) => {
+            let names: Vec<&str> = fields.iter().map(|(k, _)| k.as_str()).collect();
+            let mut sorted = names.clone();
+            sorted.sort_unstable();
+            let order = FIELD_ORDERS.iter().find(|o| {
+                let mut s = o.to_vec();
+                s.sort_unstable();
+                s == sorted
+            });
+            assert_eq!(
+                Some(&names[..]),
+                order.map(|o| &o[..]),
+                "line {line}: an object the format does not describe, or its fields out of order"
+            );
+            fields.iter().for_each(|(_, s)| check_field_order(s, line));
+        }
+    }
+}
+
+/// RFC 4648 base64, decoded: the test's own reading of `heights_b64`.
+fn unbase64(text: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    assert_eq!(text.len() % 4, 0, "padded to whole quads");
+    let mut out = Vec::new();
+    for quad in text.as_bytes().chunks(4) {
+        let pad = quad.iter().filter(|&&c| c == b'=').count();
+        let mut n = 0u32;
+        for &c in quad {
+            let v = if c == b'=' {
+                0
+            } else {
+                ALPHABET
+                    .iter()
+                    .position(|&a| a == c)
+                    .expect("base64 alphabet") as u32
+            };
+            n = n << 6 | v;
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..4 - pad]);
+    }
+    out
+}
+
+fn same(a: format::F, b: f64) -> bool {
+    a.0.to_bits() == b.to_bits()
+}
+
+fn ident(id: skein_model::msg::TrackId) -> format::Ident {
+    [
+        format::I(u64::from(id.origin)),
+        format::I(u64::from(id.seq)),
+    ]
+}
+
+/// A fleet update as the format holds it: a station fleet entry's fields for drone `id`, taken in at
+/// tick `received`.
+fn fleet_update(
+    id: u32,
+    reported_tick: u64,
+    heard_station: Option<u64>,
+    held: Option<skein_model::msg::Held>,
+    received: u64,
+) -> format::FleetUpdate {
+    format::FleetUpdate {
+        id: format::I(u64::from(id)),
+        reported_tick: format::I(reported_tick),
+        received_tick: format::I(received),
+        heard_station: heard_station.map(format::I),
+        held: held.map(|h| format::Held {
+            track: ident(h.slot.track),
+            slot: format::I(u64::from(h.slot.index)),
+            e: format::F(h.pos.e),
+            n: format::F(h.pos.n),
+            handover: h.handover,
+        }),
+    }
+}
+
+/// What a checked export exercised, so a test can require that its world still does.
+#[derive(Debug, Default)]
+struct Exercised {
+    records: usize,
+    renames_off_cadence: usize,
+    west_headings: usize,
+    handovers: usize,
+    links: usize,
+    held_updates: usize,
+    two_slot_tracks: usize,
+}
+
+/// The export at `out`, read strictly as the format describes it and checked in lockstep with a
+/// second run of `scenario` (as the arm `arm`) at `seed` for `ticks`, stepped beside the reader:
+/// the header against the scenario and its tile files, each record against the run's own accessors
+/// at its tick, the renames and fleet changes against every step since the record before, and the
+/// format's §6 rules. `ridge` says whether the scenario is Ridge Handoff.
+fn check_export(
+    scenario: &Path,
+    arm: Arm,
+    seed: u64,
+    ticks: u64,
+    every: u64,
+    ridge: bool,
+    out: &Path,
+) -> Exercised {
+    use format::{F, I};
+    let bundle = Arc::new(arm.apply(&load_bundle(scenario).unwrap()).unwrap());
+    let sc = &bundle.scenario;
+    let text = std::fs::read_to_string(out).unwrap();
+    // JSON Lines: LF, no blank line, a final LF.
+    assert!(text.ends_with('\n') && !text.contains("\n\n") && !text.contains('\r'));
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        check_field_order(&serde_json::from_str(line).unwrap(), i + 1);
+    }
+    let quoted: Vec<String> = lines.iter().map(|l| quote_numbers(l)).collect();
+    // §6: a header of this format first, an end record last.
+    let h: format::Header = parse(&quoted[0]).unwrap();
+    let end: format::End = parse(quoted.last().unwrap()).unwrap();
+    assert_eq!(
+        (
+            h.kind.as_str(),
+            h.format.as_str(),
+            h.engine_version.as_str()
+        ),
+        (
+            "header",
+            "skein-run-export-v1",
+            skein_engine::ENGINE_VERSION
+        )
+    );
+    assert_eq!(
+        (h.scenario.name.as_str(), h.scenario.file.as_str()),
+        (
+            sc.name.as_str(),
+            scenario.file_name().unwrap().to_str().unwrap()
+        )
+    );
+    assert_eq!(
+        (h.seed, h.arm.as_deref(), h.tick_hz, h.ticks, h.every),
+        (I(seed), arm.name().as_deref(), I(10), I(ticks), I(every))
+    );
+    let channel = match sc.channel {
+        ChannelKind::Ideal => "ideal",
+        ChannelKind::Radio => "radio",
+    };
+    assert_eq!(h.channel, channel);
+    assert_eq!(h.station.id, I(0));
+    assert!(same(h.station.e, sc.ground_station.e) && same(h.station.n, sc.ground_station.n));
+    assert_eq!(
+        h.station.mast,
+        sc.mast.map(|m| format::Mast {
+            height_m: F(m.height_m),
+            up_at_s: F(m.up_at_s),
+        })
+    );
+    let ids = |r: std::ops::Range<u64>| r.map(I).collect::<Vec<_>>();
+    assert_eq!(h.drones, ids(1..u64::from(sc.fleet.count()) + 1));
+    let mut first = 0;
+    let groups: Vec<Vec<I>> = (sc.fleet.groups().iter())
+        .map(|g| {
+            first += u64::from(g.count);
+            ids(first - u64::from(g.count) + 1..first + 1)
+        })
+        .collect();
+    assert_eq!(h.fleet_groups, groups);
+    assert_eq!(h.vehicles, ids(0..u64::from(sc.vehicles.count)));
+    let point = |p: &Vec2| [F(p.e), F(p.n)];
+    assert_eq!(h.areas.len(), sc.areas.len());
+    for (w, a) in h.areas.iter().zip(&sc.areas) {
+        assert!(w.name == a.name && same(w.priority, a.priority));
+        assert_eq!(w.polygon, a.polygon.iter().map(point).collect::<Vec<_>>());
+    }
+    let p = &h.params;
+    assert!(
+        same(p.sensor.max_range_m, sc.sensor.max_range_m)
+            && same(p.sensor.min_depression_deg, sc.sensor.min_depression_deg)
+            && same(p.tracking.station_drop_s, sc.tracking.station_drop_s)
+            && same(p.radio.contact_s, sc.radio.contact_s)
+    );
+    assert_eq!(h.link_cuts.len(), sc.link_cuts.len());
+    for (w, c) in h.link_cuts.iter().zip(&sc.link_cuts) {
+        let nodes: Vec<I> = c.nodes.iter().map(|&n| I(n.into())).collect();
+        assert!(w.nodes == nodes && same(w.from_s, c.from_s) && same(w.to_s, c.to_s));
+    }
+    let roads = &bundle.roads;
+    assert_eq!(
+        h.roads.nodes,
+        roads.nodes().iter().map(point).collect::<Vec<_>>()
+    );
+    assert_eq!(h.roads.edges.len(), roads.edges().len());
+    for (w, e) in h.roads.edges.iter().zip(roads.edges()) {
+        assert_eq!((w.a, w.b), (I(e.a.into()), I(e.b.into())));
+        assert_eq!(w.points, e.points().iter().map(point).collect::<Vec<_>>());
+    }
+    // The terrain as its own files hold it.
+    let tile_path = scenario.parent().unwrap().join(&sc.terrain);
+    let tile: TerrainHeader =
+        serde_json::from_str(&std::fs::read_to_string(&tile_path).unwrap()).unwrap();
+    let heights = std::fs::read(tile_path.parent().unwrap().join(&tile.heights)).unwrap();
+    let t = &h.terrain;
+    assert_eq!((t.cols, t.rows), (I(tile.cols.into()), I(tile.rows.into())));
+    assert!(
+        same(t.cell_m, tile.cell_m)
+            && same(t.height_scale_m, tile.height_scale_m)
+            && same(t.height_offset_m, tile.height_offset_m)
+    );
+    assert!(
+        unbase64(&t.heights_b64) == heights,
+        "heights_b64 is the tile's own height file"
+    );
+    let crest = ridge.then(|| format::RidgeCrest {
+        points: vec![[F(2000.0), F(0.0)], [F(2000.0), F(2000.0)]],
+    });
+    assert_eq!(h.ridge_crest, crest);
+
+    let records = &quoted[1..quoted.len() - 1];
+    let mut sim = Sim::new(Arc::clone(&bundle), seed);
+    let mut seen = Exercised::default();
+    let (mut renames, mut changes) = (Vec::new(), Vec::new());
+    let mut fleet = sim.station_fleet().clone();
+    let mut replay: BTreeMap<I, format::FleetUpdate> = BTreeMap::new();
+    let (mut track_rows, mut link_rows) = (Vec::new(), Vec::new());
+    let mut k = 0;
+    for _ in 0..ticks {
+        sim.step();
+        let t = sim.tick();
+        for e in sim.drain_events() {
+            if let EventKind::TrackRenamed { old, new, .. } = e.kind {
+                seen.renames_off_cadence += usize::from(!t.is_multiple_of(every));
+                renames.push(format::Rename {
+                    tick: I(e.tick),
+                    old: ident(old),
+                    new: ident(new),
+                });
+            }
+        }
+        for (&id, e) in sim.station_fleet() {
+            if fleet.get(&id) != Some(e) {
+                changes.push(fleet_update(
+                    id,
+                    e.reported_tick,
+                    e.heard_station,
+                    e.held,
+                    t,
+                ));
+            }
+        }
+        fleet = sim.station_fleet().clone();
+        if !t.is_multiple_of(every) {
+            continue;
+        }
+        // §6: each record's tick is the next multiple of `every`.
+        let r: format::Tick = parse(&records[k]).unwrap_or_else(|e| panic!("record {k}: {e}"));
+        k += 1;
+        assert_eq!((r.kind.as_str(), r.tick), ("tick", I(t)));
+
+        // §6: the header's vehicles and drones, each as the run has it.
+        let vehicle_ids: Vec<I> = r.vehicles.iter().map(|v| v.id).collect();
+        assert_eq!(vehicle_ids, h.vehicles);
+        for (w, v) in r.vehicles.iter().zip(sim.vehicles()) {
+            let (p, heading) = vehicles::pose(v, roads, &bundle.terrain);
+            let vel = vehicles::velocity(v, roads);
+            assert!(
+                same(w.e, p.e)
+                    && same(w.n, p.n)
+                    && same(w.u, p.u)
+                    && same(w.ve, vel.e)
+                    && same(w.vn, vel.n),
+                "tick {t}"
+            );
+            let deg = heading.to_degrees();
+            let want = if deg < 0.0 { deg + 360.0 } else { deg };
+            let written = w.heading_deg.0;
+            assert!(
+                (0.0..360.0).contains(&written)
+                    && ((written - want).abs() < 1e-9
+                        || ((want - 360.0).abs() < 1e-9 && written == 0.0)),
+                "tick {t}: heading {heading} rad written as {written}°"
+            );
+            seen.west_headings += usize::from(heading < 0.0);
+            assert_eq!((w.edge, w.dwelling), (I(v.edge.into()), v.dwell_s > 0.0));
+        }
+        let drone_ids: Vec<I> = r.drones.iter().map(|d| d.id).collect();
+        assert_eq!(drone_ids, h.drones);
+        for (w, d) in r.drones.iter().zip(sim.drones()) {
+            assert!(same(w.e, d.kin.pos.e) && same(w.n, d.kin.pos.n) && same(w.u, d.kin.pos.u));
+            let slot = d.brain.custody().and_then(|c| c.slot());
+            match (&w.duty, slot) {
+                (None, None) => {}
+                (Some(duty), Some(slot)) => {
+                    assert_eq!(
+                        (duty.track, duty.slot),
+                        (ident(slot.track), I(slot.index.into()))
+                    );
+                    assert!(
+                        matches!(
+                            (duty.kind.as_str(), duty.to),
+                            ("custody", None) | ("handover", Some(_))
+                        ),
+                        "tick {t}: {duty:?}"
+                    );
+                    seen.handovers += usize::from(duty.to.is_some());
+                    match d.brain.perception().track(slot.track) {
+                        None => assert!(duty.e.is_none() && duty.n.is_none() && duty.cov.is_none()),
+                        Some(tr) => {
+                            let cov = tr.est.pos_cov();
+                            let written = duty.cov.unwrap();
+                            assert!(
+                                same(duty.e.unwrap(), tr.est.x[0])
+                                    && same(duty.n.unwrap(), tr.est.x[1])
+                                    && (0..4)
+                                        .all(|i| same(written[i / 2][i % 2], cov[i / 2][i % 2]))
+                            );
+                        }
+                    }
+                }
+                other => panic!("tick {t} drone {}: {other:?}", d.id),
+            }
+        }
+        let detected: Vec<I> = (0..sim.detected().len())
+            .filter(|&v| sim.detected()[v])
+            .map(|v| I(v as u64))
+            .collect();
+        assert_eq!(r.detected, detected, "tick {t}");
+
+        // The operator picture: identities, values bit for bit, and the TRACK layer's numbers and slots.
+        sim.write_operator_tracks(&mut track_rows);
+        let picture = sim.operator_picture();
+        assert_eq!(r.tracks.len(), picture.len());
+        for ((w, tr), row) in r
+            .tracks
+            .iter()
+            .zip(picture)
+            .zip(track_rows.chunks(TRACK_STRIDE))
+        {
+            assert_eq!(
+                (w.id, w.number, w.slots, w.high, w.meas_tick),
+                (
+                    ident(tr.id),
+                    I(row[13] as u64),
+                    I(row[12] as u64),
+                    row[11] == 1.0,
+                    I(tr.meas_tick)
+                )
+            );
+            seen.two_slot_tracks += usize::from(w.slots == I(2));
+            assert!(
+                [w.e, w.n, w.ve, w.vn]
+                    .iter()
+                    .zip(tr.est.x)
+                    .all(|(&a, b)| same(a, b))
+            );
+            assert!(
+                (w.cov.iter().flatten())
+                    .zip(tr.est.p.iter().flatten())
+                    .all(|(&a, &b)| same(a, b))
+            );
+        }
+        // Links: the LINK layer's rows, which `custody_holders` writes.
+        sim.write_custody_links(&mut link_rows);
+        let want: Vec<(I, format::Ident, &str)> = (link_rows.chunks(LINK_STRIDE))
+            .map(|l| {
+                let kind = if l[3] == 1.0 { "handover" } else { "custody" };
+                (I(l[0] as u64), [I(l[1] as u64), I(l[2] as u64)], kind)
+            })
+            .collect();
+        let got: Vec<(I, format::Ident, &str)> = (r.links.iter())
+            .map(|l| (l.drone, l.track, l.kind.as_str()))
+            .collect();
+        assert_eq!(got, want, "tick {t}");
+        for l in &r.links {
+            assert!(
+                h.drones.contains(&l.drone) && r.tracks.iter().any(|tr| tr.id == l.track),
+                "§6: tick {t}: {l:?}"
+            );
+        }
+        seen.links += r.links.len();
+
+        // Every rename and every fleet change since the record before, each once, with its tick.
+        assert_eq!(r.renames, std::mem::take(&mut renames), "tick {t}");
+        changes.sort_by_key(|u: &format::FleetUpdate| u.id);
+        assert_eq!(r.fleet_updates, std::mem::take(&mut changes), "tick {t}");
+        for u in &r.fleet_updates {
+            seen.held_updates += usize::from(u.held.is_some());
+            replay.insert(u.id, *u);
+        }
+        // Replaying them gives the station's fleet knowledge.
+        let station: Vec<format::FleetUpdate> = (sim.station_fleet().iter())
+            .map(|(&id, e)| fleet_update(id, e.reported_tick, e.heard_station, e.held, 0))
+            .collect();
+        let replayed: Vec<format::FleetUpdate> = (replay.values())
+            .map(|u| format::FleetUpdate {
+                received_tick: I(0),
+                ..*u
+            })
+            .collect();
+        assert_eq!(replayed, station, "tick {t}");
+    }
+    // §6: the count agrees with `records`.
+    assert_eq!(k, records.len());
+    assert_eq!(
+        (end.kind.as_str(), end.records, end.last_tick),
+        ("end", I(k as u64), I(ticks / every * every))
+    );
+    assert_eq!(end.final_digest, sim.digest_hex());
+    seen.records = k;
+    seen
+}
+
+/// Crossing on the radio, drones 5 and 6 cut from the rest over [10, 20) s, 30 s long, written over
+/// `dir`'s copy of the test world: within 300 ticks of seed 1 the station renames tracks at ticks
+/// off a 7-tick cadence (the first at 211), drones hand tracks over, and vehicles drive west.
+fn cut_world_file(dir: &Path) -> PathBuf {
+    let path = dir.join("crossing.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    json["duration_s"] = 30.0.into();
+    json["channel"] = "radio".into();
+    json["link_cuts"] = serde_json::json!([{ "nodes": [5, 6], "from_s": 10.0, "to_s": 20.0 }]);
+    std::fs::write(&path, json.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
+    // Ridge Handoff and the cut world, each for 300 ticks at every tick and for 294 (42 × 7) at every
+    // 7th, and an arm. Kills a dropped, renamed or extra field (the strict reader); fields out of the
+    // format's order; fleet updates emitted at every record, or missed; renames lost between records
+    // at a cadence over 1 (the cut world renames at tick 211); a heading in radians or in (−180, 180]
+    // (its vehicles drive west); and links other than the LINK layer's.
+    let dir = world_copy("skein-cli-export-format");
+    let ridge = dir.join("ridge-handoff.json");
+    let cut = cut_world_file(&dir);
+    for (scenario, is_ridge) in [(&ridge, true), (&cut, false)] {
+        let bundle = Arc::new(load_bundle(scenario).unwrap());
+        for every in [1, 7] {
+            // A cadence must divide the run.
+            let ticks = 300 / every * every;
+            let out = dir.join(format!("export-{every}.jsonl"));
+            let end = export_run(
+                Arc::clone(&bundle),
+                scenario,
+                1,
+                ticks,
+                every,
+                &Arm::default(),
+                &out,
+            )
+            .unwrap();
+            let seen = check_export(scenario, Arm::default(), 1, ticks, every, is_ridge, &out);
+            assert_eq!(end.records, seen.records as u64);
+            if !is_ridge {
+                // Handovers last a few ticks, none on a multiple of 7; renames fall between those.
+                assert!(
+                    seen.west_headings > 0
+                        && seen.links > 0
+                        && seen.held_updates > 0
+                        && if every == 1 {
+                            seen.handovers > 0
+                        } else {
+                            seen.renames_off_cadence > 0
+                        },
+                    "the cut world no longer exercises the export: {seen:?}"
+                );
+            }
+        }
+    }
+    // The cut world with one area of priority 2 over the whole tile, so every track has two slots, as
+    // its arm without cuts, at another seed, 100 ticks at every 50th: records at 50 and 100. Kills
+    // slots not counted by the station's slot rule.
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cut).unwrap()).unwrap();
+    json["areas"] = serde_json::json!([{
+        "name": "Whole tile",
+        "priority": 2.0,
+        "polygon": [[0.0, 0.0], [3000.0, 0.0], [3000.0, 3000.0], [0.0, 3000.0]]
+    }]);
+    let high = dir.join("crossing-high.json");
+    std::fs::write(&high, json.to_string()).unwrap();
+    let arm = Arm {
+        cuts_off: true,
+        ..Arm::default()
+    };
+    let bundle = Arc::new(arm.apply(&load_bundle(&high).unwrap()).unwrap());
+    let out = dir.join("arm.jsonl");
+    export_run(bundle, &high, 2, 100, 50, &arm, &out).unwrap();
+    let seen = check_export(&high, arm, 2, 100, 50, false, &out);
+    assert!(seen.records == 2 && seen.two_slot_tracks > 0, "{seen:?}");
+}
+
+#[test]
+fn an_export_carries_the_mast_and_the_fleet_groups_as_written_and_as_the_mast_off_arm() {
+    // The cut world with a mast of 90 m from 10 s and a fleet of two groups, 2 and 4 drones, as
+    // written and as `--mast off`, 60 ticks: the header's mast is the arm's, its two numbers in
+    // place, and its groups the scenario's. Kills the mast read before the arm, its height and time
+    // swapped, and the groups written as one (review M-1's R15, R16, R19).
+    let dir = world_copy("skein-cli-export-mast");
+    let cut = cut_world_file(&dir);
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cut).unwrap()).unwrap();
+    json["mast"] = serde_json::json!({ "height_m": 90.0, "up_at_s": 10.0 });
+    let (mut first, mut second) = (json["fleet"].clone(), json["fleet"].clone());
+    first["count"] = 2.into();
+    second["count"] = 4.into();
+    json["fleet"] = serde_json::json!([first, second]);
+    let path = dir.join("crossing-mast.json");
+    std::fs::write(&path, json.to_string()).unwrap();
+    let mast_off = Arm {
+        mast_off: true,
+        ..Arm::default()
+    };
+    for arm in [Arm::default(), mast_off] {
+        let bundle = Arc::new(arm.apply(&load_bundle(&path).unwrap()).unwrap());
+        assert_eq!(bundle.scenario.mast.is_some(), !arm.mast_off);
+        let out = dir.join("mast.jsonl");
+        export_run(bundle, &path, 1, 60, 1, &arm, &out).unwrap();
+        check_export(&path, arm, 1, 60, 1, false, &out);
+    }
+}
+
+#[test]
+fn an_export_leaves_the_runs_digest_as_it_was() {
+    // The end record's digest is `skein run`'s on Ridge Handoff (300 ticks) and on the cut world,
+    // and a digest stream after an export is the one before it. Kills an export that steps the run
+    // short of or past `--ticks`.
+    let dir = world_copy("skein-cli-export-digest");
+    let ridge = dir.join("ridge-handoff.json");
+    let cut = cut_world_file(&dir);
+    for scenario in [&ridge, &cut] {
+        let bundle = Arc::new(load_bundle(scenario).unwrap());
+        let before = digest_stream(Arc::clone(&bundle), 1, 300, &[])
+            .unwrap()
+            .digests;
+        let out = dir.join("run.jsonl");
+        let end = export_run(
+            Arc::clone(&bundle),
+            scenario,
+            1,
+            300,
+            1,
+            &Arm::default(),
+            &out,
+        )
+        .unwrap();
+        let summary = run(Arc::clone(&bundle), 1, 300, &[]).unwrap();
+        assert_eq!(end.final_digest, summary.final_digest);
+        assert_eq!(before.last(), Some(&end.final_digest));
+        assert_eq!(digest_stream(bundle, 1, 300, &[]).unwrap().digests, before);
+    }
+}
+
+#[test]
+fn two_exports_of_one_run_are_byte_identical_wherever_they_run() {
+    // The cut world copied into two directories. Kills a time stamp, an unordered collection or a
+    // directory in the output.
+    let export = |name: &str| {
+        let dir = world_copy(name);
+        let scenario = cut_world_file(&dir);
+        let out = dir.join("run.jsonl");
+        let bundle = Arc::new(load_bundle(&scenario).unwrap());
+        export_run(bundle, &scenario, 1, 300, 1, &Arm::default(), &out).unwrap();
+        std::fs::read(&out).unwrap()
+    };
+    let (a, b) = (export("skein-cli-export-a"), export("skein-cli-export-b"));
+    assert!(a == b, "two exports of one run differ");
+    let header = std::str::from_utf8(&a).unwrap().lines().next().unwrap();
+    assert!(
+        header.contains(r#""scenario":{"name":"Crossing","file":"crossing.json"}"#),
+        "{header}"
+    );
+}
+
+#[test]
+fn base64_meets_rfc_4648_and_round_trips_the_ridge_handoff_tile() {
+    // RFC 4648 §10's vectors, then bytes that reach the alphabet's last two characters. Kills a
+    // wrong alphabet, a missing or extra `=`, and a bit out of place.
+    let vectors: [(&[u8], &str); 10] = [
+        (b"", ""),
+        (b"f", "Zg=="),
+        (b"fo", "Zm8="),
+        (b"foo", "Zm9v"),
+        (b"foob", "Zm9vYg=="),
+        (b"fooba", "Zm9vYmE="),
+        (b"foobar", "Zm9vYmFy"),
+        (&[0xfb, 0xef, 0xbe], "++++"),
+        (&[0xff, 0xff, 0xff], "////"),
+        (&[0xfb, 0xff], "+/8="),
+    ];
+    for (bytes, text) in vectors {
+        assert_eq!(base64(bytes), text);
+        assert_eq!(unbase64(text), bytes);
+    }
+    let tile = std::fs::read(repo().join("scenarios/tiles/ridge-handoff/height.u16")).unwrap();
+    assert!(unbase64(&base64(&tile)) == tile);
+}
+
+#[test]
+fn the_strict_reader_refuses_a_missing_an_extra_or_a_renamed_field() {
+    // The round trip's reader is strict, so an export missing, adding or renaming a field fails it.
+    let line = r#"{"type":"tick","tick":7,"vehicles":[{"id":0,"e":1.5,"n":2.0,"u":3.0,"ve":0.0,"vn":-1.0,"heading_deg":180.0,"edge":2,"dwelling":false}],"drones":[{"id":1,"e":1.0,"n":2.0,"u":3.0,"duty":null}],"detected":[0],"tracks":[],"renames":[],"links":[],"fleet_updates":[]}"#;
+    let read = |l: &str| {
+        parse::<format::Tick>(&quote_numbers(l))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    read(line).unwrap();
+    for (broken, why) in [
+        (line.replace(r#","duty":null"#, ""), "missing field `duty`"),
+        (
+            line.replace("heading_deg", "heading"),
+            "unknown field `heading`",
+        ),
+        (
+            line.replace(r#""dwelling":false"#, r#""dwelling":false,"speed":1.0"#),
+            "unknown field `speed`",
+        ),
+        (
+            line.replace(r#""tick":7"#, r#""tick":7.0"#),
+            "not an integer: 7.0",
+        ),
+        (
+            line.replace(r#""e":1.5"#, r#""e":"1.5""#),
+            "expected a number",
+        ),
+    ] {
+        let err = read(&broken).unwrap_err();
+        assert!(err.contains(why), "{broken}: {err}");
+    }
 }

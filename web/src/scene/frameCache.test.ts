@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import { CONTACT_STRIDE, DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, MESH_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { TerrainHeader } from '../transport/types';
 import { findFleet, newFrameCache, updateFrameCache } from './frameCache';
 
@@ -10,7 +10,7 @@ const terrain = {
   url: 'http://x/tiles/ramp/tile.json',
 };
 
-function frame(tick: number, layers: Partial<Pick<Frame, 'drones' | 'fleet' | 'tracks' | 'vehicles' | 'links'>>): Frame {
+function frame(tick: number, layers: Partial<Pick<Frame, 'drones' | 'fleet' | 'tracks' | 'vehicles' | 'links' | 'contact' | 'mesh'>>): Frame {
   const empty = new Float32Array(0);
   return {
     tick,
@@ -19,6 +19,9 @@ function frame(tick: number, layers: Partial<Pick<Frame, 'drones' | 'fleet' | 't
     tracks: empty,
     vehicles: empty,
     links: empty,
+    contact: empty,
+    radioLinks: empty,
+    mesh: empty,
     events: [],
     stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick },
     ...layers,
@@ -79,5 +82,22 @@ describe('updateFrameCache', () => {
     expect(c.fleetCount).toBe(2);
     expect(Array.from(c.fleet.subarray(0, 2 * FLEET_STRIDE))).toEqual([1, 40, 0, 300, 0, 2, 80, 0, 200, 0]);
     expect(c.fleetAgl[1]).toBeCloseTo(120, 4);
+  });
+
+  test("CONTACT and MESH are the newer frame's codes, never blended; CONTACT holds a row per fleet row, no more (M2 §9)", () => {
+    const c = newFrameCache();
+    const fleet = new Float32Array([1, 20, 0, 300, 0, 2, 40, 0, 300, 0]);
+    // Drone 1 heard searching, then heard in custody of the operator track 7.1; drone 2 heard, then silent in group 2.
+    const prev = frame(10, { fleet, contact: new Float32Array([1, 0, 2, -1, -1, 0, 0, 2, 0, 2, -1, -1, 0, 0]), mesh: new Float32Array([2, 3, 0, 0, 2]) });
+    const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    const curr = frame(11, { fleet, contact, mesh: new Float32Array([1, 3, 1, 4.5, 2]) });
+    updateFrameCache(c, prev, curr, 0.5, terrain);
+    expect(c.contactCount).toBe(2);
+    expect(Array.from(c.contact.subarray(0, 2 * CONTACT_STRIDE))).toEqual(Array.from(contact));
+    expect(Array.from(c.mesh)).toEqual([1, 3, 1, 4.5, 2]);
+    expect(c.mesh.length).toBe(MESH_STRIDE);
+    // A frame with fewer fleet rows than CONTACT rows: the display frame holds a CONTACT row per fleet row alone.
+    updateFrameCache(c, curr, frame(12, { fleet: fleet.subarray(0, FLEET_STRIDE), contact }), 0.5, terrain);
+    expect([c.fleetCount, c.contactCount]).toEqual([1, 1]);
   });
 });

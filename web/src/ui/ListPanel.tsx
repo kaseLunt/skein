@@ -5,7 +5,7 @@ import type { Square } from '../scene/contextRing';
 import type { FlyGoal } from '../scene/flight';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
-import { sameSelection, selectionKey } from '../state/selection';
+import { sameSelection, selectionKey, showsTrack } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
@@ -106,7 +106,7 @@ export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario:
 export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache, figures: Pick<AreaFigures, 'shown' | 'counts'> = areaFigures): ListModel {
   const tick = s.curr?.tick ?? 0;
   if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles, { log: alertLog(s.events, session.tickHz), acks: s.acks });
-  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
+  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz, s.lens);
   return areaModel(figures.shown, figures.counts);
 }
 
@@ -139,9 +139,15 @@ export function countText(rows: ListRow[], count: number, query: string): string
   return query.trim() ? `${rows.filter((r) => !isGhost(r) && !isLost(r)).length} of ${count}` : String(count);
 }
 
-/** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
-export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select'>[], selection: Selection | null): string | null {
-  return rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
+/**
+ * The key of the row of `rows` that shows `selection`, or null while no row read holds it: a drone's row, or the track row the
+ * one rule names (`showsTrack`): the row holding a track selection's station number, whatever identity it holds; under View
+ * as (`own`), whose rows are the drone's own and number nothing, the row of its identity. Pure.
+ */
+export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select' | 'number'>[], selection: Selection | null, own = false): string | null {
+  const shows = (r: (typeof rows)[number]): boolean =>
+    r.select !== null && (r.select.kind === 'track' && selection?.kind === 'track' ? showsTrack(selection, r.select.origin, r.select.seq, r.number ?? 0, own) : sameSelection(r.select, selection));
+  return rows.find(shows)?.key ?? null;
 }
 
 /** A model and the lens it was read for (`lens:viewDrone`): the list shows no row of another lens's frame (M3). */
@@ -241,7 +247,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const rows = groups.flatMap((g) => g.rows);
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
-  const selectedKey = selectedKeyOf(rows, selection);
+  const selectedKey = selectedKeyOf(rows, selection, lens === 'view');
   const tabStop = rows.some((r) => r.key === active) ? active : (selectedKey ?? rows[0]?.key ?? null);
   // A selection made elsewhere (the map, a label, a jump) brings its row into view (notes §4.1), and so does its row's
   // arrival at a later read: a jump to a track the last read held no row for (the final review's m-2).
@@ -440,10 +446,11 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
 
 /**
  * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
- * a click or Enter selects it and flies to it. Space plays and pauses here, as everywhere outside a text field, and selects
- * nothing: the play key prevents the button's own press (`useShortcuts`, `routeKey`; the owner's ruling, 2026-10-09). A track
- * row's age says what it measures to the pointer (its `title`) and, as the row's description, to the keyboard and a screen
- * reader (`AGE_ID`; Task 12e+12f review m7).
+ * a click or Enter selects it and flies to it; a row with nothing to fly to (a drone the station never heard, OD28) selects
+ * without flying, its tooltip saying why (`flyNote`), and its chip (`NO REPORT`) stands in the status's place. Space plays
+ * and pauses here, as everywhere outside a text field, and selects nothing: the play key prevents the button's own press
+ * (`useShortcuts`, `routeKey`; the owner's ruling, 2026-10-09). A track row's age says what it measures to the pointer (its
+ * `title`) and, as the row's description, to the keyboard and a screen reader (`AGE_ID`; Task 12e+12f review m7).
  */
 function Row({
   row,
@@ -471,9 +478,10 @@ function Row({
       aria-selected={selected}
       aria-describedby={row.asideTitle === TRACK_AGE_TITLE ? AGE_ID : undefined}
       tabIndex={tabStop ? 0 : -1}
+      title={row.flyNote}
       onClick={() => {
         if (row.select) select(row.select);
-        flyTo(row.select ? { kind: 'selection' } : row.go);
+        if (row.go !== null) flyTo(row.select ? { kind: 'selection' } : row.go);
       }}
       onPointerEnter={() => onPointer(true)}
       onPointerLeave={() => onPointer(false)}
@@ -485,10 +493,17 @@ function Row({
       {/*
        * A guard's reason comes first, so the narrow list cuts the task the glyph also shows. An attention row carries its
        * whole status as a title: the pointer's tooltip, and the line a keyboard focus shows below a Drones row (review m-2).
+       * A chip (`NO REPORT`) stands in the status's place.
        */}
-      <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
-        {row.status}
-      </span>
+      {row.chip !== undefined ? (
+        <span className="chip neutral" data-testid="row-chip">
+          {row.chip}
+        </span>
+      ) : (
+        <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
+          {row.status}
+        </span>
+      )}
       {row.truth !== null && <span className="evaluator">{row.truth}</span>}
       <span className="aside" title={row.asideTitle}>
         {row.aside}

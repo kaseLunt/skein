@@ -7,3 +7,4 @@ crossing scenarios/crossing.json 1
 valley-watch scenarios/valley-watch.json 1
 valley-watch-radio scenarios/valley-watch-radio.json 1
 cut-off scenarios/cut-off.json 1
+far-valleys scenarios/far-valleys.json 1

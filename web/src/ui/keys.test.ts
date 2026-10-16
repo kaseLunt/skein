@@ -8,7 +8,7 @@ import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, keyupPrevented, pressesSpace, routeKey, shortcutFor, shortcuts, typing } from './keys';
+import { KEY_PLAN, type Modality, focusMoved, keyWent, keyupPrevented, pointerWent, pressesSpace, routeKey, shortcutFor, shortcuts, typing } from './keys';
 import { openPanel, togglePanel } from './ToolRail';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
@@ -21,7 +21,7 @@ function frameWith(tick: number, high: boolean): Frame {
   tracks[TRACK.high] = high ? 1 : 0;
   tracks[TRACK.slots] = high ? 2 : 1;
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
 }
 
 describe('the operator input keys (spec §7.5)', () => {
@@ -83,6 +83,32 @@ describe('the operator input keys (spec §7.5)', () => {
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
     expect(useStore.getState().toast).toBe('High priority refused: T009 is not in the operator picture at the time shown');
+  });
+
+  test("H sends for the track holding the selected track's station number at the tick shown, under the identity it holds then; where the picture holds none, it refuses and names that number, sending nothing for the track that shares the identity (F38; Cut Off seed 1's T014)", async () => {
+    /** A frame at `tick` whose operator picture holds these tracks, each (origin, seq, station number), none HIGH. */
+    const numbered = (tick: number, rows: [number, number, number][]): Frame => {
+      const f = frameWith(tick, false);
+      const tracks = new Float32Array(rows.length * TRACK_STRIDE);
+      rows.forEach(([origin, seq, number], i) => {
+        tracks[i * TRACK_STRIDE + TRACK.origin] = origin;
+        tracks[i * TRACK_STRIDE + TRACK.seq] = seq;
+        tracks[i * TRACK_STRIDE + TRACK.number] = number;
+        tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
+      });
+      return { ...f, tracks };
+    };
+    const send = vi.fn<(input: OperatorInput) => Promise<number>>(() => Promise.resolve(4101));
+    // T014 selected at the head as D1·#13; at T+06:50 it is D25·#5.
+    useStore.setState({ transport: { send } as unknown as SimTransport, curr: numbered(4100, [[5, 2, 3], [25, 5, 14]]), selection: { kind: 'track', origin: 1, seq: 13, number: 14 } });
+    press('h');
+    await Promise.resolve();
+    expect(send.mock.calls).toEqual([[trackPriorityInput({ origin: 25, seq: 5 }, true)]]);
+    // At T+03:20 D1·#13 is T006, and T014 is in no picture.
+    useStore.setState({ pending: [], curr: numbered(2000, [[1, 13, 6], [5, 2, 3]]), toast: null });
+    press('h');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().toast).toBe('High priority refused: T014 is not in the operator picture at the time shown');
   });
 
   test('/ opens the Tracks list for its search; Esc clears the search before the selection (design §5)', () => {
@@ -188,7 +214,7 @@ describe('every key means one thing (design §5, F36)', () => {
     const keys = shortcuts().map((s) => s.key);
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
-    for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+    for (const k of ['x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
   test('B is bound once, to Relief or Imagery, which it switches through the store; the plan no longer reserves it (design §4.4 F14, §5; M1.5d Task 3)', () => {
@@ -204,6 +230,20 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(setBasemap.mock.calls).toEqual([['imagery'], ['relief']]);
     // With the keys list open it does nothing: a modal dialog.
     expect(shortcutFor('b', true)).toBeUndefined();
+  });
+
+  test('C is bound once, to the Comms layer, which it toggles through the store; the plan no longer reserves it (M2 §9; M2a Task 11)', () => {
+    expect(shortcuts().filter((k) => k.key === 'c').map((k) => k.label)).toEqual(['The Comms layer: true radio links (Truth)']);
+    expect('c' in KEY_PLAN).toBe(false);
+    const toggleLayer = vi.fn();
+    const real = useStore.getState().toggleLayer;
+    useStore.setState({ toggleLayer });
+    onTestFinished(() => useStore.setState({ toggleLayer: real }));
+    shortcutFor('C', false)!.run();
+    shortcutFor('c', false)!.run();
+    expect(toggleLayer.mock.calls).toEqual([['comms'], ['comms']]);
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('c', true)).toBeUndefined();
   });
 
   test('N is bound once, to the Alerts panel, and the plan no longer reserves it (design §5; M1.5c Task 7)', () => {
@@ -229,9 +269,9 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(shortcutFor('o', true)).toBeUndefined();
   });
 
-  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
+  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
     expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
-    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'c', 'd', 'x']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'd', 'x']);
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
     onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
     shortcutFor('L', false)!.run();
@@ -246,12 +286,29 @@ describe('every key means one thing (design §5, F36)', () => {
     onTestFinished(() => {
       flight.asked = null;
     });
-    useStore.setState({ selection: null });
+    // The station hears D3 (its CONTACT row): a drone with a position to center on.
+    useStore.setState({ selection: null, lens: 'picture', curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'fit' });
     useStore.setState({ selection: { kind: 'drone', id: 3 } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'selection' });
+  });
+
+  test('F on a drone the station never heard says it has no position and flies nowhere; under View as it centers (OD28)', () => {
+    onTestFinished(() => {
+      flight.asked = null;
+      useStore.setState({ lens: 'picture', viewDrone: null, toast: null });
+    });
+    flight.asked = null;
+    // CONTACT holds D3 alone: D4 has no row, so the station never heard it.
+    useStore.setState({ selection: { kind: 'drone', id: 4 }, lens: 'picture', toast: null, curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
+    press('f');
+    expect([useStore.getState().toast, flight.asked]).toEqual(['D4: no position reported', null]);
+    // Under View as the viewed drone knows itself: its own record has a position.
+    useStore.setState({ lens: 'view', viewDrone: 4, toast: null });
+    press('f');
+    expect([useStore.getState().toast, flight.asked]).toEqual([null, { kind: 'selection' }]);
   });
 
   test("every key a control's title names is bound", () => {
@@ -323,6 +380,37 @@ describe('every key means one thing (design §5, F36)', () => {
     // A button the mouse clicked, the slider, the page: Space plays and pauses.
     expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
+  });
+
+  test("Space's modality is the latest input's: a pointer press on the control that holds the focus gives Space back to play and pause, though no focus moved; a press elsewhere (the map) leaves a keyboard's focus its own Space; a key that moves the focus gives it Space again", () => {
+    vi.stubGlobal('Node', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const button = new El('button');
+    const icon = new El('svg');
+    const map = new El('canvas');
+    const active = { contains: (n: Node | null) => n === (button as unknown as Node) || n === (icon as unknown as Node) };
+    // Tab to the Layers button: the keyboard's, so Space presses it.
+    const m: Modality = { key: false, byKey: false };
+    keyWent(m);
+    focusMoved(m);
+    expect(m).toEqual({ key: true, byKey: true });
+    // A press on the map, which takes no focus: the button keeps its own Space.
+    pointerWent(m, active, map);
+    expect(m).toEqual({ key: false, byKey: true });
+    // Clicked, on its icon, while it holds the focus: no focus moves, and Space plays and pauses there.
+    keyWent(m);
+    pointerWent(m, active, icon);
+    expect(m).toEqual({ key: false, byKey: false });
+    // A click on another control moves the focus there, the pointer's; a key that moves it on gives Space to the control.
+    focusMoved(m);
+    expect(m.byKey).toBe(false);
+    keyWent(m);
+    focusMoved(m);
+    expect(m.byKey).toBe(true);
+    pointerWent(m, null, button);
+    expect(m.byKey).toBe(true);
   });
 
   // Two of three cold visitors pressed Space with a list row focused, and the row took it (it selected itself) while the run

@@ -226,13 +226,17 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-hud-truth.png'), clip: hud });
   console.log(`3100 truth: "${await page.getByTestId('custody').innerText()}"`);
   await page.keyboard.press('1');
-  // 2,600 has an unheld track, T1.22 (T010 on screen, M1.5b): the figure short, in amber. Since
+  // 2,604 has an unheld track, T1.22 (T010 on screen, M1.5b): the figure short, in amber. Since
   // custodians keep station with their vehicles (M2a, OD17a) an unheld track is rare and brief, and
-  // 4,200, M1's scene, has none (OD26; docs/perf/m2a/unheld-scan.json).
-  await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(2600));
+  // 4,200, M1's scene, has none (OD26). Under the station's custody links (M2a Task 5) T010 is
+  // unheld at 2,603 to 2,605, not at 2,600, where this scene read "11/12 held" (M2a Task 14's scan,
+  // docs/perf/m2a-ui/measurements.md).
+  await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(2604));
   await page.waitForTimeout(800);
-  await page.screenshot({ path: join(OUT, 'valley-watch-2600-hud.png'), clip: hud });
-  console.log(`2600: "${await page.getByTestId('custody').innerText()}"`);
+  // The scene's point, asserted: the figure short (Task 14 review m-3), so a drift of T010's spell fails here, not silently.
+  await expect(page.getByTestId('custody'), 'T010 unheld at 2,604: the custody figure short').toContainText('10/12 held', { timeout: 10_000 });
+  await page.screenshot({ path: join(OUT, 'valley-watch-2604-hud.png'), clip: hud });
+  console.log(`2604: "${await page.getByTestId('custody').innerText()}"`);
 
   // The figure falling short while it plays: find a tick where fewer tracks are held than the
   // frame before and fewer than the 12 declared, then play up to it at 1× and catch the one amber
@@ -692,16 +696,18 @@ async function captureLeader(page: Page, name: string): Promise<boolean> {
 test('@capture the labels: badges at the middle tier, the selected altitude, near-tier altitudes, a leader line', async ({ page }) => {
   test.setTimeout(180_000);
   mkdirSync(OUT, { recursive: true });
-  // Tick 2,600 has an unheld track, T1.22, T010 on screen (2,596 to 2,604; 4,200, M1's scene, has
-  // none under keep-station, OD26): its label's alert line, magnified 2×.
-  await openAt(page, 2600);
-  await page.screenshot({ path: join(OUT, 'valley-watch-2600.png') });
-  // A regular expression matches case and all: the label's line 2 reads UNHELD (a map amplifier, C14).
-  const unheld = await page.locator('.label:not([hidden])', { hasText: /UNHELD/ }).first().boundingBox();
-  if (unheld) {
-    const clip = { x: unheld.x - 60, y: unheld.y - 40, width: unheld.width + 120, height: unheld.height + 80 };
-    writeFileSync(join(OUT, 'valley-watch-2600-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
-  }
+  // Tick 2,604 has an unheld track, T1.22, T010 on screen (2,603 to 2,605 under the station's custody links, M2a Task 5, where
+  // the drones' own duties gave 2,596 to 2,604 and this scene sat at 2,600; 4,200, M1's scene, has none under keep-station,
+  // OD26): its label's alert line, magnified 2× (M2a Task 14's scan, docs/perf/m2a-ui/measurements.md).
+  await openAt(page, 2604);
+  await page.screenshot({ path: join(OUT, 'valley-watch-2604.png') });
+  // A regular expression matches case and all: the label's line 2 reads UNHELD (a map amplifier, C14). Asserted before the
+  // crop, so a drift of T010's spell fails here with a message, not at the test's timeout (Task 14 review m-3).
+  const unheldLabel = page.locator('.label:not([hidden])', { hasText: /UNHELD/ }).first();
+  await expect(unheldLabel, 'T010 unheld at 2,604: its label reads UNHELD').toBeVisible({ timeout: 20_000 });
+  const unheld = (await unheldLabel.boundingBox())!;
+  const clip = { x: unheld.x - 60, y: unheld.y - 40, width: unheld.width + 120, height: unheld.height + 80 };
+  writeFileSync(join(OUT, 'valley-watch-2604-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
   await page.evaluate(async () => {
     await (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().seek(3100);
   });

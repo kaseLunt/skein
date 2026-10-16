@@ -130,6 +130,20 @@ export function InfoIcon() {
   );
 }
 
+/**
+ * The mesh (M2a; R2's icon-only Mesh readout), as the radio glyph (design batch Q8): a filled node and two open arcs on
+ * each side of it, r 4 and r 7, each ±45° about the horizontal. It has no closed contour, so it reads as no severity shape
+ * and no diamond, and at 1× no knot of nodes and strokes. Its count of groups out stands beside it, in the readout's ink.
+ */
+export const MeshIcon = stroked(
+  <>
+    <circle cx="8" cy="8" r="1.75" fill="currentColor" />
+    <path d="M5.17 5.17A4 4 0 0 0 5.17 10.83" />
+    <path d="M3.05 3.05A7 7 0 0 0 3.05 12.95" />
+    <path d="M10.83 5.17A4 4 0 0 1 10.83 10.83" />
+    <path d="M12.95 3.05A7 7 0 0 1 12.95 12.95" />
+  </>,
+);
 /** Alerts: a bell (design §4.12). */
 export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /><path d="M6.75 14h2.5" /></>);
 /** Acknowledge: a check. */

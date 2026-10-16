@@ -5,7 +5,7 @@ import { BOX_PX } from './symbolGeometry';
 /**
  * Writes one frame of symbol instances and records where each pickable one lands on screen.
  * Created once with its buffers; each frame `begin`, then `put` every symbol in draw order (later
- * draws on top), then `finish`. Allocates nothing per frame.
+ * draws on top), and `mark` each anchor that draws nothing, then `finish`. Allocates nothing per frame.
  */
 export class SymbolWriter {
   /** World anchor (three.js coordinates). */
@@ -105,12 +105,55 @@ export class SymbolWriter {
     m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
   }
 
+  /**
+   * Record a mark that draws nothing (a group's label anchor): picking skips it, the labels place by it. Its `num`, as `put`'s:
+   * a group anchor's member, the one it stands above (Task 16), 0 for none.
+   */
+  mark(x: number, y: number, z: number, cell: number, kind: MarkKind, a: number, b: number, value: number, num = 0): void {
+    const m = this.marks;
+    if (!this.camera || m.count >= m.kind.length) return;
+    const i = m.count++;
+    const v = this.v.set(x, y, z).project(this.camera);
+    m.kind[i] = kind;
+    m.a[i] = a;
+    m.b[i] = b;
+    m.cell[i] = cell;
+    m.state[i] = 0;
+    m.value[i] = value;
+    m.num[i] = num;
+    m.x[i] = ((v.x + 1) / 2) * this.width;
+    m.y[i] = ((1 - v.y) / 2) * this.height;
+    m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;
+    m.behind[i] = 0;
+  }
+
   /** Draw atlas cell `cell` at `scale` × its size, unrecorded in the marks: a pulse's ring (design §4.12). */
   pulse(x: number, y: number, z: number, cell: number, color: THREE.Color, alpha: number, scale: number): void {
     const k = this.count;
     if (k >= this.capacity) return;
     this.put(x, y, z, cell, color, alpha, 0);
     this.size.setX(k, BOX_PX * scale);
+  }
+
+  /**
+   * The screen y the latest `within` projected, CSS px from the stage's top (meaningful only while it answered true): where
+   * the point stands, so a caller can take the screen-topmost of several without projecting again.
+   */
+  withinY = 0;
+
+  /**
+   * Whether world (x, y, z) lands in the view and in front of the camera, as a `visible` mark does, and within `r`, CSS px
+   * from the stage's top-left (its edges included), at least `topInset` px below its top: inside the visible stage when `r`
+   * is it. Its screen y is left in `withinY`. False before `begin`.
+   */
+  within(x: number, y: number, z: number, r: Readonly<{ left: number; top: number; right: number; bottom: number }>, topInset = 0): boolean {
+    if (!this.camera) return false;
+    const v = this.v.set(x, y, z).project(this.camera);
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return false;
+    const px = ((v.x + 1) / 2) * this.width;
+    const py = ((1 - v.y) / 2) * this.height;
+    this.withinY = py;
+    return px >= r.left && px <= r.right && py >= r.top + topInset && py <= r.bottom;
   }
 
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */

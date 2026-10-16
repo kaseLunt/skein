@@ -2,10 +2,13 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import {
+  CONTACT,
+  CONTACT_STRIDE,
   DRONE,
   DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
+  MESH,
   TRACK,
   TRACK_STRIDE,
   VEHICLE,
@@ -16,14 +19,18 @@ import { sameHover } from '../state/selection';
 import { type Hover, type Lens, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
+import { type StageRect, stageBounds } from '../ui/layout';
+import { namesNeverHeard } from '../ui/meshText';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
+import { MAX_GROUPS, rowActivity, rowSilent } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
+import { LABEL_LIFT_PX, groundOffsetInto, labeledGroup } from './groupOutlineGeometry';
 import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
 import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
@@ -39,11 +46,22 @@ export const SYMBOL_RENDER_ORDER = 20;
 /**
  * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true vehicle (one each, tracked or
  * not), the ground station, a foot and a frame for every drone, every track, the lost marks (at most `MAX_LOST_MARKS`),
- * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), and the pulse of each drone a jump names (R13).
+ * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), the pulse of each drone a jump names
+ * (R13), and Truth's ghost of every drone the station does not hear, one each (U1).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
+/**
+ * A drone's CONTACT row this frame, by id (`SymbolScratch.contactById`): none (never heard), heard, silent, or silent in a
+ * labeled group (`labeledGroup`, the fleet loop's `DRONE_GROUPED`).
+ */
+const NO_ROW = 0;
+const HEARD_ROW = 1;
+const SILENT_ROW = 2;
+const GROUPED_ROW = 3;
+/** No stage given: every point in the view counts as on it (`SymbolScratch.stage`). */
+const WHOLE_VIEW: StageRect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 /** No drone named: the frames between jumps allocate nothing. */
 const NONE: readonly number[] = [];
 /** The foot marks the ground under a drone, quieter than the drone itself. */
@@ -51,11 +69,17 @@ const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
 const CELL = {
   station: cellOf('ground-station'),
+  /** The station with its mast up (M2a, U12; S5): the mast in its NE slot. */
+  stationMast: cellOf('ground-station-mast'),
   foot: cellOf('foot'),
   selection: cellOf('selection'),
   ghost: cellOf('ghost'),
   ghostUntracked: cellOf('ghost-untracked'),
   lost: cellOf('lost'),
+  /** An out-of-contact group's label anchor: no ink, so its mark is the only thing written (`SymbolWriter.mark`). */
+  groupAnchor: cellOf('group-anchor'),
+  /** Truth's drone ghost (M2a, U1): the drones' arch, hollow, at a drone's true position. */
+  droneGhost: cellOf('drone-ghost'),
 };
 
 /** What the map draws from the alert queue (C4): the log's episodes, the acknowledgments, and the ground under a lost mark. */
@@ -64,21 +88,6 @@ export interface AlertMarks {
   acks: ReadonlyMap<string, number>;
   /** The terrain height at (e, n), m: where a lost track's square stands. */
   ground: (e: number, n: number) => number;
-}
-
-/**
- * Drone `id`'s activity code in the display frame (drones are listed in id order from 1): drone
- * state, not station knowledge, in the Picture and Truth lenses (plan departure 5); under View as,
- * the viewed drone's own activity from its query.
- */
-function activityOf(c: FrameCache, id: number): number {
-  const d = id - 1;
-  return d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0;
-}
-
-/** The atlas cell for drone `id`'s activity in the display frame (see `activityOf`). */
-function droneCellOf(c: FrameCache, id: number): number {
-  return droneCell(droneState(activityOf(c, id)));
 }
 
 /**
@@ -99,7 +108,35 @@ export function newSymbolScratch() {
     custodians: new Uint8Array(MAX_TRACKS),
     /** Per track: 1 when the loop drew its attention mark: the selected track's redraw reads it. */
     trackMarks: new Uint8Array(MAX_TRACKS),
+    /**
+     * Per drone id, its CONTACT row this frame: `NO_ROW` (never heard), `HEARD_ROW`, `SILENT_ROW` or `GROUPED_ROW`. Reset for
+     * the frame's drones before each use: the drone ghosts' loop reads it.
+     */
+    contactById: new Uint8Array(MAX_DRONES + 1),
+    /**
+     * Per display group this frame, the fleet row of its screen-topmost member inside the visible stage (`stage`) and at
+     * least `LABEL_LIFT_PX` below its top, −1 for none, and that member's screen y, CSS px: where its label anchors (design
+     * batch Q6; Task 12c ruling (1)). Filled by the fleet loop.
+     */
+    groupRow: new Int16Array(MAX_GROUPS),
+    groupY: new Float32Array(MAX_GROUPS),
+    /**
+     * The visible stage, CSS px from the canvas's top-left (`stageBounds`), set by `Symbols` before each `writeSymbols`, as
+     * `mpp` is: a group's label anchors on a member inside it. Every point in the view until it is set.
+     */
+    stage: WHOLE_VIEW,
     friendly: new THREE.Color(COLORS.friendly),
+    /** A drone the station does not hear (OD22, U3): the friendly hue at the silent tone. */
+    silent: new THREE.Color(COLORS.friendlySilent),
+    /**
+     * The view's meters per CSS px and its turn this frame (`view.mpp`, `view.azimuth`: north on screen that many radians
+     * clockwise from up), set by `Symbols` before each `writeSymbols`, whose parameter list B4 keeps: a group's label anchor
+     * stands on its outline's top, `LABEL_LIFT_PX` up the screen from its anchor member (its badge's centre, then the pad).
+     */
+    mpp: 1,
+    azimuth: 0,
+    /** That lift this frame, m east and north (`groundOffsetInto`). */
+    lift: new Float64Array(2),
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
@@ -123,6 +160,22 @@ export interface Anchor {
   x: number;
   y: number;
   z: number;
+}
+
+/** The ground station's anchor, and its mast's height, m, from the scenario (`mast.height_m`): null where it has none (M2a). */
+export type StationAnchor = Anchor & { mastM: number | null };
+
+/**
+ * Where the ground station stands in three.js coordinates, lifted as a track is, on the terrain under its scenario position,
+ * and its mast's height from the scenario (null without one): what `Symbols` draws it from, once per session.
+ */
+export function stationAnchor(session: Pick<SessionInfo, 'scenario' | 'terrain'>): StationAnchor {
+  const { e, n } = session.scenario.ground_station;
+  const { header, heights } = session.terrain;
+  // The height as MESH's antenna carries it, a float32 (`frame.rs`): a height such as 90.1 m reads 90.0999985 m there, under
+  // the f64 the scenario gives, so the antenna compared with the f64 would never reach it.
+  const mast = session.scenario.mast;
+  return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n, mastM: mast ? Math.fround(mast.height_m) : null };
 }
 
 /**
@@ -171,8 +224,10 @@ export function drawsStationAlerts(lens: Lens): boolean {
 /**
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
- * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
- * fleet, the lost marks, the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
+ * lens: see `displayFrame`), a drone ghost at the true position of each drone the station does not hear (Truth's drone
+ * layer, U1; dimmed as the drone's own symbol), the ground station at `station`, each drone's foot, the frame's tracks, its
+ * fleet, each labeled out-of-contact group's anchor (a mark that draws nothing, `SymbolWriter.mark`; U4), the lost marks,
+ * the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
  * symbol again with its ring, the ring of what a list row hovers (`hover`, R8: an entity, or a ghost in Truth, E9), and last the
  * pulse of each drone a jump names (`named`, F34, R13) that the frame holds: a friendly ring at `phase` of its pulse
  * (0 at its start, 1 and over once it ends, when none is drawn), growing from the symbol's box by `PULSE_GROWTH` as it
@@ -188,14 +243,16 @@ export function writeSymbols(
   w: SymbolWriter,
   c: FrameCache,
   s: SymbolScratch,
-  station: Anchor,
+  station: StationAnchor,
   f: Focus,
   hover: Hover | null = null,
   named: readonly number[] = NONE,
   phase = 1,
   alerts: AlertMarks | null = null,
 ): void {
-  const selection = f.selection;
+  // What shows the selection in this frame (`Focus.shown`): a track selection's station number, wherever it is held; none
+  // when the frame holds none, though the rest still dims.
+  const selection = f.shown;
   // Station alerts only where the frame is the station's picture (the Lenses constraint): the lens the display frame was
   // filled for decides, as the trails read it, so the frame a switch to View as lands in draws no lost mark and no entry's
   // triangle, whatever the caller passes.
@@ -213,19 +270,42 @@ export function writeSymbols(
     const z = -c.vehicles[o + VEHICLE.n];
     w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
   }
+  // Truth's drone ghosts (U1): each drone the station does not hear (silent, or never heard), at its true position, hollow in
+  // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one. A drone
+  // with no CONTACT row is shown never heard only once MESH counts one silent, by the Drones list's rule (`namesNeverHeard`;
+  // OD28, L-15): in a run's first seconds every drone is merely not heard yet. The mark carries the drone's `DRONE_GROUPED`
+  // in `b`, as the drone's own mark does, so its label follows the drone's (design batch Q9).
+  if (c.droneCount > 0) {
+    const never = namesNeverHeard(c.mesh);
+    s.contactById.fill(NO_ROW, 0, c.droneCount + 1);
+    for (let i = 0; i < c.contactCount; i++) {
+      const silent = rowSilent(c, i) ? (labeledGroup(c, i < c.fleetCount ? c.rowGroupIndex[i] : -1) ? GROUPED_ROW : SILENT_ROW) : HEARD_ROW;
+      s.contactById[c.contact[i * CONTACT_STRIDE + CONTACT.id]] = silent;
+    }
+    for (let d = 0; d < c.droneCount; d++) {
+      const id = d + 1;
+      const row = s.contactById[id];
+      if (row === HEARD_ROW || (row === NO_ROW && !never)) continue;
+      const o = d * DRONE_STRIDE;
+      w.put(c.drones[o + DRONE.e], c.drones[o + DRONE.u], -c.drones[o + DRONE.n], CELL.droneGhost, s.truth, focusAlpha(f, droneRelated(f, id)), MARK.droneGhost, id, row === GROUPED_ROW ? DRONE_GROUPED : 0);
+    }
+  }
   // The ground station, in every lens: its position is public mission data
-  // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak.
-  w.put(station.x, station.y, station.z, CELL.station, s.friendly, focusAlpha(f, false), MARK.station);
+  // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak. Its mast once it is up (U12):
+  // the station's antenna at the mast's height by the display frame's MESH row, which is zeros under View as, so no mast is
+  // drawn there; the mark's value carries the height, which its label names (`MAST 90 M`), 0 while it is down.
+  const up = station.mastM !== null && c.mesh[MESH.antenna] >= station.mastM;
+  w.put(station.x, station.y, station.z, up ? CELL.stationMast : CELL.station, s.friendly, focusAlpha(f, false), MARK.station, 0, 0, 0, up ? station.mastM! : 0);
 
   // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
-  // the foot clear of the drone's frame.
+  // the foot clear of the drone's frame; a silent drone's in the silent tone, as its symbol (design batch Q7).
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const e = c.fleet[o + FLEET.e];
     const n = c.fleet[o + FLEET.n];
     const ground = c.fleetGround[i];
     if (w.screenDistance(e, c.fleet[o + FLEET.u], -n, e, ground, -n) >= FOOT_MIN_STALK_PX) {
-      w.put(e, ground, -n, CELL.foot, s.friendly, FOOT_ALPHA * focusAlpha(f, droneRelated(f, c.fleet[o + FLEET.id])), 0);
+      w.put(e, ground, -n, CELL.foot, rowSilent(c, i) ? s.silent : s.friendly, FOOT_ALPHA * focusAlpha(f, droneRelated(f, c.fleet[o + FLEET.id])), 0);
     }
   }
 
@@ -257,16 +337,56 @@ export function writeSymbols(
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
-  // navigation puts it); each symbol's state is the drone's own activity (`activityOf`), not
-  // station knowledge. The mark carries that activity and the height above ground, the label's
-  // altitude figure.
+  // navigation puts it); each symbol's state is the station's: its fleet row's CONTACT activity, as
+  // last heard (`rowActivity`; under View as, the viewed drone's own). A drone the station does not hear
+  // (`rowSilent`; M2 §9, OD22) stays where the station last placed it, its fleet row, in its state's silent
+  // cell (the no-contact badge) at the silent tone; under View as the frame holds one heard row, so none
+  // is drawn silent. The mark carries the activity, the height above ground (the label's altitude
+  // figure), the flags (`DRONE_SILENT`, and `DRONE_GROUPED` in a display group of two or more: the display frame's groups,
+  // `collectGroups`, which `displayFrame` gathers before any layer draws, so the symbols, the outlines and the labels count
+  // one set) and the heartbeat age, s (`LAST 0:42`). Each grouped drone inside the visible stage (`s.stage`), at least
+  // `LABEL_LIFT_PX` below its top so the label lifted above it stays on the stage, is its group's anchor while it is the
+  // screen-topmost so far (`groupRow`, design batch Q6; Task 12c ruling (1): the lift goes up the screen, so on a turned map
+  // the topmost on screen, not the northmost); a group is at most `MAX_GROUPS` (`collectGroups`).
+  s.groupRow.fill(-1, 0, c.groups);
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
-    const activity = activityOf(c, id);
-    const cell = droneCell(droneState(activity));
+    const activity = rowActivity(c, i);
+    const silent = rowSilent(c, i);
+    const g = c.rowGroupIndex[i];
+    const grouped = labeledGroup(c, g);
+    const cell = droneCell(droneState(activity), silent);
+    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0);
     const alpha = focusAlpha(f, droneRelated(f, id));
-    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
+    const e = c.fleet[o + FLEET.e];
+    const n = c.fleet[o + FLEET.n];
+    const u = c.fleet[o + FLEET.u];
+    w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
+    if (grouped && w.within(e, u, -n, s.stage, LABEL_LIFT_PX) && (s.groupRow[g] < 0 || w.withinY < s.groupY[g])) {
+      s.groupRow[g] = i;
+      s.groupY[g] = w.withinY;
+    }
+  }
+
+  // Each labeled out-of-contact group's anchor (U4): a mark that draws nothing, where its `4 OUT` label stands, on the
+  // outline's top above its screen-topmost member inside the visible stage, the lift below its top (design batch Q6; Task
+  // 12c ruling (1)), so the label moves only when that member leaves the stage; with none inside, above its northmost
+  // overall (`groupTop`, e, n, u), off the stage and unlabeled. The outline's top there is the member's badge disc's (Task
+  // 12c): `LABEL_LIFT_PX`, its badge's centre and then the pad, up the screen, turned with the map as the badge is.
+  // Three.js is x = e, y = u, z = −n. The mark carries the group's label, its size, its newest heartbeat age, s, and the member
+  // it stands above (0 with none inside), the first the label tries standing beside (Task 16). Under View as no row is silent,
+  // so there are none.
+  groundOffsetInto(s.lift, 0, LABEL_LIFT_PX, s);
+  for (let g = 0; g < c.groups; g++) {
+    if (!labeledGroup(c, g)) continue;
+    const row = s.groupRow[g];
+    const top = g * 3;
+    const o = row * FLEET_STRIDE;
+    const e = row >= 0 ? c.fleet[o + FLEET.e] : c.groupTop[top];
+    const n = row >= 0 ? c.fleet[o + FLEET.n] : c.groupTop[top + 1];
+    const u = row >= 0 ? c.fleet[o + FLEET.u] : c.groupTop[top + 2];
+    w.mark(e + s.lift[0], u, -(n + s.lift[1]), CELL.groupAnchor, MARK.group, c.groupLabel[g], c.groupSize[g], c.groupAge[g], row >= 0 ? c.fleet[o + FLEET.id] : 0);
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
@@ -296,7 +416,8 @@ export function writeSymbols(
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
   if (selection?.kind === 'drone' && row >= 0) {
-    w.put(at.x, at.y, at.z, droneCellOf(c, selection.id), s.friendly, 1, 0);
+    const silent = rowSilent(c, row);
+    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent), silent ? s.silent : s.friendly, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);
@@ -353,11 +474,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     },
     [res],
   );
-  const station = useMemo((): Anchor => {
-    const { e, n } = session.scenario.ground_station;
-    const { header, heights } = session.terrain;
-    return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n };
-  }, [session]);
+  const station = useMemo(() => stationAnchor(session), [session]);
   // What the map reads of the alert queue, one object refreshed in each frame without allocating: the log as episodes
   // (grown with the store's), the acknowledgments, and the ground under a lost mark.
   const alerts = useMemo((): AlertMarks => {
@@ -381,7 +498,12 @@ export function Symbols({ session }: { session: SessionInfo }) {
     alerts.log = alertLog(st.events, session.tickHz);
     alerts.acks = st.acks;
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
-    // reduced motion (design §4.12), where the named drones' labels alone show.
+    // reduced motion (design §4.12), where the named drones' labels alone show. The view's scale and turn ride on the
+    // scratch, so a group's anchor stands on its outline's top, up the screen from its member, and the visible stage, so it
+    // stands above one in sight (B4 keeps the parameters).
+    res.scratch.mpp = view.mpp;
+    res.scratch.azimuth = view.azimuth;
+    res.scratch.stage = stageBounds;
     writeSymbols(res.writer, frameCache, res.scratch, station, focus, st.hover, st.named?.drones ?? NONE, pulsePhase(st.named, frameCache.at, reducedMotion()), alerts);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);

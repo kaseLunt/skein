@@ -1,6 +1,7 @@
 import { type CSSProperties, type FocusEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useStore } from '../state/store';
+import { type SkeinState, useStore } from '../state/store';
 import { type AlertEntry, type AlertLevel, type AlertView, alertsNow } from './alerts';
+import { commsExtra } from './commsAlerts';
 import { dtg } from './dtg';
 import { formatClock } from './format';
 import { goTo } from './goTo';
@@ -12,6 +13,9 @@ import { shallowEqual, useSampled } from './useSampled';
 const SEVERITY: Record<AlertLevel, typeof AlertIcon> = { alert: AlertIcon, attention: AttentionIcon, info: InfoIcon };
 const LEVEL_WORD: Record<AlertLevel, string> = { alert: 'Alert', attention: 'Needs attention', info: 'Info' };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The queue now, as the panel, the bell and the rail read it (`alertsNow`, with M2a's comms rows: one memoized reading per change). */
+const queueNow = (s: SkeinState): AlertView => alertsNow(s, commsExtra(s));
 
 /** The counted Attention entries of `view` (holding, unacknowledged), each by its annunciation (`ackKey`): what a note tells apart. */
 export function attentionKeys(view: AlertView): Set<string> {
@@ -51,7 +55,7 @@ const badge = {
 
 function sampleBadge(): void {
   const s = useStore.getState();
-  const v = alertsNow(s);
+  const v = queueNow(s);
   const was = badge.heard;
   badge.heard = { keys: attentionKeys(v), seeks: s.seeks };
   if (was !== null && was.seeks === s.seeks) {
@@ -111,7 +115,7 @@ interface Reading {
 
 const readPanel = (): Reading => {
   const s = useStore.getState();
-  return { view: alertsNow(s), seeks: s.seeks };
+  return { view: queueNow(s), seeks: s.seeks };
 };
 
 /**

@@ -10,6 +10,8 @@ export const LINE_PX = {
   /** A terrain contour (the terrain shader's falloff, px; design §4.11's legend draws its swatch at this width). */
   contour: 1.5,
   link: 2,
+  /** An out-of-contact group's outline (M2 §9, U4): solid, in the neutral link ink, as fine as an area's. */
+  groupOutline: 1.5,
   areaOutline: 1.5,
   areaHighOutline: 2,
   /** The exercise boundary and its corner ticks (design §4.4 F15). */
@@ -25,6 +27,8 @@ export const LINE_PX = {
   /** A stale track's dead-reckoned trail (ruling 4): dotted at the trail's weight. */
   deadReckoned: 1.5,
   errorLine: 1.5,
+  /** A true radio link in Truth's Comms layer (M2 §9, F41): solid, a weak one dotted, a cut one broken, at an error line's weight. */
+  radioLink: 1.5,
   /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
   sparkline: 1.5,
   /**

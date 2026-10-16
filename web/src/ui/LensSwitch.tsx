@@ -1,3 +1,4 @@
+import { cutCount, weakUndrawnCount } from '../scene/radioLinks';
 import { COVERAGE_FADE_S, COVERAGE_FRESH_S } from '../scene/terrainMaterial';
 import { type Lens, useStore } from '../state/store';
 import type { QueryResults } from '../transport/types';
@@ -36,6 +37,37 @@ export function lensTag(lens: Lens, drone: number | null): string {
   if (lens === 'truth') return 'TRUTH · EVALUATOR';
   if (lens === 'view') return `VIEW AS D${drone} · LOCAL KNOWLEDGE`;
   return 'OPERATOR PICTURE';
+}
+
+/**
+ * What the lens bar says of the Comms layer (U7), after the lens tag: in Truth, `COMMS` and how many links it does not draw
+ * unselected (design batch Q12's grammar, `COMMS · 316 weak · 533 cut by script`): the `weak` ones drawn only at the
+ * selection (`weakUndrawnCount`) and the ones a script `cut` (an exercise script, not physics), a zero term left out; in
+ * Picture and View as, that the true links are Truth's alone (the station knows no link until M2b's neighbor tables).
+ * Empty while the layer is off. Map-amplifier case, as the tag's.
+ */
+export function commsTag(lens: Lens, comms: boolean, cut: number, weak: number): string {
+  if (!comms) return '';
+  if (lens !== 'truth') return 'COMMS · true links in Truth only';
+  return `COMMS${weak > 0 ? ` · ${weak} weak` : ''}${cut > 0 ? ` · ${cut} cut by script` : ''}`;
+}
+
+/**
+ * The lens bar's Comms words in `lens` while the layer is on, read from a frame's RADIO_LINK `rows` (`commsTag`): the links a
+ * script cut (`cutCount`) and the weak links drawn only at the selection (`weakUndrawnCount`, over the scratch `healthy`),
+ * each counted into its own term (Task 12b review m-1). Pure but for the scratch; allocates nothing but its words.
+ */
+export function commsWordsOf(lens: Lens, rows: Float32Array, healthy: Uint8Array): string {
+  return commsTag(lens, true, cutCount(rows), weakUndrawnCount(rows, healthy));
+}
+
+/**
+ * Whether the lens bar shows the Comms layer's words (`commsTag`) in `_lens`: whenever the layer is on, whatever the lens.
+ * In Picture and under View as, where the layer draws nothing, they are the only cue that it is on (the design-lead's
+ * ruling, M2a Task 11).
+ */
+export function commsWordsShown(_lens: Lens, comms: boolean): boolean {
+  return comms;
 }
 
 /**

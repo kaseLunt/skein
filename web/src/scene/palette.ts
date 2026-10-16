@@ -10,6 +10,8 @@ import { isStale } from './trackState';
 export const COLORS = {
   /** Own drones, their custody links and the ground station: friendly. */
   friendly: '#4da3ff',
+  /** A friendly drone the station does not hear (OD22, U3): the friendly hue at a ×0.78 tone in linear light. A tone, not a code: the no-contact badge and `LAST 0:42` say it. */
+  friendlySilent: '#4492e5',
   /** A fresh operator track, under 10 s: a ground vehicle of unknown affiliation. */
   trackFresh: '#e8c547',
   /**
@@ -31,6 +33,11 @@ export const COLORS = {
   road: '#6e7681',
   /** True vehicle positions: the evaluator's view, deliberately neutral. */
   truth: '#8a939e',
+  /**
+   * M2's neutral comms geometry (design §4.1 reserved it for M2): out-of-contact outlines (M2a), station-known links (M2b).
+   * Structure, never an identity hue.
+   */
+  link: '#c3ccd6',
   /** The stage background, and the halo every symbol carries. */
   background: '#0b0f14',
   /** The HUD, the selection panel and the timeline: the instruments' ground. */
@@ -56,6 +63,12 @@ export type ColorName = keyof typeof COLORS;
  * holding and still 3:1 against the panel it stands on (WCAG 1.4.11; `readability.test.ts`).
  */
 export const FLEET_SEARCH_ALPHA = 0.6;
+
+/**
+ * A silent drone's tone (OD22, U3): `friendlySilent` is the friendly ink with each channel at this share of its linear-light
+ * value, the same chromaticity, so the hue stays friendly and only the tone drops (`palette.test.ts` derives it).
+ */
+export const SILENT_TONE = 0.78;
 
 /** Opacity multiplier for entities outside the selection's related set (spec §9 rule 6). */
 export const DIM = 0.4;

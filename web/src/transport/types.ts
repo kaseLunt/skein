@@ -66,6 +66,14 @@ export interface RoadsFile {
   edges: { a: number; b: number; class: RoadClass; points: [number, number][] }[];
 }
 
+/** One launch group of the fleet (M2 spec §14, D23). */
+export interface FleetGroupFile {
+  count: number;
+  launch_center: Vec2;
+  launch_radius: number;
+  policy?: 'patrol' | 'custody';
+}
+
 export interface ScenarioFile {
   format: string;
   name: string;
@@ -73,11 +81,17 @@ export interface ScenarioFile {
   roads: string;
   duration_s: number;
   ground_station: Vec2;
-  fleet: { count: number; launch_center: Vec2; launch_radius: number };
+  /** One group as an object, or a list. */
+  fleet: FleetGroupFile | FleetGroupFile[];
   vehicles: { count: number };
   patrol: PatrolArea;
   /** Mission areas and their priorities; absent means the whole tile at priority 1. */
   areas?: MissionArea[];
+  /**
+   * The station's tethered mast (M2 §3.3): its antenna at `height_m` from `up_at_s` on, at 2 m before; absent, no mast. The
+   * map shows it once MESH's antenna height reaches it (M2a Task 8).
+   */
+  mast?: { height_m: number; up_at_s: number };
 }
 
 /** Mirrors `skein_model::mission::CellGrid`: the search grid, row by row from the tile's south-west corner. */
@@ -265,6 +279,35 @@ export interface DroneView {
   intent: MissionIntent;
 }
 
+/** Mirrors `skein_model::msg::Held`: the slot a drone reports holding or handing over, and its own estimate of the track. */
+export interface Held {
+  slot: SlotId;
+  pos: Vec2;
+  handover: boolean;
+}
+
+/** Mirrors `skein_engine::query::StationDroneInfo`: what the station last heard from a drone (M2 §9, D12). Picture. */
+export interface StationDroneInfo {
+  id: number;
+  /** The tick it answers for (`answersFor`); `reported_tick`, its last heartbeat's sent tick, from which `last 0:42` runs. */
+  tick: number;
+  reported_tick: number;
+  contact: 'Heard' | 'Silent';
+  group: number | null;
+  /** As reported, not dead-reckoned. */
+  pos: Vec3;
+  vel: Vec3;
+  /** Where the station draws it: `pos` dead-reckoned for at most the contact time, then held. */
+  picture_pos: Vec3;
+  activity: Activity;
+  held: Held | null;
+  /** The operator track `held` matches, while heard; null while silent. */
+  held_track: TrackId | null;
+  heard_station: number | null;
+  /** The cells its sensor could observe from `picture_pos`. */
+  footprint: number[];
+}
+
 /** A drone's view and its coverage grid: seconds since each cell was observed (65535: never). */
 export interface DroneViewResult {
   view: DroneView;
@@ -302,7 +345,11 @@ export type SimEventKind =
   /** Its age reached `ViewConfig.stale_after_s`. */
   | { TrackStale: { track: TrackId; number: number } }
   /** A measurement brought its age back under `ViewConfig.stale_after_s`. */
-  | { TrackFresh: { track: TrackId; number: number } };
+  | { TrackFresh: { track: TrackId; number: number } }
+  /** The station stopped hearing `drone`: its newest heartbeat, sent at tick `last`, passed the contact time. */
+  | { ContactLost: { drone: number; last: number } }
+  /** The station hears `drone` again; `last` is the sent tick of its heartbeat before the silence. */
+  | { ContactRegained: { drone: number; last: number } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {
@@ -350,6 +397,8 @@ export interface QueryResults {
    * scenario, the tile and the roads load in the worker), as its resource timing lists them (`id` is ignored).
    */
   resources: WorkerResource[];
+  /** What the station last heard from drone `id` (`WasmSim.stationDroneJson`); null for a drone it has never heard. */
+  station: StationDroneInfo | null;
 }
 
 export type QueryKind = keyof QueryResults;

@@ -53,10 +53,13 @@ export function CardHead({ glyph, name, eyebrow, chips, fresh }: { glyph: ReactN
   );
 }
 
-/** The facts grid: a description list, each label (`dt`) over its value (`dd`), two to a row; each pair `data-fact`. */
-export function Facts({ facts }: { facts: Fact[] }) {
+/**
+ * The facts grid: a description list, each label (`dt`) over its value (`dd`), two to a row; each pair `data-fact`. Its
+ * test id is `facts` unless the card names it (`testId`), so a card with two grids names each (the Radio section's).
+ */
+export function Facts({ facts, testId = 'facts' }: { facts: Fact[]; testId?: string }) {
   return (
-    <dl className="facts-grid" data-testid="facts">
+    <dl className="facts-grid" data-testid={testId}>
       {facts.map((f) => (
         <div className={f.wide ? 'fact wide' : 'fact'} data-fact={f.label} key={f.label}>
           <dt>{f.label}</dt>

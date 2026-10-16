@@ -6,6 +6,7 @@ import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, SimEvent, TerrainHeader } from '../transport/types';
 import { alertLog } from '../ui/alerts';
 import { unheldTracks } from '../ui/hudMath';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
 import { type LabelState, collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
 import { type ListRow, trackModel } from '../ui/lists';
@@ -162,7 +163,7 @@ function row(n: number, age: number, slots = 1): number[] {
 /** The engine frame at `tick` of track `rows` and custody `links` (drone, origin, seq, kind; kind 0 a custodian). */
 function frameOf(tick: number, rows: number[][], links: number[]): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
 }
 
 const header = { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader;
@@ -172,7 +173,7 @@ const session = { tickHz: 10, scenario: { ground_station: { e: 0, n: 0 } }, terr
 /** The display frame of `prev → curr` at `t` in `lens`, filled as the frame driver fills it (`displayFrame`). */
 function shown(prev: Frame, curr: Frame, t: number, lens: Lens = 'picture', viewResult: DroneViewResult | null = null): FrameCache {
   const c = newFrameCache();
-  displayFrame(c, newFocus(), viewLayers(), { prev, curr, selection: null, lens, viewResult }, t, session);
+  displayFrame(c, newFocus(), viewLayers(), { prev, curr, selection: null, lens, viewResult, layers: LAYER_DEFAULTS }, t, session);
   c.lens = lens;
   return c;
 }
@@ -210,7 +211,7 @@ function mapOf(c: FrameCache, st: LabelState = newLabelState(measure), now = 0):
   w.begin(camera(), 800, 600);
   const focus = newFocus();
   updateFocus(focus, null, c.links);
-  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus);
+  writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus);
   // Straight down no foot is drawn, so every instance is marked: instance and mark indices agree.
   expect(w.count).toBe(m.count);
   collectLabels(st, m, 'near', focus, now, 800, 600);
@@ -337,7 +338,7 @@ test('a short track carries the triangle in its symbol, its row and its card fro
     w.begin(camera(), 800, 600);
     const focus = newFocus();
     updateFocus(focus, null, c.links);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus, null, [], 1, { log: alertLog(log, 10), acks: new Map(), ground: () => 0 });
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focus, null, [], 1, { log: alertLog(log, 10), acks: new Map(), ground: () => 0 });
     const row42 = trackModel(c, tick, 10, emptyIndex, 'picture', null, 1, { log: alertLog(log, 10), acks: new Map() }).groups.flatMap((g) => g.rows)[0];
     const card = trackCard({ origin: 1, seq: 42 }, { ...storeOf(f), events: log }, session);
     expect([w.cell.getX(trackInstance(m, 42)), (row42.icon as { cell: number }).cell, card.glyph?.cell], `tick ${tick}`).toEqual([want, want, want]);

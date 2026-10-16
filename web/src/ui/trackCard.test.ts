@@ -51,6 +51,9 @@ function picture(): Frame {
     vehicles: new Float32Array([1000, 1000, 0, 0, 2, 1, 2000, 2000, 0, 0, -1, -1]),
     tracks: new Float32Array([track(2, 1, 21, { high: true }), track(2, 2, 22, { ve: 0, vn: -2 }), track(2, 3, 23, { ve: 0, vn: 0 }), track(2, 4, 10), track(2, 5, 25, { age: 12.5 })].flat()),
     links: new Float32Array([4, 2, 1, 1, 7, 2, 1, 0, 9, 2, 2, 0, 11, 2, 4, 1, 12, 2, 5, 0]),
+    contact: none,
+    radioLinks: none,
+    mesh: none,
     events: [],
     stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3000 },
   };

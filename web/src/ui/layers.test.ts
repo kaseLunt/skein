@@ -4,8 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { PENDING_DASH_PX, areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
 import { GRID_STYLE, gridFigure } from '../scene/grid';
+import { OUTLINE_STYLE, type GroupOutlineState, TOP_DOWN_MAX_POLAR, outlineState } from '../scene/GroupOutlines';
+import { TOP_DOWN } from '../scene/cameraMath';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
@@ -22,8 +25,8 @@ import { LOST_MARK_S, ON_DELAY_S } from './alerts';
 import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
-import { BADGE_BUCKET_PX, BADGE_MIN, areaLabelText, badgeText, ghostLabel } from './labels';
-import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { BADGE_BUCKET_PX, BADGE_MIN, areaLabelText, badgeText, droneLabel, ghostLabel, groupLabel } from './labels';
+import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, GROUP_OUT_CAPTIONS, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { areaModel } from './lists';
 import { coverageLegend } from './LensSwitch';
@@ -86,9 +89,17 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     footprint: line(FOOTPRINT_STYLES.outline),
     lost: { kind: 'glyph', cell: cellOf('lost'), ink: 'alert' },
     station: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' },
+    // M2a's rows (S8): a drone the station does not hear, its silent custody cell in the silent tone; an out-of-contact
+    // group's outline as `GroupOutlines` draws it; the station with its mast up; Truth's drone ghost.
+    droneSilent: { kind: 'glyph', cell: droneCell('custody', true), ink: 'friendly-silent' },
+    groupOut: line(OUTLINE_STYLE),
+    mast: { kind: 'glyph', cell: cellOf('ground-station-mast'), ink: 'friendly' },
     ghost: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' },
     untracked: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' },
     errorLines: line(ERROR_LINE_STYLE),
+    droneGhost: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' },
+    // The true links as the Comms layer draws its solid ones (`COMMS_STYLE`, M2a Task 11).
+    comms: line(COMMS_STYLE),
     coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
   };
   expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
@@ -112,6 +123,8 @@ test('each swatch follows its constant: a style or width changed is the swatch c
     ['deadReckoned', DR_STYLE],
     ['footprint', FOOTPRINT_STYLES.outline],
     ['errorLines', ERROR_LINE_STYLE],
+    ['comms', COMMS_STYLE],
+    ['groupOut', OUTLINE_STYLE],
   ];
   for (const [id, style] of styles) {
     const was = { opacity: style.opacity, widthPx: style.widthPx };
@@ -160,32 +173,47 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
   const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
-  expect(toggled.sort()).toEqual(['basemap', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
+  expect(toggled.sort()).toEqual(['basemap', 'comms', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
   // the orders, which the operator always sees; and the dead-reckoned tail, part of the trail, which the trail's checkbox
-  // hides with it (its row says so, Task 13 review m-1; C13 lists trails as safe to hide).
-  const fixed = ['drone', 'handover', 'badge', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
+  // hides with it (its row says so, Task 13 review m-1; C13 lists trails as safe to hide). M2a's silent drone, its group's
+  // outline, the mast and the drone ghost have none either (S8; C13): a loss of contact is never hidden.
+  const fixed = ['drone', 'handover', 'badge', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'droneSilent', 'groupOut', 'mast', 'ghost', 'untracked', 'droneGhost', 'boundary', 'areaP1', 'areaP2', 'orders'];
   expect(fixed.filter((id) => rows('truth').get(id)!.toggle !== null)).toEqual([]);
   expect(rows('view').get('coverage')!.toggle).toBeNull();
   // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`). The basemap is the
   // store's `basemap`, not a layer toggle.
   expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint' && id !== 'basemap').sort());
-  // Every layer on at the start but the MGRS grid, off by default (D3; design §4.4 F16).
-  expect(Object.entries(LAYER_DEFAULTS).filter(([, on]) => !on).map(([k]) => k)).toEqual(['grid']);
+  // Every layer on at the start but the MGRS grid and the Comms layer, each off by default (D3, design §4.4 F16; M2 §9).
+  expect(Object.entries(LAYER_DEFAULTS).filter(([, on]) => !on).map(([k]) => k)).toEqual(['grid', 'comms']);
   expect([LAYER_DEFAULTS.grid, rows('picture').get('grid')!.toggle, rows('picture').get('grid')!.caption]).toEqual([false, 'grid', 'on the map; 1 km, 100 m when close']);
+});
+
+test("the Comms layer's row closes the Truth group, its one lens (the design-lead's ruling (d)), and says what it draws, weak links where a drone hangs by one (D25 as the owner ruled), and that the out-of-contact outlines give way to it (ruling (c); M2a Task 11; design batch Q12)", () => {
+  const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
+  // After the error lines and the drone ghost (M2a Task 12, which goes before it).
+  expect(truth.rows.map((r) => r.id).slice(-3)).toEqual(['errorLines', 'droneGhost', 'comms']);
+  const comms = truth.rows.at(-1)!;
+  expect([comms.label, comms.caption, comms.toggle]).toEqual([
+    'Comms (C)',
+    'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
+    'comms',
+  ]);
+  // No other lens lists it: Picture and View as draw no true link.
+  expect([rows('picture').has('comms'), rows('view').has('comms')]).toEqual([false, false]);
 });
 
 test("the footprint's toggle follows the card's Footprint control by the map's own rule: off under View as, where no footprint is drawn (SYNC B7 (2))", () => {
   expect((['picture', 'truth', 'view'] as const).map((lens) => toggleOff('footprint', lens))).toEqual([false, false, true]);
   // Every other toggle acts in every lens.
-  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'grid'];
+  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'grid', 'comms'];
   expect(others.flatMap((t) => (['picture', 'truth', 'view'] as const).filter((lens) => toggleOff(t, lens)))).toEqual([]);
   // The grid's toggle does nothing on a terrain with no UTM frame (a synthetic test world, E7): its checkbox is off there,
   // and its row says why, as the footprint's does under View as.
   expect([toggleOff('grid', 'picture'), toggleOff('grid', 'picture', false), toggleOff('footprint', 'view')]).toEqual([false, true, true]);
-  expect((['contours', 'roads', 'context', 'trails', 'links', 'errorLines'] as const).filter((t) => toggleOff(t, 'picture', false))).toEqual([]);
+  expect((['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'comms'] as const).filter((t) => toggleOff(t, 'picture', false))).toEqual([]);
   expect(GRID_OFF).toBe('No grid on this terrain: it has no UTM frame');
 });
 
@@ -200,6 +228,9 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   expect(named('deadReckoned')).toEqual(['Dead-reckoned since the last measurement', 'dotted; shown with the trail']);
   expect(named('lost')).toEqual(['Lost track: its last measured position', `until acknowledged, or for ${LOST_MARK_S} s`]);
   expect(named('station')[0]).toBe('Ground station: friend land installation');
+  // The drone error lines join the vehicles' under the same checkbox (M2a Task 10): the label stays, the name its checkbox
+  // is found by (`Show error line: vehicle to its track`), and the caption says what else it draws.
+  expect(named('errorLines')).toEqual(['Error line: vehicle to its track', 'and from a drone the station does not hear to where it is held']);
   // The identities named are the SIDCs' own: friend (3) for the drone and the station, unknown (1) for the track.
   expect([SIDC.drone[3], SIDC.station[3], SIDC.track[3]]).toEqual(['3', '3', '1']);
   expect([SYMBOLS[droneCell('custody')].sidc, SYMBOLS[cellOf('ground-station')].sidc, SYMBOLS[trackCell({ held: true, high: false, mark: false })].sidc]).toEqual([SIDC.drone, SIDC.station, SIDC.track]);
@@ -221,9 +252,60 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   expect(BADGE_BUCKET_PX).toBeGreaterThan(0);
   // In the Picture group with the drones it stands for, after their two rows.
   expect(layerGroups({ lens: 'picture', viewDrone: null })[1].rows.slice(0, 3).map((x) => x.id)).toEqual(['drone', 'handover', 'badge']);
-  // Nothing on the map is named as a weapon would name it (the content boundary).
-  const words = [...rows('truth').values(), ...rows('view').values()].flatMap((x) => [x.label, x.caption ?? '']).join(' ');
+  // Nothing on the map is named as a weapon would name it (the content boundary), M2a's rows among them.
+  const all = [...rows('truth').values(), ...rows('view').values()];
+  expect(['droneSilent', 'groupOut', 'mast', 'droneGhost'].filter((id) => !all.some((x) => x.id === id))).toEqual([]);
+  const words = all.flatMap((x) => [x.label, x.caption ?? '']).join(' ');
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
+});
+
+test("M2a's rows (S8): a silent drone, its group's outline and the mast up close the Picture group after the station in the operator's lenses, none under View as; the drone ghost stands before the Comms row in Truth's; none has a toggle, and a never-heard drone, which draws no symbol, has no row", () => {
+  const picture = layerGroups({ lens: 'picture', viewDrone: null }).find((g) => g.id === 'picture')!;
+  expect(picture.rows.map((r) => r.id).slice(-4)).toEqual(['station', 'droneSilent', 'groupOut', 'mast']);
+  expect([...rows('truth').keys()].filter((id) => ['droneSilent', 'groupOut', 'mast'].includes(id))).toEqual(['droneSilent', 'groupOut', 'mast']);
+  // Under View as the frame draws no station mark (`drawsStationAlerts`): no silent tone or badge, outline or mast, so no
+  // row for them, as for the lost square (Task 12 review m-1). The group ends with the footprint and the station.
+  expect(layerGroups({ lens: 'view', viewDrone: 6 }).find((g) => g.id === 'picture')!.rows.map((r) => r.id).slice(-2)).toEqual(['footprint', 'station']);
+  expect(['droneSilent', 'groupOut', 'mast'].filter((id) => rows('view').has(id))).toEqual([]);
+  const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
+  expect(truth.rows.map((r) => r.id)).toEqual(['ghost', 'untracked', 'errorLines', 'droneGhost', 'comms']);
+  // Only Truth lists the drone ghost.
+  expect([rows('picture').has('droneGhost'), rows('view').has('droneGhost')]).toEqual([false, false]);
+  const r = rows('truth');
+  const said = (id: string) => [r.get(id)!.label, r.get(id)!.caption ?? null, r.get(id)!.toggle];
+  expect(said('droneSilent')).toEqual(['Drone out of contact', 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', null]);
+  expect(said('groupOut')).toEqual(['Out-of-contact group', "Silent drones the station's model links, ringed and labeled N OUT; top-down map only", null]);
+  expect(said('mast')).toEqual(['Ground station, mast up', null, null]);
+  expect(said('droneGhost')).toEqual(['Drone ghost', 'True position of a drone the station does not hear', null]);
+  // The amplifiers the captions spell are the map's own (`droneLabel`'s and `groupLabel`'s), its count written `N`.
+  expect(r.get('droneSilent')!.caption!.endsWith(droneLabel(12, 0, 250, 'mid', 42)!.line2)).toBe(true);
+  expect(r.get('groupOut')!.caption!).toContain(groupLabel(4, 42).line1.replace('4', 'N'));
+  // The never-heard drone (OD28) has no CONTACT or FLEET row, so no symbol: no row names it.
+  expect(JSON.stringify(layerGroups({ lens: 'truth', viewDrone: null }))).not.toMatch(/NO REPORT|never heard/i);
+});
+
+test("the out-of-contact group's row says where its outline is drawn, by the outline layer's own gate (`outlineState`): ringed on the top-down map, and what marks the group in 3D, on a tilted map and in Truth with Comms on (Task 16; the Step 6 design review's answer (a))", () => {
+  const caption = (lens: 'picture' | 'truth', outlines?: GroupOutlineState) =>
+    layerGroups({ lens, viewDrone: null, outlines })
+      .find((g) => g.id === 'picture')!
+      .rows.find((x) => x.id === 'groupOut')!.caption;
+  const drawn = "Silent drones the station's model links, ringed and labeled N OUT; top-down map only";
+  const tilted = 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group';
+  const comms = 'Not drawn while Comms is on: the badges and N OUT mark the group';
+  for (const lens of ['picture', 'truth'] as const) {
+    expect([caption(lens), caption(lens, 'drawn'), caption(lens, 'tilted'), caption(lens, 'comms')], lens).toEqual([drawn, drawn, tilted, comms]);
+  }
+  expect(GROUP_OUT_CAPTIONS).toEqual({ drawn, tilted, comms });
+  // Each state as the gate gives it, the gate the outline layer draws by: the map straight down draws, in Picture whatever the
+  // Comms layer and in Truth with it off; 3D, any tilt past the rig's rest, and Truth with Comms on do not.
+  const state = (mode: 'map' | '3d', polar: number, lens: 'picture' | 'truth', on: boolean) => outlineState(mode, polar, lens, on);
+  expect([state('map', TOP_DOWN, 'picture', false), state('map', TOP_DOWN, 'picture', true), state('map', TOP_DOWN_MAX_POLAR, 'truth', false)]).toEqual(['drawn', 'drawn', 'drawn']);
+  expect([state('3d', TOP_DOWN, 'picture', false), state('map', TOP_DOWN_MAX_POLAR + 1e-12, 'picture', false), state('map', 0.5, 'truth', false)]).toEqual(['tilted', 'tilted', 'tilted']);
+  expect(state('map', TOP_DOWN, 'truth', true)).toBe('comms');
+  // Tilted and under Truth's Comms both: the tilt's words, since turning Comms off would draw nothing.
+  expect(state('3d', TOP_DOWN, 'truth', true)).toBe('tilted');
+  // Every caption names the group's mark as the map writes it, its count `N`.
+  for (const words of Object.values(GROUP_OUT_CAPTIONS)) expect(words).toContain(groupLabel(4, 42).line1.replace('4', 'N'));
 });
 
 test("the first area row says what an area label's figure counts, the drones inside, in the Areas list's own words, in every lens (OD43)", () => {
@@ -256,6 +338,10 @@ test('the Picture group ends with the simulation note, the Basemap group with th
     // The project's decision numbers (OD23) stay in the code's comments: they mean nothing on a C2 display.
     expect(JSON.stringify([groups, GLOSSARY])).not.toMatch(/\bOD\d+\b/);
   }
+  // Truth's foot names all it shows: the vehicles and the drones where they truly are, and the true links (M2a Tasks 10, 11).
+  expect(layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!.foot).toBe(
+    "The evaluator's view of where the vehicles and drones truly are, and the true links; no SIDC: these are not operator symbols.",
+  );
   expect(SOURCES).toBe('Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line');
   expect(SIMULATED).toBe('Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.');
   // Every SIDC is in simulation context, as the note says.
@@ -328,6 +414,9 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   glyph('stale', trackInk(FRESH_S));
   glyph('track', trackInk(0));
   glyph('lost', 'alert');
+  // A silent drone's glyph in its own tone, passed to `SymbolGlyph` as it is (M2a), as the lists and the card draw it.
+  glyph('droneSilent', 'friendly-silent');
+  glyph('droneGhost', 'truth');
   expect([trackInk(FRESH_S), trackInk(0)]).toEqual([COLORS.trackStale, COLORS.trackFresh]);
   // The context ground and the wash in the colors the shaders give them: one ground, and the lit ground beside it washed.
   expect(draw(r.get('context')!.swatch)).toBe(`<span class="swatch ground" style="background:${ringGround()}" aria-hidden="true"></span>`);
@@ -336,7 +425,7 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   expect(draw(r.get('badge')!.swatch)).toBe('<span class="swatch badge" aria-hidden="true">N</span>');
 });
 
-test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers and the MGRS grid", () => {
+test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers, the MGRS grid and the Comms layer, which the display frame reads and the outlines give way to", () => {
   const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
   const code = (f: string) => readFileSync(new URL(`../scene/${f}`, import.meta.url), 'utf8').replace(noise, ' ');
   const reads: [string, LayerToggle][] = [
@@ -347,6 +436,10 @@ test("each toggled layer reads its own toggle in its frame loop (C13): the terra
     ['TruthLens.tsx', 'errorLines'],
     ['Trails.tsx', 'trails'],
     ['MgrsGrid.tsx', 'grid'],
+    // The true links reach the display frame only in Truth with the layer on (`displayFrame`), and the out-of-contact outlines
+    // give way to them there (the design-lead's ruling (c), M2a Task 11).
+    ['frameCache.ts', 'comms'],
+    ['GroupOutlines.tsx', 'comms'],
   ];
   for (const [file, toggle] of reads) expect(code(file), file).toMatch(new RegExp(`\\blayers\\.${toggle}\\b`));
   // None writes the store: a layer reads, the panel's checkbox writes (`toggleLayer`).

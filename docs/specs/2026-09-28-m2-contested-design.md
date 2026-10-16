@@ -375,11 +375,12 @@ through an exhaustive `match` and asserts that the generated fixture samples cov
 
 ### 5.1 The problem
 
-Over Valley Watch seeds 1–3, M1b measured 24 duplicate-custody episodes longer than 30 s, the longest
-552 s; 98.6 % of their vehicle-ticks were cross-node identity collisions, one `(origin, seq)` naming
-different vehicles at different nodes (M1b study note §6). Claims name slots by identity, so the
-auction sees two slots on one vehicle. A partition creates collisions by construction, because each
-side names new tracks by itself.
+Over Valley Watch seeds 1–3, M1b measured 24 duplicate-custody episodes longer than 30 s, counted on
+slot 0 only (§13's measure takes every slot index), the longest 552 s; 98.6 % of their vehicle-ticks
+were cross-node identity collisions, one `(origin, seq)` naming different vehicles at different
+nodes (M1b study note §6). Claims name slots by identity, so the auction sees two slots on one
+vehicle. A partition creates collisions by construction, because each side names new tracks by
+itself.
 
 ### 5.2 Position-carrying claims
 
@@ -560,8 +561,11 @@ reasons `RelayWon`, `Climbed` and `Bridge`.
 
 Only the connected side can reach the station, so the station generates tasks, as the single writer
 of `RelayPlan` (D8). Two terms are used exactly as defined here, from the station's knowledge:
-- **Heard:** the station has a heartbeat from the drone within the last 5 s. The HUD's `Mesh` figure and
-  the Picture lens's ramp use it; a drone that is not heard is *silent*.
+- **Heard:** the station holds a heartbeat from the drone sent within the last 5 s: at tick t,
+  t − s ≤ 50 ticks, where s is the tick at which the drone sent the newest heartbeat the station has
+  received from it (every message carries its sent tick, §4.1). A drone from which the station has
+  received no heartbeat is silent. The HUD's `Mesh` figure and the Picture lens's silent tone and badge
+  (U3) use it; a drone that is not heard is *silent* (owner ruling OD39, 2026-10-03).
 - **Reconnected:** heard, with a `heard_station` within 10 s. A drone that is not reconnected is **cut
   off**: silent, or *deaf* (heard, but its `heard_station` is more than 10 s old; D27).
 
@@ -764,12 +768,12 @@ no two drone states share a stroke or modifier.
 
 | Element | Picture lens (station knowledge) | From |
 |---|---|---|
-| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity, keeping its friendly hue (OD22, below), with a `last 0:42` label and an amber no-contact badge, a modifier, not a hue. Handover is the north-west role modifier (M1.5 design §4.5, TR1) unless M1.5c's standards rulings change it, and dashed marks no symbol (D15). Never removed; it snaps to its reported position when heard again | M2a |
-| Selected silent drone | Its footprint is drawn at the station's position for it; its panel is frozen at the last heartbeat's fields (activity, held, `heard_station`, level) under the banner `Out of contact · last 0:42 — as last heard at the station`. Its live record shows only in View as (*proposed*, D12) | M2a |
+| Drone contact | A drone is heard while its newest heartbeat at the station was sent within the last 5 s, and silent after (§7.2; *proposed*, D5; owner ruling OD39, 2026-10-03). It is dead-reckoned from that heartbeat's sent tick for at most 5 s, then held. Two tones at constant hue (OD22 and the M1.5c age ruling): heard `--friendly`, silent `--friendly-silent`; the NE no-contact badge and `LAST 0:42` in the attention ink (the M2a UI part's U3). Handover is the north-west role modifier (M1.5 design §4.5, TR1) unless M1.5c's standards rulings change it, and dashed marks no symbol (D15). Never removed; it snaps to its reported position when heard again. A drone never heard is counted in N, with no symbol; a `NO REPORT` row in Out of contact with a roster card (OD28) | M2a |
+| Selected silent drone | Its footprint is drawn at the station's position for it; its panel is frozen at the last heartbeat's fields (activity, held, `heard_station`, level) under the banner `Out of contact · last 0:42 — as last heard at the station`. Its live record shows only in View as (*proposed*, D12). A RADIO section on a heard drone's card (when it last heard the station, as its last heartbeat reported; U8) | M2a |
 | Activity, custody links | From heartbeats (`activity`, `held`), matched to operator tracks within 100 m; links drawn only while the drone is heard. **Retires M1c departure 5** | M2a |
-| Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
+| Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). *As built (M2a UI part; X1, the owner's choice, 2026-10-12):* the outline is the union of 16 px discs round each member and its no-contact badge, never a convex hull, so it never encloses the station; a heard drone stands inside it only within one 16 px pad of a member (D7, 13.7 m from D38, 14.9 px inside at 1600 × 900; seven at 1366 × 630; `docs/perf/m2a-ui/five-seconds-cut-off.md`); its label reads `4 OUT` over `LAST 0:42` (a line-1 name in plain ink, the age in the attention ink, Q2); in Truth with the Comms layer on it is not drawn (the design-lead's ruling (c)); it is drawn only on the top-down tactical map, hidden in 3D and on a tilted map alike, where ground geometry under perspective or tilt crosses the members' symbols (at 30° tilt, frames by up to 1.7 px and badges by up to 5.1 px; top-down it clears them by 3.2 px and 10 px; the controller's ruling on Task 13's review), so there a group shows by its badges, its label and the lists. Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
 | HUD | `Mesh 46/50 · 1 group out`: drones heard, over the fleet; "groups out" counts the display groups of silent drones. Amber while any drone has been silent ≥ 30 s | M2a |
-| Comms layer (`C`, off by default) | **M2a:** true links, in the Truth lens only (*proposed*, D1). **From M2c:** in Picture, station-known links from neighbor summaries and the station's own table. It draws weak links (station-known SINR below SINR_up + Δ = 19 dB, where packet error is non-zero) dotted, else solid; a link's station-known SINR is the listing end's reported received power minus that end's `noise_dbm`, the weaker direction for a two-way link; a one-way link with a chevron, a weak one-way link dotted with its chevron, and bridges at 3 px, else 1.5 px (M1.5 design §6, F41), plus the selected drone's neighbors (the station's copy in Picture, its own table in View as); the ~1,200 healthy links of a well-connected mesh are not drawn (*proposed*, D25). Station-known links in the neutral `--link` (6.3:1 on lit terrain), never drawn with Truth's true links; at the far zoom tier, links inside one count badge are omitted | M2a, M2c |
+| Comms layer (`C`, off by default) | **M2a:** true links, in the Truth lens only (*proposed*, D1). **From M2c:** in Picture, station-known links from neighbor summaries and the station's own table. It draws weak links (station-known SINR below SINR_up + Δ = 19 dB, where packet error is non-zero) dotted, else solid; a link's station-known SINR is the listing end's reported received power minus that end's `noise_dbm`, the weaker direction for a two-way link; a one-way link with a chevron, a weak one-way link dotted with its chevron, and bridges at 3 px, else 1.5 px (M1.5 design §6, F41), plus the selected drone's neighbors (the station's copy in Picture, its own table in View as); the ~1,200 healthy links of a well-connected mesh are not drawn (*proposed*, D25). *As built in M2a's Truth lens (D25 amended, the owner's choice (B), 2026-10-12):* a weak two-way link is drawn whole only where one of its ends, the station among them, has no healthy two-way link, otherwise only at the selection; the lens bar counts the rest (`COMMS · 316 weak · 533 cut by script`). Station-known links in the neutral `--link` (6.3:1 on lit terrain), never drawn with Truth's true links; at the far zoom tier, links inside one count badge are omitted | M2a, M2c |
 | Pending orders | The order card's chips, `AT STATION` → `RECEIVED N/M` (`RECEIVED 31/50`) → `DONE` (M1.5 design §4.10). N counts heartbeats at or above the order's version. Hover lists the drones not yet confirmed, with their last-heard ages. Neutral: nothing in M2 blocks on receipt | M2b |
 | Comms-degraded drone | A degraded modifier, distinct from the no-contact one, on a heard drone whose last heartbeat reports `jammed` or a `heard_station` more than 10 s old (deaf). Amber only if a held track depends on it (it is the sole heard custodian of an operator track) | M2c |
 | Interference (measured) | A hatched neutral outline of the raised cells (§6.5), labeled | M2c |
@@ -796,6 +800,22 @@ station's merged coverage grid once a simulated second (10,609 `u16` cells: 21,2
 M1.5c's standards rulings kept handover as the north-west role modifier (two opposed half-arrows;
 M1.5 design §4.5). Silent drones' tone stays the M2a UI part's own amendment (its plan's U3), and so
 do the drone-contact row's and §19's "staleness ramp" wording, which U3 rewrites.
+
+**Amended at the M2a UI part's close-out (2026-10-13;
+[release note](../releases/m2a-ui.md)).** The rows above are as built, with these settled where the
+text left them open:
+- **U3, done:** two tones and a badge replace the ramp, in the drone-contact row above and in §19.
+- **The Comms layer's place** (the design-lead's ruling (d)): a row in the Layers panel's Truth group,
+  not a group of its own; the group lands with the slice that puts station-known links beside true
+  links. In Truth while the layer is on, the out-of-contact outlines are not drawn (ruling (c):
+  `--link` and `--truth` are 1.9:1 apart, F41). Truth's links keep no far-tier filter (U5; carried to
+  M2b, which builds the filter both lenses share).
+- **Never-heard drones** (OD28): counted in N, each a `NO REPORT` row with a roster card; no symbol,
+  outline, footprint or CONTACT row. The never-heard rule is one function, `namesNeverHeard`, which the
+  Mesh tooltip, the Drones list and Truth's ghosts read.
+- **"n inside" under View as** still counts the viewed drone alone (OD43; U15, the controller's
+  ruling): a drone keeps no record of the heartbeats it hears, so the figure is from heartbeats only in
+  Picture and Truth.
 
 For a heard drone, the panel stays the drone's own record, as in M1c. It gains a radio section:
 when it last heard the station; from M2c, its level, classification and neighbor count; from M2d, its
@@ -907,18 +927,37 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 |---|---|---|---|---|
 | Custody, ideal | The M1 custody rule (main §6.8) | Valley Watch, ideal, 1–20 | **Gate ≥ 0.80**, unchanged, at every sub-milestone | — |
 | Custody under contest | The custody rule in four arms: ideal / radio / radio + jammer / radio + jammer + help (climb and relay tasks) | Valley Watch (contested), 1–20 | **Gate** the full arm at its first baseline; report paired deltas | M2d |
-| Custody over time | Share of vehicles in custody per 10 s, ideal against the full arm, jammer window shaded | Valley Watch (contested), one committed seed | The evidence figure: data in `docs/metrics`, SVG in the release note | M2d |
+| Custody over time | Share of vehicles in custody per 10 s (main §6.8): bin b covers ticks 100b + 1 … 100(b + 1), and its value is the held vehicle-ticks over the vehicles times the bin's ticks run, so a final bin may be partial; ideal against the full arm, jammer window shaded (owner ruling OD39, 2026-10-03) | Valley Watch (contested), one committed seed | The evidence figure: data in `docs/metrics`, SVG in the release note | M2d |
 | Time to reconnect | Three arms: no help / climb only / climb + relay tasks (*proposed*, D13). The first episode after the jammer comes on in which no member of the stranded subteam is reconnected (§7.2), from its first tick to the first tick at which a member is reconnected again. A member that is heard but deaf does not end it. The evaluator attributes each reconnection to the helpers that are bridges on the path | Stranded, 1–100 | **Gate** the full arm's median and p90 (if more than 40 runs are censored, the median is undefined and its gate fails; if more than 4, the p90 gate fails). Report the other arms (censored at the run's end), "all members reconnected", "all members heard within 5 s", the attribution, `capped` planner runs, and each climbed drone's level before and after | M2d |
 | Intent delivery | Per (drone, version): the connected time (ticks sharing a component with a holder) until the drone holds the version; attempts per delivery. One sample per seed: the slowest cut-off drone's delay, since drones sharing one heal are not independent | Cut Off, 1–34 | **Gate** (D18): every cut-off drone holds the version before the run ends, and the per-seed samples' p90 (the 31st of 34) is at or below the first baseline's 34th of 34. Report the share of drones within the 12 s design bound (§4.2), the maximum and the attempts; re-run at M2c with shedding, against M2b's baseline | M2b |
-| Identity | Duplicate-custody episodes over 30 s (M1b's `custody_quality` measure, moved into the evaluator); identity changes; claim misresolutions | Valley Watch, ideal, 1–20, paired against the M1 release code (behaviorally M1b's) | **Gate a reduction:** the mean paired difference minus two standard errors > 0. Report identity changes, misresolutions, the link residual and the radio arm | M2b |
-| Heal convergence | After a heal, no vehicle has more holders than its slot count | Property test, random static worlds with near-coincident vehicles | **Gate:** within 3 allocation rounds | M2b |
+| Identity | Duplicate-custody episodes over 30 s (defined below the table; M1b's `custody_quality` measure over every slot index, moved into the evaluator); identity changes (main §6.8); claim misresolutions | Valley Watch, ideal, 1–20, paired against the M1 release code (behaviorally M1b's) | **Gate a reduction:** the mean paired difference minus two standard errors > 0. Report identity changes, misresolutions, the link residual and the radio arm | M2b |
+| Heal convergence | After a heal, no vehicle is duplicated (defined below the table) | Property test, random static worlds with near-coincident vehicles | **Gate:** within 3 allocation rounds | M2b |
 | Group and task ids | Group ids are inherited by overlap and unique in every grouping; no task id is ever reused; a leftover group never takes the id of a current group or of a task not yet withdrawn. Cases: split, merge, rename, a lone drone dropping out, and a dissolved group whose task is still live | Unit test (§7.2) | **Gate** | M2d |
 | Relay non-oscillation | The world is static from round R0; within 90 rounds of R0 (*proposed*, D5), no drone changes task or climbed state for the next 100 rounds. The window covers the release pipeline for k helpers, 10 s trigger + 10·(k − 1) s stagger + 30 s decay ≤ 90 for k ≤ 6, so the worlds start with at most six helpers already in place | Property test, random static partitioned worlds with parallel relays and a relay beside a climbed drone | **Gate**; report task and climb switches per drone in Stranded | M2d |
 | Measured region (D24) | A *raise* is any report whose rounded `noise_dbm` is ≥ N + 6 dB. It is *explained* when the largest of the three true NI rises at the reporter's true positions and altitudes, over the measurements behind it, is ≥ 1 dB. Only a raise that is not explained can be *noise-explained*: each of its three measurement errors exceeds 5.5 dB minus that measurement's true rise. Explained takes precedence, since a strong real rise also meets the noise condition (5 dB needs errors above 0.5 dB, Q(0.25)³ ≈ 0.064). A raise that is neither is *unexplained*. Noise alone clears the 1 dB bar with probability at most 1.8 × 10⁻⁶ per report (a 3 dB bar would trip on correct reports near the footprint's edge), and quiet reports give about 0.03 expected noise-explained raises per 20-seed arm. Conditions: with no jammer on and none in the last 60 s, no raised cell other than a noise-explained one; with a jammer on, ≥ 1 raised cell within 60 s of switch-on | Valley Watch (radio), 1–20; Valley Watch (contested), 1–20 | **Gate:** those conditions, no unexplained raise, and at most one noise-explained raise per arm. Report noise-explained raises and raised cells against the true footprint at 250 m AGL | M2c |
-| Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age | All new scenarios | Report | M2a |
-| Mesh contact; mast coverage | Drone-seconds heard (§7.2) over drone-seconds, mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (54.0 % → 90.8 % at 250 m, §3.3) | M2a |
+| Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age. Operator-track age: one sample per track per tick while the track is in the operator picture, t − `meas_tick`. Heartbeat age: one sample per drone per tick, t − s for the newest heartbeat the station holds from it (s its sent tick, as for *heard*, §7.2), or t while it holds none. Each is pooled over the run. The p95 is the nearest rank: the smallest age with at least ⌈0.95 n⌉ of the n samples at or below it, counted in whole ticks. It is not reported when there are no samples, or when that age is 60 s or more; the samples at or past 60 s are counted instead (owner ruling OD39, 2026-10-03) | All new scenarios | Report | M2a |
+| Mesh contact; mast coverage | Drone-ticks heard (§7.2) over drone-ticks: one sample per drone per tick from tick 1 to the run's end, a drone the station has not yet heard from counting as silent (owner ruling OD39, 2026-10-03); mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (54.0 % → 90.8 % at 250 m, §3.3) | M2a |
+| Cut Off contact | Each scripted cut is active over the ticks from round(10 · `from_s`) up to, but not including, round(10 · `to_s`). It separates from the station each drone for which exactly one of the drone and the station is in its `nodes`. *Silence:* per separated drone, from the cut's first tick to the first tick of the cut on which the station does not hear it (§7.2); the figure is the longest over those drones. *Recovery:* from the first tick after the cut to the first tick from then on on which the station hears the drone; the longest. *Stayed silent:* once silent, each separated drone stays silent until its cut ends. *Unexplained silence:* from tick 61 on (5 s of contact, one heartbeat period and one tick), the drone-ticks on which a drone is silent while no active cut separates it, and the longest run of them for one drone (owner ruling OD39, 2026-10-03) | Cut Off, 1–20 | **Gate** every seed: silence ≤ 5 s, stayed silent, recovery ≤ 5 s, and no run of unexplained silence longer than 5 s. Report each figure | M2a |
 | Delivery by class; jam classification | Sent, delivered, shed, lost to error and unreachable, per class; drone-seconds classified jammed inside and outside the true footprint | Valley Watch (contested), 1–20 | Report | M2c |
 | Budget; parity | The WASM tick (§12); native against WASM digests, including snapshot resume with a jammer on | Every case | **Gate** at every sub-milestone | — |
+
+**Duplicate custody** (the Identity and Heal convergence rows). On the state at the end of each tick,
+a drone is a *custodian* of vehicle v on slot index i when all three hold, by the drone's own state:
+- its duty is custody of slot i of a track (custody as distinct from handover, main §6.6);
+- it holds an estimate of that track under the slot's identity;
+- v is the true vehicle nearest that estimate's position (horizontal distance, ties to the lower
+  vehicle id), at most 50 m from it.
+
+This custodian is duplicate custody's; main §13's Ridge Handoff defines its own.
+
+Vehicle v is *duplicated* on a tick when two or more of its custodians share a slot index. An
+*episode* is a maximal run of consecutive duplicated ticks of one vehicle; one still open when the
+run ends ends there. An episode is *over 30 s* when it lasts more than 300 ticks. A run reports:
+- its episodes and their vehicle-ticks;
+- the episodes over 30 s and their vehicle-ticks;
+- the longest episode.
+
+The Identity gate's figure per seed is the number of episodes over 30 s (owner ruling OD39, 2026-10-03).
 
 ## 14. Sub-milestones and exit criteria
 
@@ -983,7 +1022,8 @@ gates, and the list below says where each part now lands. Nothing else in this s
   - picture age, mesh contact and custody over time;
   - Valley Watch (radio), and Cut Off as the break only (its scripted order pends until M2c);
   - the frame and WASM contract for the UI part.
-- *UI, after M1.5c:* silent drones in the slot map (the no-contact badge, the ramp, `last 0:42`); the
+- *UI, after M1.5c:* silent drones in the slot map (the no-contact badge, the silent tone at constant hue (U3,
+  OD22: two tones as built), `last 0:42`); the
   Drones list's *Out of contact* group and the card's "as last heard" banner; `Mesh` in the status
   strip; the group outlines; the Comms layer in Truth; activity and custody links in Picture from
   heartbeats, retiring M1c departure 5; the poison tests and the silence alert. Its engine front is
@@ -998,6 +1038,12 @@ gates, and the list below says where each part now lands. Nothing else in this s
   antenna (§3.4, step 3), so neither the mast nor a relay can heal it; it shows the break and the heal
   (moments 3 and 5). Moment 4 is Far Valleys' (the mast, in the M2a UI part, OD18) and M2c's (the
   climb, on a jammer partition).
+- **Done at the UI part's close-out (2026-10-13; [release note](../releases/m2a-ui.md)).** M2a is
+  done, engine and UI. Far Valleys (OD38, one 6-drone team in the station's radio shadow) shows the
+  mast's half of moment 4: its group is out before the raise and heard again 1.0 s after it on all 20
+  seeds (`docs/perf/m2a-ui/check-mast.json`); Cut Off at the cut is OD26's five-second scene
+  (`docs/perf/m2a-ui/five-seconds-cut-off.md`). The exit criteria's evidence is under *M2a Radio*,
+  below.
 
 **M2b Jamming** (was M2c).
 - *Engine, after M2a's engine part* (it may overlap M1.5c–d):
@@ -1109,6 +1155,25 @@ and Far Valleys, with parity.
   the readability check finds no two drone states sharing a stroke. Cross-model review of the channel.
 - Release note and study note (link budget, knife-edge, why the radios route, the cache's
   determinism).
+
+**Met (2026-10-13).** The engine part's criteria at its close-out
+([release note](../releases/m2a-radio-engine.md)); the UI part's:
+- **The headline, measured:** the station's direct reach 54.0 % → 90.8 % at 250 m AGL
+  (`docs/perf/m2a/bench-links.json`; Far Valleys keeps Valley Watch's site, so it is Far Valleys' own,
+  `docs/perf/m2a-ui/coverage-far-valleys.json`); in Far Valleys the group in the radio shadow is heard
+  again within 1.0 s of the raise on all 20 seeds, and from the raise on the station hears 99.8 % of
+  the team's drone-seconds against none with the mast down (`docs/perf/m2a-ui/check-mast.json`).
+- **Far Valleys:** one out-of-contact group, outlined and counted, before the raise, heard within 5 s
+  after it: `skein check-mast` on 20 seeds (CI's gates job) and its Rust tests; the smoke test seeks
+  across the raise both ways.
+- **Mast coverage, mesh contact and picture age, mast up and down:** `check-mast.json`,
+  `docs/perf/m2a-ui/far-valleys-mast-off.json` and `docs/metrics/far-valleys.json`.
+- **The poison tests** (§10), the selected silent drone and the roster card among them, retire
+  departure 5; the LINK layer equals CONTACT's held rows on every tick of the cut world; no two drone
+  states share a stroke or modifier (`readability.test.ts`'s check).
+- **A parity case raising the mast mid-run:** Far Valleys, resuming at 480 s, one second before the
+  raise; the Rust resume test at the raise − 1, the raise, + 7 and + 25.
+- The cross-model review of the channel was the engine part's.
 
 ### M2b Delivery
 
@@ -1278,7 +1343,9 @@ controller rulings, keeping each choice's intent; the rows below state the refin
 confirmed D23–D29, writer's choices found later, on 2026-09-28 as proposed; where a later review
 refined one, it is marked "Confirmed; refined". M1.5's design refined D15 and D25 on 2026-09-29
 (TR1, F41), marked the same way. No entry is pending. All are applied in the text, marked *proposed*
-or by D-number where first introduced.
+or by D-number where first introduced. The owner amended D25 on 2026-10-12 (its row). The M2a UI
+plan's choices, U1–U15, join the table at its close-out (2026-10-13): U1, U2 and U7 are owner
+decisions (OD27, OD28, OD29), U15 a controller's ruling, the rest the plan's, each as built.
 
 | # | Choice | Status |
 |---|---|---|
@@ -1296,7 +1363,7 @@ or by D-number where first introduced.
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
 | D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
-| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined; the hue stays friendly blue (OD22, §9) |
+| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined; the hue stays friendly blue (OD22, §9); built as two tones and the badge (U3) |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
 | D17 | Re-send backoff counted on **bursts heard** (the copies sent in one tick, at most the ~5 holders sharing a phase), per (stale advertiser, version), a burst counting against every advertiser it answers: two bursts, then one per cycle 30 s and 60 s after the cycle's last burst, doubling; reset by a fresher `heard_station`; the station never re-sends on stale heartbeats, and its 10 s re-broadcast is exempt as the floor; a component-level test (refines the approved re-send) | Confirmed; refined |
 | D18 | Intent delivery gated on eventual delivery plus a p90 gate on one sample per seed (the seed's slowest cut-off drone) over Cut Off seeds 1–34, at the baseline's 34th of 34; the 12 s design bound reported (replaces the brief's "100 % within T of the heal" as a hard gate) | Confirmed; refined |
@@ -1306,11 +1373,26 @@ or by D-number where first introduced.
 | D22 | Capacity details: airtime summed over a message's transmitters, the whole tick as budget, admission filling in priority order | Confirmed |
 | D23 | Fleet groups: a scenario's fleet may be a list of groups (count, launch area, policy); the single-object `fleet` stays valid as one group, so existing scenarios and digests are unchanged; ids run in group order, launch draws stay keyed by drone id, groups are named by 0-based index, and a drone runs its own group's policy | Confirmed |
 | D24 | The measured-region gate: a raise is any report whose rounded `noise_dbm` is ≥ N + 6 dB; each raise is explained (the largest of its three true rises ≥ 1 dB), else noise-explained (explained takes precedence), else unexplained; no unexplained raise and at most one noise-explained raise per arm; no raised cell other than a noise-explained one while no jammer is on and none was in the last 60 s; a raised cell within 60 s of switch-on; the 250 m footprint comparison reported | Confirmed; refined |
-| D25 | The Comms layer draws only weak, one-way and bridge links plus the selected drone's neighbors, not every healthy link; a link is weak when its station-known SINR (the listing end's reported power minus its `noise_dbm`, the weaker direction for a two-way link) is below 19 dB. Three independent cues (M1.5 design §6, F41): the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px); a weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain), Truth draws true links in `--truth` (3.3:1), never both at once | Confirmed; refined |
+| D25 | The Comms layer draws only weak, one-way and bridge links plus the selected drone's neighbors, not every healthy link; a link is weak when its station-known SINR (the listing end's reported power minus its `noise_dbm`, the weaker direction for a two-way link) is below 19 dB. Three independent cues (M1.5 design §6, F41): the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px); a weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain), Truth draws true links in `--truth` (3.3:1), never both at once. **Amended 2026-10-12 (the owner's choice (B)), as built in M2a's Truth lens:** a weak two-way link is drawn whole only where one of its ends (the station among them) has no healthy two-way link (two-way, neither weak nor cut), otherwise only at the selection; one-way links are drawn as above; the lens bar counts the rest (`COMMS · 316 weak · 533 cut by script` on Cut Off seed 1 at T+06:00); bridges wait for M2b's bridge flag | Confirmed; refined; amended (owner, 2026-10-12) |
 | D26 | At most 4 jammers at once (scripted, in or out of their windows, plus placed); lifting a scripted jammer removes it for the rest of the run and frees its place; exercise-control presets 1 W and 10 W | Confirmed |
 | D27 | A drone is deaf when its `heard_station` is more than 10 s old | Confirmed |
 | D28 | `report_max_age_s` = 2 s (the memo's "~2 s") | Confirmed |
 | D29 | The neighbor table lists every neighbor whose directed link was up while it transmitted, without packet error; this refines the owner's "for packets actually received" to what a link layer sees | Confirmed |
+| U1 | Truth draws a drone ghost at the true position of each drone the station does not hear, with an error line to its held symbol; true links run between true positions, so a silent drone's links end at its ghost | Owner decision (OD27) |
+| U2 | A drone never heard is counted in N, with no symbol: a `NO REPORT` row in the Drones list's Out of contact group, with a roster card (its id, class, fleet group and policy), nothing to fly to, listed once MESH counts it silent | Owner decision (OD28; it overrode the draft's note) |
+| U3 | Two tones, not a ramp: heard `--friendly`, silent `--friendly-silent` (a 1.23:1 tone step, not a code); the code is the NE no-contact badge and `LAST 0:42` in the attention ink | Built (OD22 and the M1.5c age ruling) |
+| U4 | The out-of-contact outline in `--link`, 1.5 px, with `n OUT` over `LAST 0:42`; one-drone groups draw no group label | Built as amended: the union of 16 px discs round each member and its badge, never a hull (X1, the owner's choice, 2026-10-12) |
+| U5 | RADIO_LINK posted with every frame and copied into the display frame only in Truth with the Comms layer on; its cost measured, with a stop rule; Truth's links keep no far-tier filter | Built; the stop rule not triggered, the frame's p95 met with the Comms layer on (the M2a UI release note's budgets); the filter carried to M2b |
+| U6 | The custody links and the custody alerts are the station's: `Sim::custody_holders` reads the heard fleet whose last heartbeat matched an operator track. A link promises "the station heard this drone report holding this track in its last heartbeat" | Built (the controller's H-2 ruling) |
+| U7 | Scripted cut links drawn only at the selected drone, broken; the lens bar counts the rest | Owner decision (OD29) |
+| U8 | A silent drone's card is the station's, frozen at its last heartbeat; its live record only in View as (D12). A heard drone's card gains a RADIO section | Built; WHY's "not yet received" note carried to M2c |
+| U9 | `Mesh 35/50 · 1 group out`, amber with the attention triangle after 30 s of silence; a click opens the Drones list; compact, then icon-only, by the strip's crowding rule | Built; its measured widths in M1.5 design §3.2 |
+| U10 | `ContactLost` and `ContactRegained` display events, no timeline mark. **As restated by Task 15** (the Step 6 autonomy review's I-1): the operator's log names a custody take only from the station's own data. A drone is logged taking a track on the tick the station's custody picture (`custody_holders`) first shows it holding that track's number, unless the change is a link move; the usual causes are its own win once a heartbeat reports it, its custody carried onto a renumbered track, and a drone heard again. The station's own link move is no take: a report of the same slot re-matched onto another track still in the picture, whether or not a new heartbeat brought it (so a loss and a win again of the same slot between two heartbeats is never a take; a re-win onto another track's slot shows as a normal take; D23's re-win at 11,107 on Valley Watch seed 1 moved the match onto another live track and was dropped). The previous holder is the lowest drone the picture showed on the taker's very slot on the tick before, still holding it or let go; none for a drone heard again or reporting for the first time, and none for a renumber, which is continuity, not a handover. A guard is logged only for a drone the station hears as the tick begins, and it is world truth no heartbeat carries, which the station never learns before M2c's guard flag. The churn count still reads the drones' own wins (H-1) | Built (Task 15's measured counts in the M2a UI release note); guards from heartbeats carried to M2c |
+| U11 | The fleet bar counts the drones' last-heard activity; a never-heard drone is in no segment | Built |
+| U12 | The mast badge in the ground station's NE slot and `MAST 90 M` under `GS`, once the antenna reaches the scenario's mast height | Built |
+| U13 | Far Valleys keeps the Valley of Fire tile and Valley Watch's station site; one 6-drone team alone in the far valley; the mast rises at 481 s, parity resuming at 480 s | Built (OD38) |
+| U14 | URL flags `?lens=truth`, `?comms=1` and `?at=<s>`, applied once at session start; `?at=<s>` seeks to that simulated second and stays paused there, until Space or Play plays on; the §8.2 probe plays from it | Built; the probe reads `?at=` for its playback (M2a Task 14); paused at `?at=`, the probe excepted, by the owner's change (M2a Task 17) |
+| U15 | "n inside" from heartbeats: in Picture and Truth the area figures count FLEET, the heartbeats' positions; under View as the viewed drone alone (OD43), since a drone keeps no record of the heartbeats it hears | The controller's ruling: kept as OD43 left it, an honest limit |
 
 ## 17. Open items for plan time
 
@@ -1405,9 +1487,11 @@ channels), §5.1, §5.3 (the mast row), §5.4, §5.5, §6.3, §6.4, §6.5, §6.7
     communication metrics (M2 spec §13); §6.9 replaces "ideal channel" with M2 spec §3.6's
     simplifications; §6.10 gains the propagation and relay-placement rows.
 11. **§7.**
-    - **§7.2:** the staleness ramp also ages drones, which are never removed (tracks still are). The
-      drone symbol states gain the silent styling (luminance ramp, `last 0:42`, no-contact modifier),
-      the degraded modifier and the relay and climbed modifiers. Custody links are drawn only while the
+    - **§7.2:** silent drones are drawn in two tones at constant hue, heard `--friendly` and silent
+      `--friendly-silent` (OD22 and the M1.5c age ruling), and are never removed (tracks still are).
+      The drone symbol states gain the silent styling (the silent tone, the NE no-contact badge and
+      `LAST 0:42` in the attention ink; amended at the M2a UI part's close-out, U3), the degraded
+      modifier and the relay and climbed modifiers. Custody links are drawn only while the
       drone is heard. Group outlines, the interference outline and the Comms layer on `C` join the map.
     - **§7.3:** the Truth lens gains true links, the jammer ghost and its true footprint at 250 m AGL.
       View as Dnn shows the drone's own neighbor table. Picture's named exceptions become the selected

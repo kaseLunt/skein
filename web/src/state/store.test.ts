@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Imagery, type ImageryHeader, imageryLoader } from '../scene/imagery';
-import type { Frame } from '../transport/frame';
+import { drawnChange } from '../scene/pace';
+import { decodeStationDrone } from '../transport/decode';
+import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo } from '../transport/types';
 import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { ordersNow } from '../ui/orders';
 import { LAYER_DEFAULTS } from '../ui/layers';
@@ -42,13 +44,32 @@ const watchInput = () => watchAreaInput('Junction west', triangle, 1);
 /** A frame at `tick`; `horizon` is the worker's, where its timeline has simulated to (the tick by default). */
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false, horizon = tick): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, contact: none, radioLinks: none, mesh: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
 }
 
-const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
+/** The engine's silent station card (`station-drone.json`'s first), as the station's answer about drone `id` for `tick`. */
+const stationFixture = (id: number, tick: number): StationDroneInfo => ({
+  ...decodeStationDrone((JSON.parse(readFileSync(new URL('../transport/fixtures/station-drone.json', import.meta.url), 'utf8')) as unknown[])[0]),
+  id,
   tick,
-  kind: { TrackRenamed: { old: t(...from), new: t(...to), number: 1, retired: null } },
 });
+
+/** A rename at `tick`: `number` the survivor's station number, `retired` the number a merge retired. */
+const renamed = (tick: number, from: [number, number], to: [number, number], number = 1, retired: number | null = null): SimEvent => ({
+  tick,
+  kind: { TrackRenamed: { old: t(...from), new: t(...to), number, retired } },
+});
+
+/** A frame at `tick` whose operator picture holds these tracks, each (origin, seq, station number). */
+function tracked(tick: number, rows: [number, number, number][], ticksStepped = 1): Frame {
+  const tracks = new Float32Array(rows.length * TRACK_STRIDE);
+  rows.forEach(([origin, seq, number], i) => {
+    tracks[i * TRACK_STRIDE + TRACK.origin] = origin;
+    tracks[i * TRACK_STRIDE + TRACK.seq] = seq;
+    tracks[i * TRACK_STRIDE + TRACK.number] = number;
+  });
+  return { ...frame(tick, [], ticksStepped), tracks };
+}
 
 describe('followRenames', () => {
   const events = [renamed(50, [1, 1], [9, 9]), renamed(100, [7, 1], [3, 4]), renamed(100, [3, 4], [2, 0]), renamed(200, [2, 0], [1, 5])];
@@ -265,58 +286,113 @@ describe('the store', () => {
     expect([useStore.getState().droneInfo, useStore.getState().seeks]).toEqual([null, seeks + 1]);
   });
 
-  test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {
+  test("the station card is dropped by a seek frame and a new selection, and an answer again for the same drone and tick draws nothing", () => {
     const s = useStore.getState();
-    s.receiveFrame(frame(290), 0);
+    s.setStationInfo(stationFixture(37, 3600));
+    s.receiveFrame(frame(3700, [], 0), 0);
+    expect(useStore.getState().stationInfo).toBeNull();
+    s.setStationInfo(stationFixture(37, 3700));
+    s.select({ kind: 'drone', id: 5 });
+    expect(useStore.getState().stationInfo).toBeNull();
+    const prev = useStore.getState();
+    const next = { ...prev, stationInfo: stationFixture(5, 3700) };
+    const again = { ...next, stationInfo: stationFixture(5, 3700) };
+    expect(drawnChange(next as SkeinState, prev)).toBe(true);
+    expect(drawnChange(again as SkeinState, next as SkeinState)).toBe(false);
+  });
+
+  test("a selected track keeps the station number it was selected under (F38) and follows the station's renames by it as frames arrive: a merge keeps the ring, on the survivor; no other track's rename moves it", () => {
+    const s = useStore.getState();
+    s.receiveFrame(tracked(290, [[7, 1, 20]]), 0);
     s.select({ kind: 'track', origin: 7, seq: 1 });
-    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
-    // Another track's rename leaves it alone.
-    s.receiveFrame(frame(310, [renamed(310, [8, 8], [3, 5])]), 200);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 20 });
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4], 20)]), 100);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4, number: 20 });
+    // Another track's rename leaves it alone, one that takes the identity it held among them: identities are reused,
+    // numbers never are (Cut Off seed 1's T014 takes T006's D1·#13).
+    s.receiveFrame(frame(310, [renamed(310, [8, 8], [3, 5], 21)]), 200);
+    s.receiveFrame(frame(315, [renamed(315, [9, 9], [7, 1], 31)]), 250);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4, number: 20 });
+    // A merge that retires its number moves it to the survivor's number and identity.
+    s.receiveFrame(frame(320, [renamed(320, [3, 4], [2, 2], 12, 20)]), 300);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 2, seq: 2, number: 12 });
+  });
+
+  test("a track selection pins the number its identity holds at the tick shown, in the frame or else by the log, or none: under View as, or for an identity that never held one (F38; design §5)", () => {
+    const s = useStore.getState();
+    s.resetEvents([{ tick: 50, kind: { TrackConfirmed: { track: t(5, 5), number: 41 } } }], 400);
+    s.receiveFrame(tracked(400, [[7, 1, 20]]), 0);
+    // In the frame; dropped since, by the number the log gave it; a number the caller gives stands.
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 20 });
+    s.select({ kind: 'track', origin: 5, seq: 5 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 5, seq: 5, number: 41 });
+    s.select({ kind: 'track', origin: 7, seq: 1, number: 39 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 39 });
+    // Numberless: an identity the station never numbered, and anything selected under View as.
+    s.select({ kind: 'track', origin: 12, seq: 3 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 12, seq: 3 });
+    useStore.setState({ lens: 'view', viewDrone: 7 });
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
+    useStore.setState({ lens: 'picture', viewDrone: null });
   });
 
   test("the operator's selections are counted, a clear among them; a rename that moves the selection is none (R10, M10)", () => {
     const s = useStore.getState();
-    s.receiveFrame(frame(290), 0);
+    s.receiveFrame(tracked(290, [[7, 1, 20]]), 0);
     const before = useStore.getState().selectSeq;
     s.select({ kind: 'track', origin: 7, seq: 1 });
     expect(useStore.getState().selectSeq).toBe(before + 1);
     // The off-screen chevron flies to a new selection out of sight once: a rename gives it a new object, not a new count.
-    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
-    expect([useStore.getState().selection, useStore.getState().selectSeq]).toEqual([{ kind: 'track', origin: 3, seq: 4 }, before + 1]);
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4], 20)]), 100);
+    expect([useStore.getState().selection, useStore.getState().selectSeq]).toEqual([{ kind: 'track', origin: 3, seq: 4, number: 20 }, before + 1]);
     s.select(null);
     expect(useStore.getState().selectSeq).toBe(before + 2);
   });
 
-  test('a seek forward over logged ticks follows the renames in the log; a seek back keeps the identity', () => {
+  test('a seek forward over logged ticks follows the renames in the log by the station number; a seek back keeps the number, never jumping the selection', () => {
     const s = useStore.getState();
-    s.resetEvents([renamed(300, [7, 1], [3, 4])], 400);
-    s.receiveFrame(frame(100, [], 0), 0);
+    s.resetEvents([renamed(300, [7, 1], [3, 4], 20)], 400);
+    s.receiveFrame(tracked(100, [[7, 1, 20]], 0), 0);
     s.select({ kind: 'track', origin: 7, seq: 1 });
     // The worker re-sends no event it logged before: the jump reads the store's log.
     s.receiveFrame(frame(400, [], 0), 100);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4, number: 20 });
+    // Back at 100 the selection is unmoved: its readers find number 20 there, under D7·#1 (`showsTrack`).
     s.receiveFrame(frame(100, [], 0), 200);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4, number: 20 });
   });
 
-  test("a seek's preview follows no rename: a seek back that shows an earlier snapshot first keeps the identity", () => {
+  test("a seek's preview follows no rename: a seek back that shows an earlier snapshot first keeps the number, and a merge it passes is followed only once it lands", () => {
     const s = useStore.getState();
-    s.resetEvents([renamed(1050, [7, 1], [3, 4])], 5000);
-    s.receiveFrame(frame(5000, [], 0), 0);
+    s.resetEvents([renamed(1050, [7, 1], [3, 4], 20)], 5000);
+    s.receiveFrame(tracked(5000, [[7, 1, 20]], 0), 0);
     s.select({ kind: 'track', origin: 7, seq: 1 });
     // Back to 1,077: the snapshot at 1,000 shows first, then the exact tick. Straight from 5,000
-    // to 1,077 is a seek back, which keeps the identity, whatever the preview passed through.
+    // to 1,077 is a seek back, which keeps the number, whatever the preview passed through.
     s.receiveFrame(frame(1000, [], 0, true), 100);
     s.receiveFrame(frame(1077, [], 0), 200);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
-    // Forward again from 1,077 over the rename at 1,050? No: 1,050 is before 1,077. On to 2,000
-    // past a later rename, through a preview at 1,900: followed, from where the last seek landed.
-    s.resetEvents([renamed(1050, [7, 1], [3, 4]), renamed(1500, [7, 1], [2, 2])], 5000);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 20 });
+    // Forward again from 1,077 over the rename at 1,050? No: 1,050 is before 1,077. On to 2,000 past a later rename and a
+    // merge that retires the number, through a preview at 1,900: followed, from where the last seek landed.
+    s.resetEvents([renamed(1050, [7, 1], [3, 4], 20), renamed(1500, [7, 1], [2, 2], 20), renamed(1800, [2, 2], [4, 4], 12, 20)], 5000);
     s.receiveFrame(frame(1900, [], 0, true), 300);
-    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1, number: 20 });
     s.receiveFrame(frame(2000, [], 0), 400);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 4, number: 12 });
+    // Back to 1,700, before the merge: followed forward, never undone backward, so it stays T012 and never reverts to T020.
+    s.receiveFrame(frame(1700, [], 0), 500);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 4, number: 12 });
+  });
+
+  test('a numberless selection (a drone\'s own track) follows its identity through the renames, as every selection did before numbers', () => {
+    const s = useStore.getState();
+    s.resetEvents([renamed(1500, [7, 1], [2, 2])], 5000);
+    s.receiveFrame(frame(1000, [], 0), 0);
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
+    s.receiveFrame(frame(2000, [], 0), 100);
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 2, seq: 2 });
   });
 
@@ -756,6 +832,16 @@ test("the Layers panel's toggles (C13): toggleLayer flips one layer and leaves t
   expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
 });
 
+test('the Comms layer (C) is one of the toggles, off by default: toggleLayer flips it alone, and a new session turns it off again (M2 §9; M2a Task 11)', () => {
+  onTestFinished(() => useStore.setState({ layers: LAYER_DEFAULTS }));
+  expect(useStore.getState().layers.comms).toBe(false);
+  useStore.getState().toggleLayer('comms');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, comms: true });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
+  expect(LAYER_DEFAULTS.comms).toBe(false);
+});
+
 test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {
   onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', hover: null }));
   const s = useStore.getState();
@@ -1122,6 +1208,20 @@ test('closing a card hands the focus back to the row of what it showed; a plain 
   expect(useStore.getState().returnTo).toBeNull();
   useStore.getState().closeCard();
   expect(useStore.getState().returnTo).toBeNull();
+});
+
+test("a closed track card hands the focus back to the row of the track its station number names at the tick shown, never to another track's row by the identity it shares; with none in the picture, to where it came from (F38)", () => {
+  onTestFinished(() => useStore.setState({ selection: null, returnTo: null, curr: null, lens: 'picture' }));
+  // Cut Off seed 1: T014 selected at the head as D1·#13. At T+03:20 D1·#13 is T006, and T014 is not yet in the picture.
+  const t014 = { kind: 'track' as const, origin: 1, seq: 13, number: 14 };
+  useStore.setState({ curr: tracked(2000, [[1, 13, 6], [5, 2, 3]]), selection: t014, lens: 'picture' });
+  useStore.getState().closeCard();
+  // `none`, which no row's `data-sel` holds, so the panel hands the focus to the card's opener or the rail.
+  expect([useStore.getState().returnTo, useStore.getState().selection]).toEqual(['none', null]);
+  // At T+06:50 T014 is D25·#5: its row.
+  useStore.setState({ curr: tracked(4100, [[5, 2, 3], [25, 5, 14]]), selection: t014, returnTo: null });
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBe('track:25.5');
 });
 
 test("a jump's named drones: at most MAX_NAMED, none for an empty list, cleared with the notice line, by any other notice and by a new session (R13; H7)", () => {

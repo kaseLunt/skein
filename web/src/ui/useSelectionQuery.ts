@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
+import { lensContact } from '../scene/contact';
 import { askedHolder } from '../scene/holders';
-import { type Selection, useStore } from '../state/store';
+import { type Selection, shownSelectionOf, useStore } from '../state/store';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
 import { QUERY_HZ } from './rates';
 
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
  * custodian (a drone handing it over when that is all that links to it), by the one holder rule
- * (`askedHolder`, `holders.ts`). The links are drone state in every lens (plan departure 5).
+ * (`askedHolder`, `holders.ts`). The links are the station's in Picture and Truth (`Sim::custody_holders`); under View
+ * as, the viewed drone's own claims.
  */
 export function queriedDrone(selection: Selection | null, links: Float32Array | undefined): number | null {
   if (!selection) return null;
@@ -143,12 +145,33 @@ export function usePolledQuery<K extends QueryKind>(
   }, [kind, hz]);
 }
 
-const selectedDrone = () => {
-  const { selection, curr } = useStore.getState();
-  return queriedDrone(selection, curr?.links);
+/**
+ * The drone whose live record the selection's query asks for (`queriedDrone`). D12: outside View as only a heard drone has a
+ * live card and footprint, so a silent or never-heard drone's record is never asked for, by the one contact-by-lens rule
+ * (`lensContact`) over the landed engine frame's CONTACT (`curr.contact`, exactly its rows). A selected track's custodian
+ * comes from the station's links, so it is heard by construction.
+ */
+export const selectedDrone = (): number | null => {
+  const s = useStore.getState();
+  const { selection, curr, lens } = s;
+  if (selection?.kind === 'drone' && curr && lensContact(lens, curr.contact, selection.id) !== 'heard') return null;
+  // A track selection's custodian is the custodian of the track that shows it at the tick shown (`shownSelectionOf`): its
+  // station number's, none when the picture holds none.
+  return queriedDrone(shownSelectionOf(s), curr?.links);
 };
 
 const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => useStore.getState().setDroneInfo(info);
+
+/**
+ * The drone whose station card is asked for: the selected drone in Picture and Truth, whatever its contact (a heard drone's
+ * card shows its Radio section from it); none under View as, which shows the drone's own record (D12).
+ */
+export const stationSubject = (): number | null => {
+  const { selection, lens } = useStore.getState();
+  return selection?.kind === 'drone' && lens !== 'view' ? selection.id : null;
+};
+
+const setStationInfo = (info: QueryResults['station'] | null) => useStore.getState().setStationInfo(info);
 
 /**
  * What asks the selection's query again at once: a new selection, even of the same drone (a track's
@@ -167,4 +190,12 @@ export const seekWatch = (): readonly unknown[] => [useStore.getState().seeks];
 /** Keep the store's `droneInfo` current for the selection: the selected drone, or the selected track's custodian. */
 export function useSelectionQuery(): void {
   usePolledQuery('drone', selectedDrone, setDroneInfo, selectionWatch);
+}
+
+/**
+ * Keep the store's `stationInfo` current for the selected drone (U8): at the drone queries' default rate (`QUERY_HZ`),
+ * asked again at once at a new selection, a seek, a pause or play (`selectionWatch`), as the drone card's query is.
+ */
+export function useStationQuery(): void {
+  usePolledQuery('station', stationSubject, setStationInfo, selectionWatch);
 }

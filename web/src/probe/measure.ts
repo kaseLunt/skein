@@ -7,10 +7,26 @@
  * cache.
  */
 import type { ContextLoadState } from '../scene/contextRing';
+import { startFlags } from '../startParams';
+import { clampTick } from '../transport/ticks';
 import { type WorkerOptions, workerOptions } from '../transport/workerOptions';
 
 /** How long the probe waits, each time, for the look-ahead to reach the run's end, ms, unless `?coverWait=<s>` says. */
 export const COVER_WAIT_MS = 180_000;
+
+/** Where the frame and cost figures are taken: this tick, paused, a custodian selected. */
+export const VIEW_TICK = 3000;
+
+/**
+ * The 16× playback's tick (design §7's frame row) for the page's URL (`search`, as `location.search`): `VIEW_TICK`, where
+ * every probe before M2a played from, or the URL's `?at=<s>` where it is given (U14, the start flag the app seeks to at
+ * load, read by `startFlags`), clamped to the run. The full probe's other views (engine state to screen, the jumps) keep
+ * `VIEW_TICK`.
+ */
+export function playbackTick(search: string, duration: number, tickHz: number): number {
+  const at = startFlags(search).at;
+  return at === null ? VIEW_TICK : clampTick(at * tickHz, duration);
+}
 
 /** What a probe result records of its URL: the worker's options, and each wait for the look-ahead, ms. */
 export interface ProbeOptions extends WorkerOptions {

@@ -27,7 +27,7 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   await expect(result).toBeVisible({ timeout: 150_000 });
   const r = JSON.parse(await result.inputValue());
   expect(r).not.toHaveProperty('error');
-  expect(r.probe).toBe('m1-5d-1');
+  expect(r.probe).toBe('m2a-2');
   // The build it measured (P21): the commit the app was built from.
   expect(r.buildCommit).toMatch(/^[0-9a-f]{7,}(-dirty)?$|^unknown$/);
   // What the URL set: the worker's options and each wait for the look-ahead (M-5).
@@ -53,6 +53,9 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect([bytes.byKind.document > 0, bytes.fromCache, bytes.ring]).toEqual([true, 0, 'none']);
   expect(bytes.leftOut).toEqual([expect.stringMatching(/^ProbePanel-[\w-]+\.js$/)]);
   expect(r.definitions.transferredBytes).toBeTruthy();
+  // Without ?at= the probe plays from tick 3000, as every probe before M2a did, and measures the page at rest at once,
+  // with no wait for a start seek (M2a Task 14 review m-4: the call site and the rest wait, pinned end to end).
+  expect([r.playback.target, r.restAfterStartSeek]).toEqual([3000, null]);
   // 16× playback with design §7's view: the Tracks list open and a track's card, in Relief, drawn without the drape.
   expect(r.playback.card).toMatch(/^track:/);
   expect([r.playback.basemap, r.playback.drapedFrames]).toEqual(['relief', 0]);
@@ -93,4 +96,26 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   // The result is selected, so a copy takes all of it even where the clipboard API is missing.
   const selected = await result.evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart === el.value.length);
   expect(selected).toBe(true);
+});
+
+test('the probe with ?at= plays from that second and first waits, paused, for the start seek to land and the canvas to rest (U14; M2a Task 14 review m-4)', async ({ page }) => {
+  // The same light run on the small test world, at=360: the app seeks to tick 3600 at load. About 30 s here, the waits
+  // bounded as above (the start seek's landing and the canvas's rest add about a second): the same 180 s budget.
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light&coverWait=30&at=360');
+  const result = page.getByTestId('probe-result');
+  await expect(result).toBeVisible({ timeout: 150_000 });
+  const r = JSON.parse(await result.inputValue());
+  expect(r).not.toHaveProperty('error');
+  expect(r.probe).toBe('m2a-2');
+  // Asked to play from 3600, the URL's second; the light run starts there, or within the look-ahead's reach.
+  expect(r.playback.target).toBe(3600);
+  expect(r.playback.fromTick).toBeLessThanOrEqual(3600);
+  // The rest wait ran: it waited for the start seek to land and the canvas to rest, and rested at or past 3600.
+  expect(r.restAfterStartSeek).not.toBeNull();
+  expect(r.restAfterStartSeek.waitedMs).toBeGreaterThanOrEqual(0);
+  expect(r.restAfterStartSeek.tick).toBeGreaterThanOrEqual(3600);
+  expect([r.definitions.target, r.definitions.restAfterStartSeek].every(Boolean)).toBe(true);
+  expect(r.throttle.idleFrameMs).toBeGreaterThan(0);
 });

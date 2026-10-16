@@ -8,6 +8,7 @@ import { ACTIVITY_CODE } from './transport/frame';
 import type { TerrainHeader } from './transport/types';
 import { newLabelState } from './ui/LabelLayer';
 import { goRow } from './ui/ListPanel';
+import { dronesName } from './ui/commsAlerts';
 import { exerciseArea } from './ui/gridRef';
 import { dtg } from './ui/dtg';
 import { formatClock, formatSpan } from './ui/format';
@@ -255,6 +256,10 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       newLabelState(() => 0).station.line1,
       // A lost track's label (ruling 4; M1.5c Task 8): its station number.
       lostLabel(41, 2800, 10).line1,
+      // The comms rows' names in the alert queue (M2a Task 12), each set in Mono as every alert row's name is: a run of
+      // drones as a range, its hyphen ASCII (Plex Mono draws no en dash), and a pair.
+      dronesName(Array.from({ length: 15 }, (_, i) => 36 + i)),
+      dronesName([7, 9]),
       // The MGRS grid's figures (M1.5d Task 4; D3): a kilometer's two digits and a hundred meters' three, digits alone.
       gridLabelText(gridFigure(722_000, 1000)).line1,
       gridLabelText(gridFigure(722_300, 100)).line1,
@@ -277,7 +282,7 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     expect(months.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     expect(new Set(months.map((t) => t.slice(-6, -3))).size).toBe(12);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T041', '22', '223', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m', '11S QA 22310 34500', 'qa 2231 345']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T041', 'D36-D50', 'D7, D9', '22', '223', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m', '11S QA 22310 34500', 'qa 2231 345']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
@@ -300,12 +305,11 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
-      // The drone card's Position fact (`mono: true`), a coordinate (above), which the card's facts set in Mono.
-      'ui/DronePanel.tsx': 1,
       // The time chip's head, the clock and the Zulu date-time group beside it, and the bell's count (digits; M1.5c Task 7).
       'ui/Hud.tsx': 4,
-      // The station's label, a label's first line, and the probe that measures it.
-      'ui/LabelLayer.tsx': 3,
+      // A label's first line, and the probe that measures it; the station's label moved to `labels.ts` (`stationLabel`, M2a
+      // Task 8).
+      'ui/LabelLayer.tsx': 2,
       // The search's Go to row: a grid reference read back, and a refused one as typed (M1.5d Task 6), in the texts above.
       'ui/ListPanel.tsx': 2,
       // The clock.
@@ -313,14 +317,18 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       // The Alerts button's badge count (digits; M1.5c Task 7), and the Orders button's count in progress (digits; M1.5c Task 9).
       'ui/ToolRail.tsx': 2,
       'ui/app.css': 1,
-      // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain),
-      // a lost track's (M1.5c Task 8), and the MGRS grid's figures (M1.5d Task 4).
-      'ui/labels.ts': 10,
+      // Every card's Position fact (`positionFact`, `mono: true`): the drone card's, the track card's in every lens, and the
+      // station card's of a silent drone (M2a Task 9), a coordinate (above), which the card's facts set in Mono.
+      'ui/cardText.ts': 1,
+      // The drone, track and ghost labels' first lines (a silent drone's `D12` among them, M2a Task 6; a track's in each of its
+      // five states: unheld, stale, short, high, plain), a lost track's (M1.5c Task 8), the MGRS grid's figures (M1.5d Task 4),
+      // the ground station's `GS` (`stationLabel`, from `LabelLayer.tsx`; M2a Task 8), and a drone ghost's `D37`
+      // (`droneGhostLabel`, the drone's form, in the texts above; M2a Task 10).
+      'ui/labels.ts': 13,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
-      // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
-      'ui/lists.ts': 4,
-      // The track card's Position fact (`mono: true`), a coordinate (above), in every lens.
-      'ui/trackCard.ts': 1,
+      // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), and a drone the
+      // station never heard, its `NO REPORT` row in Out of contact (`D44`, the same form; M2a Task 9), in the texts above.
+      'ui/lists.ts': 5,
     });
   });
 

@@ -8,19 +8,17 @@
     "numbers": [8,9,10],
     "events": [
       {"tick":2450,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2450,"kind":{"CustodyShort":{"track":{"origin":1,"seq":22},"number":10,"held":0,"slots":1}}},
+      {"tick":2451,"kind":{"CustodyMet":{"track":{"origin":1,"seq":22},"number":10}}},
       {"tick":2545,"kind":{"TrackStale":{"track":{"origin":1,"seq":22},"number":10}}},
-      {"tick":2596,"kind":{"CustodyShort":{"track":{"origin":1,"seq":22},"number":10,"held":0,"slots":1}}},
-      {"tick":2605,"kind":{"CustodyMet":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2603,"kind":{"CustodyShort":{"track":{"origin":1,"seq":22},"number":10,"held":0,"slots":1}}},
       {"tick":2605,"kind":{"TrackFresh":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2606,"kind":{"CustodyMet":{"track":{"origin":1,"seq":22},"number":10}}},
       {"tick":2701,"kind":{"TrackStale":{"track":{"origin":1,"seq":22},"number":10}}},
       {"tick":2713,"kind":{"TrackFresh":{"track":{"origin":1,"seq":22},"number":10}}},
-      {"tick":3306,"kind":{"CustodyShort":{"track":{"origin":39,"seq":60},"number":9,"held":0,"slots":1}}},
-      {"tick":3307,"kind":{"CustodyShort":{"track":{"origin":27,"seq":1},"number":8,"held":0,"slots":1}}},
-      {"tick":3307,"kind":{"CustodyMet":{"track":{"origin":39,"seq":60},"number":9}}},
-      {"tick":3310,"kind":{"CustodyMet":{"track":{"origin":27,"seq":1},"number":8}}},
-      {"tick":3313,"kind":{"CustodyShort":{"track":{"origin":27,"seq":1},"number":8,"held":0,"slots":1}}},
-      {"tick":3315,"kind":{"TrackRenamed":{"old":{"origin":39,"seq":60},"new":{"origin":27,"seq":1},"number":8,"retired":9}}},
-      {"tick":3315,"kind":{"CustodyMet":{"track":{"origin":27,"seq":1},"number":8}}}
+      {"tick":3148,"kind":{"CustodyShort":{"track":{"origin":1,"seq":22},"number":10,"held":0,"slots":1}}},
+      {"tick":3153,"kind":{"CustodyMet":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":3315,"kind":{"TrackRenamed":{"old":{"origin":39,"seq":60},"new":{"origin":27,"seq":1},"number":8,"retired":9}}}
     ]
   },
   "reopens": {
@@ -32,23 +30,39 @@
     "events": [
       {"tick":3880,"kind":{"TrackConfirmed":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":3880,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
-      {"tick":3886,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":3887,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":3982,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4033,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4037,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
       {"tick":4040,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4041,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4042,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":4139,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4190,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4199,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
       {"tick":4205,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4208,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4209,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":4303,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4354,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4359,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
       {"tick":4365,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4368,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4369,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":4463,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
-      {"tick":4514,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4519,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
       {"tick":4619,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
       {"tick":4619,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}}
+    ]
+  },
+  "heldAgain": {
+    "scenario": "scenarios/valley-watch.json",
+    "seed": 3,
+    "from": 1334,
+    "to": 2414,
+    "numbers": [5],
+    "events": [
+      {"tick":1334,"kind":{"TrackConfirmed":{"track":{"origin":47,"seq":4},"number":5}}},
+      {"tick":1958,"kind":{"TrackRenamed":{"old":{"origin":47,"seq":4},"new":{"origin":13,"seq":5},"number":5,"retired":null}}},
+      {"tick":1968,"kind":{"CustodyShort":{"track":{"origin":13,"seq":5},"number":5,"held":0,"slots":1}}},
+      {"tick":2348,"kind":{"TrackStale":{"track":{"origin":13,"seq":5},"number":5}}},
+      {"tick":2414,"kind":{"TrackRenamed":{"old":{"origin":47,"seq":5},"new":{"origin":13,"seq":5},"number":5,"retired":7}}},
+      {"tick":2414,"kind":{"CustodyMet":{"track":{"origin":13,"seq":5},"number":5}}},
+      {"tick":2414,"kind":{"TrackFresh":{"track":{"origin":13,"seq":5},"number":5}}}
     ]
   },
   "patrol": {
@@ -92,10 +106,13 @@
     "numbers": [6],
     "custody": true,
     "events": [
-      {"tick":3045,"kind":{"Custody":{"drone":15,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
-      {"tick":3045,"kind":{"Custody":{"drone":25,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
-      {"tick":3047,"kind":{"Custody":{"drone":33,"track":{"origin":1,"seq":13},"from":25,"number":6}}},
+      {"tick":3044,"kind":{"CustodyShort":{"track":{"origin":1,"seq":13},"number":6,"held":0,"slots":1}}},
+      {"tick":3046,"kind":{"Custody":{"drone":15,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3046,"kind":{"Custody":{"drone":25,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3046,"kind":{"CustodyMet":{"track":{"origin":1,"seq":13},"number":6}}},
+      {"tick":3048,"kind":{"Custody":{"drone":33,"track":{"origin":1,"seq":13},"from":15,"number":6}}},
       {"tick":3098,"kind":{"TrackStale":{"track":{"origin":1,"seq":13},"number":6}}},
+      {"tick":3158,"kind":{"CustodyShort":{"track":{"origin":1,"seq":13},"number":6,"held":0,"slots":1}}},
       {"tick":3299,"kind":{"TrackDropped":{"track":{"origin":1,"seq":13},"number":6,"last_measured":{"e":5497.531071929168,"n":3964.123921696716,"tick":2999},"neighbor":null}}}
     ]
   },
@@ -106,10 +123,8 @@
     "to": 1666,
     "numbers": [7],
     "events": [
-      {"tick":1365,"kind":{"CustodyShort":{"track":{"origin":44,"seq":4},"number":7,"held":0,"slots":1}}},
-      {"tick":1369,"kind":{"CustodyMet":{"track":{"origin":44,"seq":4},"number":7}}},
       {"tick":1465,"kind":{"TrackStale":{"track":{"origin":44,"seq":4},"number":7}}},
-      {"tick":1519,"kind":{"CustodyShort":{"track":{"origin":44,"seq":4},"number":7,"held":0,"slots":1}}},
+      {"tick":1524,"kind":{"CustodyShort":{"track":{"origin":44,"seq":4},"number":7,"held":0,"slots":1}}},
       {"tick":1666,"kind":{"TrackDropped":{"track":{"origin":44,"seq":4},"number":7,"last_measured":{"e":2540.424073446721,"n":4199.469255971619,"tick":1369},"neighbor":{"number":5,"distance_m":56.684691648694425}}}}
     ]
   }, {

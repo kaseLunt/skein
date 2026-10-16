@@ -1,22 +1,45 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { type Lens, type Selection, noticeTrackName } from '../state/store';
+import { type Lens, type Selection, type ViewMode, noticeTrackName } from '../state/store';
+import { decodeStationDrone } from '../transport/decode';
+import { LAYER_DEFAULTS } from '../ui/layerToggles';
+import { rosterCard, stationCard } from '../ui/stationCard';
 import { alertLog } from '../ui/alerts';
 import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
-import { MARK, marks } from './marks';
+import { DRONE_SILENT, MARK, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { SymbolWriter } from './symbolWriter';
-import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import {
+  ACTIVITY_CODE,
+  CONTACT,
+  CONTACT_STRIDE,
+  DRONE,
+  DRONE_STRIDE,
+  FLEET,
+  FLEET_STRIDE,
+  type Frame,
+  LINK_STRIDE,
+  TRACK,
+  TRACK_STRIDE,
+  TRAIL_SAMPLES,
+  TRAIL_STRIDE,
+  VEHICLE_STRIDE,
+} from '../transport/frame';
+import type { DroneInfo, DroneViewResult, MissionArea, SessionInfo, SimEvent, StationDroneInfo, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
-import type { ListModel } from '../ui/lists';
+import { type ListModel, droneModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
-import { type FootprintState, drawsFootprint, footprintAnswer } from './Footprint';
+import { rowActivity, rowGroup, rowSilent } from './contact';
+import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
-import { trackCell } from './symbolGeometry';
+import { TOP_DOWN_MAX_POLAR, outlineState, shownOutlinesInto } from './GroupOutlines';
+import { MAP_MAX_TILT, TOP_DOWN } from './cameraMath';
+import { newOutlineScratch, outlinesInto } from './groupOutlineGeometry';
+import { droneCell, trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
 import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
 import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewAgeAt, viewLayers } from './viewLens';
@@ -140,6 +163,13 @@ function poisoned(tick: number, ticksStepped = 1): Frame {
     tracks: new Float32Array([777, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], S[2], 1, S[0], S[0], 778, 1, ...Array<number>(12).fill(S[1])]),
     // The station resolves drone 2's custody to its track 777.1.
     links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1]),
+    // The station's knowledge of drones 1–3 (CONTACT, valid codes): D1 heard in custody, its last heartbeat's slot matched to
+    // 777.1; D2 heard searching; D3 silent, last heard in custody, its slot by its report alone, in the group labeled 3.
+    contact: new Float32Array([1, 0, 3, 777, 1, 1, 0, 2, 0, 2, -1, -1, 0, 0, 3, 1, 3, -1, -1, 1, 3]),
+    // The true radio links: a sentinel SINR each way between drones 1 and 2.
+    radioLinks: new Float32Array([1, 2, S[0], S[1], 3]),
+    // The mesh row: 2 heard of 3, one group out, the longest silence 42 s, the station's antenna 2 m up.
+    mesh: new Float32Array([2, 3, 1, 42, 2]),
     // A true vehicle, held by 777.1 under the evaluator's rule.
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 777, 1]),
     // The station's trails of its tracks 777.1 and 778.1, by their numbers 777 and 778, every sample a sentinel.
@@ -158,16 +188,17 @@ function leaks(a: ArrayLike<number>, n: number): number[] {
 
 /**
  * One display frame of `lens`, halfway between two poisoned frames (ticks 99 and 100), or on a seek
- * frame at tick `seekTo` (the store keeps a seek frame as both frames); each frame through `edit`.
+ * frame at tick `seekTo` (the store keeps a seek frame as both frames); each frame through `edit`; the Comms layer on or
+ * off (`comms`, the store's `layers.comms`).
  */
-function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number, edit = (f: Frame) => f) {
+function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number, edit = (f: Frame) => f, comms = false) {
   const c = newFrameCache();
   const f = newFocus();
   const v = viewLayers();
   const seek = seekTo === undefined ? null : edit(poisoned(seekTo, 0));
   const prev = seek ?? edit(poisoned(99));
   const curr = seek ?? edit(poisoned(100));
-  displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
+  displayFrame(c, f, v, { prev, curr, selection, lens, viewResult, layers: { ...LAYER_DEFAULTS, comms } }, 0.5, session);
   // Stamped with the lens it was filled for, as the frame driver stamps it (`driveFrame`): what the alert marks read.
   c.lens = lens;
   c.viewDrone = lens === 'view' ? (viewResult?.view.id ?? null) : null;
@@ -194,7 +225,7 @@ describe("the map's alert marks follow the lens the display frame was filled for
       const { c } = show(lens, lens === 'view' ? result : null, lens === 'view' ? { kind: 'drone', id: 2 } : null);
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus(), null, [], 1, alerts);
       return Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === MARK.lost).length;
     };
     // The positive control: the operator's lenses draw the poisoned loss.
@@ -212,7 +243,7 @@ describe("the map's alert marks follow the lens the display frame was filled for
     const cellOf27 = () => {
       const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
       w.begin(camera(), 800, 600);
-      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus(), null, [], 1, alerts);
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.track && marks.a[i] === 2 && marks.b[i] === 7) return marks.cell[i];
       return -1;
     };
@@ -231,6 +262,9 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(leaks(c.fleetAgl, c.fleetCount)).toEqual([]);
     expect(leaks(c.links, c.links.length)).toEqual([]);
     expect(leaks(c.drones, c.droneCount * DRONE_STRIDE)).toEqual([]);
+    // Nor the station's contact or mesh: the poisoned CONTACT row names 777.1, and the MESH row is not the drone's.
+    expect(leaks(c.contact, c.contactCount * CONTACT_STRIDE)).toEqual([]);
+    expect(Array.from(c.mesh)).toEqual([0, 0, 0, 0, 0]);
     // Truth is never in the View-as frame.
     expect(c.vehicleCount).toBe(0);
     // The focus comes from the drone's own claims after the swap, never the station's links.
@@ -251,8 +285,8 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(c.fleetAgl[0]).toBe(800);
     expect(Array.from(c.links)).toEqual([2, 5, 1, 0, 9, 2, 7, 0]);
     expect(c.links.length).toBe(2 * LINK_STRIDE);
-    // Its activity comes from the query too (custody 3): nothing of the DRONE layer is read.
-    expect(c.drones[DRONE_STRIDE + DRONE.activity]).toBe(3);
+    // Its activity comes from the query too (custody 3), in its one CONTACT row: nothing of the DRONE layer is read.
+    expect(c.contact[CONTACT.activity]).toBe(3);
     // The coverage the terrain washes is its own.
     expect(c.coverage).toBe(result.coverage);
   });
@@ -303,7 +337,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
 
   test('before its first query arrives, View as draws nothing of anyone', () => {
     const { c, f } = show('view', null);
-    expect([c.trackCount, c.fleetCount, c.links.length, c.vehicleCount, c.coverage]).toEqual([0, 0, 0, 0, null]);
+    expect([c.trackCount, c.fleetCount, c.contactCount, c.links.length, c.vehicleCount, c.coverage]).toEqual([0, 0, 0, 0, 0, null]);
     expect(leaks(c.drones, c.droneCount * DRONE_STRIDE)).toEqual([]);
     expect(leaks(f.tracks, f.trackCount * 2)).toEqual([]);
   });
@@ -313,13 +347,15 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(leaks(picture.c.tracks, picture.c.trackCount * TRACK_STRIDE).length).toBeGreaterThan(0);
     expect(leaks(picture.c.fleet, picture.c.fleetCount * FLEET_STRIDE).length).toBeGreaterThan(0);
     expect(trackRelated(picture.f, 777, 1)).toBe(true);
-    expect(leaks(picture.c.drones, picture.c.droneCount * DRONE_STRIDE).length).toBeGreaterThan(0);
+    // The station's contact reaches Picture (its CONTACT row matched to 777.1); the drone layer is truth, Truth's alone.
+    expect(leaks(picture.c.contact, picture.c.contactCount * CONTACT_STRIDE).length).toBeGreaterThan(0);
     expect(picture.c.coverage).toBeNull();
-    // Truth only in the Truth lens: the evaluator's vehicles are in no other lens's frame.
-    expect(picture.c.vehicleCount).toBe(0);
+    // Truth only in the Truth lens: the evaluator's vehicles and the drone layer are in no other lens's frame.
+    expect([picture.c.vehicleCount, picture.c.droneCount]).toEqual([0, 0]);
     const truth = show('truth', result);
     expect(truth.c.vehicleCount).toBe(1);
     expect(leaks(truth.c.vehicles, VEHICLE_STRIDE).length).toBeGreaterThan(0);
+    expect(leaks(truth.c.drones, truth.c.droneCount * DRONE_STRIDE).length).toBeGreaterThan(0);
   });
 });
 
@@ -350,7 +386,7 @@ describe('trails show only in the lenses that hold the station picture (TR3, F18
    */
   const trailsOf = (c: FrameCache, lens: Lens, frames = station, edit: (c: FrameCache) => void = () => {}) => {
     const f = newFocus();
-    const s = { ...frames, prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+    const s = { ...frames, prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers: LAYER_DEFAULTS };
     driveFrame(c, f, viewLayers(), s, 150, session);
     edit(c);
     const rows = newTrailRows();
@@ -419,6 +455,7 @@ describe("the footprint shows only in the operator's lenses (F19; design §4.6)"
     selection: { kind: 'drone', id: 2 },
     showFootprint: true,
     droneInfo: poisonedInfo(2, 100),
+    stationInfo: null,
     curr: poisoned(100),
     ...edit,
   });
@@ -441,7 +478,7 @@ describe("the footprint shows only in the operator's lenses (F19; design §4.6)"
   test('a lens switch shows no stale footprint for one frame: the frame filled for View as hides it, whatever is drawn; the first back shows it', () => {
     const c = newFrameCache();
     const shows = (lens: Lens) => {
-      const s = { prev: poisoned(99), curr: poisoned(100), prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+      const s = { prev: poisoned(99), curr: poisoned(100), prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers: LAYER_DEFAULTS };
       driveFrame(c, newFocus(), viewLayers(), s, 150, session);
       return drawsFootprint(c.lens);
     };
@@ -473,6 +510,8 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     { tick: 95, kind: { ClearanceGuard: { drone: 3 } } },
   ];
   const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending', 2000) } }];
+  /** A coordinate inside every test area of this block, east and north: where `storeFrame` stands the station's fleet. */
+  const AREA_MIDDLE = 600;
   // The store's own frame: the station's fleet picture stands inside every test area, so a count taken from it, not from
   // the display frame, reads 3 inside, never a coincidental 0 (m-1).
   const storeFrame = (): Frame => ({ ...poisoned(100), fleet: new Float32Array([1, 500, 500, S[2], S[0], 2, 600, 600, S[0], S[1], 3, 700, 700, S[1], S[2]]) });
@@ -507,6 +546,16 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m AGL']]]);
     expect(drones.count).toBe(1);
     expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
+  });
+
+  test("the drones inside an area are the station's: FLEET's heartbeat positions in Picture and Truth, never the drone layer's truth (U15; OD43)", () => {
+    const areasOf = (lens: Lens, edit?: (f: Frame) => Frame) => JSON.stringify(rowsOf(lists(lens, null, lens, edit)[2]));
+    // The drone layer's true positions moved into the areas' middle: Truth holds that layer, and no figure follows it.
+    const truthInside = (f: Frame): Frame => ({ ...f, drones: f.drones.map((v, i) => (i % DRONE_STRIDE === DRONE.e || i % DRONE_STRIDE === DRONE.n ? AREA_MIDDLE : v)) });
+    for (const lens of ['picture', 'truth'] as const) expect(areasOf(lens, truthInside)).toBe(areasOf(lens));
+    // The positive control: FLEET's rows moved there, the figure moves (`Scenario P1 3 inside`).
+    const heardInside = (f: Frame): Frame => ({ ...f, fleet: f.fleet.map((v, i) => (i % FLEET_STRIDE === FLEET.e || i % FLEET_STRIDE === FLEET.n ? AREA_MIDDLE : v)) });
+    for (const lens of ['picture', 'truth'] as const) expect(areasOf(lens, heardInside)).toMatch(/Scenario P1 3 inside/);
   });
 
   test('the View-as check is not vacuous: in Picture the station\'s knowledge reaches the rows', () => {
@@ -587,7 +636,12 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
   const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: box('778 pending', 2000, 3) } }];
   // Drone 2 has heard of one operator area: its own copy of the intent.
   const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [] } } };
-  const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 } }, terrain };
+  // Two fleet groups, as the roster card reads the scenario's (OD28): 36 custody drones, then 14 patrolling.
+  const fleet = [
+    { count: 36, launch_center: { e: 5115, n: 5115 }, launch_radius: 300, policy: 'custody' as const },
+    { count: 14, launch_center: { e: 2000, n: 8000 }, launch_radius: 150 },
+  ];
+  const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 }, fleet }, terrain };
   /** Drone 2's card as `DronePanel` reads it under `lens`, View as showing `viewDrone`. */
   // The station's links put drone 3 on 2.7 too, where drone 2's claims say D9 (LINK_STRIDE: drone, origin, seq, kind).
   const curr = (): Frame => ({ ...poisoned(100), links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1, 3, 2, 7, 0]) });
@@ -644,6 +698,68 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
       // Never an area still pending: the drone cannot have weighed one the station has not applied.
       expect(JSON.stringify(c)).not.toMatch(/778 pending/);
     }
+  });
+
+  describe("a silent drone's card and footprint come from the station's record alone (M2 §10, D12)", () => {
+    const silentCurr = (): Frame => ({ ...poisoned(100), contact: new Float32Array([1, 0, 3, 777, 1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 0, 2, -1, -1, 0, 0]) });
+    // Its live record at the frame's tick, every place a sentinel.
+    const live = { ...info, id: 2, tick: 100, pos: { e: S[0], n: S[1], u: S[2] }, footprint: [777, 778] };
+    const silentFixture = decodeStationDrone((JSON.parse(readFileSync(new URL('../transport/fixtures/station-drone.json', import.meta.url), 'utf8')) as unknown[])[0]);
+    const { header } = cardSession.terrain;
+    const stationSession = { ...cardSession, terrain: { header, heights: new Uint16Array(header.cols * header.rows) } };
+    const answer = (lens: Lens, curr: Frame, droneInfo: DroneInfo | null, stationInfo: StationDroneInfo | null, id = 2, showFootprint = true) =>
+      footprintAnswer({ lens, selection: { kind: 'drone', id }, showFootprint, droneInfo, stationInfo, curr });
+
+    test('its live record, poisoned, reaches neither the card nor the footprint in Picture or Truth', () => {
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      for (const lens of ['picture', 'truth'] as const) expect(answer(lens, silentCurr(), live, station)?.footprint).toEqual([41, 42]);
+      // The store's own record, so `useStore(footprintAnswer)` sees one identity per answer, and its ring stands where the
+      // station holds the drone (`picture_pos`), never at the live record's sentinel position.
+      const drawn = answer('picture', silentCurr(), live, station)!;
+      expect([drawn === station, isStationRecord(drawn), footprintCenter(drawn, stationSession.terrain).e]).toEqual([true, true, station.picture_pos.e]);
+      expect(JSON.stringify(stationCard(station, { coordFormat: 'mgrs' }, stationSession))).not.toMatch(/123456|65432|98765|777/);
+    });
+
+    test("the station's answer for a later tick than the frame shown is not drawn (`answersFor`): a seek's preview never shows a later tick's cells (Task 9 review I-1)", () => {
+      // The station poller answers for the engine's tick, past a seek's preview; the frame at 100 may draw none from 101.
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      expect(answer('picture', silentCurr(), live, { ...station, tick: 101 })).toBeNull();
+      // Its positive control: the frame reaches the tick, and draws it.
+      expect(answer('picture', { ...silentCurr(), tick: 101 }, live, { ...station, tick: 101 })?.footprint).toEqual([41, 42]);
+    });
+
+    test('an answer of the other kind for the same drone and tick rebuilds the footprint: a drone silenced at the tick its live answer was for loses its live footprint at once (D12; Task 9 review m-1)', () => {
+      const [one, two] = [{ ...session } as unknown as SessionInfo, { ...session } as unknown as SessionInfo];
+      const station = { ...silentFixture, id: 2, tick: 100 };
+      // Both pollers answered at tick 100: the same drone and tick, of the other kind each way.
+      expect([footprintCurrent(station, live, one, one), footprintCurrent(live, station, one, one)]).toEqual([false, false]);
+      // The paused pollers' repeats, of the same kind, rebuild nothing (`sameAnswer`), as before.
+      expect([footprintCurrent({ ...station }, station, one, one), footprintCurrent({ ...live }, live, one, one), footprintCurrent(null, null, one, one)]).toEqual([true, true, true]);
+      // Another tick, another drone, another session, and the first draw each rebuild.
+      expect([
+        footprintCurrent({ ...station, tick: 101 }, station, one, one),
+        footprintCurrent({ ...live, id: 3 }, live, one, one),
+        footprintCurrent(station, station, one, two),
+        footprintCurrent(null, undefined, null, one),
+      ]).toEqual([false, false, false, false]);
+    });
+
+    test('a hidden footprint is drawn for no drone, silent or heard: the showFootprint gate stands', () => {
+      const station = { ...silentFixture, id: 2, tick: 100, footprint: [41, 42] };
+      expect(answer('picture', silentCurr(), live, station, 2, false)).toBeNull();
+      expect(answer('picture', { ...silentCurr(), contact: new Float32Array([2, 0, 3, 777, 1, 1, 0]) }, live, null, 2, false)).toBeNull();
+    });
+
+    test("a never-heard drone's card reads no record at all, and it has no footprint (OD28)", () => {
+      expect(answer('picture', silentCurr(), { ...live, id: 9 }, null, 9)).toBeNull();
+      expect(JSON.stringify(rosterCard(9, stationSession))).not.toMatch(/123456|65432|98765|777/);
+    });
+
+    test('a heard drone keeps its live footprint (the named exception, while heard); View as draws none', () => {
+      const heardCurr = { ...silentCurr(), contact: new Float32Array([2, 0, 3, 777, 1, 1, 0]) };
+      expect(answer('picture', heardCurr, live, null)?.footprint).toEqual([777, 778]);
+      expect(answer('view', heardCurr, live, null)).toBeNull();
+    });
   });
 });
 
@@ -751,6 +867,215 @@ describe('a notice names a track as the lens does (final review m-1)', () => {
     expect(name('view')).toBe('D5·#1');
     expect(name('view')).not.toMatch(/777|\bT\d{3}/);
     expect([name('picture'), name('truth')]).toEqual(['T777', 'T777']);
+  });
+});
+
+describe('Picture draws drones from the station alone (M2 §9, §10; departure 5 retired)', () => {
+  const rowsOf = (c: FrameCache) => JSON.stringify(droneModel(c, [], 100, 10));
+  const allCustody = (f: Frame) => ({ ...f, drones: f.drones.map((v, i) => (i % DRONE_STRIDE === DRONE.activity ? ACTIVITY_CODE.Custody : v)) });
+
+  test('poisoned drone truth reaches no symbol state or list row; Picture keeps no drone layer', () => {
+    const base = show('picture', null, null);
+    const poisonedTruth = show('picture', null, null, undefined, allCustody);
+    expect(base.c.droneCount).toBe(0);
+    expect(rowsOf(poisonedTruth.c)).toEqual(rowsOf(base.c));
+    expect([...poisonedTruth.c.contact.subarray(0, 21)]).toEqual([...base.c.contact.subarray(0, 21)]);
+    // The symbol layer's state reads are CONTACT's: the drone layer, sentinel activity in one frame and custody in the
+    // other, changes none of them (a reader of `c.drones`' activity would read 98765.25 in one and 3 in the other).
+    const state = (c: FrameCache) => [0, 1, 2].map((i) => [rowActivity(c, i), rowSilent(c, i), rowGroup(c, i)]);
+    expect(state(poisonedTruth.c)).toEqual(state(base.c));
+  });
+
+  test("each fleet row's state is its CONTACT row's; Truth keeps the drone layer for its ghosts (a positive control)", () => {
+    const { c } = show('picture', null, null);
+    expect([rowActivity(c, 0), rowActivity(c, 1), rowSilent(c, 2), rowGroup(c, 2)]).toEqual([3, 2, true, 3]);
+    expect(show('truth', null, null).c.droneCount).toBe(3);
+  });
+
+  test('under View as the frame holds one heard row: the viewed drone, its own activity', () => {
+    const { c } = show('view', result);
+    expect([c.contactCount, ...c.contact.subarray(0, CONTACT_STRIDE)]).toEqual([1, result.view.id, 0, ACTIVITY_CODE[result.view.activity], -1, -1, 0, 0]);
+    expect(c.droneCount).toBe(0);
+  });
+
+  test("a lens switch on one display frame leaves no station row or mesh under View as; the first frame back holds them again", () => {
+    const c = newFrameCache();
+    const fill = (lens: Lens) =>
+      displayFrame(c, newFocus(), viewLayers(), { prev: poisoned(99), curr: poisoned(100), selection: { kind: 'drone', id: 2 }, lens, viewResult: result, layers: LAYER_DEFAULTS }, 0.5, session);
+    const read = () => [c.contactCount, ...c.contact.subarray(0, c.contactCount * CONTACT_STRIDE), ...c.mesh];
+    fill('picture');
+    const picture = read();
+    expect(picture).toEqual([3, 1, 0, 3, 777, 1, 1, 0, 2, 0, 2, -1, -1, 0, 0, 3, 1, 3, -1, -1, 1, 3, 2, 3, 1, 42, 2]);
+    fill('view');
+    expect(read()).toEqual([1, 2, 0, 3, -1, -1, 0, 0, 0, 0, 0, 0, 0]);
+    fill('picture');
+    expect(read()).toEqual(picture);
+  });
+
+  test("the silent tone and badge follow the lens the frame was filled for (M2a Task 6): the station's silent D3 is drawn silent in Picture and Truth; viewed as itself, it is the frame's one heard row, drawn heard", () => {
+    const viewed: DroneViewResult = { ...result, view: { ...result.view, id: 3 } };
+    const drawn = (lens: Lens) => {
+      const { c } = show(lens, lens === 'view' ? viewed : null, lens === 'view' ? { kind: 'drone', id: 3 } : null);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+      const out: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.drone) out.push([marks.a[i], marks.b[i], marks.cell[i]]);
+      return out;
+    };
+    // The positive control: D3 silent in the station's CONTACT, last heard in custody, alone in its group.
+    for (const lens of ['picture', 'truth'] as const) expect(drawn(lens).find(([id]) => id === 3), lens).toEqual([3, DRONE_SILENT, droneCell('custody', true)]);
+    // Under View as: its own activity (custody), heard, no flag, no badge.
+    expect(drawn('view')).toEqual([[3, 0, droneCell('custody')]]);
+  });
+
+  // D1 and D2 silent too, in D3's group, which all three now take from D1, their lowest id: labeled 1, three drones, so a
+  // label read as the size (or the size as the label) reads wrong. A silent row's slot is blanked, as the engine blanks it.
+  const threeOut = (f: Frame): Frame => {
+    const contact = f.contact.slice();
+    for (const row of [0, 1, 2]) {
+      contact[row * CONTACT_STRIDE + CONTACT.contact] = 1;
+      contact[row * CONTACT_STRIDE + CONTACT.group] = 1;
+    }
+    contact[CONTACT.heldOrigin] = -1;
+    contact[CONTACT.heldSeq] = -1;
+    return { ...f, contact };
+  };
+
+  test("the out-of-contact groups follow the lens the frame was filled for (M2a Task 7): the station's silent D1, D2 and D3, one group, are gathered and anchored in Picture and Truth; none on a View-as frame, filled into the same buffers, and gathered again on the way back", () => {
+    const c = newFrameCache();
+    const groupsOf = (lens: Lens) => {
+      displayFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), selection: null, lens, viewResult: result, layers: LAYER_DEFAULTS }, 0.5, session);
+      c.lens = lens;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+      const anchors: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
+      // What the outline layer draws from the same frame (`GroupOutlines`, through `outlinesInto`).
+      const n = outlinesInto(new Float32Array(6 * 128), new Float32Array(6 * 128), { full: 0, dim: 0, cut: 0 }, c, newFocus(), { mpp: 1, azimuth: 0 }, newOutlineScratch(8));
+      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], rows: [...c.rowGroupIndex.subarray(0, c.fleetCount)], anchors, outlined: n.full + n.dim > 0 };
+    };
+    // The positive control: one group of three, labeled 1, its newest heartbeat the least of its rows' ages (D2's sentinel),
+    // anchored and outlined.
+    const operator = { groups: 1, labels: [1], rows: [0, 0, 0], anchors: [[1, 3, S[1]]], outlined: true };
+    expect(groupsOf('picture')).toEqual(operator);
+    expect(groupsOf('truth')).toEqual(operator);
+    // The View-as frame holds one heard row: no group, no outline drawn, no `n OUT` anchor.
+    expect(groupsOf('view')).toEqual({ groups: 0, labels: [], rows: [-1], anchors: [], outlined: false });
+    expect(groupsOf('picture')).toEqual(operator);
+  });
+
+  /**
+   * What the outline layer draws from one frame of the three-drone group in `lens`, the Comms layer on or off, the camera in
+   * `mode` (`GroupOutlines`' frame loop, through `shownOutlinesInto`): the groups, their labels and `n OUT` anchors, the
+   * segments counted (and refused), and whether either sentinel-filled buffer was written at all.
+   */
+  function outlineDrawer() {
+    const c = newFrameCache();
+    const full = new Float32Array(6 * 128);
+    const dim = new Float32Array(6 * 128);
+    return (lens: Lens, comms: boolean, mode: ViewMode = 'map', polar = TOP_DOWN) => {
+      const layers = { ...LAYER_DEFAULTS, comms };
+      driveFrame(c, newFocus(), viewLayers(), { prev: threeOut(poisoned(99)), curr: threeOut(poisoned(100)), prevAt: 0, currAt: 100, selection: null, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result, layers }, 150, session);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+      const anchors: number[][] = [];
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.group) anchors.push([marks.a[i], marks.b[i], marks.value[i]]);
+      // Sentinel-filled buffers: a gated frame writes none of them, so nothing is computed.
+      full.fill(-1);
+      dim.fill(-1);
+      // A count the gate must clear, as a frame before it would have left it.
+      const n = shownOutlinesInto(full, dim, { full: 7, dim: 7, cut: 7 }, c, newFocus(), { mpp: 1, azimuth: 0, mode, polar }, newOutlineScratch(8), layers);
+      const written = full.some((v) => v !== -1) || dim.some((v) => v !== -1);
+      return { groups: c.groups, labels: [...c.groupLabel.subarray(0, c.groups)], anchors, segments: n.full + n.dim, cut: n.cut, written };
+    };
+  }
+
+  test("in Truth the outlines give way to the true links while the Comms layer is on (M2a Task 11, the design-lead's ruling (c)): no outline segment, nothing else of the groups changed; Truth with Comms off, Picture and View as as they were", () => {
+    const drawn = outlineDrawer();
+    // The positive controls: the group, its label and its outline, in Picture whatever the Comms layer, and in Truth with it off.
+    const outlined = drawn('picture', false);
+    expect(outlined.segments).toBeGreaterThan(0);
+    expect([outlined.groups, outlined.labels, outlined.anchors, outlined.written]).toEqual([1, [1], [[1, 3, S[1]]], true]);
+    expect(drawn('picture', true)).toEqual(outlined);
+    expect(drawn('truth', false)).toEqual(outlined);
+    // Truth with the Comms layer on: no outline segment and none written; the group and its `n OUT` anchor as they were.
+    expect(drawn('truth', true)).toEqual({ ...outlined, segments: 0, cut: 0, written: false });
+    // Under View as there is no group to outline, the layer on or off.
+    for (const comms of [false, true]) expect(drawn('view', comms)).toEqual({ groups: 0, labels: [], anchors: [], segments: 0, cut: 0, written: false });
+    // And back: Truth with the layer off outlines the group again.
+    expect(drawn('truth', false)).toEqual(outlined);
+  });
+
+  test("in perspective, 3D and every switch between the modes, no out-of-contact outline is computed or written, in any lens: the ground discs would cross members' frames and leave their badges outside (the controller's ruling on Task 13 review I-2, design batch Q4); the groups, their `n OUT` anchors and labels stay; back on the map the outline returns", () => {
+    const drawn = outlineDrawer();
+    const outlined = drawn('picture', false);
+    expect([outlined.segments > 0, outlined.written]).toEqual([true, true]);
+    // The view's mode is '3d' in 3D and while a switch runs (`view.mode`: the camera drawing is the perspective one).
+    for (const [lens, comms] of [
+      ['picture', false],
+      ['picture', true],
+      ['truth', false],
+    ] as const) {
+      expect(drawn(lens, comms, '3d'), `${lens}${comms ? ', Comms on' : ''}`).toEqual({ ...outlined, segments: 0, cut: 0, written: false });
+    }
+    expect(drawn('truth', false)).toEqual(outlined);
+  });
+
+  test("on the map, only straight down: tilted by just over `TOP_DOWN_MAX_POLAR`, or to the map's 30°, no outline is computed or written; untilted as the rig rests (`TOP_DOWN`, its float noise under it, a drag's floor) it draws (the controller's ruling on Task 13 review I-2, design batch Q4)", () => {
+    const drawn = outlineDrawer();
+    const outlined = drawn('picture', false, 'map', TOP_DOWN);
+    expect([outlined.segments > 0, outlined.written]).toEqual([true, true]);
+    // At rest untilted: the rig's `TOP_DOWN`, as read back through the controls (1.4e-12 rad under it), and the floor a drag
+    // back meets (1e-6).
+    for (const polar of [TOP_DOWN, TOP_DOWN - 1.4e-12, 1e-6, TOP_DOWN_MAX_POLAR]) expect(drawn('picture', false, 'map', polar), `polar ${polar}`).toEqual(outlined);
+    const hidden = { ...outlined, segments: 0, cut: 0, written: false };
+    for (const polar of [TOP_DOWN_MAX_POLAR + 1e-12, 0.007, MAP_MAX_TILT]) {
+      expect(drawn('picture', false, 'map', polar), `polar ${polar}`).toEqual(hidden);
+      expect(drawn('truth', false, 'map', polar), `Truth, polar ${polar}`).toEqual(hidden);
+    }
+    // 3D hides them whatever the polar angle reads.
+    expect(drawn('picture', false, '3d', TOP_DOWN)).toEqual(hidden);
+    expect(drawn('picture', false, 'map', TOP_DOWN)).toEqual(outlined);
+    // The margin is float noise's, not a tilt: under a millionth of a degree.
+    expect(TOP_DOWN_MAX_POLAR - TOP_DOWN).toBeLessThan(1e-8);
+  });
+
+  test("the layer draws by one gate, `outlineState`, the one the Layers legend's row words (Task 16): it draws exactly where the gate says `drawn`, in every lens, Comms setting, mode and tilt", () => {
+    const drawn = outlineDrawer();
+    for (const lens of ['picture', 'truth'] as const) {
+      for (const comms of [false, true]) {
+        for (const [mode, polar] of [
+          ['map', TOP_DOWN],
+          ['map', TOP_DOWN_MAX_POLAR + 1e-12],
+          ['map', MAP_MAX_TILT],
+          ['3d', TOP_DOWN],
+        ] as const) {
+          const state = outlineState(mode, polar, lens, comms);
+          expect(drawn(lens, comms, mode, polar).segments > 0, `${lens} comms ${comms} ${mode} ${polar}: ${state}`).toBe(state === 'drawn');
+        }
+      }
+    }
+  });
+});
+
+describe('the true links stay in Truth (M2 §10, D1)', () => {
+  test('Picture and View as hold none, whatever the frame carries; Truth with the Comms layer on holds them', () => {
+    expect(show('picture', null, null).c.radioLinks.length).toBe(0);
+    expect(show('view', result).c.radioLinks.length).toBe(0);
+    expect(leaks(show('truth', null, null, undefined, undefined, true).c.radioLinks, 5)).toEqual([S[0], S[1]]);
+    expect(show('truth', null, null, undefined, undefined, false).c.radioLinks.length).toBe(0);
+    // The layer on changes neither: the true links follow the lens the frame is filled for, not the toggle alone.
+    expect(show('picture', null, null, undefined, undefined, true).c.radioLinks.length).toBe(0);
+    expect(show('view', result, undefined, undefined, undefined, true).c.radioLinks.length).toBe(0);
+  });
+
+  test("Truth holds the newer frame's rows, never interpolated: the older frame's are another link's (review nit)", () => {
+    // Ticks 99 and 100 carry different rows: drone 1 to 2 two-way at 99, one-way at 100.
+    const byTick = (f: Frame): Frame => ({ ...f, radioLinks: new Float32Array([1, 2, S[0], S[1], f.tick === 100 ? 1 : 3]) });
+    expect([...show('truth', null, null, undefined, byTick, true).c.radioLinks]).toEqual([1, 2, S[0], S[1], 1]);
   });
 });
 

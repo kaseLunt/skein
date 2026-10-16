@@ -2,6 +2,7 @@
 
 pub mod channel;
 pub mod evaluator;
+pub mod export;
 pub mod frame;
 pub mod handoff;
 pub mod kinematics;

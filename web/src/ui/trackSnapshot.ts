@@ -32,8 +32,9 @@ export interface TrackSnapshot {
 const NONE: TrackSnapshot = { found: false, number: 0, e: 0, n: 0, speed: 0, heading: 0, age: 0, cee: 0, cen: 0, cnn: 0, high: false, holders: [], handing: [], holding: 0, slots: 1 };
 
 /**
- * Track (origin, seq) in `frame`, with its custodians from the custody links. The links come from
- * drone state in every lens (plan departure 5): drones that name one vehicle differently can leave a
+ * Track (origin, seq) in `frame`, with its custodians from the custody links. The links are the
+ * station's in Picture and Truth (`Sim::custody_holders`), under View as the viewed drone's own
+ * claims: drones that name one vehicle differently can leave a
  * track of two slots with one custodian, so the card counts them against its slots (T4-HP) and the
  * shortfall shows. The slots are the frame's (`TRACK.slots`): the drones' own rule on the ground
  * station's intent and estimate, so a track in a priority-2 area has two whether or not the operator

@@ -11,7 +11,7 @@ import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
 import { ROAD_STYLE, showRoads } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, TRACK_FILL_ALPHA, dimInto, premixed } from './scene/palette';
-import { SYMBOLS, cellOf } from './scene/symbolGeometry';
+import { SYMBOLS, type SymbolSpec, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
 import { trailAlpha } from './scene/trailMath';
 import { staticWideLines } from './scene/wideLines';
@@ -209,8 +209,8 @@ const LITERAL_WIDTHS = [
 ];
 /** A border or outline declaration (CSS, a JSX style object, or a style assignment), with its raw value. */
 const BORDER_DECL = /(?<![\w-])((?:border|outline)[\w-]*)\s*(?::|=(?![=>]))\s*('[^'\n]*'|"[^"\n]*"|`[^`]*`|[^;},\n]*)/gi;
-/** Border and outline properties that set no width. */
-const NOT_A_WIDTH = /radius|spacing|offset|color|style|collapse|image/i;
+/** Border and outline properties that set no width; a pad is an offset, how far an outline stands out (`OUTLINE_PAD_PX`). */
+const NOT_A_WIDTH = /radius|spacing|offset|pad|color|style|collapse|image/i;
 /** Border values that draw no line or defer to the cascade. */
 const NO_WIDTH = /^(?:none|hidden|0|0px|inherit|initial|unset|revert)$/i;
 /** A non-zero CSS length, or a width keyword. */
@@ -417,6 +417,11 @@ describe('colour discipline (spec §9 rule 1)', () => {
       .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
     expect(selectors.length).toBeGreaterThan(0);
     expect(selectors.filter((s) => !FRIENDLY_SELECTORS.has(s)), 'selectors painting with --friendly that do not mean friendly').toEqual([]);
+    // Its silent tone (OD22) paints a drone the station does not hear, its glyph in a list row or a card (M2a), and nothing else.
+    const silent = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , declarations]) => declarations.includes('var(--friendly-silent)'))
+      .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
+    expect(silent).toEqual(['.glyph.friendly-silent']);
   });
 
   test('the control accent is one neutral token, legible on the panel and the page, and apart from the unplayed track', () => {
@@ -444,12 +449,14 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['panel', 'panel'],
       ['line', 'edge'],
       ['friendly', 'friendly'],
+      ['friendly-silent', 'friendlySilent'],
       ['attention', 'attention'],
       ['alert', 'alert'],
       ['selection', 'selection'],
       ['control', 'control'],
       ['intent', 'intent'],
       ['truth', 'truth'],
+      ['link', 'link'],
       ['muted', 'boundary'],
     ];
     for (const [css, palette] of pairs) expect(tokens[css], css).toBe(COLORS[palette]);
@@ -576,6 +583,14 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
+  test("the Mesh readout's amber, a status caution from 30 s of silence, is the attention ink on the strip's panel at 1472H's 6:1 for text (M2a Task 8; U9)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.status-strip \.mesh\.attention\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/(?<![\w-])color:\s*var\(--attention\)/);
+    // 7.35:1.
+    expect(contrast(parseHex(tokens.attention), parseHex(tokens.panel))).toBeGreaterThanOrEqual(6);
+  });
+
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
     // The neutral notice, and chip grounds (F45, F6).
     for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);
@@ -689,7 +704,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
-    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
+    // The silent drone's tone (OD22) among them: 5.58:1 on its halo, 3.16:1 on the lit terrain.
+    const inks = [hex('friendly'), hex('friendlySilent'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
@@ -698,6 +714,14 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     // (`#a78d31`; the unrounded 48 % ink measures 5.61 and 3.18).
     expect(contrast(hex('trackStale'), halo)).toBeGreaterThanOrEqual(3);
     expect(contrast(hex('trackStale'), lit)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('no two drone states share a stroke or modifier (M2 §9; main §9 validation)', () => {
+    const sig = (s: SymbolSpec) => JSON.stringify([s.shapes.map((x) => [x.fill, x.dashed, x.width, x.points.length]), s.attention.map((x) => [x.fill, x.width, x.points.length])]);
+    const drones = SYMBOLS.filter((s) => s.name.startsWith('drone-') && s.name !== 'drone-ghost');
+    expect(new Set(drones.map(sig)).size).toBe(drones.length);
+    // The silent tone draws a symbol at 3:1 or more on lit terrain, as the friendly ink does (rule 2): 3.16:1.
+    expect(contrast(parseHex(COLORS.friendlySilent), parseHex(COLORS.terrainLit))).toBeGreaterThanOrEqual(3);
   });
 
   test("a stale trail at its 0.15 floor on lit terrain, and a stale trail's newest part against a fresh one's mid-fade: recorded (Task 8 review concern 4)", () => {
@@ -1018,6 +1042,8 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
       ['const res = { outline: wideLines(MAX_TRACKS, style), leader: wideLines(8, style) };', true],
       ['const outline = drapedLoop(ring, 25, 8, height);', true],
       ['if (border === 2) return;', true],
+      // How far an out-of-contact group's outline stands out from its drones, CSS px (M2a Task 7): an offset, no width.
+      ['export const OUTLINE_PAD_PX = 16;', true],
     ];
     for (const [text, script] of clean) expect(strayWidths(text, script), text).toEqual([]);
     expect(thinLineTokens({ 'line-rule': '1.5px', 'line-frame': '1px', 'line-ok': '2px', 'line-em': '0.2em', line: '#243140' })).toEqual([
@@ -1157,7 +1183,8 @@ describe('figure cadence (spec §9 rule 7)', () => {
       'ui/Hud.tsx': ['useSampled FIGURE_HZ'],
       'ui/AlertsPanel.tsx': ['useSampled FIGURE_HZ', 'setInterval 1000 / FIGURE_HZ'],
       'ui/OrdersPanel.tsx': ['setInterval FIGURE_MS'],
-      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ'],
+      // The drone card's, then the station card's (a silent drone's, M2a Task 9): the first in the file is the drone card's.
+      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ', 'useSampled FIGURE_HZ'],
       'ui/TrackPanel.tsx': ['useSampled FIGURE_HZ'],
     });
     for (const path of figures) expect([path, /\bQUERY_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
@@ -1166,11 +1193,12 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(rates('ui/useSelectionQuery.ts')).toEqual(['setInterval 1000 / hz']);
     expect(code('ui/useSelectionQuery.ts')).toMatch(/\n {2}hz = QUERY_HZ,\n/);
     expect(code('ui/OffscreenChevron.tsx')).toMatch(/if \(now - readAt >= QUERY_MS\)/);
-    // Every drone query keeps that default: no caller passes a rate (the selection's, and View as's behind the coverage wash).
+    // Every drone query keeps that default: no caller passes a rate (the selection's, View as's behind the coverage wash, and
+    // the station card's, M2a Task 9).
     const polled = sources()
       .filter(isScript)
       .flatMap((path) => callArgs(code(path), 'usePolledQuery').map((args) => `${path}: ${args.length} arguments`));
-    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
+    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
     for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx'])
       expect([path, /\bFIGURE_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
   });
@@ -1199,10 +1227,11 @@ describe('figure cadence (spec §9 rule 7)', () => {
     };
     for (const [path, want] of Object.entries(cards)) {
       const text = code(path);
-      // No selector hands a card the answer live: the store's `droneInfo` reaches it through its sample alone.
+      // No selector hands a card the answer live: the store's `droneInfo`, and the station's record of a silent drone
+      // (`stationInfo`, M2a Task 9), reach it through its sample alone.
       const live = callArgs(text, 'useStore')
         .map((args) => args[0])
-        .filter((selector) => /droneInfo|usableInfo|cardInfo/.test(selector));
+        .filter((selector) => /stationInfo|droneInfo|usableInfo|cardInfo/.test(selector));
       const [sampled] = callArgs(text, 'useSampled');
       expect({
         path,
@@ -1215,6 +1244,22 @@ describe('figure cadence (spec §9 rule 7)', () => {
         shown: /const info = sampled\.info;/.test(text),
       }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: want.resampledOn, answersKey: true, keys: 1, shown: true });
     }
+  });
+
+  test("the station card reads the station's answer with its words at FIGURE_HZ, never live, and again at once when the answer changes (D4; M2a Task 9)", () => {
+    const text = code('ui/DronePanel.tsx');
+    // The second sample in the file is the silent drone's card: the station's answer about its drone, drawn by the one rule.
+    const [, station] = callArgs(text, 'useSampled');
+    expect({
+      answer: /s\.stationInfo\?\.id === id && answersFor\(s\.stationInfo\.tick, s\.curr\) \? s\.stationInfo : null/.test(station?.[0] ?? ''),
+      rate: station?.[1],
+      resampledOn: station?.[3],
+      key: text.includes('const answers = useStore((s) => stationAnswersKey(s, id));'),
+      keys: callArgs(text, 'stationAnswersKey').length,
+    }).toEqual({ answer: true, rate: 'FIGURE_HZ', resampledOn: 'answers', key: true, keys: 1 });
+    // The heard drone's Radio section takes the station's answer through the drone card's own sample, by the same rule.
+    const [heard] = callArgs(text, 'useSampled');
+    expect(/station: s\.stationInfo\?\.id === id && answersFor\(s\.stationInfo\.tick, s\.curr\) \? s\.stationInfo : null/.test(heard?.[0] ?? '')).toBe(true);
   });
 
   test("the browser tests wait out the labels' text read by FIGURE_MS, never by a number of the 2 Hz era (D4)", () => {

@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
-import { startParams } from './startParams';
+import { startFlags, startParams } from './startParams';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
@@ -69,7 +69,13 @@ export function App() {
           // captures and share links; one refused is said in the DTG's tooltip.
           const epoch = sessionEpoch(window.location.search, Date.now());
           useStore.getState().setSession(transport, s, epoch.epochMs, epoch.ignored);
-          useStore.getState().play();
+          // The URL's start flags (U14), once, over the session's defaults: Truth, the Comms layer, and a second to seek to (a
+          // seek past the end clamps), where the run stays paused until Space or Play; the probe plays from it (`startFlags`).
+          const f = startFlags();
+          if (f.lens === 'truth') useStore.getState().setLens('truth');
+          if (f.comms) useStore.getState().toggleLayer('comms');
+          if (f.at !== null) void useStore.getState().seek(Math.round(f.at * s.tickHz));
+          if (f.play) useStore.getState().play();
         })
         .catch((e: Error) => {
           if (active) useStore.getState().setError(e.message);

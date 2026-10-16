@@ -5,12 +5,14 @@ import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
 import { requestFrame } from '../scene/demand';
 import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
+import type { ContactRows, SilentGroups } from '../scene/contact';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
-import { frameCache } from '../scene/frameCache';
+import { findFleet, frameCache } from '../scene/frameCache';
+import { groupRelated } from '../scene/groupOutlineGeometry';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
@@ -22,7 +24,7 @@ import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
-import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
+import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_HARD, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -32,11 +34,14 @@ import {
   type Tone,
   areaLabelText,
   badgeText,
+  droneGhostLabel,
   droneLabel,
   ghostLabel,
   gridLabelText,
+  groupLabel,
   lostLabel,
   notInPictureText,
+  stationLabel,
   tierOf,
   trackLabel,
 } from './labels';
@@ -82,6 +87,12 @@ const TEXT_STALE = 8;
  * `KEY_SPAN`: still the ghost's range.
  */
 const TEXT_UNTRACKED = 1e8;
+/**
+ * A drone text's flags in its cache key (`DRONE_SILENT | DRONE_GROUPED`, 0 to 3), times this: above the id (≤ `MAX_DRONES`)
+ * plus a tier and the selection (at most 3e8 + 5e8), so the largest key, 3 × 1e9 + 8e8 + 512 ≈ 3.8e9, stays under
+ * `KEY_SPAN` (1e10): no two drones or flag sets share a text, nor reach the next kind.
+ */
+const TEXT_DRONE_FLAGS = 1e9;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
 const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', truth: 'l2' };
 
@@ -133,6 +144,8 @@ export interface LabelState {
   custody: Uint16Array;
   search: Uint16Array;
   idle: Uint16Array;
+  /** Per badge bucket: the drones it stands for that the station does not hear (`3 OUT`), counted by no activity. */
+  out: Uint16Array;
   /** Per badge bucket: how many of its drones the selection relates to. */
   related: Uint16Array;
   bx0: Float32Array;
@@ -159,6 +172,12 @@ export interface LabelState {
   outlineBox: Float64Array;
   /** Scratch: an area's points along its outline, (x, y px, NaN off the stage; its edge's side inside the outline; the side outside) each. */
   areaAlt: Float64Array;
+  /**
+   * Scratch: a group label's members on the visible stage, in the order it tries them as anchors (`addGroupMembers`), each
+   * its mark and its hard obstacle (`LabelBuffers.hard`).
+   */
+  memberMark: Int32Array;
+  memberBox: Int32Array;
   /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
   chrome: Float32Array;
   chromeCount: number;
@@ -195,12 +214,13 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     custody: new Uint16Array(cells),
     search: new Uint16Array(cells),
     idle: new Uint16Array(cells),
+    out: new Uint16Array(cells),
     related: new Uint16Array(cells),
     bx0: new Float32Array(cells),
     by0: new Float32Array(cells),
     bx1: new Float32Array(cells),
     by1: new Float32Array(cells),
-    station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
+    station: stationLabel(null),
     areaSource: null,
     areaVersion: -1,
     areas: [],
@@ -209,6 +229,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     outlineShown: new Uint8Array(0),
     outlineBox: new Float64Array(0),
     areaAlt: new Float64Array((MAX_LABEL_ALTS >> 1) * 4),
+    memberMark: new Int32Array(MAX_MARKS),
+    memberBox: new Int32Array(MAX_MARKS),
     chrome: new Float32Array(MAX_CHROME * 4),
     chromeCount: 0,
     shownTier: '',
@@ -220,28 +242,37 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
 }
 
 /**
- * Record the symbol drawn in atlas `cell` at (x, y) as an obstacle: the box its ink covers, halo
- * included, grown to the selection ring's when it is selected. Returns its index, −1 when full.
+ * The box the symbol drawn in atlas `cell` at (x, y) covers, into `out` at `o` (x0, y0, x1, y1): its ink, halo included, grown
+ * to the selection ring's when it is selected.
  */
+function cellBoxInto(out: Float32Array, o: number, x: number, y: number, cell: number, selected: boolean): void {
+  const e = cell * 4;
+  out[o] = x + (selected ? Math.min(EXTENTS[e], EXTENTS[RING]) : EXTENTS[e]);
+  out[o + 1] = y + (selected ? Math.min(EXTENTS[e + 1], EXTENTS[RING + 1]) : EXTENTS[e + 1]);
+  out[o + 2] = x + (selected ? Math.max(EXTENTS[e + 2], EXTENTS[RING + 2]) : EXTENTS[e + 2]);
+  out[o + 3] = y + (selected ? Math.max(EXTENTS[e + 3], EXTENTS[RING + 3]) : EXTENTS[e + 3]);
+}
+
+/** Record the symbol drawn in atlas `cell` at (x, y) as an obstacle, its box `cellBoxInto`'s. Returns its index, −1 when full. */
 function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, selected: boolean): number {
   if (b.obstacles >= MAX_OBSTACLES) return -1;
   const k = b.obstacles++;
-  const e = cell * 4;
-  const o = k * 4;
-  b.ob[o] = x + (selected ? Math.min(EXTENTS[e], EXTENTS[RING]) : EXTENTS[e]);
-  b.ob[o + 1] = y + (selected ? Math.min(EXTENTS[e + 1], EXTENTS[RING + 1]) : EXTENTS[e + 1]);
-  b.ob[o + 2] = x + (selected ? Math.max(EXTENTS[e + 2], EXTENTS[RING + 2]) : EXTENTS[e + 2]);
-  b.ob[o + 3] = y + (selected ? Math.max(EXTENTS[e + 3], EXTENTS[RING + 3]) : EXTENTS[e + 3]);
+  cellBoxInto(b.ob, k * 4, x, y, cell, selected);
   return k;
 }
 
 /**
  * Add one label to the solver's input: anchored at (ax, ay), clear of the box (x0, y0)–(x1, y1),
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
- * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
+ * `DIMMED_PENALTY` less, unless it `keepsRank`: an out-of-contact group's (design batch Q3) and a silent drone's own (Task 12b
+ * review), whose words dim while their priority, and so the cover pass, stay the alert's, since selecting a heard drone must
+ * not delete an alert's only name; a grouped silent drone's own keeps its own rank, `PRIORITY.grouped`, just below the alert
+ * its group's label carries (the controller's ruling on M2a Task 13). A HANDOVER label keeps the penalty: its drone is
+ * heard, and its card names the handover.
+ * With the buffers full it takes the place of the lowest-priority label if it
  * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
- * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor, until its caller
- * says otherwise (`addAreaLabels`, `addGridLabels`).
+ * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor and names no hard
+ * obstacle, until its caller says otherwise (`addAreaLabels`, `addGridLabels`, `addGroupMembers`).
  */
 function add(
   st: LabelState,
@@ -256,9 +287,10 @@ function add(
   y1: number,
   own: number,
   dim = false,
+  keepsRank = false,
 ): number {
   const b = st.b;
-  const placed = dim ? priority - DIMMED_PENALTY : priority;
+  const placed = dim && !keepsRank ? priority - DIMMED_PENALTY : priority;
   let i = b.count;
   if (i >= MAX_LABELS) {
     let low = 0;
@@ -289,6 +321,7 @@ function add(
   b.prev[i] = st.memory.recall(key);
   b.ownMask[i] = EVERY_SLOT;
   b.altCount[i] = 0;
+  b.hardCount[i] = 0;
   return i;
 }
 
@@ -302,12 +335,12 @@ function labelHeight(text: LabelText): number {
   return (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
 }
 
-/** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
-function addFor(st: LabelState, key: number, text: LabelText, priority: number, x: number, y: number, own: number, dim: boolean): void {
+/** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. Returns `add`'s index. */
+function addFor(st: LabelState, key: number, text: LabelText, priority: number, x: number, y: number, own: number, dim: boolean, keepsRank = false): number {
   const ob = st.b.ob;
   const o = own * 4;
-  if (own >= 0) add(st, key, text, priority, x, y, ob[o], ob[o + 1], ob[o + 2], ob[o + 3], own, dim);
-  else add(st, key, text, priority, x, y, x, y, x, y, -1, dim);
+  if (own >= 0) return add(st, key, text, priority, x, y, ob[o], ob[o + 1], ob[o + 2], ob[o + 3], own, dim, keepsRank);
+  return add(st, key, text, priority, x, y, x, y, x, y, -1, dim, keepsRank);
 }
 
 function bucketOf(v: number, n: number): number {
@@ -327,8 +360,12 @@ const NO_DRONES: readonly number[] = [];
  * station and tracked truth ghosts are labelled as the tier allows, a lost track's square and an untracked ghost at every
  * tier (`lostLabel`, `ghostLabel`, never dimmed); every untracked ghost is counted, on the stage or off it (`untracked`),
  * so one no label shows is counted in the lens bar (design §4.5); drones the tier leaves unlabelled count
- * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
- * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6); a ghost's name never
+ * toward a badge in their screen bucket (spec §9 rule 5), but for a grouped silent drone, whose group's label stands for it
+ * (design batch Q1). With a selection (`f`), the labels of
+ * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6), each a
+ * `DIMMED_PENALTY` lower but a silent drone's and an out-of-contact group's, which keep their rank: the alert's and its cover
+ * pass, or a grouped drone's own, `PRIORITY.grouped`, its alert riding on its group's label (design batch Q3; Task 12b
+ * review; the controller's ruling on M2a Task 13; a HANDOVER label keeps the penalty); a ghost's name never
  * dims (design §4.5, which closes D3's limit). Texts come
  * from a cache refreshed every `FIGURE_MS` (the figure clock's period, `figureClock.ms`, which only a browser test changes;
  * each refresh a tick it counts), so figures (ages, altitudes, badge counts)
@@ -340,8 +377,14 @@ const NO_DRONES: readonly number[] = [];
  * is, with their altitude at every tier, at `PRIORITY.high` and never dimmed; only a drone the marks hold, so under View
  * as the viewed drone alone. A landing is a new scene (Task 12e): on the first frame that shows one (`landing`, as
  * `landingShown` reads it, each landing once), a track whose cached text names a station number it no longer holds is named
- * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Allocates
- * nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
+ * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Each
+ * labeled out-of-contact group's anchor (`MARK.group`, U4) is labeled `4 OUT` over `LAST 0:42` at every tier, its words
+ * dimmed by the display frame's groups (`groups`, the display frame the marks were written from) while the selection relates
+ * to none of its drones, its priority kept (design batch Q3); it never covers one of its own members, in either pass, and may
+ * stand by any member on the visible stage before it covers anything (`addGroupMembers`; Task 16). Truth's drone ghosts (`MARK.droneGhost`, U1) are labeled `D37`
+ * over `TRUE POSITION` as a tracked vehicle ghost is: at the lowest priority, never dimmed, none at the far tier, and none at
+ * the middle tier while the drone is grouped (design batch Q9). Allocates nothing but the texts it makes on a tick, for a
+ * new label or for a name a landing changed.
  */
 export function collectLabels(
   st: LabelState,
@@ -355,10 +398,12 @@ export function collectLabels(
   drawn = '',
   named: readonly number[] = NO_DRONES,
   landing: object | null = null,
+  groups: ContactRows & SilentGroups = frameCache,
 ): void {
   const b = st.b;
-  const selection = f.selection;
-  const focused = selection !== null;
+  // The selected label is what shows the selection in this frame (`Focus.shown`); anything selected dims the rest.
+  const selection = f.shown;
+  const focused = f.selection !== null;
   if (drawn !== st.drawn) {
     st.drawn = drawn;
     st.cache.clear();
@@ -374,6 +419,7 @@ export function collectLabels(
   if (newLanding) st.landing = landing;
   b.count = 0;
   b.alts = 0;
+  b.hards = 0;
   b.obstacles = 0;
   st.dropped = 0;
   st.untracked = 0;
@@ -385,6 +431,7 @@ export function collectLabels(
   st.custody.fill(0, 0, cells);
   st.search.fill(0, 0, cells);
   st.idle.fill(0, 0, cells);
+  st.out.fill(0, 0, cells);
   st.related.fill(0, 0, cells);
   st.bx0.fill(Infinity, 0, cells);
   st.by0.fill(Infinity, 0, cells);
@@ -404,7 +451,9 @@ export function collectLabels(
       selection !== null &&
       ((kind === MARK.drone && selection.kind === 'drone' && selection.id === a) ||
         (kind === MARK.track && selection.kind === 'track' && selection.origin === a && selection.seq === m.b[k]));
-    const own = addObstacle(b, x, y, m.cell[k], selected);
+    // A group's anchor draws nothing (`SymbolWriter.mark`): no obstacle, so nothing keeps clear of it and no yielding
+    // instrument dims over it; its label places about the point.
+    const own = kind === MARK.group ? -1 : addObstacle(b, x, y, m.cell[k], selected);
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
@@ -430,31 +479,45 @@ export function collectLabels(
       const dim = focused && !selected && !trackRelated(f, a, seq);
       addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, dim);
     } else if (kind === MARK.drone) {
-      // The activity is the drone's own, not station knowledge: drone state (plan departure 5), or
-      // under View as the viewed drone's from its query.
+      // The activity is the station's in Picture and Truth (`Sim::custody_holders`, CONTACT's activity); under View as, the viewed drone's own, from
+      // its query (the symbol's mark carries it).
       const activity = m.state[k];
       const key = KEY.drone + a;
+      // Out of contact (M2 §9, OD22): the symbol's flags (`DRONE_SILENT`, `DRONE_GROUPED`) and its heartbeat age, s. Under
+      // View as the frame holds one heard row, so none is silent.
+      const flags = m.b[k];
+      const silentS = (flags & DRONE_SILENT) !== 0 ? m.num[k] : null;
       // A drone the last jump named (F34, R13): labeled at every tier, high, never dimmed, until the notice clears.
       const namedDrone = named.includes(a);
       // The selected drone, and a named one, are labeled as at the near tier, so its altitude shows at every tier.
       const textTier = selected || namedDrone ? 'near' : tier;
-      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0);
+      // The flags in the text's key, so a drone that falls silent or is heard again between the figures' refreshes reads
+      // its new words on that frame; its age figure keeps their 1 Hz. The label's own key, which its slot follows, is the id's.
+      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS;
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0);
         st.cache.set(textKey, text);
       }
-      // Related through the display frame's links: drone state (plan departure 5), or under View as
-      // the claims the viewed drone knows.
+      // Related through the display frame's links: the station's in Picture and Truth
+      // (`Sim::custody_holders`), or under View as the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
-        addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related);
+        // A silent drone's label keeps its rank when dimmed (`keepsRank`, Task 12b review), as its group's does: the alert's,
+        // or a grouped drone's own (`PRIORITY.grouped`, the text's); a HANDOVER label, the other alert a drone's label can be,
+        // does not.
+        addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related, silentS !== null);
         continue;
       }
-      // Left to a badge: counted in its screen bucket, whose box grows around it.
+      // A grouped silent drone already has a label that stands for it, its group's `4 OUT`: it goes into no badge, neither
+      // its count nor its box (design batch Q1). Its symbol stays an obstacle.
+      if (silentS !== null && (flags & DRONE_GROUPED) !== 0) continue;
+      // Left to a badge: counted in its screen bucket, whose box grows around it; an ungrouped silent drone as out, never by
+      // the activity last heard.
       const cell = bucketOf(y, rows) * cols + bucketOf(x, cols);
       const state = droneState(activity);
-      if (state === 'custody' || state === 'handover') st.custody[cell]++;
+      if (silentS !== null) st.out[cell]++;
+      else if (state === 'custody' || state === 'handover') st.custody[cell]++;
       else if (state === 'idle') st.idle[cell]++;
       else st.search[cell]++;
       if (related) st.related[cell]++;
@@ -464,7 +527,16 @@ export function collectLabels(
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
     } else if (kind === MARK.station) {
-      addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
+      // `GS`, and `MAST 90 M` beneath it while its mast is up (U12): the mark's value, the mast's height, 0 while it is down
+      // and under View as (`writeSymbols`). The words with the mast are made on a figure refresh, as a drone's are; without
+      // it, the state's own (`stationLabel(null)`).
+      const mast = m.value[k];
+      let text = mast > 0 ? st.cache.get(KEY.station + mast) : st.station;
+      if (!text) {
+        text = stationLabel(mast);
+        st.cache.set(KEY.station + mast, text);
+      }
+      addFor(st, KEY.station, text, text.priority, x, y, own, focused);
     } else if (kind === MARK.ghost) {
       // A truth ghost. Tracked, it leaves the far tier to the operator picture's alerts; untracked (no operator track holds
       // its vehicle), it keeps its label there, just below a selected or HIGH label (design §4.5).
@@ -479,6 +551,22 @@ export function collectLabels(
       }
       // Never dimmed: a ghost's name keeps the evaluator's ink at full strength whatever is selected (design §4.5; D3).
       addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.droneGhost) {
+      // Truth's drone ghost (U1), the drone's id in `a`: `D37` over `TRUE POSITION`, by a tracked vehicle ghost's tier rule,
+      // leaving the far tier to the operator picture's alerts. Under a key range of its own (`KEY.droneGhost`): never a
+      // vehicle ghost's (`KEY.ghost`), nor the drone's own label's (`KEY.drone`, its `LAST 0:42`), so no two labels share a
+      // remembered slot or a cached text. At `PRIORITY.ghost`: no hidden alert (`countsHidden`), never counted among the
+      // untracked vehicles (`untracked`). Never dimmed, as a vehicle ghost's name; a click on it selects nothing (`labelTarget`).
+      // It follows its drone's label rule (design batch Q9): none at the middle tier while the drone is grouped (the mark's
+      // `b`, `DRONE_GROUPED`), where its group's `4 OUT` stands for it as it does for the drone's own label.
+      if (tier === 'far' || (tier === 'mid' && (m.b[k] & DRONE_GROUPED) !== 0)) continue;
+      const key = KEY.droneGhost + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = droneGhostLabel(a);
+        st.cache.set(key, text);
+      }
+      addFor(st, key, text, text.priority, x, y, own, false);
     } else if (kind === MARK.lost) {
       // A lost track's square (ruling 4), its number in `a` and its last measured tick in `value`: an alert, labeled at
       // every tier and never dimmed. Only the operator's lenses draw it (`writeSymbols`).
@@ -489,6 +577,24 @@ export function collectLabels(
         st.cache.set(key, text);
       }
       addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.group) {
+      // An out-of-contact group's label (M2 §9, U4), its label in `a`, its size in `b` and its newest heartbeat age in
+      // `value`: `4 OUT` over `LAST 0:42` at the alert priority at every tier, so one left out counts as a hidden alert
+      // (`countsHidden`); its words dimmed while a selection relates to none of its drones (`groupRelated`, the outlines'
+      // rule), its rank kept (no `DIMMED_PENALTY`, design batch Q3), so the only name its drones have keeps the cover pass. Its key
+      // is the group's label, so a count or an age that changes between the figures' refreshes waits for the next, as a
+      // badge's does (spec §9 rule 7). A click on it selects nothing (`labelTarget`).
+      const key = KEY.group + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = groupLabel(m.b[k], m.value[k]);
+        st.cache.set(key, text);
+      }
+      let g = 0;
+      while (g < groups.groups && groups.groupLabel[g] !== a) g++;
+      const i = addFor(st, key, text, text.priority, x, y, own, focused && !groupRelated(groups, f, g < groups.groups ? g : -1), true);
+      // It never covers its own members, and may stand by any on the stage, Task 12c's first (the mark's `num`; Task 16).
+      if (i >= 0 && g < groups.groups) addGroupMembers(st, m, i, g, groups, inside, selection, m.num[k]);
     }
   }
 
@@ -506,12 +612,13 @@ export function collectLabels(
     const custody = st.custody[cell];
     const search = st.search[cell];
     const idle = st.idle[cell];
-    if (custody + search + idle < BADGE_MIN) continue;
+    const out = st.out[cell];
+    if (custody + search + idle + out < BADGE_MIN) continue;
     const key = KEY.badge + cell;
     const textKey = key + TEXT_TIER[tier];
     let text = st.cache.get(textKey);
     if (!text) {
-      text = { line1: badgeText(custody, search, idle), line2: '', tone: 'plain', priority: PRIORITY.search };
+      text = { line1: badgeText(custody, search, idle, out), line2: '', tone: 'plain', priority: PRIORITY.search };
       st.cache.set(textKey, text);
     }
     const x0 = st.bx0[cell];
@@ -551,6 +658,87 @@ export const SIDE_ABOVE = (1 << 2) | (1 << 6);
 export const SIDE_BELOW = (1 << 3) | (1 << 7);
 export const SIDE_RIGHT = (1 << 0) | (1 << 4);
 export const SIDE_LEFT = (1 << 1) | (1 << 5);
+
+/**
+ * The out-of-contact group labels' share of the other anchors (`MAX_ALTS`): half. They are offered first, in `collectLabels`,
+ * so the areas' and the grid's, offered after them, keep at least the 1024 they had before a group label offered any: whatever
+ * the group labels leave, the whole `MAX_ALTS` with none on the stage (Task 16).
+ */
+const GROUP_ALTS = MAX_ALTS >> 1;
+/** The anchors a member's box gives a group label: its four sides (`addGroupMembers`). */
+const MEMBER_SIDES = 4;
+
+/** Whether member mark `j` comes before member mark `k` as a group label's anchor: Task 12c's member (`first`), then the higher on the screen, then the lower id. */
+function memberBefore(m: Marks, j: number, k: number, first: number): boolean {
+  const jFirst = m.a[j] === first;
+  if (jFirst !== (m.a[k] === first)) return jFirst;
+  return m.y[j] !== m.y[k] ? m.y[j] < m.y[k] : m.a[j] < m.a[k];
+}
+
+/**
+ * The members of the out-of-contact group label `i`, display group `g` of `groups` (Task 16; the Step 6 design review's STOP 2):
+ * each drone mark drawn whose drone the station does not hear (`DRONE_SILENT`) and whose fleet row is in group `g`.
+ * - Each one's cell box (`cellBoxInto`: its frame, NE badge and halo, the ring's while it is selected) is a hard obstacle for
+ *   the label (`LabelBuffers.hardCount`), kept clear in both passes, the cover pass's too, wherever the member stands: the
+ *   label may cover a non-member's symbol as an alert does, never a member's.
+ * - Each one on the visible stage (`inside`) is an other anchor: Task 12c's member first (`first`, the one the symbol layer
+ *   lifted the label's anchor above, 0 for none), then the rest by screen top, ties by id, whatever the marks' order. A
+ *   member's box gives four points, one on each side's edge, rounded outward to a whole px so that a leader ends on the
+ *   edge and never inside the box, each allowing that side's slots: right, left, above and below (`SIDE_RIGHT` to
+ *   `SIDE_BELOW`), the solver's own order. The solver tries every point's near slot, member by member, then their far
+ *   slots with a leader (`placeAt`), all before any cover pass; so with no place by its own anchor the label stands beside a
+ *   member rather than over one, and with none anywhere it hides, a hidden alert (`countsHidden`).
+ * At most `MAX_LABEL_ALTS / 4` members are anchors, within the group labels' share (`GROUP_ALTS`). Allocates nothing.
+ */
+function addGroupMembers(st: LabelState, m: Marks, i: number, g: number, groups: ContactRows & SilentGroups, inside: StageRect, selection: Selection | null, first: number): void {
+  const b = st.b;
+  const order = st.memberMark;
+  const boxOf = st.memberBox;
+  let n = 0;
+  b.hardStart[i] = b.hards;
+  for (let k = 0; k < m.count; k++) {
+    if (m.kind[k] !== MARK.drone || !m.visible[k] || (m.b[k] & DRONE_SILENT) === 0 || b.hards >= MAX_HARD) continue;
+    const id = m.a[k];
+    const row = findFleet(groups.fleet, groups.fleetCount, id);
+    if (row < 0 || groups.rowGroupIndex[row] !== g) continue;
+    const box = b.hards++;
+    cellBoxInto(b.hard, box * 4, m.x[k], m.y[k], m.cell[k], selection !== null && selection.kind === 'drone' && selection.id === id);
+    const x = m.x[k];
+    const y = m.y[k];
+    if (x < inside.left || x > inside.right || y < inside.top || y > inside.bottom) continue;
+    let j = n++;
+    for (; j > 0 && memberBefore(m, k, order[j - 1], first); j--) {
+      order[j] = order[j - 1];
+      boxOf[j] = boxOf[j - 1];
+    }
+    order[j] = k;
+    boxOf[j] = box;
+  }
+  b.hardCount[i] = b.hards - b.hardStart[i];
+  const offered = Math.min(n, Math.floor(MAX_LABEL_ALTS / MEMBER_SIDES), Math.floor(Math.max(0, GROUP_ALTS - b.alts) / MEMBER_SIDES));
+  if (offered === 0) return;
+  b.altStart[i] = b.alts;
+  b.altCount[i] = MEMBER_SIDES * offered;
+  for (let c = 0; c < offered; c++) {
+    const o = boxOf[c] * 4;
+    const x = m.x[order[c]];
+    const y = m.y[order[c]];
+    const a = b.alts;
+    b.altX[a] = Math.ceil(b.hard[o + 2]);
+    b.altY[a] = y;
+    b.altMask[a] = SIDE_RIGHT;
+    b.altX[a + 1] = Math.floor(b.hard[o]);
+    b.altY[a + 1] = y;
+    b.altMask[a + 1] = SIDE_LEFT;
+    b.altX[a + 2] = x;
+    b.altY[a + 2] = Math.floor(b.hard[o + 1]);
+    b.altMask[a + 2] = SIDE_ABOVE;
+    b.altX[a + 3] = x;
+    b.altY[a + 3] = Math.ceil(b.hard[o + 3]);
+    b.altMask[a + 3] = SIDE_BELOW;
+    b.alts += MEMBER_SIDES;
+  }
+}
 
 /** Whether area `a`, the `j`th, ranks before area `b`, the `k`th: more drones inside, then P1 above P2, then the stage's order (OD42 1). */
 function areaBefore(a: AreaLabel, j: number, b: AreaLabel, k: number): boolean {
@@ -1281,7 +1469,7 @@ function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number
 /**
  * What a click at (x, y), stage px, on a shown label selects (C5): the drone or track it names; for a
  * count badge, the drone it stands for nearest the click. Null off every label, and on the labels of
- * areas, the ground station, truth ghosts and the exercise boundary, which name nothing to select.
+ * areas, the ground station, truth ghosts (a drone's among them) and the exercise boundary, which name nothing to select.
  * Labels take no pointer events, so a press on one still pans the map; the stage asks this on a
  * click (`clickTarget`).
  */
@@ -1542,7 +1730,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing, frameCache);
       readFigures(st.refreshedAt === now, landing, now);
       addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);

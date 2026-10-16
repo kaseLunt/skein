@@ -15,6 +15,7 @@ import type {
   SimEvent,
   SimEventKind,
   SlotId,
+  StationDroneInfo,
   TrackId,
   Vec2,
   Vec3,
@@ -283,6 +284,31 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
   };
 }
 
+/** What the station last heard from a drone (`WasmSim.stationDroneJson`): the station card. */
+export function decodeStationDrone(v: unknown, p = 'station'): StationDroneInfo {
+  const o = obj(v, p);
+  const contact = str(o.contact, `${p}.contact`);
+  if (contact !== 'Heard' && contact !== 'Silent') fail(`${p}.contact`, '"Heard" or "Silent"', contact);
+  return {
+    id: num(o.id, `${p}.id`),
+    tick: num(o.tick, `${p}.tick`),
+    reported_tick: num(o.reported_tick, `${p}.reported_tick`),
+    contact,
+    group: opt(o.group, `${p}.group`, num),
+    pos: vec3(o.pos, `${p}.pos`),
+    vel: vec3(o.vel, `${p}.vel`),
+    picture_pos: vec3(o.picture_pos, `${p}.picture_pos`),
+    activity: decodeActivity(o.activity, `${p}.activity`),
+    held: opt(o.held, `${p}.held`, (x, q) => {
+      const h = obj(x, q);
+      return { slot: slotId(h.slot, `${q}.slot`), pos: vec2(h.pos, `${q}.pos`), handover: bool(h.handover, `${q}.handover`) };
+    }),
+    held_track: opt(o.held_track, `${p}.held_track`, trackId),
+    heard_station: opt(o.heard_station, `${p}.heard_station`, num),
+    footprint: arr(o.footprint, `${p}.footprint`, num),
+  };
+}
+
 /** Every `OperatorInput` variant, in the Rust declaration order. */
 export const INPUTS = ['SetPatrolArea', 'AddWatchArea', 'SetTrackPriority'] as const;
 
@@ -317,6 +343,8 @@ export const EVENT_KINDS = [
   'CustodyMet',
   'TrackStale',
   'TrackFresh',
+  'ContactLost',
+  'ContactRegained',
 ] as const;
 
 const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
@@ -381,6 +409,10 @@ function eventKind(v: unknown, p: string): SimEventKind {
       return { TrackStale: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'TrackFresh':
       return { TrackFresh: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
+    case 'ContactLost':
+      return { ContactLost: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
+    case 'ContactRegained':
+      return { ContactRegained: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
     default:
       return fail(p, `one of ${EVENT_KINDS.join(', ')}`, v);
   }

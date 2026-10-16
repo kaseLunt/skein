@@ -6,11 +6,13 @@ import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
 import type { Hover, Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import { lensContact, rowActivity, rowGroup, rowSilent } from '../scene/contact';
+import { CONTACT_STRIDE, type DroneState, FLEET, FLEET_STRIDE, MESH, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
 import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from './alerts';
 import type { ShownArea } from './intent';
 import { ageClock, altitudeText } from './labels';
+import { MESH_ATTENTION_S, listedNeverHeard } from './meshText';
 import { priorityLabel } from './priority';
 import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
@@ -25,11 +27,11 @@ export function isListPanel(p: SlotPanel): p is ListPanel {
 }
 
 /**
- * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, `alert` for a lost
- * track's square, or a track's age, s, which the map's two age inks color: `trackColorInto`), or an area's outline at its
- * weight.
+ * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `friendly-silent` for a drone
+ * out of contact or never heard, as the map's silent tone, `truth`, `alert` for a lost track's square, or a track's age, s,
+ * which the map's two age inks color: `trackColorInto`), or an area's outline at its weight.
  */
-export type RowIcon = { cell: number; ink: 'friendly' | 'truth' | 'alert' | number } | { weight: number; pending: boolean };
+export type RowIcon = { cell: number; ink: 'friendly' | 'friendly-silent' | 'truth' | 'alert' | number } | { weight: number; pending: boolean };
 
 export interface ListRow {
   /** Unique within its panel: `track:39`, `own:12.28`, `vehicle:7`, `drone:12`, `area:2`. */
@@ -41,12 +43,16 @@ export interface ListRow {
    * outline. None for a lost track's row, which selects nothing and has no symbol to ring (its square is the alert's).
    */
   hover?: Hover;
-  /** Where a click or Enter flies. */
-  go: FlyGoal;
+  /** Where a click or Enter flies. null: the row has no position to fly to, and `flyNote` says why (OD28). */
+  go: FlyGoal | null;
+  /** Why the row flies nowhere, its tooltip: a drone the station never heard (`NO_POSITION`). */
+  flyNote?: string;
   icon: RowIcon;
   name: string;
   mono: boolean;
   status: string;
+  /** A status chip shown in the status's place: `NO REPORT`. */
+  chip?: string;
   attention: boolean;
   aside: string;
   /** What the aside's figure measures, its tooltip, where the figure alone does not say: a track's age (Task 12e); none else. */
@@ -242,17 +248,37 @@ export function heldName(links: Float32Array, tracks: Float32Array, trackCount: 
 /** A clearance-guard event this recent, s, puts a drone under Needs attention (design §4.8). */
 export const GUARD_WINDOW_S = 60;
 
+/** Why a drone the station never heard cannot be flown to (OD28): the reason on its row, its card's disabled actions and `F`'s notice. */
+export const NO_POSITION = 'No position reported';
+
+/** Whether `selection` is a drone with no position to center on: never heard by the station, outside View as (OD28). */
+export function noPosition(selection: Selection | null, lens: Lens, contact: Float32Array): boolean {
+  return selection?.kind === 'drone' && lensContact(lens, contact, selection.id) === 'never';
+}
+
 /**
- * The Drones list (design §4.8, F23) from the display frame the lens filled: Needs attention (a clearance guard in the
- * last `GUARD_WINDOW_S`), Custody (holding or handing over), Searching, Idle; each drone's task and its height above the
- * ground. The task names the track the drone's link reaches by the one holder rule (`holdingOf`), by the frame's station
- * number, or by its own identity where the frame has none: under View as always, since the View-as frame numbers nothing
- * (M16). Under View as the frame holds the viewed drone alone, so the list is its own record: its place, activity and
- * claim from its query; no teammate, whose place is the station's knowledge. `events` is the operator's log, whose guards
- * come from the world's kinematics: the list slot passes none under View as, since the drone's query holds no guard
- * (`modelOf`, review I-1).
+ * What a silent drone was doing when last heard, by its last activity (no track: a silent drone has no link, `holdingOf`).
+ * The row reads `1:00 · searching`: its group's header, Out of contact, already says the drone is not heard, so the row
+ * spends its width on the age and the activity, whole in the list's width (the final review's F-6; it read
+ * `last 1:00 · was s…` before).
  */
-export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: number): ListModel {
+const LAST_ACTIVITY: Readonly<Record<DroneState, string>> = { custody: 'holding', handover: 'handing over', search: 'searching', idle: 'idle' };
+
+/**
+ * The Drones list (design §4.8, F23) from the display frame the lens filled: Out of contact first (M2a, design §4.8: each
+ * silent drone by its display group, then id, with how long since the station heard it and what it was doing; then,
+ * outside View as, each drone the station never heard, a `NO REPORT` row with nothing to fly to, OD28), then Needs
+ * attention (a clearance guard in the last `GUARD_WINDOW_S`), Custody (holding or handing over), Searching, Idle; each
+ * drone's task and its height above the ground. The task names the track the drone's link reaches by the one holder rule
+ * (`holdingOf`), by the frame's station number, or by its own identity where the frame has none: under View as always,
+ * since the View-as frame numbers nothing (M16). Under View as the frame holds the viewed drone alone, heard, so the list
+ * is its own record: its place, activity and claim from its query; no teammate, whose place is the station's knowledge,
+ * and no `NO REPORT` row, the station's knowledge too. `events` is the operator's log, whose guards come from the world's
+ * kinematics: the list slot passes none under View as, since the drone's query holds no guard (`modelOf`, review I-1).
+ * The count is N, MESH's fleet, never-heard drones in it (the display frame's fleet rows before a MESH row, and under View
+ * as, whose MESH row is zeros).
+ */
+export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: number, lens: Lens = 'picture'): ListModel {
   // Each drone's latest guard at or before the tick shown, within the window: the log is in tick order, read from its end.
   const guards = new Map<number, number>();
   for (let i = events.length - 1; i >= 0 && tick - events[i].tick < GUARD_WINDOW_S * hz; i--) {
@@ -260,10 +286,12 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     if (at <= tick && 'ClearanceGuard' in kind && !guards.has(kind.ClearanceGuard.drone)) guards.set(kind.ClearanceGuard.drone, at);
   }
   const groups: Record<'attention' | DroneState, ListRow[]> = { attention: [], custody: [], handover: [], search: [], idle: [] };
+  const out: { group: number; id: number; row: ListRow }[] = [];
   for (let i = 0; i < c.fleetCount; i++) {
     const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
-    // Its activity is drone state (plan departure 5), classed as the map's symbol classes it; under View as, the query's.
-    const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
+    // Its activity is the station's last-heard one (its CONTACT row), classed as the map's symbol classes it; under View as,
+    // the query's.
+    const state = droneState(rowActivity(c, i));
     const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
     // The guard's age in the lists' clock form, `guard 0:05 · holding T039`, as `unheld 0:12` and `stale 0:12` read (Q6).
@@ -271,15 +299,35 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const icon = { cell: droneCell(state), ink: 'friendly' as const };
     const select = { kind: 'drone' as const, id };
     const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
+    // Out of contact (M2 §9): its silent tone and badge, as the map draws it; how long since the station heard it and what
+    // it was doing then, amber once the Mesh readout is (`MESH_ATTENTION_S`). Its hover rings the symbol the station holds,
+    // and it flies there as any drone row does.
+    if (rowSilent(c, i)) {
+      const age = c.fleet[i * FLEET_STRIDE + FLEET.age];
+      out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true), ink: 'friendly-silent' }, status: `${ageClock(age)} · ${LAST_ACTIVITY[state]}`, attention: age >= MESH_ATTENTION_S } });
+      continue;
+    }
     groups[guard !== undefined ? 'attention' : state].push(row);
   }
+  // The drones the station never heard (OD28), by id, by the one rule (`listedNeverHeard`): named only once MESH counts one
+  // silent, so a run's first seconds list no `NO REPORT` row (pre-flight L-15). None under View as: the station's knowledge.
+  // A roster row has no hover (as a lost track's row has none): no symbol to ring, nor a place for the chevron to point to.
+  // Its icon is the drone's baseline frame, hollow, with the badge: the chip, not the fill, says what it is.
+  const roster =
+    lens === 'view'
+      ? []
+      : listedNeverHeard(c.mesh, c.contact.subarray(0, c.contactCount * CONTACT_STRIDE)).map(
+          (id): ListRow => ({ key: `drone:${id}`, select: { kind: 'drone', id }, go: null, flyNote: NO_POSITION, icon: { cell: droneCell('search', true), ink: 'friendly-silent' }, name: `D${id}`, mono: true, status: '', chip: 'NO REPORT', attention: false, aside: '', truth: null, number: null, ids: [] }),
+        );
+  out.sort((a, b) => a.group - b.group || a.id - b.id);
   const list = [
+    { id: 'out', title: 'Out of contact', rows: [...out.map((o) => o.row), ...roster] },
     { id: 'attention', title: 'Needs attention', rows: groups.attention },
     { id: 'custody', title: 'Custody', rows: [...groups.custody, ...groups.handover].sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true })) },
     { id: 'search', title: 'Searching', rows: groups.search },
     { id: 'idle', title: 'Idle', rows: groups.idle },
   ];
-  return { count: c.fleetCount, groups: list.filter((g) => g.rows.length > 0), note: null };
+  return { count: lens === 'view' ? c.fleetCount : c.mesh[MESH.fleet] || c.fleetCount, groups: list.filter((g) => g.rows.length > 0), note: null };
 }
 
 /**

@@ -26,6 +26,9 @@ import { MAX_MARKS } from '../scene/marks';
  * slot with its leader to that point, under the same rules. The place it held last frame, anchor and slot (`prev`,
  * `anchor * SLOTS + slot`), is tried before all while its anchor's mask still allows it.
  *
+ * A label may also name hard obstacles (`hardCount`; Task 16, the design review's STOP 2: a group label's own members' cell
+ * boxes): boxes it and its leader keep clear of in both passes, the cover pass's too, wherever they lie.
+ *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
 
@@ -67,9 +70,15 @@ export const COVER_PRIORITY = 6;
 export const LABEL_GAP_PX = 2;
 /** The leader's stroke, px: a whole number, so aligned (`alignStroke`) it covers whole pixels. */
 const LEADER_PX = LINE_PX.labelLeader;
-/** Most other anchors stored per frame, over every label (`altX`); one label offers at most `MAX_LABEL_ALTS`. */
-export const MAX_ALTS = 1024;
+/**
+ * Most other anchors stored per frame, over every label (`altX`); one label offers at most `MAX_LABEL_ALTS`. The out-of-contact
+ * group labels, offered first, take at most half (the label layer's `GROUP_ALTS`, Task 16), so the areas and the grid keep at
+ * least the 1024 they had: whatever the group labels leave, the whole 2048 with none on the stage.
+ */
+export const MAX_ALTS = 2048;
 export const MAX_LABEL_ALTS = 255;
+/** Most hard obstacles stored per frame, over every label (`hard`): a box for every mark the stage can draw. */
+export const MAX_HARD = MAX_MARKS;
 /** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
 const BUCKET_PX = 64;
 const MAX_SIDE = 64;
@@ -118,6 +127,15 @@ export interface LabelBuffers {
   altX: Float32Array;
   altY: Float32Array;
   altMask: Uint8Array;
+  /**
+   * Each label's hard obstacles: how many (0 for none), from which entry of `hard`, each a box (x0, y0, x1, y1) that the label
+   * and its leader keep clear of in both passes, the cover pass's too (`COVER_PRIORITY`), wherever it lies: a group label's
+   * own members' cell boxes (Task 16), so `n OUT` never covers what it names.
+   */
+  hardCount: Uint16Array;
+  hardStart: Uint16Array;
+  hards: number;
+  hard: Float32Array;
   /** Obstacles: symbols' boxes (x0, y0, x1, y1), which labels avoid. */
   obstacles: number;
   ob: Float32Array;
@@ -170,6 +188,10 @@ export function labelBuffers(): LabelBuffers {
     altX: new Float32Array(MAX_ALTS),
     altY: new Float32Array(MAX_ALTS),
     altMask: new Uint8Array(MAX_ALTS),
+    hardCount: new Uint16Array(MAX_LABELS),
+    hardStart: new Uint16Array(MAX_LABELS),
+    hards: 0,
+    hard: new Float32Array(MAX_HARD * 4),
     obstacles: 0,
     ob: new Float32Array(MAX_OBSTACLES * 4),
     chrome: 0,
@@ -293,6 +315,13 @@ function clears(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number,
   return true;
 }
 
+/** Whether the box clears every hard obstacle of label `i` (`hardCount`); touching edges do not overlap. */
+function clearsHard(b: LabelBuffers, i: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  const end = (b.hardStart[i] + b.hardCount[i]) * 4;
+  for (let o = b.hardStart[i] * 4; o < end; o += 4) if (x0 < b.hard[o + 2] && x1 > b.hard[o] && y0 < b.hard[o + 3] && y1 > b.hard[o + 1]) return false;
+  return true;
+}
+
 const at = new Float64Array(2);
 const seg = new Float64Array(4);
 /** The box the last leader `leaderClear` checked covers (x0, y0, x1, y1). */
@@ -316,7 +345,7 @@ function leaderFrom(b: LabelBuffers, i: number, x0: number, y0: number, out: Flo
 
 /**
  * Whether the leader of label `i` placed at (x0, y0) runs clear of every stored box from `skip` on
- * but its own symbol, taken as the box its stroke covers: half the width to each side, butt ends
+ * but its own symbol, and of its hard obstacles, taken as the box its stroke covers: half the width to each side, butt ends
  * along it. A leader over the neighbour that pushed its label out would make the label read as
  * that neighbour's; one under another label would read as that label's.
  */
@@ -332,18 +361,18 @@ function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number, skip: n
   lead[1] = Math.min(seg[1], seg[3]) - padY;
   lead[2] = Math.max(seg[0], seg[2]) + padX;
   lead[3] = Math.max(seg[1], seg[3]) + padY;
-  return clears(b, lead[0], lead[1], lead[2], lead[3], b.own[i], skip);
+  return clears(b, lead[0], lead[1], lead[2], lead[3], b.own[i], skip) && clearsHard(b, i, lead[0], lead[1], lead[2], lead[3]);
 }
 
 /**
  * Take slot `s` for label `i` about its anchor as it stands, if the box is free and, for a far slot, the leader's way is
- * clear, of every stored box from `skip` on. Store the label's box, and its leader's.
+ * clear, of every stored box from `skip` on and of its hard obstacles. Store the label's box, and its leader's.
  */
 function take(b: LabelBuffers, i: number, s: number, skip: number): boolean {
   corner(b, i, s, at);
   const x1 = at[0] + b.w[i];
   const y1 = at[1] + b.h[i];
-  if (!isFree(b, at[0], at[1], x1, y1, b.own[i], skip)) return false;
+  if (!isFree(b, at[0], at[1], x1, y1, b.own[i], skip) || !clearsHard(b, i, at[0], at[1], x1, y1)) return false;
   const far = s >= FAR_SLOT;
   if (far && !leaderClear(b, i, at[0], at[1], skip)) return false;
   b.x[i] = at[0];
@@ -431,10 +460,10 @@ function place(b: LabelBuffers, i: number, skip: number): boolean {
  * Place `b.count` labels inside a `width × height` viewport, within `bounds`, the visible stage
  * (design §3.1), when given. Labels go by falling priority (ties by index); each tries its previous
  * slot, then every slot in order, and takes the first that stays there, keeps `LABEL_GAP_PX` from
- * every placed label and leader and the stage chrome, and clears every symbol except its own. One
- * of `COVER_PRIORITY` or more that finds none tries them all again with the same gaps but over
- * symbols (with `cover`: the app always; tests turn it off to measure what it saves). A label left
- * without a place hides.
+ * every placed label and leader and the stage chrome, and clears every symbol except its own, and its hard obstacles
+ * (`hardCount`). One of `COVER_PRIORITY` or more that finds none tries them all again with the same gaps but over
+ * symbols, never over its hard obstacles (with `cover`: the app always; tests turn it off to measure what it saves). A
+ * label left without a place hides.
  */
 export function solveLabels(b: LabelBuffers, width: number, height: number, cover = true, bounds?: Readonly<{ left: number; top: number; right: number; bottom: number }>): void {
   inside[0] = Math.max(0, bounds?.left ?? 0);

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { type BrowserContext, type Locator, type Page, expect, test } from '@playwright/test';
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
@@ -7,13 +8,14 @@ import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
 import { COLORS } from '../src/scene/palette';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
+import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent, TerrainHeader } from '../src/transport/types';
 import { HELD_SINCE_TITLE } from '../src/ui/cardText';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
+import { type StripForms, type StripWidths, stripLayout } from '../src/ui/stripLayout';
 import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
 import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
@@ -26,7 +28,7 @@ import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, pre
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -50,6 +52,10 @@ interface TestStore {
       tracks: Float32Array;
       links: Float32Array;
       fleet: Float32Array;
+      /** The station's knowledge of each drone it has heard (M2a Task 4): `CONTACT_STRIDE` codes a row, `contact` 1 when silent. */
+      contact: Float32Array;
+      /** The Mesh readout's row (M2a Task 4): heard, fleet, groups out, longest silent (s), the station's antenna (m). */
+      mesh: Float32Array;
       stats: { preview: boolean; ticksStepped: number };
     } | null;
     session: {
@@ -57,7 +63,8 @@ interface TestStore {
       tickHz: number;
       drones: number;
       vehicles: number;
-      scenario: { name: string };
+      /** The scenario as loaded; a contested world's mast, when it has one (M2a: Far Valleys raises its 90 m mast at 481 s). */
+      scenario: { name: string; mast?: { height_m: number; up_at_s: number } };
       frameStrides: Record<string, number>;
       stale_after_s: number;
     } | null;
@@ -95,6 +102,9 @@ interface TestStore {
     viewResult: { view: { tick: number } } | null;
     droneInfo: { id: number; tick: number } | null;
     setDroneInfo(info: { id: number; tick: number } | null): void;
+    /** The station's answer about the selected drone, Picture and Truth (M2a Task 9), and the setter its poller calls. */
+    stationInfo: { id: number; tick: number } | null;
+    setStationInfo(info: { id: number; tick: number } | null): void;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     /** Whether a watch area is being drawn (`W`; the rail's Watch area). */
@@ -117,9 +127,12 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
-    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start (M1.5d Task 4). */
-    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid', boolean>;
-    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid'): void;
+    /**
+     * The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start
+     * (M1.5d Task 4), as is the Comms layer, Truth's true radio links (M2a Task 11; `C`).
+     */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms', boolean>;
+    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms'): void;
     /** The basemap asked for, its loaded drape, its load's state, and the switch (M1.5d Task 3; design §4.4 F14). */
     basemap: 'relief' | 'imagery';
     imagery: object | null;
@@ -165,6 +178,8 @@ interface TestMarks {
   behind: Uint8Array;
   /** A drone's height above the ground under it, m. */
   value: Float32Array;
+  /** A track's station number (F38), 0 for none. */
+  num: Float64Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -243,7 +258,7 @@ async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> 
   await framesSettled(page);
 }
 
-/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), and the basemap. */
+/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), the basemap, and M2a's Comms layer and outlines. */
 interface TestSceneStats {
   trailSegments: number;
   drSegments: number;
@@ -263,6 +278,12 @@ interface TestSceneStats {
   gridSegments: number;
   /** Their step, 100 or 1000 m; 0 while none is drawn (M1.5d Task 10). */
   gridStep: number;
+  /** Truth's true radio links drawn, what the Comms layer's five sets drew; 0 while it is off or outside Truth (M2a Task 11). */
+  commsSegments: number;
+  /** Of those, the cut links' halves, drawn broken only at the selected drone (Task 13 review I-1). */
+  commsBroken: number;
+  /** The out-of-contact groups' outlines drawn, both their sets; 0 in Truth with the Comms layer on, and under View as (M2a Task 11). */
+  outlineSegments: number;
 }
 
 declare global {
@@ -272,7 +293,7 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; height: number; azimuth: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
+    __skeinView: { footprint: Float64Array; width: number; height: number; azimuth: number; polar: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
     /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
@@ -320,9 +341,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
   // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons, nine hovers and its fix round's seek to 3,400
-  // and lane click: 14.5–16.0 s alone over three runs, under that figure, which stays the budget's. The larger canvas and
-  // the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s
-  // × 5.5 × 1.6 = 272 s.
+  // and lane click: 14.5–16.0 s alone over three runs. Re-timed with M2a Task 15's seek back to 3,329, its planted order
+  // and its review's click on the Orders lane: 18–21 s (18.1–18.6 s alone over three runs; 21.3 s once in the full suite,
+  // before the Orders click), under that figure, which stays the budget's. The larger canvas and the context ring make every Valley Watch frame
+  // costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -461,19 +483,35 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // A click on a lane's mark jumps to that lane's mark at its tick, the one its hover names, not the tick's first mark in
-  // any lane (Task 10 review m-3). Seed 1's first tick with marks in two lanes is 3,329: a confirmation, then a handoff. A
-  // seek simulates past it; the click on the handoff, in the Custody lane, names it first and selects its track.
+  // any lane (Task 10 review m-3). Seed 1 has no tick with marks in two lanes since M2a Task 15, which logs each custody
+  // take when the taker's heartbeat reaches the station: the handoff that shared 3,329 with T012's confirmation comes a
+  // tick later, at 3,330. So an order makes the shared tick: a patrol area sent paused at 3,329 is applied at 3,330, its
+  // mark in the Orders lane on the handoff's tick. A seek simulates past it; the click on the handoff, in the Custody lane,
+  // names it first and selects its track.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3329);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3329, undefined, { timeout: 20_000 });
+  const order: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), order);
   await page.evaluate(() => window.__skeinStore.getState().seek(3400));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 3400, undefined, { timeout: 20_000 });
   const twoLanes = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
   const lanesAt = (tick: number) => twoLanes.filter((e) => e.tick === tick && markOf(e) !== null).map((e) => LANE_OF[markOf(e)!]);
   const sharedTick = twoLanes.find((e) => markOf(e) !== null && new Set(lanesAt(e.tick)).size > 1)?.tick;
-  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: seed 1 confirms, then hands over, at 3,329').toEqual([3329, ['tracks', 'custody']]);
+  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: the order and a handoff share 3,330').toEqual([3330, ['orders', 'custody']]);
   const handoff = twoLanes.find((e) => e.tick === sharedTick && markOf(e) === 'handoff')!.kind as { Custody: { drone: number; from: number; number: number; track: { origin: number; seq: number } } };
   const releaseShared = await holdNotices(page);
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
   await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · D${handoff.Custody.from} → D${handoff.Custody.drone} · ${numberName(handoff.Custody.number)} (and 1 more)`);
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track });
+  // Selected by the station number the handoff names, which the selection keeps (F38; Task 17's ruling).
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track, number: handoff.Custody.number });
+  // And a click on the Orders lane's mark at the same tick acts on the order, not the handoff: the click follows the lane
+  // under the pointer, not one lane wired in, nor the tick's last mark (Task 15 review m-3).
+  await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 24);
+  await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · Patrol area (and 1 more)`);
   await releaseShared();
   await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
   // At the live edge nothing is simulated beyond: next is disabled and says why.
@@ -859,7 +897,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   // TRACK_STRIDE: origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number.
   expect(seen.floats).toBeGreaterThan(0);
   expect(seen.floats % TRACK_STRIDE).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 });
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121, contact: 7, radioLink: 5, mesh: 5 });
   await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
@@ -1094,13 +1132,15 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
       };
     }, LABEL_GAP_PX);
 
-  // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
+  // Tick 310, with a drone handing over; 760, with an unheld track; 3,100, the capture scene
   // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
   // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
-  // D21 hands over from 259 to 369, and T1.22 (T010 on screen) is unheld from 2,596 to 2,604, as long
-  // as any unheld spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
+  // D21 hands over from 260 to 379, and T1.13 (T006 on screen) is unheld at 760, the tick it is
+  // confirmed, before the station hears its custodians: the first sampled tick with one unheld track
+  // (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md). 4,200 and 6,000, the
+  // scenes before keep-station, show neither alert.
   const alerts: string[] = [];
-  for (const tick of [310, 2600, 3100]) {
+  for (const tick of [310, 760, 3100]) {
     await at(tick);
     const scene = await labels();
     expect(scene.tier, `tick ${tick}`).toBe('mid');
@@ -1500,22 +1540,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
   // regions included, and every visible element's placeholder, title and accessible name, which show as text too (Task 13
   // review I-2). The glossary's fixed examples (`T039`) are legend text, not a track's number, so its `[data-glossary]` is
-  // left out of the read, and nothing else is.
-  const onScreen = () =>
-    page.evaluate(() => {
-      const parts: string[] = [];
-      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        const el = n.parentElement;
-        if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
-      }
-      for (const el of document.body.querySelectorAll('[placeholder], [title], [aria-label]')) {
-        if (el.closest('[data-glossary]') || !el.checkVisibility()) continue;
-        for (const name of ['placeholder', 'title', 'aria-label']) parts.push(el.getAttribute(name) ?? '');
-      }
-      return parts.join(' ');
-    });
-  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  // left out of the read, and nothing else is: `noStationNumberShown`, the one rule M2a's contested test reads too.
+  await noStationNumberShown(page);
   // The positive control: the glossary itself shows `T039`, so the read above left out what it had to.
   await expect(page.locator('[data-glossary]')).toContainText('T039');
   // Again with the Tracks list in the slot: its rows and its search's placeholder name tracks by identity alone.
@@ -1524,7 +1550,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(list).toHaveAttribute('data-panel', 'tracks');
   await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'Find D12·#26');
   await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
-  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  await noStationNumberShown(page);
   expect((await gridFigures(page)).length, 'the grid still on').toBeGreaterThanOrEqual(6);
   await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
   await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBe(0);
@@ -2524,8 +2550,10 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
     return { tick: firsts[i].tick, before: firsts[i - 1].tick, drones: [c.drone, c.from!], track: `track:${c.track.origin}.${c.track.seq}` };
   });
   // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D7's T004
-  // to D38 at 1012. An engine change that moves it fails here, by name, rather than leaving a check with nothing to check.
-  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1012, before: 969, drones: [38, 7], track: 'track:13.6' });
+  // to D38 at 1013, the marked tick before it 970. An engine change that moves it fails here, by name, rather than leaving a
+  // check with nothing to check. Both moved a tick in M2a Task 15 (1012 and 969 before): the log names a take on the tick
+  // the taker's heartbeat reaches the station, which the station's picture first shows it on.
+  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1013, before: 970, drones: [38, 7], track: 'track:13.6' });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t), handoff!.before);
   await framesSettled(page);
   const pulsed = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
@@ -2578,7 +2606,9 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   const next = strip.getByRole('button', { name: 'Handover T005, D14 to D26, T+01:44', exact: true });
   await expect(next).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1044);
+  // The next handoffs, D14 → D26 at 1045 and D12 → D2 at 1069, each a tick later since M2a Task 15 (1044 and 1068
+  // before), keep their clocks, T+01:44 and T+01:46.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1045);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:38.2', poll);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 14]);
   for (const d of [26, 14]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
@@ -2594,7 +2624,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await expect(strip.getByRole('button', { name: 'Handover T004, D12 to D2, T+01:46', exact: true })).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText(/^T\+01:46 · /);
   await page.keyboard.press(']');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1068);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1069);
   await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveAttribute('role', 'status');
@@ -4615,7 +4645,7 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(control).toHaveAttribute('aria-disabled', 'true');
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9)", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9); the Mesh readout in S10's order between custody and the fleet, in the form R2 gives it from its measured twins, full or icon-only either side of where it gives way, short of its full form only with the rate folded, and the rate folded at 1500 px and over only with the exercise at its floor (M2a Task 8)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
@@ -4627,8 +4657,11 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // where the name leaves since OD42 3. Task 12b's fix round reads the cut where it happens, on Valley Watch (radio) in the
   // same replay (a second load, its seek to T+04:21 and four widths), and the name as a screen reader meets it at five
   // states: 51.5, 57.3 and 59.8 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so
-  // 59.8 s × 5.5 × 1.6 = 527 s.
-  test.setTimeout(onCi(ciTimeout(59_800)));
+  // 59.8 s × 5.5 × 1.6 = 527 s. M2a Task 8 adds the Mesh readout's checks to each reading and two widths either side of where
+  // it takes its icon form, and reads the radio variant from 1700 px: 24.2 s alone; 56.7, 36.5 and 37.1 s over three runs on
+  // one worker beside a second browser running the smoke suite (the QoS watcher on), the loaded rule, so
+  // 56.7 s × 5.5 × 1.6 = 499 s.
+  test.setTimeout(onCi(ciTimeout(56_700)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -4658,13 +4691,38 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // R2's reference state (the Global Constraints' crowding rule), in which every width below is read: Valley Watch seed 1 at
   // T+04:20, replayed from T+04:21 (R2 measured it from T+04:50: the chip's tabular digits are as wide), in replay and short
   // of custody by the widest breakdown, the REPLAY chip. R2 read one entry counted there (M1.5c `3cae31b`); since custody's
-  // 10 s on-delay (`e8da7be`) the bell counts nothing, the track unheld for less than that (M1.5d Task 7).
+  // 10 s on-delay (`e8da7be`) the bell counts nothing (M1.5d Task 7), and the breakdown is injected (`unholdT010`).
+  /**
+   * The widest breakdown, `1 unheld · 1 untracked`, injected (M2a Task 5, the controller's ruling): the station's custody links
+   * (U6) give it on no sampled tick of seed 1 outside the match's known-limit spell at 3,150 (docs/perf/m2a-ui/unheld-scan.md),
+   * and the strip's rule is layout, so its input words are injected, not pinned to a seed's spell. Once the seek to `tick`
+   * has landed (its last frame: paused, with no look-ahead, no worker frame follows it), T010's custody links are taken out
+   * of the frame shown, as the lists test takes a track's out (review I-2); the breakdown then reads it on screen.
+   */
+  const unholdT010 = async (tick: number) => {
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await page.evaluate(
+      (k) => {
+        const st = window.__skeinStore.getState();
+        const c = st.curr!;
+        let id: [number, number] | null = null;
+        for (let o = 0; o + k.track <= c.tracks.length; o += k.track) if (c.tracks[o + k.number] === 10) id = [c.tracks[o + k.origin], c.tracks[o + k.seq]];
+        const links = c.links.filter((_, i) => {
+          const at = i - (i % k.link);
+          return id === null || !(c.links[at + k.lo] === id[0] && c.links[at + k.ls] === id[1]);
+        });
+        st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+      },
+      { track: TRACK_STRIDE, number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq, link: LINK_STRIDE, lo: LINK.origin, ls: LINK.seq },
+    );
+  };
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     await s.seek(2610);
     await s.seek(2600);
   });
   await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await unholdT010(2600);
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
@@ -4687,6 +4745,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         ['rate', '.rate-chip'],
         ['chip', '[data-testid="time-chip"]'],
         ['custody', '[data-testid="custody"]'],
+        ['mesh', '[data-testid="mesh"]'],
         ['fleet', '.fleet'],
         ['message rate', '[data-testid="message-rate"]'],
         ['bell', '[data-testid="bell"]'],
@@ -4727,9 +4786,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
    * left (read from its natural width, never its clipped one, it widens again with the strip) and exactly as wide as its cap,
    * which is set: a reading too small or stale leaves the cap wide and flex squeezes the exercise under it, which the strip
    * alone would never show (Task 7 review m-1); gone from the row (OD42 3) only where the room left, its own gap with it,
-   * is less than its width, and then visually hidden; the message rate shown at 1500 px and over and folded below, out of
-   * the row with no gap left for it; its measuring twin never shown, and as wide as the rate where the rate shows (m-4);
-   * nothing past the strip's edge.
+   * is less than its width, and then visually hidden; the message rate folded below 1500 px, and at 1500 px and over only
+   * where the exercise would stand under its floor with it shown (R2), out of the row with no gap left for it; its measuring
+   * twin never shown, and as wide as the rate where the rate shows (m-4); nothing past the strip's edge. The Mesh readout (M2a
+   * Task 8): its three twins never shown; in the form its `data-form` names, its words and width that form's twin's (no part
+   * but the exercise narrower than its form), neither growing nor shrinking; short of its full form only with the rate
+   * folded, and only where its fuller form would leave the exercise under its floor (each width shows the most that fits).
    */
   const r2 = (width: number) =>
     strip.evaluate((el, w) => {
@@ -4750,7 +4812,18 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
       const cutPx = exercise.scrollWidth - exercise.clientWidth;
       const spacer = rect('.spacer').width;
       const gap = rect('[data-testid="bell"]').left - rect('.fleet').right;
-      const yielding = ['exercise', 'spacer', 'message-rate', 'message-rate-twin'];
+      const yielding = ['exercise', 'spacer', 'message-rate', 'message-rate-twin', 'mesh', 'mesh-twin'];
+      // The Mesh, its form, and each form's twin with the strip's gap (what R2 counts); the room the exercise has now (gone, the
+      // spare less its own gap), and its floor.
+      const meshEl = el.querySelector<HTMLElement>('[data-testid="mesh"]')!;
+      const meshForm = meshEl.dataset.form as 'full' | 'compact' | 'icon';
+      const columnGap = parseFloat(getComputedStyle(el).columnGap);
+      const twinOf = (form: string) => el.querySelector<HTMLElement>(`:scope > .mesh-twin[data-form="${form}"]`)!;
+      const meshPx = Object.fromEntries((['full', 'compact', 'icon'] as const).map((f) => [f, twinOf(f).getBoundingClientRect().width + columnGap])) as Record<'full' | 'compact' | 'icon', number>;
+      const meshStyle = getComputedStyle(meshEl);
+      const floor = Math.min(80, natural);
+      const roomNow = gone ? spacer - columnGap : exercisePx + spacer;
+      const rateTwinPx = twin.getBoundingClientRect().width + columnGap;
       const problems = [
         el.scrollWidth > el.clientWidth ? `the strip overflows by ${el.scrollWidth - el.clientWidth} px` : '',
         ...(
@@ -4779,24 +4852,51 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         !gone && cutPx > 0 && cap !== '' && Math.abs(exercisePx - parseFloat(cap)) > 0.5 ? `the exercise ${exercisePx} px under its cap of ${cap}` : '',
         gone && spacer >= Math.min(80, natural) + 24 - 0.5 ? `the exercise gone with ${spacer} px spare for its ${natural} px and gap` : '',
         gone !== exercise.classList.contains('visually-hidden') ? `the exercise ${form} but ${gone ? 'shown' : 'hidden'}` : '',
-        rateForm === (w >= 1500 ? 'shown' : 'folded') ? '' : `the message rate ${rateForm} at ${w} px`,
+        // R2's fold (M2a Task 8): always below 1500 px; at 1500 px and over only where the rate shown would leave the exercise,
+        // beside the full Mesh, under its floor.
+        w < 1500 ? (rateForm === 'folded' ? '' : `the message rate ${rateForm} at ${w} px`) : '',
+        w >= 1500 && rateForm === 'folded' && roomNow - rateTwinPx - (meshPx.full - meshPx[meshForm]) >= floor - 0.5 ? `the message rate folded at ${w} px with room for it` : '',
         rateForm === 'folded' && Math.abs(gap - 24) > 0.5 ? `the folded message rate leaves ${gap} px between the fleet and the bell` : '',
         twin.checkVisibility({ visibilityProperty: true }) ? 'the message rate twin shown' : '',
         rateForm === 'shown' && Math.abs(twin.getBoundingClientRect().width - rect('[data-testid="message-rate"]').width) > 0.5
           ? `the message rate twin ${twin.getBoundingClientRect().width} px against the rate's ${rect('[data-testid="message-rate"]').width} px`
           : '',
+        // The Mesh's twins, never shown; the Mesh in its form, as wide as that form's twin and its words, never squeezed.
+        [...el.querySelectorAll(':scope > .mesh-twin')].some((t) => t.checkVisibility({ visibilityProperty: true })) ? 'a Mesh twin shown' : '',
+        ['full', 'compact', 'icon'].includes(meshForm) ? '' : `the Mesh's form ${meshForm}`,
+        Math.abs(meshEl.getBoundingClientRect().width + columnGap - meshPx[meshForm]) > 0.5 ? `the Mesh ${meshEl.getBoundingClientRect().width} px in its ${meshForm} form, its twin ${meshPx[meshForm] - columnGap} px` : '',
+        meshEl.textContent === twinOf(meshForm).textContent ? '' : `the Mesh reads "${meshEl.textContent}" in its ${meshForm} form, its twin "${twinOf(meshForm).textContent}"`,
+        meshStyle.flexShrink === '0' && meshStyle.flexGrow === '0' ? '' : 'the Mesh yields',
+        meshForm !== 'full' && rateForm !== 'folded' ? `the Mesh ${meshForm} with the message rate shown` : '',
+        // Each width the most that fits: a Mesh short of a fuller form only where that form would leave the exercise under its
+        // floor (gone, the name always leaves last, with the Mesh's icon form).
+        !gone && meshForm === 'compact' && roomNow - (meshPx.full - meshPx.compact) >= floor - 0.5 ? `the Mesh compact with room for its full form` : '',
+        !gone && meshForm === 'icon' && roomNow - (meshPx.compact - meshPx.icon) >= floor - 0.5 ? `the Mesh icon-only with room for its compact form` : '',
+        gone && meshForm !== 'icon' ? `the exercise gone beside the Mesh's ${meshForm} form` : '',
       ].filter((p) => p !== '');
-      return { problems, form, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
+      return {
+        problems,
+        form,
+        exercisePx,
+        cutPx,
+        spacer,
+        rateForm,
+        mesh: meshForm,
+        meshPx,
+        meshText: meshEl.textContent,
+        bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label'),
+      };
     }, width);
   /** Settled at `width` with R2 holding (the forms follow the strip's size within a frame or two), its reading logged. */
   const r2Read: string[] = [];
   const settled = async (width: number) => {
     await expect.poll(async () => (await r2(width)).problems, { timeout: 20_000 }).toEqual([]);
     const at = await r2(width);
-    r2Read.push(`${width}: the exercise ${at.form === 'gone' ? 'gone' : `${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}`}, ${at.spacer.toFixed(1)} px spare`);
+    r2Read.push(`${width}: the exercise ${at.form === 'gone' ? 'gone' : `${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}`}, the rate ${at.rateForm}, the Mesh ${at.mesh}, ${at.spacer.toFixed(1)} px spare`);
     return at;
   };
-  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell'];
+  // S10's order, the Mesh readout (M2a) between the custody summary and the fleet.
+  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'mesh', 'fleet', 'bell'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
   const FULL = 'Valley Watch · Valley of Fire, NV';
   /**
@@ -4825,6 +4925,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   const atShort = await settled(1366);
   const short = await fit();
   expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // The Mesh readout (M2a Task 8): Valley Watch's own MESH row, every drone heard and no group out, so its full and compact
+  // forms read the same words and are as wide; the icon form is the glyph alone. Full here.
+  expect([atShort.mesh, atShort.meshText, Math.abs(atShort.meshPx.full - atShort.meshPx.compact) < 0.01, atShort.meshPx.icon < atShort.meshPx.full], 'premise: Mesh 50/50, its full and compact forms one width').toEqual(['full', 'Mesh 50/50', true, true]);
   // Compact, the strip shows the scenario's name alone: the strip's own name carries the full name, the short words are not
   // read again.
   expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
@@ -4854,34 +4957,51 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
-  // Whole here; the full layout would first cut the exercise where the strip loses what is spare: R2's 1,581 px with its
-  // bell (a level icon and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5), and 52 px
-  // lower again since the keys button went to the rail's foot (OD42 3): under 1500 px, where the compact layout takes over,
-  // so in this state the full layout never cuts it, and the cut is read on Valley Watch (radio) below.
-  const firstCut = 1600 - (await settled(1600)).spacer;
+  // Whole here; the full layout first cuts the exercise where the strip loses what is spare: R2's 1,581 px with its bell (a
+  // level icon and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5), and 52 px lower
+  // again since the keys button went to the rail's foot (OD42 3), 1,490.1 px; the Mesh's full form and its gap, here
+  // `Mesh 50/50`'s 70.7 + 24 px, put it back within the full layout, at about 1,584.8 px (M2a Task 8).
+  const at1600 = await settled(1600);
+  const firstCut = 1600 - at1600.spacer;
   // S10's tail, the message rate shown again between the fleet and the bell, the bell last (Task 5 review m-5; Task 7; the
-  // keys at the rail's foot since OD42 3).
+  // keys at the rail's foot since OD42 3); S10's own order where R2 folds the rate.
   const WIDE = [...S10.slice(0, -1), 'message rate', 'bell'];
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
-  expect(firstCut, "premise: Valley Watch's first cut under the full layout's narrowest").toBeLessThan(1500);
-  expect(firstCut).toBeGreaterThan(1440);
+  const orderOf = (at: { rateForm: string | undefined; form: string | undefined }) => (at.rateForm === 'shown' ? WIDE : S10).filter((p) => at.form !== 'gone' || p !== 'exercise');
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: orderOf(at1600), outside: [], hidden: [], past: [], gone: false, cut: at1600.form === 'cut', dtgCut: false });
+  expect(firstCut, "premise: Valley Watch's first cut, with the Mesh, within the full layout and under 1600 px").toBeGreaterThan(1500);
+  expect(firstCut).toBeLessThan(1600);
   // The full name in the strip's words, read there once.
   expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
   // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review) with the keys button in the
   // strip. The bell, T+, the DTG and the chip still fit and show whole, in S10's order, and nothing passes the strip's edge;
-  // the keys button's 52 px leave the exercise whole too (the slack is logged).
+  // the Mesh's full form, with the keys button gone to the rail, leaves the exercise cut here, under its first cut, in the
+  // forms R2 gives (the slack and the cut are logged).
   await page.setViewportSize({ width: 1500, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
-  await settled(1500);
+  const at1500 = await settled(1500);
   const replay = await fit();
-  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  expect(at1500.form, 'the exercise cut under its first cut').toBe('cut');
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: orderOf(at1500), outside: [], hidden: [], past: [], gone: false, cut: true, dtgCut: false });
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
   // Below 1500 px the scenario's own name, Valley Watch at 74.9 px, under the 80 px floor, is its own threshold: it stands
-  // whole, or leaves the strip (OD42 3), never cut. It leaves where the compact strip runs out of what was spare at 1366 px.
-  const firstGone = 1366 - atShort.spacer;
+  // whole, or leaves the strip (OD42 3), never cut. Where the compact strip runs out of what was spare at 1366 px, the Mesh
+  // gives way first, to its icon form (its compact one as wide as its full here); the name leaves where even the icon form
+  // would leave it under its floor, the difference between the two forms lower (M2a Task 8).
+  const firstIcon = 1366 - atShort.spacer;
+  const firstGone = firstIcon - (atShort.meshPx.full - atShort.meshPx.icon);
+  // Either side of where the Mesh takes its icon form: full 1 px over, icon-only 1 px under, the name whole at both.
+  for (const [width, mesh] of [
+    [Math.ceil(firstIcon) + 1, 'full'],
+    [Math.floor(firstIcon) - 1, 'icon'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const at = await settled(width);
+    expect([at.mesh, at.form], `the Mesh and the name at ${width} px`).toEqual([mesh, 'whole']);
+    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  }
   // The words change with no resize, 2 px under that width (Task 7 review m-1): at T+04:20 the name is gone; at T+04:19 the
   // breakdown is `1 untracked`, so the strip's words are narrower and the name comes back whole; back at T+04:20 it leaves
   // again. The chip keeps its words. Each settles to a reading of its own words, never the last one's.
@@ -4894,6 +5014,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   ] as const) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
     await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    if (tick === 2600) await unholdT010(tick);
     await expect(page.getByTestId('custody-breakdown')).toHaveText(words);
     await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
     expect((await settled(under)).form, `the exercise at ${under} px at tick ${tick}`).toBe(form);
@@ -4914,7 +5035,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await settled(1499);
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
-  console.log(`the strip under R2 in its reference state, the full layout's first cut below ${firstCut.toFixed(1)} px, the name gone below ${firstGone.toFixed(1)} px: ${r2Read.join('; ')}`);
+  console.log(
+    `the strip under R2 in its reference state, the full layout's first cut below ${firstCut.toFixed(1)} px, the Mesh icon-only below ${firstIcon.toFixed(1)} px, the name gone below ${firstGone.toFixed(1)} px; the Mesh's forms ${JSON.stringify(atShort.meshPx)} px with their gap: ${r2Read.join('; ')}`,
+  );
   // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
   // never below it on the slider (C10; Task 10 review R11).
   await page.setViewportSize({ width: 1366, height: 630 });
@@ -4931,9 +5054,10 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // T+04:20 replayed from T+04:21, short of custody by the widest breakdown. Its full layout first cuts it within the full
   // layout, so at 1500 px it stands cut behind its ellipsis, and every cut check of R2's reading (`r2`) reads it: at least its
   // floor, no width spare while cut, its cap set and exactly the width it shows (Task 7 review m-1). SKEIN's tooltip names
-  // it: the strip's words hold the full name here, so only the cut says it is not shown whole.
+  // it: the strip's words hold the full name here, so only the cut says it is not shown whole. Read from 1700 px: the Mesh's
+  // full form (`Mesh 50/50` here too) moves its first cut from about 1,531.6 px to about 1,626.3 px (M2a Task 8).
   const RADIO = 'Valley Watch (radio) · Valley of Fire, NV';
-  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.setViewportSize({ width: 1700, height: 900 });
   await page.goto('/?scenario=/valley-watch-radio.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
   await page.evaluate(async () => {
@@ -4943,16 +5067,18 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     await s.seek(2600);
   });
   await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await unholdT010(2600);
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   await expect(exercise).toHaveText(RADIO);
-  const radioCut = 1600 - (await settled(1600)).spacer;
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  const at1700 = await settled(1700);
+  const radioCut = 1700 - at1700.spacer;
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: orderOf(at1700), outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   expect(radioCut, 'the exercise first cut within the full layout').toBeGreaterThan(1503);
-  expect(radioCut).toBeLessThan(1597);
+  expect(radioCut).toBeLessThan(1697);
   await page.setViewportSize({ width: 1500, height: 900 });
   const cutAt = await settled(1500);
   expect([cutAt.form, cutAt.cutPx > 0], 'premise: the name cut at 1500 px').toEqual(['cut', true]);
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: true, dtgCut: false });
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: orderOf(cutAt), outside: [], hidden: [], past: [], gone: false, cut: true, dtgCut: false });
   await expect(strip.locator('.brand')).toHaveAttribute('title', RADIO);
   await expect(exercise).toHaveAttribute('title', RADIO);
   expect(await heard(RADIO)).toEqual({ full: 1, scenario: 1 });
@@ -4963,17 +5089,21 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     [Math.ceil(radioCut) + 1, false],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
-    expect((await settled(width)).form, `the name at ${width} px`).toBe(cut ? 'cut' : 'whole');
+    const at = await settled(width);
+    expect([at.form, at.rateForm], `the name and the rate at ${width} px`).toEqual([cut ? 'cut' : 'whole', 'shown']);
     expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut, dtgCut: false });
   }
-  console.log(`Valley Watch (radio) in the same replay: cut to ${cutAt.exercisePx.toFixed(1)} px at 1500 px, first cut below ${radioCut.toFixed(1)} px`);
+  console.log(`Valley Watch (radio) in the same replay: cut to ${cutAt.exercisePx.toFixed(1)} px at 1500 px, first cut below ${radioCut.toFixed(1)} px; ${r2Read.slice(-4).join('; ')}`);
 });
 
-test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, the name read once (Task 12b review M9), nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1)", async ({ page }) => {
+test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, the name read once (Task 12b review M9), nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1); the Mesh readout in the strip, its twins never in the padding (M2a Task 8)", async ({ page }) => {
   // A load, a seek, three widths and the keys list opened three times: 11.4, 11.5 and 11.4 s over three runs on one worker,
   // the machine at about 50 % CPU from other sessions. Task 12b's fix round reads the strip's ARIA snapshot once: 18.5, 22.5
   // and 35.9 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so 35.9 s × 5.5 × 1.6 = 316 s.
-  test.setTimeout(onCi(ciTimeout(35_900)));
+  // M2a Task 8 waits for the Mesh readout in the strip and reads its form: 9.7 s alone; 28.5, 16.3 and 16.0 s over three runs
+  // on one worker beside a second browser running the smoke suite (the QoS watcher on), the loaded rule, so
+  // 28.5 s × 5.5 × 1.6 = 251 s.
+  test.setTimeout(onCi(ciTimeout(28_500)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?seed=1&lookahead=0');
@@ -4987,8 +5117,9 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   const full = 'Valley Watch · Valley of Fire, NV';
   /**
    * The strip in one read: the exercise whole, cut (and how wide) or gone from the row (visually hidden, still read out);
-   * SKEIN's tooltip; the strip's accessible name; every part shown that reaches into the strip's padding; any Keys button
-   * left in it.
+   * SKEIN's tooltip; the strip's accessible name; every part shown that reaches into the strip's padding (the measuring
+   * twins, the message rate's and the Mesh's, are never shown); any Keys button left in it; the Mesh readout's form (M2a
+   * Task 8), none before its words come.
    */
   const read = () =>
     strip.evaluate((el) => {
@@ -4999,10 +5130,11 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
       return {
         exercise: gone ? 'gone' : ex.scrollWidth > ex.clientWidth ? 'cut' : 'whole',
         exercisePx: Math.round(ex.getBoundingClientRect().width * 10) / 10,
+        mesh: el.querySelector<HTMLElement>('[data-testid="mesh"]')?.dataset.form ?? null,
         brandTitle: el.querySelector('.brand')!.getAttribute('title'),
         name: el.getAttribute('aria-label'),
         padding: [...el.children]
-          .filter((c) => !c.classList.contains('visually-hidden') && !c.classList.contains('message-rate-twin'))
+          .filter((c) => !c.classList.contains('visually-hidden') && !c.classList.contains('message-rate-twin') && !c.classList.contains('mesh-twin'))
           .filter((c) => {
             const r = c.getBoundingClientRect();
             return r.width > 0 && (r.left < left - 0.5 || r.right > right + 0.5);
@@ -5011,16 +5143,21 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
         keysInStrip: el.querySelector('[aria-label="Keys"]') !== null,
       };
     });
-  // Settled: the strip's forms follow its size within a frame or two, and its words the sample after the landing.
+  // Settled: the strip's forms follow its size within a frame or two, and its words the sample after the landing, the Mesh's
+  // among them: read once it stands in the strip, whatever the runner's pace.
   await framesSettled(page);
+  await expect.poll(async () => (await read()).mesh, poll).not.toBeNull();
   const at1280 = await read();
   expect(at1280).toMatchObject({ brandTitle: full, name: full, padding: [], keysInStrip: false });
+  // The Mesh in the strip in one of its forms; beside the name gone, its last, the icon form (R2; OD42 3).
+  expect(['full', 'compact', 'icon']).toContain(at1280.mesh);
+  if (at1280.exercise === 'gone') expect(at1280.mesh).toBe('icon');
   // A screen reader meets the name once, in full: the strip's name, the short words not read again (Task 12b review M9).
   const snap = await strip.ariaSnapshot();
   expect([snap.split(full).length - 1, snap.split('Valley Watch').length - 1]).toEqual([1, 1]);
   // No stub: whole, cut no narrower than its 80 px floor, or gone.
   expect(at1280.exercise === 'cut' ? at1280.exercisePx >= 80 : true, `the exercise ${at1280.exercise} at ${at1280.exercisePx} px`).toBe(true);
-  console.log(`the strip at 1280 × 720: the exercise ${at1280.exercise}, ${at1280.exercisePx} px`);
+  console.log(`the strip at 1280 × 720: the exercise ${at1280.exercise}, ${at1280.exercisePx} px; the Mesh ${at1280.mesh}`);
   const rail = page.getByRole('navigation', { name: 'Tools' });
   const keys = rail.getByRole('button', { name: 'Keys', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -6974,6 +7111,444 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
+// The contested scenes (M2a Task 13): M2a's exit criteria in the browser and the only page loads M2a adds to the shards, Cut
+// Off at the cut and Far Valleys across the raise. They use the render-on-demand helpers above.
+
+/**
+ * Pause, seek, and wait for the landed frame, drawn and still. The app plays from the start and a seek does not pause, so a
+ * test that waits for still frames pauses first (M1.5c's rule; `atFiveTen`'s `s.pause(); await s.seek(…)`): playing,
+ * `framesSettled` would never settle and `curr.tick` would race playback.
+ */
+async function seekTo(page: Page, tick: number): Promise<void> {
+  await page.evaluate(async (t) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(t);
+  }, tick);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr?.tick), { timeout: 120_000 }).toBe(tick);
+  await framesSettled(page);
+}
+
+/**
+ * No station number on screen under View as (M1.5c's Lenses constraint), over every visible text on the page, live regions
+ * included, and every visible element's placeholder, title and accessible name, which show as text too (M1.5c Task 13
+ * review I-2); the glossary's fixed examples are legend text, so `[data-glossary]` is left out. The read M1.5c's
+ * three-lenses test made inline (`onScreen`), moved here so both tests call one rule.
+ */
+async function noStationNumberShown(page: Page): Promise<void> {
+  const shown = await page.evaluate(() => {
+    const parts: string[] = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement;
+      if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
+    }
+    for (const el of document.body.querySelectorAll('[placeholder], [title], [aria-label]')) {
+      if (el.closest('[data-glossary]') || !el.checkVisibility()) continue;
+      for (const name of ['placeholder', 'title', 'aria-label']) parts.push(el.getAttribute(name) ?? '');
+    }
+    return parts.join(' ');
+  });
+  expect(shown).not.toMatch(/\bT\d{3}\b/);
+}
+
+/**
+ * The two checks `a11y.spec.ts` makes in each of its states, within `selector`: axe's color-contrast rule, no violation, and
+ * muted text at 1472H's 6:1 on its ground (`mutedText`, moved from `a11y.spec.ts` into `e2e/frame.ts` unchanged, both specs
+ * importing it), with words read (ruling 7).
+ */
+async function contrastOk(page: Page, selector: string): Promise<void> {
+  const r = await new AxeBuilder({ page }).include(selector).withRules(['color-contrast']).analyze();
+  expect(r.violations, selector).toEqual([]);
+  const muted = await mutedText(page, selector);
+  expect(muted.below, `${selector}: muted text under 6:1`).toEqual([]);
+}
+
+/**
+ * R2's measured widths as the strip reads them (`useStripForms`, Task 8), at the full layout (1600 px) and the compact one
+ * (1499 px), each once its strip has settled (its DTG in that layout's form, then two readings alike): the parts that never
+ * yield (`data-strip="fixed"`) with the strip's two paddings and its gaps, one between each pair of the row's items (the
+ * fixed parts, the exercise and the spacer); the exercise's natural width, a Range over its words; the message rate's twin
+ * with its gap, in the full layout only (below 1500 px it always folds); and the Mesh's three twins, each with its gap.
+ */
+async function stripReading(page: Page): Promise<{ full: StripWidths; compact: StripWidths }> {
+  const at = async (width: number, compact: boolean): Promise<StripWidths> => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByTestId('dtg')).toHaveText(compact ? /^\d{6}Z$/ : /^\d{6}Z [A-Z]{3} \d\d$/, FRAME_WAIT);
+    const read = () =>
+      page.locator('.status-strip').evaluate((el, compact) => {
+        const style = getComputedStyle(el);
+        const gap = parseFloat(style.columnGap) || 0;
+        const parts = el.querySelectorAll<HTMLElement>(':scope > [data-strip="fixed"]');
+        let fixed = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + gap * (parts.length + 1);
+        for (const part of parts) fixed += part.getBoundingClientRect().width;
+        const extent = document.createRange();
+        extent.selectNodeContents(el.querySelector(':scope > .exercise')!);
+        const twin = (sel: string) => el.querySelector(sel)!.getBoundingClientRect().width + gap;
+        const mesh = (form: string) => twin(`:scope > .mesh-twin[data-form="${form}"]`);
+        return {
+          fixed,
+          exercise: extent.getBoundingClientRect().width,
+          messageRate: compact ? 0 : twin(':scope > .message-rate-twin'),
+          mesh: { full: mesh('full'), compact: mesh('compact'), icon: mesh('icon') },
+        };
+      }, compact);
+    let last = await read();
+    await expect
+      .poll(async () => {
+        const now = await read();
+        const same = JSON.stringify(now) === JSON.stringify(last);
+        last = now;
+        return same;
+      }, FRAME_WAIT)
+      .toBe(true);
+    return last;
+  };
+  return { full: await at(1600, false), compact: await at(1499, true) };
+}
+
+/**
+ * Each width, px, from `from` to 1800, at which `stripLayout`'s forms change over `widths` (the full layout's at 1500 px and
+ * over, the compact one's below, as the strip reads them): every whole-pixel step whose forms differ, bisected to its edge.
+ */
+function formEdges(widths: { full: StripWidths; compact: StripWidths }, from: number): number[] {
+  const forms = (w: number) => {
+    const f: StripForms = stripLayout(w, widths[w >= 1500 ? 'full' : 'compact']);
+    return `${f.exercise} ${f.messageRate} ${f.mesh}`;
+  };
+  const edges: number[] = [];
+  for (let w = from; w < 1800; w++) {
+    if (forms(w) === forms(w + 1)) continue;
+    let [lo, hi] = [w, w + 1];
+    for (let i = 0; i < 40 && hi - lo > 1e-6; i++) {
+      const mid = (lo + hi) / 2;
+      if (forms(mid) === forms(lo)) lo = mid;
+      else hi = mid;
+    }
+    edges.push(hi);
+  }
+  return edges;
+}
+
+test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh amber, the silence alert, the station card in both slots and the focus across its swap, no station number under View as, Truth comms and ghosts, contrast; paused, nothing redraws (M2a UI)', { tag: '@heavy' }, async ({ page }) => {
+  // Four seeks of Cut Off with no look-ahead (295 s, 360 s, and replay's 361 s and back), five contrast checks, the Mesh's
+  // forms at 18 widths read from the page and the laptop's resize, the View-as read, the Comms layer's three frames and two
+  // still windows: 50.0 s alone; by the loaded rule this file keeps (the slowest of three runs on one worker beside a second
+  // browser running the smoke suite, the QoS watcher on) 61.9, 59.3 and 63.4 s, so 63.5 s × 5.5 × 1.6 = 559 s
+  // (`ciTimeout`), doubled on CI (`onCi`). Tagged `@heavy` by the rule `ci.yml`'s comment states: about 311 s on CI at a
+  // frame-bound test's own ratio (the lens bar's 6.22, `docs/perf/m1-5/d-measurements.md`), heavier than the tests already
+  // tagged (68 s and 67 s there). M2a Task 14's tilt check (two right-drags and their frames) ran it in 52.6 s alone, inside
+  // that budget's margin.
+  test.setTimeout(onCi(ciTimeout(63_500)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Before the cut (300 s) D36 is heard: its own card, the focus on Center on. Across the cut the card swaps for the
+  // station's (Task 9), unmounting that button; M1.5b's `rescuesFocus` hands the focus to the card's heading, never the page.
+  await seekTo(page, 2950);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
+  await expect(page.getByTestId('center-on')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('contact-banner')).toHaveCount(0);
+  // Heard, in Picture, its card carries the Radio facts once the station answers: the positive control for the View-as read
+  // below (Task 13 review m-1).
+  await expect(page.getByTestId('radio-facts')).toBeVisible(FRAME_WAIT);
+  await page.getByTestId('center-on').focus();
+  await seekTo(page, 3600);
+  await expect(page.getByTestId('contact-banner')).toBeVisible(FRAME_WAIT);
+  await expect(page.locator('[data-testid="panel"] h2')).toBeFocused(FRAME_WAIT);
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  // The cut's 15 drones are silent a minute in (check-contact: silent 4.9 s after the cut, no other silence): one display
+  // group, its longest silence 1:00 or 1:01 (the cut runs from 300 s, so a minute at T+06:00).
+  const mesh = page.getByTestId('mesh');
+  expect(await page.evaluate(() => window.__skeinStore.getState().curr!.mesh[2]), 'one group out of contact').toBe(1);
+  // Every form carries the full words on its tooltip; at 1600 R2 shows the full or the compact text, never the icon (that
+  // form is only below 1500 px), amber with its triangle beside the words.
+  const title = /^35 of 50 drones heard · 1 group out of contact · longest silent 1:0[01]$/;
+  await expect(mesh).toHaveAttribute('title', title, FRAME_WAIT);
+  await expect(mesh).toHaveText(/^Mesh 35\/50( · 1 group out)?$/);
+  await expect(mesh).toHaveClass(/attention/);
+  await expect(mesh.locator('svg.severity.attention')).toHaveCount(1);
+  const silent = () =>
+    page.evaluate(() => {
+      const c = window.__skeinStore.getState().curr!.contact;
+      const ids: number[] = [];
+      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) ids.push(c[o]);
+      return ids;
+    });
+  const cut = Array.from({ length: 15 }, (_, i) => 36 + i);
+  expect(await silent()).toEqual(cut);
+  // No custody link reaches a silent drone (departure 5 retired): the frame's links name none of them.
+  const linked = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    const d: number[] = [];
+    for (let i = 0; i < l.length; i += 4) d.push(l[i]);
+    return d;
+  });
+  expect(linked.filter((d) => d >= 36)).toEqual([]);
+  // The group's label with nothing selected (Task 7 review (d)), its outline drawn.
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.outlineSegments), 'the outline drawn in Picture').toBeGreaterThan(0);
+  expect(await labelsOutside(page)).toEqual([]);
+  // Only the top-down map draws the outline (the controller's ruling on Task 13's review): tilted, its discs, laid flat at the
+  // group's mean height, cross members' frames and badges. A right-drag of a few px up the stage tilts the map (about
+  // 7e-3 rad a px, far past `TOP_DOWN_MAX_POLAR`) and the outline goes; dragged back down past straight down, where the
+  // controls stop the tilt, the map rests untilted and the outline returns. The tilt itself is read only after the outline's
+  // answer, so a rig that reports no tilt fails on the outline (Task 13 re-review m-6).
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [sx, sy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  const outlineDrawn = () => page.evaluate(() => window.__skeinSceneStats.outlineSegments);
+  const tiltBy = async (dy: number) => {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(sx, sy + dy, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+  };
+  await tiltBy(-4);
+  await expect.poll(outlineDrawn, FRAME_WAIT).toBe(0);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map tilted by the drag').toBeGreaterThan(0.01);
+  await tiltBy(40);
+  await expect.poll(outlineDrawn, FRAME_WAIT).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map untilted again').toBeLessThan(1e-4);
+  await page.mouse.move(0, 0);
+  // The silence alert (Task 12): the queue naming the cut's drones. M1.5c's Alerts panel is its own section
+  // (`alerts-panel`), not the list slot.
+  await page.keyboard.press('n');
+  const panel = page.getByTestId('alerts-panel');
+  await expect(panel).toContainText(/out of contact for 1:0\d · 15 drones/, FRAME_WAIT);
+  await expect(panel.locator('[data-testid="alert-row"][data-level="attention"][data-state="active"]', { hasText: /out of contact for/ })).toHaveCount(1);
+  // The bell shows the worst unacknowledged level (M1.5c Task 7). At 3600 T006's loss (dropped at 3,299: M1.5c Task 8's
+  // real case, `lost:6:3299`, its square on the map until 3,898) is unacknowledged, so the bell reads `alert`; each loss
+  // acknowledged, the silence alert's level remains: `attention`.
+  await expect(panel.locator('[data-testid="alert-row"][data-key="lost:6:3299"]')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, FRAME_WAIT);
+  const losses = panel.locator('[data-testid="alert-row"][data-level="alert"][data-state="active"]');
+  for (let n = await losses.count(); n > 0; n--) {
+    await losses.first().locator('[data-role="ack"]').click();
+    await expect(losses).toHaveCount(n - 1, FRAME_WAIT);
+  }
+  await expect(page.getByTestId('bell')).toHaveClass(/attention/, FRAME_WAIT);
+  // The silence alert's row and the queue around it, and the strip with Mesh in attention: contrast.
+  await contrastOk(page, '[data-testid="alerts-panel"]');
+  await mesh.focus();
+  await contrastOk(page, '.status-strip');
+  // R2 with a group out (Task 8; Global Constraints), at widths read from the page, so every form is reached and pinned on
+  // any runner (the M1.5d carries: every Mesh form, the rate folded at 1500 px or over beside the full Mesh, the exercise
+  // leaving under its floor). At the head the strip is too narrow for that (`AT HEAD`, a one-digit bell: its fixed parts
+  // 1,061.4 px in the full layout and 1,006.8 px in the compact one, about 172 px under R2's reference state), so its Mesh
+  // stays full down to 1,242 px and the rate never folds at 1500 px or over. So the strip goes into replay first, a seek ahead
+  // and back (`REPLAY · head T+06:01`, the state M1.5d's laptop test reads), and the widths are read from 1180 px (the
+  // controller's ruling on Task 13: the icon form comes below about 1,267.5 px there, so not at 1280 in Cut Off, which
+  // `stripLayout.test.ts` pins at R2's reference widths). The strip's own reading at 1600 px (the full layout) and at
+  // 1499 px (the compact): the parts `useStripForms` sums (`data-strip="fixed"`, the gaps and paddings), the exercise's
+  // natural width (a Range over its words), the rate's twin and the Mesh's three twins; then `stripLayout` itself gives the
+  // widths where its forms change, found by bisection over whole pixels, so the test reads the rule the strip runs, never a
+  // width measured in another state. Each side of every edge, 1 px off (the icon form's lower side, `floor(firstIcon) − 1`,
+  // fails a twin measured without its gap: Task 8's R5), and the Global Constraints' own widths: 1280, 1366, 1499, 1500 and
+  // 1550.
+  await seekTo(page, 3610);
+  await seekTo(page, 3600);
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+06:01$/, FRAME_WAIT);
+  const widths = await stripReading(page);
+  const edges = formEdges(widths, 1180);
+  const seen = new Set<string>();
+  const tested = [...new Set([...edges.flatMap((e) => [Math.floor(e) - 1, Math.ceil(e) + 1]), 1280, 1366, 1499, 1500, 1550])].sort((a, b) => b - a);
+  for (const width of tested) {
+    await page.setViewportSize({ width, height: 900 });
+    const want = stripLayout(width, widths[width >= 1500 ? 'full' : 'compact']);
+    // Settled: the strip shows the forms the rule gives at this width, all three (the last width's forms can match two of
+    // them before the strip reads again, as the full layout's first reading after the compact one does), nothing past its
+    // edge.
+    const forms = (el: Element) => [
+      el.querySelector('[data-testid="mesh"]')!.getAttribute('data-form'),
+      el.querySelector('.exercise')!.getAttribute('data-form'),
+      el.querySelector('[data-testid="message-rate"]')!.getAttribute('data-form'),
+      el.scrollWidth - el.clientWidth,
+    ];
+    await expect.poll(() => page.locator('.status-strip').evaluate(forms), FRAME_WAIT).toEqual([want.mesh, want.exercise, want.messageRate, 0]);
+    const r2 = await page.locator('.status-strip').evaluate((el) => {
+      const ex = el.querySelector<HTMLElement>('.exercise')!;
+      const gone = ex.dataset.form === 'gone';
+      const cut = !gone && ex.scrollWidth > ex.clientWidth;
+      const whole = (sel: string) => {
+        const e = el.querySelector<HTMLElement>(sel)!;
+        return e.checkVisibility() && e.scrollWidth <= e.clientWidth;
+      };
+      const m = el.querySelector<HTMLElement>('[data-testid="mesh"]')!;
+      return {
+        // Cut only down to its 80 px floor (`EXERCISE_FLOOR_PX`), never a stub: under it, gone (OD42 3).
+        floorKept: gone || !cut || ex.clientWidth >= 80 - 0.5,
+        rateFolded: el.querySelector('[data-testid="message-rate"]')!.getAttribute('data-form') === 'folded',
+        whole: ['[data-testid="bell"]', '[data-testid="clock"]', '[data-testid="dtg"]'].every(whole),
+        // The Mesh's words in its form (Task 8 review m-1's content reads): the full or compact text with the amber triangle
+        // beside it; the icon form, the glyph and the count of groups out, its words in its accessible name.
+        mesh: { text: m.textContent, name: m.getAttribute('aria-label'), title: m.getAttribute('title'), triangles: m.querySelectorAll('svg.severity.attention').length, glyphs: m.querySelectorAll('svg').length },
+      };
+    });
+    expect([r2.floorKept, r2.whole, r2.rateFolded], `${width} px`).toEqual([true, true, want.messageRate === 'folded']);
+    expect(r2.mesh.title, `${width} px: the Mesh's tooltip`).toMatch(title);
+    if (want.mesh === 'icon') expect([r2.mesh.text, r2.mesh.name, r2.mesh.triangles, r2.mesh.glyphs], `${width} px: the icon form`).toEqual(['1', 'Mesh 35/50 · 1 group out', 0, 1]);
+    else expect([r2.mesh.text, r2.mesh.name, r2.mesh.triangles], `${width} px: the ${want.mesh} form`).toEqual([want.mesh === 'full' ? 'Mesh 35/50 · 1 group out' : 'Mesh 35/50', null, 1]);
+    seen.add(`mesh ${want.mesh}`).add(`exercise ${want.exercise}`);
+    if (want.messageRate === 'folded' && width >= 1500) seen.add('rate folded at 1500 px or over');
+    if (width === 1280) seen.add(`1280: mesh ${want.mesh}`);
+  }
+  // Every Mesh form reached, the compact among them, which Valley Watch's strip cannot reach, the rate's fold in the full
+  // layout beside the amber Mesh (Task 8), and the exercise leaving under its floor; 1280 px in whatever form the rule gives
+  // there, logged.
+  console.log(`R2 in Cut Off at the cut, in replay: ${[...seen].sort().join(', ')}; edges ${edges.map((e) => e.toFixed(1)).join(', ')}; widths ${JSON.stringify(widths)}`);
+  expect([...seen].sort()).toEqual(expect.arrayContaining(['exercise gone', 'mesh compact', 'mesh full', 'mesh icon', 'rate folded at 1500 px or over']));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The Mesh readout opens the Drones list at Out of contact, 15 rows (M1.5c's `openPanel('drones')`).
+  await mesh.click();
+  const slot = page.getByTestId('list-slot');
+  await expect(slot).toHaveAttribute('data-panel', 'drones', FRAME_WAIT);
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Out of contact 15$/, FRAME_WAIT);
+  await contrastOk(page, '[data-testid="list-slot"]');
+  // Each row reads how long since the station heard the drone and what it was doing, `1:00 · searching`, its group's header
+  // saying the rest, and the words are whole at 1280 and 1600 px (the final review's F-6: `last 1:00 · was s…` before).
+  const outStatuses = () =>
+    slot
+      .locator('.list-group')
+      .first()
+      .locator('.list-row .status')
+      .evaluateAll((els) => els.map((el) => `${el.textContent} ${el.scrollWidth <= el.clientWidth ? 'whole' : 'cut'}`));
+  for (const width of [1280, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    const odd = async () => {
+      const all = await outStatuses();
+      return [all.length, all.filter((s) => !/^1:0[01] · (holding|searching) whole$/.test(s))];
+    };
+    await expect.poll(odd, { ...FRAME_WAIT, message: `${width} px` }).toEqual([15, []]);
+  }
+  // A silent drone's card is the station's, frozen; its live record only in View as.
+  await slot.locator('button.list-row', { hasText: /^D36/ }).click();
+  await expect(page.getByTestId('contact-banner')).toHaveText(/^Out of contact · last 1:0[01] — as last heard at the station$/, FRAME_WAIT);
+  await expect(page.getByTestId('last-report')).toHaveText(/^T\+0[45]:\d\d · \d+:\d\d ago$/, FRAME_WAIT);
+  await contrastOk(page, '[data-testid="panel"]');
+  // The laptop (S2): the card takes the list slot, its contrast there; the Mesh takes the form R2 gives 1366 px in this strip
+  // (by the reading above; never assumed from the width alone, since the Mesh may show fuller just below 1500 px than at
+  // it), its full words on its tooltip in every form, and in its accessible name as the icon; back hands the focus to D36's
+  // row.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot', FRAME_WAIT);
+  await expect(mesh).toHaveAttribute('data-form', stripLayout(1366, widths.compact).mesh!, FRAME_WAIT);
+  await expect(mesh).toHaveAttribute('title', title);
+  const laptopForm = await mesh.getAttribute('data-form');
+  if (laptopForm === 'icon') await expect(mesh).toHaveAccessibleName(/^Mesh 35\/50 · 1 group out$/);
+  else await expect(mesh).toHaveText(laptopForm === 'compact' ? /^Mesh 35\/50$/ : /^Mesh 35\/50 · 1 group out$/);
+  await contrastOk(page, '[data-testid="panel"]');
+  await page.getByTestId('back').click();
+  const row = slot.locator('.list-row[data-sel="drone:36"]');
+  await expect(row).toBeFocused(FRAME_WAIT);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await row.click();
+  // The station's answer about D36 in Picture, kept for the View-as read below.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), FRAME_WAIT).toBe(36);
+  await page.evaluate(() => {
+    (window as unknown as { __stationAnswer: unknown }).__stationAnswer = window.__skeinStore.getState().stationInfo;
+  });
+  await page.keyboard.press('3');
+  // Under View as the card is D36's own record (D12): no banner, its summary, and no Radio facts, the station's knowledge.
+  await expect(page.getByTestId('contact-banner')).toHaveCount(0, FRAME_WAIT);
+  await expect(page.getByTestId('summary')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('radio-facts')).toHaveCount(0);
+  // The lens rule itself, not the poller's clearing: the station's answer handed back to the store under View as (the poller
+  // delivers none there), and across the card's next figure sample (`FIGURE_MS`, its words' clock) its Radio facts stay out,
+  // read once, unretried (Task 13 review m-1; the card's `!viewing` gate).
+  await page.evaluate(() => window.__skeinStore.getState().setStationInfo((window as unknown as { __stationAnswer: { id: number; tick: number } }).__stationAnswer));
+  expect(await page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), 'the answer handed back').toBe(36);
+  await page.waitForTimeout(2 * FIGURE_MS + 500);
+  expect(await page.getByTestId('radio-facts').count(), 'Radio facts under View as with the station answer in the store').toBe(0);
+  // Under View as D36 with the Alerts panel open beside its card: the queue stays the operator's (its comms row names
+  // drones), and no station number shows anywhere on the page (the Lenses constraint).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toContainText(/out of contact for/, FRAME_WAIT);
+  await noStationNumberShown(page);
+  // Truth with the Comms layer, D36 selected: the lens bar's words count the weak links left undrawn and the cut (the
+  // owner's weak-link rule, design batch Q12, the same with or without a selection). D36's links draw at the selection: of
+  // its 49 rows at tick 3600, 35 are cut, drawn broken (`commsBroken`), and 14 are not, 5 healthy and 9 weak two-way links,
+  // all to fellow members of its group. No outline in that frame (the design lead's ruling (c): C swaps hulls and links
+  // within one frame). The three read in one evaluate, so in one frame.
+  await page.keyboard.press('2');
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script', FRAME_WAIT);
+  const drawn = () =>
+    page.evaluate(() => {
+      const st = window.__skeinSceneStats;
+      return { comms: st.commsSegments > 0, broken: st.commsBroken > 0, outline: st.outlineSegments > 0 };
+    });
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
+  // Truth's drone ghosts (Task 10): one at each silent drone's true position, all 15, and their error lines. At this fit's
+  // middle tier no `TRUE POSITION` label: each drone is grouped, and its group's `15 OUT` stands for it (design batch Q9).
+  const ghosts = () =>
+    page.evaluate((kind) => {
+      const m = window.__skeinMarks;
+      const ids: number[] = [];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === kind) ids.push(m.a[i]);
+      return ids.sort((a, b) => a - b);
+    }, MARK.droneGhost);
+  await expect.poll(ghosts, FRAME_WAIT).toEqual(cut);
+  expect(await page.evaluate(() => window.__skeinSceneStats.errorLineSegments), 'error lines drawn').toBeGreaterThan(0);
+  await expect(page.getByTestId('labels')).toHaveAttribute('data-tier', 'mid');
+  await expect(page.locator('.label:not([hidden])', { hasText: /TRUE POSITION/ })).toHaveCount(0);
+  // The layer off: the outline back in the same frame as the links leave. On again, with nothing selected no link draws, a
+  // broken one least of all (Q12: every drone here has a healthy two-way link, and no row is one-way; a cut link draws only
+  // at the selection), so the links and the broken halves above were D36's (the frame step reads the selection: Task 11's
+  // R4; carry 9).
+  await page.keyboard.press('c');
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: true });
+  await page.keyboard.press('c');
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: false });
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script');
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
+  await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
+  // Paused since the first seek, and still with every new layer on, the station card polling: nothing redraws beyond the
+  // labels' owed frame.
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused: Truth, Comms, ghosts, a silent drone selected').toBeLessThanOrEqual(2);
+  // Picture, the Comms layer still on: the lens bar's words are its only cue there (Task 11 M-5).
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · true links in Truth only', FRAME_WAIT);
+  expect(await framesWhileStill(page, frame), 'frames paused: Picture, outlines, the station card').toBeLessThanOrEqual(2);
+});
+
+test('Far Valleys: with the mast down a group is out, outlined and counted; raised, the station hears it within 5 s and shows its mast; a seek back brings the group back (M2a exit criterion)', async ({ page }) => {
+  // Two seeks of Far Valleys, 6 drones, no look-ahead, and a seek back: 10.5 s alone; by the loaded rule this file keeps
+  // 11.9, 11.6 and 11.1 s, so 11.9 s × 5.5 × 1.6 = 105 s, doubled on CI (`onCi`). About 65 s on CI at the lens
+  // bar's 6.22, under the lightest tests tagged `@heavy` (67 s), so untagged. Every check reads the landed tick's state,
+  // never a time.
+  test.setTimeout(onCi(ciTimeout(11_900)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/far-valleys.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const raise = await page.evaluate(() => Math.round(window.__skeinStore.getState().session!.scenario.mast!.up_at_s * 10));
+  const mesh = page.getByTestId('mesh');
+  const groups = () => page.evaluate(() => window.__skeinStore.getState().curr!.mesh[2]);
+  await seekTo(page, raise - 100);
+  expect(await groups()).toBeGreaterThanOrEqual(1);
+  // The groups out read from the tooltip every R2 form carries; the text is the full or the compact form at 1600.
+  await expect(mesh).toHaveAttribute('title', / · \d+ groups? out of contact/, FRAME_WAIT);
+  await expect(mesh).toHaveText(/^Mesh \d+\/\d+( · \d+ groups? out)?$/);
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(0);
+  // Raised: every drone heard within MAST_BOUND_S (check-mast's out_after), the outline gone, the mast on the station's label.
+  await seekTo(page, raise + 50);
+  expect(await groups()).toBe(0);
+  await expect(mesh).toHaveText(/^Mesh \d+\/\d+$/, FRAME_WAIT);
+  await expect(mesh).not.toHaveAttribute('title', /out of contact/);
+  await expect(page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ })).toHaveCount(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(1, FRAME_WAIT);
+  // A seek back across the raise: the landed frame's contact again, no answer from the later tick drawn (Review Focus 4):
+  // the group counted, outlined and labeled, the mast down.
+  await seekTo(page, raise - 100);
+  expect(await groups()).toBeGreaterThanOrEqual(1);
+  await expect(mesh).toHaveAttribute('title', / · \d+ groups? out of contact/, FRAME_WAIT);
+  await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /MAST 90 M/ })).toHaveCount(0);
+});
+
 /** Per card kind: the answers that landed on a card still asking, and how many it showed by the next task. */
 type Landings = Record<'drone' | 'track', { landed: number; shownAtOnce: number }>;
 
@@ -7043,7 +7618,9 @@ test("the cards: a track is named by its station number in its label, its card a
   // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s. Its round 3 plays the card's clock by hand and waits
   // on answers, not a period: 12 answers in about 7 s here (34.4, 35.6 and 33.9 s for the test, quiet). Re-timed by the
   // same rule, 43.7, 42.9, 63.9, 42.5, 46.3 and 40.7 s (the window 8.2 to 9.3 s in each), so 63.9 s × 5.5 × 1.6 = 562.3 s.
-  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run).
+  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run). PR #12's CI fix waits
+  // for the drone card's Radio section before its facts are counted, up to a second more: by the same rule 51.1, 38.9 and
+  // 58.7 s, the slowest under the 63.9 s kept, so the budget stands (32.7 s quiet).
   test.setTimeout(onCi(ciTimeout(63_900)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -7086,7 +7663,17 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
-  await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  // Its six facts (M1.5b) in the card's facts block, and its Radio section's one (M2a), Heard GS, each block counted alone.
+  // The Radio section shows once the station's answer about the drone lands, at the card's next read after it (`answersKey`
+  // reads no station answer), so up to a second after the facts. A count of every fact on the card raced that answer:
+  // 6 before it, 7 after, which PR #12's first CI run read on every poll. So the section is awaited first.
+  const radio = card.getByTestId('radio-facts');
+  await expect(radio.locator('[data-fact="Heard GS"] dd')).toHaveText(/^(T\+[\d:]+|never)$/, poll);
+  const facts = card.getByTestId('facts');
+  await expect(facts.locator('[data-fact]')).toHaveCount(6);
+  await expect(facts.locator('[data-fact] dt')).toHaveText(['Position', 'Altitude', 'Speed', 'Task', 'From GS', 'Last report']);
+  await expect(radio.locator('[data-fact]')).toHaveCount(1);
+  await expect(radio.locator('[data-fact] dt')).toHaveText(['Heard GS']);
   await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();
@@ -7294,13 +7881,14 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(watched.counts.Position ?? 0, 'the position changed twice in the window').toBeGreaterThanOrEqual(2);
   for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.answers} answers and ${watched.clocked} reads of the card's clock`).toBeLessThanOrEqual(watched.clocked);
   // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
-  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
+  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld at 2,450, the tick it is
+  // confirmed, before the station hears its custodian (re-pinned for the station's links, U6; docs/perf/m2a-ui/unheld-scan.md);
   // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
   // tick's (its custody history from T+04:05 under a clock at T+00:15).
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
-    await s.seek(2598);
+    await s.seek(2450);
     s.select({ kind: 'track', origin: 1, seq: 22 });
   });
   await expect(card.locator('[data-fact="Filter"] dd')).toHaveText('no custodian to ask', poll);
@@ -7608,7 +8196,11 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // frame send it to Not yet held (unheld, with no custody entry in the log: under 10 s, M1.5c Task 6's C5), and the frame
   // given back returns it to Held.
   const moved = (await rows.nth(1).getAttribute('data-key'))!;
-  const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
+  // The selected track by its identity: the row's hover names it so (`sameHover`), the selection its station number too (F38).
+  const own = await page.evaluate(() => {
+    const { kind, origin, seq } = window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number };
+    return { kind, origin, seq };
+  });
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
   const kept = () => page.evaluate(() => ({ focus: document.activeElement?.getAttribute('data-key'), hover: window.__skeinStore.getState().hover }));
   const startGroup = await groupOf();
@@ -8361,4 +8953,328 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
   await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
+});
+
+test("the Layers legend's out-of-contact group row says where its outline is drawn, by the outline's own gate: ringed on the top-down map; not drawn tilted, in 3D or in Truth with Comms on, and what marks the group then; each caption whole in its row at the laptop's 1280 px (Task 16; the Step 6 design review's answer (a))", async ({ page }) => {
+  // About 20 s here (19.9 and 20.4 s, one worker): the load, the Layers panel, two right-drags of the map, 3D and back, Truth
+  // and the Comms layer on and off, the caption read in each of eight states. With no budget of its own it ran out of the
+  // 60 s default on PR #12's first CI run at its third state, every value read till then right. By the loaded rule this
+  // file keeps (the slowest of three runs on one worker beside a second browser running the smoke suite, the QoS watcher
+  // on; the cards test's comment): 24.3, 25.4 and 25.2 s, the slowest, 25.413 s, taken as 25.5 s: 25.5 s × 5.5 × 1.6 =
+  // 224.4 s (`ciTimeout`), doubled on CI (`onCi`).
+  test.setTimeout(onCi(ciTimeout(25_500)));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.keyboard.press('l');
+  const row = page.getByTestId('layers-panel').locator('[data-row="groupOut"]');
+  await expect(row).toBeVisible(FRAME_WAIT);
+  // The design review's words, each state's (`GROUP_OUT_CAPTIONS`).
+  const words = {
+    drawn: "Silent drones the station's model links, ringed and labeled N OUT; top-down map only",
+    tilted: 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group',
+    comms: 'Not drawn while Comms is on: the badges and N OUT mark the group',
+  };
+  /** How the row's caption sits: whole (nothing cut, nothing to scroll), inside its row, the row inside the panel; its lines and width, px. */
+  const reading = () =>
+    row.evaluate((el) => {
+      const caption = el.querySelector<HTMLElement>('.layer-caption')!;
+      const body = el.closest<HTMLElement>('.list-body')!;
+      const [r, c, b] = [el.getBoundingClientRect(), caption.getBoundingClientRect(), body.getBoundingClientRect()];
+      return {
+        whole: caption.scrollWidth <= caption.clientWidth && caption.scrollHeight <= caption.clientHeight && el.scrollWidth <= el.clientWidth,
+        inRow: c.left >= r.left && c.right <= r.right && c.top >= r.top && c.bottom <= r.bottom,
+        inPanel: r.left >= b.left && r.right <= b.right,
+        lines: Math.round(c.height / parseFloat(getComputedStyle(caption).lineHeight)),
+        widthPx: Math.round(c.width),
+      };
+    });
+  const readings: Record<string, unknown> = {};
+  const shows = async (state: string, caption: string) => {
+    await expect(row.locator('.layer-caption'), state).toHaveText(caption, FRAME_WAIT);
+    const r = await reading();
+    readings[state] = r;
+    expect([r.whole, r.inRow, r.inPanel], `${state}: ${JSON.stringify(r)}`).toEqual([true, true, true]);
+  };
+  await shows('top-down map', words.drawn);
+  // A right-drag of a few px up the stage tilts the map (the contested test's tilt): the outline's gate shuts, and the row says
+  // so; dragged back down past straight down, the map rests untilted and the row says the outline is drawn again.
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [sx, sy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  const tiltBy = async (dy: number) => {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(sx, sy + dy, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+  };
+  await tiltBy(-4);
+  await shows('tilted map', words.tilted);
+  expect(await page.evaluate(() => window.__skeinView.polar), 'the map tilted by the drag').toBeGreaterThan(0.01);
+  await tiltBy(40);
+  await shows('untilted map', words.drawn);
+  await page.mouse.move(0, 0);
+  // 3D and back to the map.
+  await page.keyboard.press('p');
+  await page.waitForFunction(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving);
+  await shows('3D', words.tilted);
+  await page.keyboard.press('m');
+  await page.waitForFunction(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving);
+  await shows('map again', words.drawn);
+  // Truth with Comms on, then off.
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth', FRAME_WAIT);
+  await shows('Truth, Comms off', words.drawn);
+  await page.keyboard.press('c');
+  await shows('Truth, Comms on', words.comms);
+  await page.keyboard.press('c');
+  await shows('Truth, Comms off again', words.drawn);
+  console.log(`the group row at 1280 px: ${JSON.stringify(readings)}`);
+});
+
+test("?at= opens its scene paused at that second: OD26's contested scene, Cut Off at T+06:00, still reads T+06:00 seconds later, the play control offering Play and the rate chip saying Paused; Space then plays it on (U14 as the owner changed it)", async ({ page }) => {
+  // About 14 s here (14.2, 13.7 and 14.2 s in three runs, one worker, the last in the full suite): the load, the seek to
+  // T+06:00 the URL sends with no look-ahead, three seconds still and a moment of play. 14.2 s × 5.5 × 1.6 = 125 s
+  // (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(14_200)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The scene's own URL (OD26, `five-seconds-cut-off.md`), with no look-ahead, as these tests open the app.
+  await page.goto('/?scenario=/cut-off.json&seed=1&at=360&lookahead=0');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed), { timeout: 120_000 }).toBe(3600);
+  const clock = page.getByTestId('clock');
+  const control = page.locator('.timeline > button').first();
+  const rateChip = page.getByTestId('rate-chip');
+  await expect(clock).toHaveText('T+06:00');
+  await expect(control).toHaveAccessibleName('Play');
+  await expect(rateChip).toHaveAttribute('title', 'Paused');
+  // Three seconds on, nothing has played: at the app's 4× an opened scene would read T+06:12 by now.
+  await page.waitForTimeout(3000);
+  await expect(clock).toHaveText('T+06:00');
+  await expect(control).toHaveAccessibleName('Play');
+  expect(await page.evaluate(() => [window.__skeinStore.getState().playing, window.__skeinStore.getState().curr!.tick])).toEqual([false, 3600]);
+  // Space, the focus on the page, plays it on from there.
+  expect(await page.evaluate(() => document.activeElement === document.body), 'premise: the focus is on the page').toBe(true);
+  await page.keyboard.press(' ');
+  await expect(control).toHaveAccessibleName('Pause');
+  await expect(rateChip).toHaveAttribute('title', 'Playing');
+  await expect(clock).not.toHaveText('T+06:00', FRAME_WAIT);
+  expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
+});
+
+test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T014 again at the head; at T+03:20, where D1·#13 is T006, Esc hands the focus to the Tracks rail button, never to T006's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
+  // About 31 s here (31.4 s, one worker, beside the focus tests): Cut Off's load and its seek to T+09:15 with no look-ahead,
+  // four seeks of the run already simulated, F's fly, a zoom and a move off the track, and Esc. 31.4 s × 5.5 × 1.6 = 277 s
+  // (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(31_400)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/cut-off.json&seed=1&lens=truth&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await seekTo(page, 5550);
+  // T014 selected from its row in the Tracks list, as an operator selects it.
+  await page.getByTestId('list-slot').locator('button.list-row', { has: page.locator('.name', { hasText: /^T014$/ }) }).click();
+  const panel = page.getByTestId('panel');
+  const title = panel.locator('.card-head h2');
+  const summary = panel.getByTestId('summary');
+  const origin = panel.locator('[data-fact="Origin"] dd');
+  const absent = 'Not in the operator picture at the time shown.';
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).not.toHaveText(absent);
+  // Premise: at the head T014 holds D1·#13, the identity T006 held until its drop at 3,299.
+  await expect(origin).toHaveText('origin D1 · #13');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', origin: 1, seq: 13, number: 14 });
+  // T+06:00: the card names T014 and says it is not in the picture; the map shows T006's lost square, and no track the
+  // picture holds is D1·#13 or numbered 14.
+  await seekTo(page, 3600);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).toHaveText(absent);
+  const map = () =>
+    page.evaluate(
+      ({ lost, track }) => {
+        const m = window.__skeinMarks;
+        const kinds = Array.from({ length: m.count }, (_, i) => i);
+        return {
+          t006Lost: kinds.some((i) => m.kind[i] === lost && m.a[i] === 6),
+          t014: kinds.some((i) => m.kind[i] === track && m.num[i] === 14),
+          d1n13: kinds.some((i) => m.kind[i] === track && m.a[i] === 1 && m.b[i] === 13),
+        };
+      },
+      { lost: MARK.lost, track: MARK.track },
+    );
+  expect(await map()).toEqual({ t006Lost: true, t014: false, d1n13: false });
+  const selectedLabel = page.locator('.label.selected:not([hidden])');
+  await expect(selectedLabel).toHaveCount(0);
+  // T+06:50, inside [3966, 4204): T014 is in the picture as D25·#5, and its card shows it.
+  await seekTo(page, 4100);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D25 · #5', FRAME_WAIT);
+  // Every reader of the selection reads T014's track here, D25·#5, never identity D1·#13, which no track holds at T+06:50:
+  // F flies to D25·#5's mark, the selected label is T014's, on D25·#5's key, and with the view moved a stage's width off it
+  // the off-screen chevron points at it. (The custodian query, the HUD's next unheld and H are pinned by unit tests on the same
+  // timeline.)
+  const offCentre = () =>
+    page.evaluate(
+      ({ track, inset }) => {
+        const [m, v] = [window.__skeinMarks, window.__skeinStage];
+        const [x, y] = [(v.left + inset.left + v.right - inset.right) / 2, (v.top + inset.top + v.bottom - inset.bottom) / 2];
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 25 && m.b[i] === 5) return Math.hypot(m.x[i] - x, m.y[i] - y);
+        return Infinity;
+      },
+      { track: MARK.track, inset: FIT_INSET },
+    );
+  await page.keyboard.press('f');
+  await expect.poll(offCentre, FRAME_WAIT).toBeLessThan(2);
+  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 25 * TRACK_ORIGIN + 5), FRAME_WAIT);
+  await expect(selectedLabel.locator('.l1')).toHaveText('T014');
+  const chevron = page.getByTestId('offscreen-chevron');
+  await expect(chevron).toBeHidden();
+  // Zoomed in fourfold about it (the zoom buttons' fly, asked as they ask it), then moved a visible stage's width off it.
+  const flown = () => page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, FRAME_WAIT);
+  await page.evaluate(() => {
+    window.__skeinFlight.asked = { kind: 'zoom', factor: 4 };
+    window.__skeinRender.request();
+  });
+  await flown();
+  await page.evaluate(() => {
+    const t = window.__skeinStore.getState().curr!.tracks;
+    let [e, n] = [Number.NaN, Number.NaN];
+    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 25 && t[o + 1] === 5) [e, n] = [t[o + 2], t[o + 3]];
+    // A point fly keeps the scale: a visible stage's width east or west of the track, toward the tile's middle.
+    const [v, w] = [window.__skeinView, window.__skeinStage];
+    const d = (w.right - w.left) * v.mpp;
+    window.__skeinFlight.asked = { kind: 'point', e: e < 5115 ? e + d : e - d, n };
+    window.__skeinRender.request();
+  });
+  await flown();
+  await expect(chevron, `D25·#5 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
+  // The head again: T014, as D1·#13.
+  await seekTo(page, 5550);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D1 · #13', FRAME_WAIT);
+  // T+03:20: D1·#13 is T006, whose row the Tracks list holds. The card reads T014, not in the picture; Esc closes it and
+  // hands the focus to the Tracks rail button, never to T006's row, which holds the identity T014 was selected under.
+  await seekTo(page, 2000);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).toHaveText(absent);
+  await expect(page.locator('.list-row[data-key="track:6"]')).toBeVisible(FRAME_WAIT);
+  const focusNow = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a === null || a === document.body) return 'the page';
+      return a.dataset.panel ? `rail:${a.dataset.panel}` : a.dataset.key ? `row:${a.dataset.key}` : `${a.tagName}:${a.getAttribute('aria-label') ?? (a.textContent ?? '').slice(0, 24)}`;
+    });
+  // The focus on the page, as after a press on the map (a row the list moved it to would keep it: a focus the operator put
+  // elsewhere stays), so the card's close hands it back: to its opener, none for a list row, else its row, else the rail.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveAttribute('data-selected', 'none', FRAME_WAIT);
+  await expect.poll(focusNow, FRAME_WAIT).toBe('rail:tracks');
+});
+
+test("Space plays and pauses after a pointer click on a button: the Layers rail button clicked, Space plays and pauses the run, the panel staying open, the button pressed again by nothing, also where the keyboard had brought the focus to it first; a button the keyboard reaches still takes Space as its press, and a text field keeps it for typing (WAI-ARIA APG; the keys list's Space)", async ({ page }) => {
+  // About 1 s here (0.93, 0.89 and 0.64 s in three runs, one worker): the small test world's load, paused, and a dozen presses;
+  // the 60 s floor (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(930)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const rateChip = page.getByTestId('rate-chip');
+  const layers = page.locator('.tool-rail button[data-panel="layers"]');
+  const state = () => page.evaluate(() => ({ playing: window.__skeinStore.getState().playing, panel: window.__skeinStore.getState().listPanel }));
+  // A pointer click opens Layers and leaves the focus on its button; Space plays, then pauses, the panel open throughout.
+  await layers.click();
+  await expect.poll(state).toEqual({ playing: false, panel: 'layers' });
+  await expect(layers).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: true, panel: 'layers' });
+  await expect(rateChip).toHaveAttribute('title', 'Playing');
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'layers' });
+  await expect(rateChip).toHaveAttribute('title', 'Paused');
+  await expect(layers).toBeFocused();
+  // The keyboard brings the focus to the Tracks button (↑ along the rail, from Layers): Space presses it, as WAI-ARIA has a
+  // button pressed, and plays nothing.
+  const tracks = page.locator('.tool-rail button[data-panel="tracks"]');
+  await page.keyboard.press('Home');
+  await expect(tracks).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  // Enter presses it too: the slot collapses.
+  await page.keyboard.press('Enter');
+  await expect.poll(state).toEqual({ playing: false, panel: null });
+  // A pointer click on that same button, which already holds the focus the keyboard gave it: the latest press was the
+  // pointer's, so Space plays again and the panel the click opened stays open.
+  await tracks.click();
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: true, panel: 'tracks' });
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'tracks' });
+  // Tab to the next control (the rail's Drones button): Space presses it.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.tool-rail button[data-panel="drones"]')).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect.poll(state).toEqual({ playing: false, panel: 'drones' });
+  // A text field keeps Space for typing, the pointer's click on it notwithstanding.
+  const search = page.getByTestId('list-search');
+  await search.click();
+  await page.keyboard.type('D1 ');
+  await expect(search).toHaveValue('D1 ');
+  expect(await state()).toEqual({ playing: false, panel: 'drones' });
+});
+
+test("the watch-area drawing hint covers no chrome: centred in the furniture's second row, clear of the lens bar, Map · 3D, the status strip and the event strip, its words whole in the visible stage, at 1280, 1600 and 1920 px, in Picture, in Truth and in Truth with the Comms words, the longest lens bar (spec §9's no-overlap rule)", async ({ page }) => {
+  // About 12 s here (12.0 s alone and 12.1 s in the full suite, one worker): Cut Off's load, paused at its start, and nine
+  // drawings begun and cancelled at three widths. 12.1 s × 5.5 × 1.6 = 107 s (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(12_100)));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Cut Off: Truth's lens bar at its longest, its untracked count's box sized for 12 vehicles and its Comms words for 51 nodes.
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const hint = page.locator('.draw-banner');
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const boxes = () =>
+    page.evaluate(() => {
+      const box = (selector: string) => {
+        const r = document.querySelector(selector)!.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      return {
+        hint: box('.draw-banner'),
+        chrome: { lensBar: box('[data-testid="lens-bar"]'), mapOr3d: box('.mode-switch'), statusStrip: box('.status-strip'), eventStrip: box('[data-testid="timeline"]') },
+        stage: box('[data-testid="visible-stage"]'),
+      };
+    });
+  const meets = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const inside = (a: Box, b: Box) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+  const lensTag = page.getByTestId('lens-tag');
+  const readings: Record<string, { hint: Box; lensBarRight: number }> = {};
+  for (const [width, height] of [
+    [1280, 800],
+    [1600, 900],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const lens of ['picture', 'truth', 'truth with Comms'] as const) {
+      await page.evaluate((l) => {
+        const s = window.__skeinStore.getState();
+        s.setLens(l === 'picture' ? 'picture' : 'truth');
+        if (s.layers.comms !== (l === 'truth with Comms')) s.toggleLayer('comms');
+      }, lens);
+      await expect(lensTag).toHaveAttribute('data-lens', lens === 'picture' ? 'picture' : 'truth');
+      await expect(page.getByTestId('comms-count')).toHaveCount(lens === 'truth with Comms' ? 1 : 0);
+      await page.keyboard.press('w');
+      await expect(hint).toHaveText(/^Drawing a watch area · click to add points/);
+      const b = await boxes();
+      const met = Object.entries(b.chrome)
+        .filter(([, box]) => meets(b.hint, box))
+        .map(([name]) => name);
+      expect(met, `${width} px, ${lens}: ${JSON.stringify(b)}`).toEqual([]);
+      expect(inside(b.hint, b.stage), `${width} px, ${lens}: the hint whole in the visible stage`).toBe(true);
+      readings[`${width} ${lens}`] = { hint: b.hint, lensBarRight: b.chrome.lensBar.right };
+      await page.keyboard.press('Escape');
+      await expect(hint).toHaveCount(0);
+    }
+  }
+  console.log(`the drawing hint: ${JSON.stringify(readings)}`);
 });

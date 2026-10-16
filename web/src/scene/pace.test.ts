@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { type SkeinState, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, SessionInfo } from '../transport/types';
+import type { DroneInfo, DroneViewResult, SessionInfo, StationDroneInfo } from '../transport/types';
 import { render, requestFrame } from './demand';
 import { PULSE_MS } from '../ui/rates';
 import { QUIET_KEYS, drawnChange, keepRendering, pulsePhase, pulsing } from './pace';
@@ -96,6 +96,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'viewDrone',
   'droneInfo',
   'viewResult',
+  // The station's record of the selected drone (M2a Task 9; D12): a silent drone's footprint draws from it.
+  'stationInfo',
   // The Trails layer draws it (M1.5b Task 8).
   'trails',
   // A list row's hover ring on the map (M1.5b Task 4, R8; H3).
@@ -159,7 +161,8 @@ describe('which store changes redraw the canvas', () => {
   test('a change to what the canvas or its labels draw redraws it; the rest does not', () => {
     const fresh: Record<string, unknown> = { prevAt: 1, currAt: 2, playing: true, seekTo: 5, toastSeq: 9, drawing: true, viewMode: '3d', showFootprint: false, viewDrone: 3 };
     for (const k of DRAWN) {
-      if (k === 'droneInfo' || k === 'viewResult') continue;
+      // Each a query's answer, with its own `sameAnswer` case below.
+      if (k === 'droneInfo' || k === 'viewResult' || k === 'stationInfo') continue;
       const value = k in fresh ? fresh[k] : { changed: k };
       expect(changed({ [k]: value } as Partial<SkeinState>), k).toBe(true);
     }
@@ -181,5 +184,15 @@ describe('which store changes redraw the canvas', () => {
     expect(drawnChange({ ...a, viewResult: view(6, 300) }, a)).toBe(true);
     expect(drawnChange({ ...a, viewResult: null }, a)).toBe(true);
     expect(drawnChange(a, { ...a, viewResult: null })).toBe(true);
+  });
+
+  test("the station card's answer again for the same drone and tick, as its 2 Hz poller gives while paused, draws nothing new; a new tick, drone or none does (M2a Task 9)", () => {
+    const station = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as StationDroneInfo;
+    const a = { ...base, stationInfo: station(37, 300) };
+    expect(drawnChange({ ...a, stationInfo: station(37, 300) }, a)).toBe(false);
+    expect(drawnChange({ ...a, stationInfo: station(37, 301) }, a)).toBe(true);
+    expect(drawnChange({ ...a, stationInfo: station(5, 300) }, a)).toBe(true);
+    expect(drawnChange({ ...a, stationInfo: null }, a)).toBe(true);
+    expect(drawnChange(a, { ...a, stationInfo: null })).toBe(true);
   });
 });

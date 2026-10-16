@@ -221,6 +221,8 @@ export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = f
   if ('CustodyMet' in k) return `${name(k.CustodyMet.track, k.CustodyMet.number)} custody restored`;
   if ('TrackStale' in k) return `${name(k.TrackStale.track, k.TrackStale.number)} not measured for ${staleAfterS} s`;
   if ('TrackFresh' in k) return `${name(k.TrackFresh.track, k.TrackFresh.number)} measured again`;
+  if ('ContactLost' in k) return `D${k.ContactLost.drone} out of contact`;
+  if ('ContactRegained' in k) return `D${k.ContactRegained.drone} back in contact`;
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }
 

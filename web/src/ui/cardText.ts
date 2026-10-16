@@ -1,7 +1,9 @@
 import { custodyClass } from '../scene/trackState';
 import type { DecisionRecord, SimEvent, TrackId, Vec2 } from '../transport/types';
 import { ON_DELAY_S } from './alerts';
+import type { Fact } from './Card';
 import { formatClock } from './format';
+import { type CoordFormat, type UtmFrame, gridText, localText } from './mgrs';
 import { reasonText } from './reasonText';
 
 /*
@@ -121,6 +123,14 @@ export function fromGsText(gs: Vec2, p: Vec2): string {
   const d = Math.hypot(p.e - gs.e, p.n - gs.n);
   const far = d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`;
   return `${far} · ${grid((Math.atan2(p.e - gs.e, p.n - gs.n) * 180) / Math.PI)}`;
+}
+
+/**
+ * The Position fact, a coordinate set in Plex Mono (design §4.2, F8): MGRS or latitude and longitude, else the tile's own.
+ * Every card's: the drone card's, the track card's and the station card's (M2a Task 9), so each reads one source.
+ */
+export function positionFact(e: number, n: number, frame: UtmFrame | null, format: CoordFormat): Fact {
+  return { label: 'Position', value: frame ? gridText(e, n, frame, format) : localText(e, n), mono: true };
 }
 
 /** Height above the ground under it, and above sea level: `249 m AGL · 861 m MSL`. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, droneState } from '../transport/frame';
+import { ACTIVITY_CODE, CONTACT_STRIDE, droneState } from '../transport/frame';
 import type { CustodyView } from '../transport/types';
 import {
   MAX_MESSAGE_SAMPLES,
@@ -151,22 +151,23 @@ describe('the custody figure', () => {
 });
 
 /** A drone layer holding one drone per activity code in `codes`. */
-const dronesDoing = (...codes: number[]) => {
-  const drones = new Float32Array(codes.length * DRONE_STRIDE);
-  codes.forEach((c, i) => (drones[i * DRONE_STRIDE + DRONE.activity] = c));
-  return drones;
+/** CONTACT rows of heard drones 1, 2, … last heard doing `codes`, in order. */
+const heardDoing = (...codes: number[]) => {
+  const contact = new Float32Array(codes.length * CONTACT_STRIDE);
+  codes.forEach((c, i) => contact.set([i + 1, 0, c, -1, -1, 0, 0], i * CONTACT_STRIDE));
+  return contact;
 };
 
 describe('the fleet bar', () => {
   test('counts drones by activity', () => {
     const { Custody, Handover, Search, Idle } = ACTIVITY_CODE;
-    expect(fleetCounts(dronesDoing(Custody, Custody, Handover, Search, Idle))).toEqual({ custody: 2, handover: 1, search: 1, idle: 1 });
+    expect(fleetCounts(heardDoing(Custody, Custody, Handover, Search, Idle))).toEqual({ custody: 2, handover: 1, search: 1, idle: 1 });
   });
 
   test("counts a patrolling drone as searching, as the map's symbols and badges do: one rule (droneState)", () => {
-    expect(fleetCounts(dronesDoing(ACTIVITY_CODE.Patrol, ACTIVITY_CODE.Patrol))).toEqual({ custody: 0, handover: 0, search: 2, idle: 0 });
+    expect(fleetCounts(heardDoing(ACTIVITY_CODE.Patrol, ACTIVITY_CODE.Patrol))).toEqual({ custody: 0, handover: 0, search: 2, idle: 0 });
     for (const code of Object.values(ACTIVITY_CODE)) {
-      const counts = fleetCounts(dronesDoing(code));
+      const counts = fleetCounts(heardDoing(code));
       expect(counts[droneState(code)], `code ${code}`).toBe(1);
     }
   });
@@ -176,6 +177,11 @@ describe('the fleet bar', () => {
     expect(s.text).toBe('24 custody · 25 search');
     expect(s.title).toBe('22 holding · 2 handing over · 25 searching or on patrol · 1 idle');
   });
+});
+
+test("the fleet bar counts each drone the station has heard by its last-heard activity; a never-heard drone is in no segment (U11)", () => {
+  const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 2, 1, 4, -1, -1, 2, 2, 3, 0, 2, -1, -1, 0, 0]);
+  expect(fleetCounts(contact)).toEqual({ custody: 1, handover: 1, search: 1, idle: 0 });
 });
 
 describe('the message rate', () => {

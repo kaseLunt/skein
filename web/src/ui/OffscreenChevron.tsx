@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { flight, flyTo, flying } from '../scene/CameraRig';
 import { requestFrame } from '../scene/demand';
 import { insetRect } from '../scene/flight';
+import { focus } from '../scene/focus';
 import { MARK, marks } from '../scene/marks';
 import { type Selection, useStore } from '../state/store';
 import { CHEVRON_PX, chevronAt, chevronDriver, sightPoint } from './furniture';
@@ -60,7 +61,8 @@ export function OffscreenChevron() {
       const s = useStore.getState();
       if (!b) return;
       if (s.selectSeq !== seq) [seq, due] = [s.selectSeq, s.selection ? 2 : 0];
-      const m = s.selection ? markOf(s.selection) : -1;
+      // What shows the selection in the frame drawn (`Focus.shown`, the one rule's): none for a track it holds no track for.
+      const m = s.selection && focus.shown ? markOf(focus.shown) : -1;
       const inside = insetRect(stageBounds);
       const q = m < 0 ? null : sightPoint(inside, marks.x[m], marks.y[m], marks.behind[m] === 1);
       const out = q !== null && (q.x < inside.left || q.x > inside.right || q.y < inside.top || q.y > inside.bottom);

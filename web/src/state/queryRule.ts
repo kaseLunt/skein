@@ -1,5 +1,5 @@
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, DroneViewResult } from '../transport/types';
+import type { DroneInfo, DroneViewResult, StationDroneInfo } from '../transport/types';
 
 /**
  * The one rule for drawing a drone query with an engine frame, the View-as `view` query and the
@@ -74,4 +74,20 @@ export function answersKey(s: AnswersState, drone: number | null = null): string
   // 12d B4). Never a preview, which lands nothing. Playing, none of these: a later answer waits for the next read.
   const still = standsStill(s) ? `:${s.landed}:${info?.tick === s.landed ? 1 : 0}:${s.viewResult?.view.tick === s.landed ? 1 : 0}` : '';
   return `${s.lens}:${s.viewDrone}:${id}:${view}:${s.seeks}${still}`;
+}
+
+/**
+ * Which station answer the station card shows (D4, as `answersKey` is the drone card's): the lens, whether the station's
+ * answer about `drone` may be drawn with `curr` (`answersFor`), the seeks landed, and, while playback stands still
+ * (`standsStill`), the landed tick and whether the answer is for it. A change reads the card's words again at once, so
+ * `asking the station…` ends as the first answer lands and a landed seek shows at once; playing, a later answer about the
+ * same drone waits for the card's next read.
+ */
+export function stationAnswersKey(
+  s: Pick<AnswersState, 'lens' | 'curr' | 'seeks' | 'playing' | 'landed' | 'session'> & { stationInfo: StationDroneInfo | null },
+  drone: number,
+): string {
+  const info = s.stationInfo !== null && s.stationInfo.id === drone && answersFor(s.stationInfo.tick, s.curr) ? s.stationInfo : null;
+  const still = standsStill(s) ? `:${s.landed}:${info?.tick === s.landed ? 1 : 0}` : '';
+  return `${s.lens}:${info === null ? -1 : drone}:${s.seeks}${still}`;
 }

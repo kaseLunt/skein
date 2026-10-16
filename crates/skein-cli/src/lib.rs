@@ -1,13 +1,19 @@
 //! Native tools: headless runs, digest streams, benchmarks, test-world files and the web
 //! contract's fixtures.
 
+pub mod coverage;
 pub mod fixtures;
+pub mod mast;
+
+pub use coverage::coverage_map;
+pub use mast::check_mast;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{
     CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS,
 };
+use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
 use skein_engine::scenario::{
@@ -60,12 +66,13 @@ pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
     let scenario_json = read_text(scenario_path)?;
     let scenario = Scenario::from_json(&scenario_json).map_err(|e| at(scenario_path, &e))?;
     let base = scenario_path.parent().unwrap_or(Path::new("."));
-    let header_path = base.join(&scenario.terrain);
-    let header_json = read_text(&header_path)?;
-    let header: TerrainHeader = serde_json::from_str(&header_json)
-        .map_err(|e| CliError(format!("{}: terrain header: {e}", header_path.display())))?;
-    let heights_path = header_path.parent().unwrap_or(base).join(&header.heights);
-    let heights = read_bytes(&heights_path)?;
+    let TileFiles {
+        header_path,
+        header_json,
+        heights_path,
+        heights,
+        ..
+    } = read_tile(scenario_path, &scenario.terrain)?;
     let roads_path = base.join(&scenario.roads);
     let roads_json = read_text(&roads_path)?;
     ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json).map_err(|e| {
@@ -543,7 +550,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         let (from, to) = (tick_of(c.from_s), tick_of(c.to_s));
         let before = cut_drones.len();
         cut_drones.extend(
-            (1..=sc.fleet.count)
+            (1..=sc.fleet.count())
                 .filter(|&id| separates(c, id))
                 .map(|id| CutDrone { from, to, id }),
         );
@@ -581,7 +588,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         return refuse("a seed".into());
     }
     let warm_up = contact + HEARTBEAT_PERIOD_TICKS;
-    let drones = sc.fleet.count as usize;
+    let drones = sc.fleet.count() as usize;
     let list: Vec<u64> = (1..=seeds).collect();
     let tallies = per_seed(&list, |seed| {
         let mut sim = Sim::new(Arc::clone(bundle), seed);
@@ -594,7 +601,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
             silent.extend(sim.station_contact().map(|c| !c.heard));
             cut.clear();
             cut.extend(
-                (1..=sc.fleet.count)
+                (1..=sc.fleet.count())
                     .map(|id| sc.link_cuts.iter().any(|c| c.active(t) && separates(c, id))),
             );
             tally.observe(t, &cut_drones, &silent, &cut, warm_up);
@@ -874,15 +881,16 @@ pub struct StepBench {
 }
 
 /// Time `ticks` steps after `warm_up` untimed ones, optionally overriding the fleet size (the scale
-/// probe). The warm-up lets the timed window start past the launch, when the drones still fly within
-/// one hop of each other and a delivery tree is a single layer.
+/// probe), which only a one-group fleet takes: a fleet of groups is refused. The warm-up lets the
+/// timed window start past the launch, when the drones still fly within one hop of each other and a
+/// delivery tree is a single layer.
 pub fn bench_steps(
     bundle: &ScenarioBundle,
     drones: Option<u32>,
     seed: u64,
     warm_up: u64,
     ticks: u64,
-) -> StepBench {
+) -> Result<StepBench, CliError> {
     let base = now();
     bench_steps_on(bundle, drones, seed, warm_up, ticks, |_| {
         base.elapsed().as_secs_f64() * 1000.0
@@ -898,14 +906,17 @@ pub fn bench_steps_on(
     warm_up: u64,
     ticks: u64,
     mut clock: impl FnMut(u64) -> f64,
-) -> StepBench {
+) -> Result<StepBench, CliError> {
     let mut b = bundle.clone();
     if let Some(n) = drones {
-        b.scenario.fleet.count = n;
+        let Some(g) = b.scenario.fleet.one_mut() else {
+            return Err(CliError("bench --drones needs a one-group fleet".into()));
+        };
+        g.count = n;
     }
     let (scenario, count, vehicles) = (
         b.scenario.name.clone(),
-        b.scenario.fleet.count,
+        b.scenario.fleet.count(),
         b.scenario.vehicles.count,
     );
     let mut sim = Sim::new(Arc::new(b), seed);
@@ -917,7 +928,7 @@ pub fn bench_steps_on(
         sim.step();
     }
     let total_ms = clock(sim.tick()) - start;
-    StepBench {
+    Ok(StepBench {
         scenario,
         drones: count,
         vehicles,
@@ -926,7 +937,7 @@ pub fn bench_steps_on(
         total_ms,
         mean_tick_us: total_ms * 1000.0 / ticks as f64,
         final_digest: sim.digest_hex(),
-    }
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -1126,35 +1137,147 @@ pub fn bench_links(
 }
 
 /// Station coverage (M2 spec §3.3's table) at 150 and 250 m AGL for antennas of 2–100 m, with the
-/// model's loss and the default radio. The tile is sampled at the centre of each whole 100 m cell, so
-/// each sample stands for its own cell.
+/// model's loss and the default radio, on `coverage::cell_centers` by `coverage::station_margin`
+/// (a cell closes at 0 dB or more), the one grid and rule `coverage-map` reads too.
 pub fn station_coverage(bundle: &ScenarioBundle) -> Vec<StationCoverage> {
-    let (t, r) = (&bundle.terrain, RadioParams::default());
-    let gs = bundle.scenario.ground_station;
-    let (cols, rows) = ((t.width_m() / 100.0) as u32, (t.depth_m() / 100.0) as u32);
-    let centre = |i: u32| f64::from(i) * 100.0 + 50.0;
-    let grid: Vec<Vec2> = (0..rows)
-        .flat_map(|row| (0..cols).map(move |col| Vec2::new(centre(col), centre(row))))
-        .collect();
-    let mut coverage = Vec::new();
+    let r = RadioParams::default();
+    let (_, _, grid) = coverage::cell_centers(bundle);
+    let mut out = Vec::new();
     for drone_agl_m in [150.0, 250.0] {
         for antenna_m in [2.0, 30.0, 60.0, 90.0, 100.0] {
-            let station = gs.with_up(t.height_at(gs) + antenna_m);
             let closed = grid
                 .iter()
                 .filter(|&&q| {
-                    let drone = q.with_up(t.height_at(q) + drone_agl_m);
-                    radio::link_loss_db(t, drone, station, &r) <= r.l_max_db(1, GROUND_STATION)
+                    coverage::station_margin(bundle, &r, q, drone_agl_m, antenna_m) >= 0.0
                 })
                 .count();
-            coverage.push(StationCoverage {
+            out.push(StationCoverage {
                 drone_agl_m,
                 antenna_m,
                 share: closed as f64 / grid.len() as f64,
             });
         }
     }
-    coverage
+    out
+}
+
+/// `bytes` in base64 (RFC 4648, the standard alphabet, padded): the run export's terrain heights.
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        // Three bytes, zero-filled past the end, as four 6-bit digits; a chunk of n bytes shows n + 1
+        // of them and pads to four with `=`.
+        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// A scenario's terrain tile as its files hold it, found as `load_bundle` finds it: the header file
+/// named relative to the scenario file, the height file relative to the header.
+struct TileFiles {
+    header_path: PathBuf,
+    header_json: String,
+    header: TerrainHeader,
+    heights_path: PathBuf,
+    heights: Vec<u8>,
+}
+
+fn read_tile(scenario_path: &Path, terrain: &str) -> Result<TileFiles, CliError> {
+    let base = scenario_path.parent().unwrap_or(Path::new("."));
+    let header_path = base.join(terrain);
+    let header_json = read_text(&header_path)?;
+    let header: TerrainHeader = serde_json::from_str(&header_json)
+        .map_err(|e| CliError(format!("{}: terrain header: {e}", header_path.display())))?;
+    let heights_path = header_path.parent().unwrap_or(base).join(&header.heights);
+    let heights = read_bytes(&heights_path)?;
+    Ok(TileFiles {
+        header_path,
+        header_json,
+        header,
+        heights_path,
+        heights,
+    })
+}
+
+/// `skein export-run`: one run of `bundle` (the scenario at `scenario_path` as `arm`) at `seed` for
+/// `ticks`, written to `out` as the run export (`skein_engine::export`): a header, a tick record
+/// for each tick divisible by `every`, and an end record, one JSON line each. The tile's raw
+/// heights are read again from its files. Nothing is computed beyond the records, and the run is
+/// only observed: its end record's digest is `skein run`'s. A failure once `out` is created removes
+/// it, so no export short of its end record is left.
+pub fn export_run(
+    bundle: Arc<ScenarioBundle>,
+    scenario_path: &Path,
+    seed: u64,
+    ticks: u64,
+    every: u64,
+    arm: &Arm,
+    out: &Path,
+) -> Result<EndRecord, CliError> {
+    use std::io::Write;
+    let at = |e: &dyn std::fmt::Display| CliError(format!("{}: {e}", out.display()));
+    let tile = read_tile(scenario_path, &bundle.scenario.terrain)?;
+    let h = &tile.header;
+    let terrain = TerrainGrid {
+        cols: h.cols,
+        rows: h.rows,
+        cell_m: h.cell_m,
+        height_scale_m: h.height_scale_m,
+        height_offset_m: h.height_offset_m,
+        heights_b64: base64(&tile.heights),
+    };
+    let info = RunInfo {
+        // The file's name only, so the export does not depend on where it ran.
+        file: (scenario_path.file_name())
+            .map_or_else(String::new, |f| f.to_string_lossy().into_owned()),
+        arm: arm.name(),
+        ticks,
+        every,
+    };
+    let mut exporter = Exporter::new(&info).map_err(|e| at(&e))?;
+    let mut sim = Sim::new(bundle, seed);
+    let header = export::header(&sim, &info, terrain).map_err(|e| at(&e))?;
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| CliError(format!("{}: {e}", dir.display())))?;
+    }
+    let file = std::fs::File::create(out).map_err(|e| at(&e))?;
+    let mut w = std::io::BufWriter::new(file);
+    let mut written = || {
+        write_line(&mut w, &header).map_err(|e| at(&e))?;
+        for _ in 0..ticks {
+            sim.step();
+            if let Some(record) = exporter.observe(&sim).map_err(|e| at(&e))? {
+                write_line(&mut w, &record).map_err(|e| at(&e))?;
+            }
+        }
+        let end = exporter.end(&sim).map_err(|e| at(&e))?;
+        write_line(&mut w, &end).map_err(|e| at(&e))?;
+        w.flush().map_err(|e| at(&e))?;
+        Ok(end)
+    };
+    let written = written();
+    if written.is_err() {
+        // The file is closed first: an open file cannot be removed on Windows.
+        drop(w);
+        let _ = std::fs::remove_file(out);
+    }
+    written
+}
+
+/// `value` as one line of JSON: serde_json's compact form (keys in field order, each float the
+/// shortest text that reads back to it), then LF.
+fn write_line<T: Serialize>(w: &mut impl std::io::Write, value: &T) -> std::io::Result<()> {
+    serde_json::to_writer(&mut *w, value)?;
+    w.write_all(b"\n")
 }
 
 /// Every generated world: its name and files.

@@ -341,6 +341,30 @@ describe('the cover fallback', () => {
     expect(COVER_PRIORITY).toBe(PRIORITY.alert);
   });
 
+  test("an alert covers symbols, never its hard obstacles (Task 16: a group label's own members), in either pass, and its leader crosses none", () => {
+    // The crowd's alert with hard obstacles: each a box, there or not as a symbol. Its slot, and its box.
+    const withHard = (boxes: number[][]) => {
+      const { b, alert } = crowd(false);
+      b.hardStart[alert] = 0;
+      b.hardCount[alert] = boxes.length;
+      boxes.forEach((box, j) => b.hard.set(box, j * 4));
+      b.hards = boxes.length;
+      solveLabels(b, 800, 600);
+      return { slot: b.slot[alert], box: boxOf(b, alert) };
+    };
+    const symbol = (x: number, y: number, half = 9) => [x - half, y - half, x + half, y + half];
+    const meets = (a: number[], c: number[]) => a[0] < c[2] && a[2] > c[0] && a[1] < c[3] && a[3] > c[1];
+    // None: over R in the far right slot, as above.
+    expect(withHard([]).slot).toBe(FAR_SLOT);
+    // R hard: the far right slot refused; the alert covers L, a symbol it may cover, instead.
+    const r = withHard([symbol(453, 300)]);
+    expect([r.slot, meets(r.box, symbol(453, 300))]).toEqual([1, false]);
+    // A hard box on the far right leader's way alone, clear of that slot's box: the slot refused all the same.
+    expect(withHard([[415, 298, 425, 302]]).slot).toBe(1);
+    // Every symbol about it hard (L, U, D, R and X's own Q): no place, and the alert hides, as it would in the first pass.
+    expect(withHard([symbol(360, 300, 10), symbol(400, 272), symbol(400, 342), symbol(453, 300), symbol(422, 312)]).slot).toBe(-1);
+  });
+
   test('an alert covers symbols, never the stage chrome: the last `chrome` obstacles', () => {
     const scene = (chrome: number) => {
       const b = labelBuffers();

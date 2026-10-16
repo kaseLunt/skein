@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
 import { GRID_STYLE } from '../scene/grid';
+import { OUTLINE_STYLE, type GroupOutlineState } from '../scene/GroupOutlines';
 import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
@@ -33,13 +35,13 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
  */
 
 /**
- * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age), a line in its layer's style, the
- * context ring's ground in the color its shader gives the lit ground, the View-as wash: the lit ground beside the same
- * ground washed as its shader washes the freshest cell, or a group badge: words on a label's pill, as the label layer
- * draws them (`.swatch.badge` takes `.label`'s pill and type).
+ * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age; `friendly-silent`, a drone the
+ * station does not hear, M2a), a line in its layer's style, the context ring's ground in the color its shader gives the lit
+ * ground, the View-as wash: the lit ground beside the same ground washed as its shader washes the freshest cell, or a group
+ * badge: words on a label's pill, as the label layer draws them (`.swatch.badge` takes `.label`'s pill and type).
  */
 export type Swatch =
-  | { kind: 'glyph'; cell: number; ink: 'friendly' | 'truth' | 'alert' | number }
+  | { kind: 'glyph'; cell: number; ink: 'friendly' | 'friendly-silent' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
   | { kind: 'ground'; color: string }
   | { kind: 'wash'; ground: string; washed: string }
@@ -67,6 +69,8 @@ export interface LayerGroup {
 export interface LayersContext {
   lens: Lens;
   viewDrone: number | null;
+  /** Whether the out-of-contact outlines are drawn now, and if not, why (`outlineState`, their layer's own gate): drawn when left out. */
+  outlines?: GroupOutlineState;
 }
 
 /** The data's sources: design §4.11's line. */
@@ -75,6 +79,16 @@ export const SOURCES = 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads U
 export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
 /** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
 export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
+/**
+ * The out-of-contact group row's caption in each state of the outline (`outlineState`, the outline layer's own gate), as
+ * `FOOTPRINT_OFF` says why the footprint is off: where it is drawn and what it is, and where it is not, what marks the group
+ * instead (Task 16; the Step 6 design review's answer (a)). Its count written `N`, as the map writes it (`groupLabel`).
+ */
+export const GROUP_OUT_CAPTIONS: Readonly<Record<GroupOutlineState, string>> = {
+  drawn: "Silent drones the station's model links, ringed and labeled N OUT; top-down map only",
+  tilted: 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group',
+  comms: 'Not drawn while Comms is on: the badges and N OUT mark the group',
+};
 /** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
 export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
 /**
@@ -108,7 +122,9 @@ export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid
 /**
  * The legend's groups for the lens shown (design §4.11): Basemap and Picture always, Truth in Truth, View as under View as.
  * Each row describes what that lens draws (Task 13 review m-3): under View as a track is named by its own identity, the
- * lost square, a station alert mark, has no row (`drawsStationAlerts`), and the footprint's row says why it is off.
+ * lost square, a station alert mark, has no row (`drawsStationAlerts`), nor have M2a's silent drone, its group's outline
+ * and the mast up, which a View-as frame does not draw (M2a Task 12 review m-1), and the footprint's row says why it is off.
+ * The out-of-contact group's row says where its outline is drawn, or why it is not (`ctx.outlines`; Task 16).
  */
 export function layerGroups(ctx: LayersContext): LayerGroup[] {
   const own = ctx.lens === 'view';
@@ -175,6 +191,18 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
           ? [{ id: 'lost', label: 'Lost track: its last measured position', caption: `until acknowledged, or for ${LOST_MARK_S} s`, swatch: { kind: 'glyph', cell: cellOf('lost'), ink: 'alert' }, toggle: null } satisfies LayerRow]
           : []),
         { id: 'station', label: 'Ground station: friend land installation', swatch: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' }, toggle: null },
+        // M2a's rows (S8), each with no toggle (C13): a silent drone, its last-heard cell in the silent tone with the
+        // no-contact badge, as the lists and the card draw it; its group's outline in `GroupOutlines`' own style, its caption
+        // saying where the outline is drawn now (`GROUP_OUT_CAPTIONS`, Task 16); the station's cell with the mast's badge. Only
+        // in the operator's lenses, as the lost square: a View-as frame draws none of them (`frameCache.lens`; Task 12 review
+        // m-1).
+        ...(drawsStationAlerts(ctx.lens)
+          ? ([
+              { id: 'droneSilent', label: 'Drone out of contact', caption: 'Held where last heard, a darker tone, the no-contact badge, LAST 0:42', swatch: { kind: 'glyph', cell: droneCell('custody', true), ink: 'friendly-silent' }, toggle: null },
+              { id: 'groupOut', label: 'Out-of-contact group', caption: GROUP_OUT_CAPTIONS[ctx.outlines ?? 'drawn'], swatch: line(OUTLINE_STYLE), toggle: null },
+              { id: 'mast', label: 'Ground station, mast up', swatch: { kind: 'glyph', cell: cellOf('ground-station-mast'), ink: 'friendly' }, toggle: null },
+            ] satisfies LayerRow[])
+          : []),
       ],
     },
   ];
@@ -182,11 +210,25 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
     groups.push({
       id: 'truth',
       title: 'Truth',
-      foot: "The evaluator's view of where the vehicles are; no SIDC: these are not operator symbols.",
+      foot: "The evaluator's view of where the vehicles and drones truly are, and the true links; no SIDC: these are not operator symbols.",
       rows: [
         { id: 'ghost', label: 'Vehicle, held by a track', swatch: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' }, toggle: null },
         { id: 'untracked', label: 'Vehicle not in the picture', swatch: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' }, toggle: null },
-        { id: 'errorLines', label: 'Error line: vehicle to its track', swatch: line(ERROR_LINE_STYLE), toggle: 'errorLines' },
+        // The label stays, the name its checkbox is found by (`Show error line: vehicle to its track`); the caption names the
+        // drone error lines it toggles too (M2a Task 10).
+        { id: 'errorLines', label: 'Error line: vehicle to its track', caption: 'and from a drone the station does not hear to where it is held', swatch: line(ERROR_LINE_STYLE), toggle: 'errorLines' },
+        // A drone the station does not hear, at its true position: no toggle, as the vehicles' ghosts have none (C13).
+        { id: 'droneGhost', label: 'Drone ghost', caption: 'True position of a drone the station does not hear', swatch: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' }, toggle: null },
+        // A row of Truth's group, its one lens in M2a (the design-lead's ruling (d)); while it is on, the out-of-contact
+        // outlines give way to the true links (ruling (c): `shownOutlinesInto`), and its caption says so. Which links draw is
+        // D25 as the owner ruled (design batch Q12): weak ones where a drone has no healthy link, the rest at the selection.
+        {
+          id: 'comms',
+          label: 'Comms (C)',
+          caption: 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
+          swatch: line(COMMS_STYLE),
+          toggle: 'comms',
+        },
       ],
     });
   }
