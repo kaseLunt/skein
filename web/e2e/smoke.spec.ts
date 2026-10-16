@@ -7618,7 +7618,9 @@ test("the cards: a track is named by its station number in its label, its card a
   // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s. Its round 3 plays the card's clock by hand and waits
   // on answers, not a period: 12 answers in about 7 s here (34.4, 35.6 and 33.9 s for the test, quiet). Re-timed by the
   // same rule, 43.7, 42.9, 63.9, 42.5, 46.3 and 40.7 s (the window 8.2 to 9.3 s in each), so 63.9 s × 5.5 × 1.6 = 562.3 s.
-  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run).
+  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run). PR #12's CI fix waits
+  // for the drone card's Radio section before its facts are counted, up to a second more: by the same rule 51.1, 38.9 and
+  // 58.7 s, the slowest under the 63.9 s kept, so the budget stands (32.7 s quiet).
   test.setTimeout(onCi(ciTimeout(63_900)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -7661,7 +7663,17 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
-  await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  // Its six facts (M1.5b) in the card's facts block, and its Radio section's one (M2a), Heard GS, each block counted alone.
+  // The Radio section shows once the station's answer about the drone lands, at the card's next read after it (`answersKey`
+  // reads no station answer), so up to a second after the facts. A count of every fact on the card raced that answer:
+  // 6 before it, 7 after, which PR #12's first CI run read on every poll. So the section is awaited first.
+  const radio = card.getByTestId('radio-facts');
+  await expect(radio.locator('[data-fact="Heard GS"] dd')).toHaveText(/^(T\+[\d:]+|never)$/, poll);
+  const facts = card.getByTestId('facts');
+  await expect(facts.locator('[data-fact]')).toHaveCount(6);
+  await expect(facts.locator('[data-fact] dt')).toHaveText(['Position', 'Altitude', 'Speed', 'Task', 'From GS', 'Last report']);
+  await expect(radio.locator('[data-fact]')).toHaveCount(1);
+  await expect(radio.locator('[data-fact] dt')).toHaveText(['Heard GS']);
   await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();
