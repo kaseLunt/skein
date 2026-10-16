@@ -1210,6 +1210,20 @@ test('closing a card hands the focus back to the row of what it showed; a plain 
   expect(useStore.getState().returnTo).toBeNull();
 });
 
+test("a closed track card hands the focus back to the row of the track its station number names at the tick shown, never to another track's row by the identity it shares; with none in the picture, to where it came from (F38)", () => {
+  onTestFinished(() => useStore.setState({ selection: null, returnTo: null, curr: null, lens: 'picture' }));
+  // Cut Off seed 1: T014 selected at the head as D1·#13. At T+03:20 D1·#13 is T006, and T014 is not yet in the picture.
+  const t014 = { kind: 'track' as const, origin: 1, seq: 13, number: 14 };
+  useStore.setState({ curr: tracked(2000, [[1, 13, 6], [5, 2, 3]]), selection: t014, lens: 'picture' });
+  useStore.getState().closeCard();
+  // `none`, which no row's `data-sel` holds, so the panel hands the focus to the card's opener or the rail.
+  expect([useStore.getState().returnTo, useStore.getState().selection]).toEqual(['none', null]);
+  // At T+06:50 T014 is D25·#5: its row.
+  useStore.setState({ curr: tracked(4100, [[5, 2, 3], [25, 5, 14]]), selection: t014, returnTo: null });
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBe('track:25.5');
+});
+
 test("a jump's named drones: at most MAX_NAMED, none for an empty list, cleared with the notice line, by any other notice and by a new session (R13; H7)", () => {
   onTestFinished(() => useStore.setState({ named: null, jumpNote: null }));
   const s = useStore.getState();

@@ -312,7 +312,8 @@ export interface SkeinState {
   select(selection: Selection | null): void;
   /**
    * The selection key (`selectionKey`, `track:12.3`) a card just closed hands the keyboard's focus back to: its list row, or
-   * where the card was opened from (design §3.2 F3; R10). Set by `closeCard` alone and null after any `select`; the panel
+   * where the card was opened from (design §3.2 F3; R10); `none` for a track selection whose station number the picture
+   * does not hold at the tick shown, so no row takes it. Set by `closeCard` alone and null after any `select`; the panel
    * clears it once the focus is handed back (`focusReturned`). The panel alone reads it; the canvas draws none of it.
    */
   returnTo: string | null;
@@ -668,10 +669,13 @@ export const useStore = create<SkeinState>()((set, get) => ({
   select: (selection) => set({ selection: pinned(get(), selection), selectSeq: get().selectSeq + 1, droneInfo: null, stationInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
   returnTo: null,
   closeCard: () => {
-    // The row of what the card showed: the track its number names at the tick shown (`shownSelectionOf`), else its own.
-    const was = shownSelectionOf(get()) ?? get().selection;
+    // The row of what the card showed: the track its number names at the tick shown (`shownSelectionOf`), never another
+    // track's row by the identity it shares. With none in the picture, `none`, which no row holds: the focus goes to where
+    // the card came from, else the rail (`handBack`).
+    const shown = shownSelectionOf(get());
+    const had = get().selection !== null;
     get().select(null);
-    set({ returnTo: was ? selectionKey(was) : null });
+    set({ returnTo: shown ? selectionKey(shown) : had ? 'none' : null });
   },
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
