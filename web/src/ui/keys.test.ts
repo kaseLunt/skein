@@ -85,6 +85,32 @@ describe('the operator input keys (spec §7.5)', () => {
     expect(useStore.getState().toast).toBe('High priority refused: T009 is not in the operator picture at the time shown');
   });
 
+  test("H sends for the track holding the selected track's station number at the tick shown, under the identity it holds then; where the picture holds none, it refuses and names that number, sending nothing for the track that shares the identity (F38; Cut Off seed 1's T014)", async () => {
+    /** A frame at `tick` whose operator picture holds these tracks, each (origin, seq, station number), none HIGH. */
+    const numbered = (tick: number, rows: [number, number, number][]): Frame => {
+      const f = frameWith(tick, false);
+      const tracks = new Float32Array(rows.length * TRACK_STRIDE);
+      rows.forEach(([origin, seq, number], i) => {
+        tracks[i * TRACK_STRIDE + TRACK.origin] = origin;
+        tracks[i * TRACK_STRIDE + TRACK.seq] = seq;
+        tracks[i * TRACK_STRIDE + TRACK.number] = number;
+        tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
+      });
+      return { ...f, tracks };
+    };
+    const send = vi.fn<(input: OperatorInput) => Promise<number>>(() => Promise.resolve(4101));
+    // T014 selected at the head as D1·#13; at T+06:50 it is D25·#5.
+    useStore.setState({ transport: { send } as unknown as SimTransport, curr: numbered(4100, [[5, 2, 3], [25, 5, 14]]), selection: { kind: 'track', origin: 1, seq: 13, number: 14 } });
+    press('h');
+    await Promise.resolve();
+    expect(send.mock.calls).toEqual([[trackPriorityInput({ origin: 25, seq: 5 }, true)]]);
+    // At T+03:20 D1·#13 is T006, and T014 is in no picture.
+    useStore.setState({ pending: [], curr: numbered(2000, [[1, 13, 6], [5, 2, 3]]), toast: null });
+    press('h');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().toast).toBe('High priority refused: T014 is not in the operator picture at the time shown');
+  });
+
   test('/ opens the Tracks list for its search; Esc clears the search before the selection (design §5)', () => {
     useStore.setState({ listPanel: null, listQuery: '', selection: null });
     press('/');

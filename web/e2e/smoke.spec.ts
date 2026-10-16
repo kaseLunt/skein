@@ -9040,10 +9040,12 @@ test("?at= opens its scene paused at that second: OD26's contested scene, Cut Of
   await expect(clock).not.toHaveText('T+06:00', FRAME_WAIT);
   expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
 });
-test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50; T014 again at the head (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
-  // About 27 s here (26.3 s alone and 28.7 s in the full suite, one worker): Cut Off's load and its seek to T+09:15 with no
-  // look-ahead, then three seeks of the run already simulated. 28.7 s × 5.5 × 1.6 = 253 s (`ciTimeout`), doubled on CI.
-  test.setTimeout(onCi(ciTimeout(28_700)));
+
+test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T014 again at the head; at T+03:20, where D1·#13 is T006, Esc hands the focus to the Tracks rail button, never to T006's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
+  // About 31 s here (31.4 s, one worker, beside the focus tests): Cut Off's load and its seek to T+09:15 with no look-ahead,
+  // four seeks of the run already simulated, F's fly, a zoom and a move off the track, and Esc. 31.4 s × 5.5 × 1.6 = 277 s
+  // (`ciTimeout`), doubled on CI.
+  test.setTimeout(onCi(ciTimeout(31_400)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lens=truth&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -9079,15 +9081,75 @@ test("after a seek the selected track's card names the selected track: Cut Off s
       { lost: MARK.lost, track: MARK.track },
     );
   expect(await map()).toEqual({ t006Lost: true, t014: false, d1n13: false });
+  const selectedLabel = page.locator('.label.selected:not([hidden])');
+  await expect(selectedLabel).toHaveCount(0);
   // T+06:50, inside [3966, 4204): T014 is in the picture as D25·#5, and its card shows it.
   await seekTo(page, 4100);
   await expect(title).toHaveText('T014', FRAME_WAIT);
   await expect(origin).toHaveText('origin D25 · #5', FRAME_WAIT);
+  // Every reader of the selection reads T014's track here, D25·#5, never identity D1·#13, which no track holds at T+06:50:
+  // F flies to D25·#5's mark, the selected label is T014's, on D25·#5's key, and with the view moved a stage's width off it
+  // the off-screen chevron points at it. (The custodian query, the HUD's next unheld and H are pinned by unit tests on the same
+  // timeline.)
+  const offCentre = () =>
+    page.evaluate(
+      ({ track, inset }) => {
+        const [m, v] = [window.__skeinMarks, window.__skeinStage];
+        const [x, y] = [(v.left + inset.left + v.right - inset.right) / 2, (v.top + inset.top + v.bottom - inset.bottom) / 2];
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 25 && m.b[i] === 5) return Math.hypot(m.x[i] - x, m.y[i] - y);
+        return Infinity;
+      },
+      { track: MARK.track, inset: FIT_INSET },
+    );
+  await page.keyboard.press('f');
+  await expect.poll(offCentre, FRAME_WAIT).toBeLessThan(2);
+  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 25 * TRACK_ORIGIN + 5), FRAME_WAIT);
+  await expect(selectedLabel.locator('.l1')).toHaveText('T014');
+  const chevron = page.getByTestId('offscreen-chevron');
+  await expect(chevron).toBeHidden();
+  // Zoomed in fourfold about it (the zoom buttons' fly, asked as they ask it), then moved a visible stage's width off it.
+  const flown = () => page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, FRAME_WAIT);
+  await page.evaluate(() => {
+    window.__skeinFlight.asked = { kind: 'zoom', factor: 4 };
+    window.__skeinRender.request();
+  });
+  await flown();
+  await page.evaluate(() => {
+    const t = window.__skeinStore.getState().curr!.tracks;
+    let [e, n] = [Number.NaN, Number.NaN];
+    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 25 && t[o + 1] === 5) [e, n] = [t[o + 2], t[o + 3]];
+    // A point fly keeps the scale: a visible stage's width east or west of the track, toward the tile's middle.
+    const [v, w] = [window.__skeinView, window.__skeinStage];
+    const d = (w.right - w.left) * v.mpp;
+    window.__skeinFlight.asked = { kind: 'point', e: e < 5115 ? e + d : e - d, n };
+    window.__skeinRender.request();
+  });
+  await flown();
+  await expect(chevron, `D25·#5 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
   // The head again: T014, as D1·#13.
   await seekTo(page, 5550);
   await expect(title).toHaveText('T014', FRAME_WAIT);
   await expect(origin).toHaveText('origin D1 · #13', FRAME_WAIT);
+  // T+03:20: D1·#13 is T006, whose row the Tracks list holds. The card reads T014, not in the picture; Esc closes it and
+  // hands the focus to the Tracks rail button, never to T006's row, which holds the identity T014 was selected under.
+  await seekTo(page, 2000);
+  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(summary).toHaveText(absent);
+  await expect(page.locator('.list-row[data-key="track:6"]')).toBeVisible(FRAME_WAIT);
+  const focusNow = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a === null || a === document.body) return 'the page';
+      return a.dataset.panel ? `rail:${a.dataset.panel}` : a.dataset.key ? `row:${a.dataset.key}` : `${a.tagName}:${a.getAttribute('aria-label') ?? (a.textContent ?? '').slice(0, 24)}`;
+    });
+  // The focus on the page, as after a press on the map (a row the list moved it to would keep it: a focus the operator put
+  // elsewhere stays), so the card's close hands it back: to its opener, none for a list row, else its row, else the rail.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveAttribute('data-selected', 'none', FRAME_WAIT);
+  await expect.poll(focusNow, FRAME_WAIT).toBe('rail:tracks');
 });
+
 test("Space plays and pauses after a pointer click on a button: the Layers rail button clicked, Space plays and pauses the run, the panel staying open, the button pressed again by nothing, also where the keyboard had brought the focus to it first; a button the keyboard reaches still takes Space as its press, and a text field keeps it for typing (WAI-ARIA APG; the keys list's Space)", async ({ page }) => {
   // About 1 s here (0.93, 0.89 and 0.64 s in three runs, one worker): the small test world's load, paused, and a dozen presses;
   // the 60 s floor (`ciTimeout`), doubled on CI.
@@ -9140,6 +9202,7 @@ test("Space plays and pauses after a pointer click on a button: the Layers rail 
   await expect(search).toHaveValue('D1 ');
   expect(await state()).toEqual({ playing: false, panel: 'drones' });
 });
+
 test("the watch-area drawing hint covers no chrome: centred in the furniture's second row, clear of the lens bar, Map · 3D, the status strip and the event strip, its words whole in the visible stage, at 1280, 1600 and 1920 px, in Picture, in Truth and in Truth with the Comms words, the longest lens bar (spec §9's no-overlap rule)", async ({ page }) => {
   // About 12 s here (12.0 s alone and 12.1 s in the full suite, one worker): Cut Off's load, paused at its start, and nine
   // drawings begun and cancelled at three widths. 12.1 s × 5.5 × 1.6 = 107 s (`ciTimeout`), doubled on CI.

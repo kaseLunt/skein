@@ -36,6 +36,25 @@ describe('a click on the short custody figure', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 0 });
   });
 
+  test("steps on from the track holding the selected track's station number at the tick shown, not from the identity it was selected under (F38)", () => {
+    // Three unheld tracks: T003 (2, 1), T014 as D25·#5 and T020 (30, 1). T014 was selected as D1·#13, in no picture here.
+    const f = unheldFrame();
+    const tracks = new Float32Array(3 * TRACK_STRIDE);
+    [
+      [2, 1, 3],
+      [25, 5, 14],
+      [30, 1, 20],
+    ].forEach(([origin, seq, number], i) => {
+      tracks[i * TRACK_STRIDE + TRACK.origin] = origin;
+      tracks[i * TRACK_STRIDE + TRACK.seq] = seq;
+      tracks[i * TRACK_STRIDE + TRACK.number] = number;
+      tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
+    });
+    useStore.setState({ curr: { ...f, tracks }, selection: { kind: 'track', origin: 1, seq: 13, number: 14 } });
+    selectNextUnheld();
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 30, seq: 1, number: 20 });
+  });
+
   test('under View as, shows the operator picture, where the track it selects is drawn (M5)', () => {
     useStore.setState({ selection: { kind: 'drone', id: 3 }, lens: 'view', viewDrone: 3 });
     selectNextUnheld();
