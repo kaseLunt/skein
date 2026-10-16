@@ -25,6 +25,7 @@ struct World {
     tracking: TrackingParams,
     search: SearchParams,
     custody: CustodyParams,
+    radio: RadioParams,
 }
 
 fn world() -> World {
@@ -47,6 +48,7 @@ fn world() -> World {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        radio: RadioParams::default(),
     }
 }
 
@@ -71,6 +73,8 @@ fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -
         tracking: &w.tracking,
         search: &w.search,
         custody: &w.custody,
+        radio: &w.radio,
+        radio_observation: None,
         rng_key: AgentKey::derive(9, id),
     }
 }
@@ -219,6 +223,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
             mission: &w.mission,
             tracking: &w.tracking,
             radio: &radio,
+            radio_observation: None,
         },
         &mut out,
     );
@@ -298,6 +303,7 @@ fn the_station_heartbeats_once_a_second_on_its_own_phase() {
             mission: &w.mission,
             tracking: &w.tracking,
             radio: &radio,
+            radio_observation: None,
         };
         station.decide(&view, &mut out);
         out.outbox
@@ -397,6 +403,7 @@ fn the_station_never_takes_its_own_heartbeat_for_a_drone() {
         mission: &w.mission,
         tracking: &w.tracking,
         radio: &radio,
+        radio_observation: None,
     };
     station.decide(&view, &mut StationIntents::default());
     assert!(station.fleet().is_empty(), "{:?}", station.fleet());

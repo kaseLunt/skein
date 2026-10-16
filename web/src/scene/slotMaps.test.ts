@@ -77,12 +77,14 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       for (const c of m.conditions) {
         // M2a's rows are live, every one: the drone's three (Task 6) and the station's `mast up` (Task 8), each atlas row
         // with its cell.
-        const live = c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a';
+        const live = c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a' || c.since === 'M2b';
         expect(live || c.cell === null, `${m.symbol}: ${c.name}`).toBe(true);
         if (live && c.drawnBy === 'atlas') expect(c.cell, `${m.symbol}: ${c.name}`).not.toBeNull();
       }
     }
     const drone = SLOT_MAPS.find((m) => m.symbol === 'drone')!.conditions;
+    expect(drone.filter((c) => c.since === 'M2b').map((c) => c.name)).toEqual(['degraded', 'deaf', 'jammed']);
+    expect(drone.find((c) => c.name === 'degraded')).toMatchObject({ cell: droneCell('search', false, 'plain'), base: droneCell('search') });
     expect(drone.find((c) => c.name === 'no contact')).toMatchObject({ slot: 'ne', value: 'broken ring', since: 'M2a', cell: droneCell('search', true), base: droneCell('search') });
     expect(drone.filter((c) => c.since === 'M2a').map((c) => c.name).sort()).toEqual(['last heard', 'no contact', 'silent']);
     // The station's own: its mast in the NE slot, read against the plain station (U12; S5).
@@ -168,6 +170,7 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['drone: idle', 'fill', 'drone-idle', 'drone-search'],
       ['drone: handing over', 'nw', 'drone-handover', 'drone-custody'],
       ['drone: no contact', 'ne', 'drone-search-silent', 'drone-search'],
+      ['drone: degraded', 'ne', 'drone-search-degraded-plain', 'drone-search'],
       ['track: unheld', 'fill', 'track-unheld-mark', null],
       ['track: held (custody)', 'fill', 'track-held-mark', 'track-unheld-mark'],
       ['track: needs attention', 'mark', 'track-held-mark', 'track-held'],
@@ -178,8 +181,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['station: mast up', 'ne', 'ground-station-mast', 'ground-station'],
       ['lost: lost track', 'frame', 'lost', null],
     ]);
-    // Nine against a base: the readability suite's sprite check counts the same nine.
-    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(9);
+    // Ten against a base: the readability suite's sprite check counts the same nine.
+    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(10);
   });
 
   test("each slot's box: the badges' at their anchors, the mark above the frame, the fill on the outline's ink alone; no two of a symbol's slots overlap", () => {

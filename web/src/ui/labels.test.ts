@@ -182,3 +182,12 @@ test("the station's label says its mast is up (U12)", () => {
   expect(stationLabel(null)).toEqual({ line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station });
   expect(stationLabel(90).line2).toBe('MAST 90 M');
 });
+
+
+test('M2b degraded labels keep uppercase amplifiers and reserve amber for custody dependence', () => {
+  expect(droneLabel(7, ACTIVITY_CODE.Search, 250, 'far', null, false, 'jammed', 0, false)).toMatchObject({ line1: 'D7', line2: 'JAMMED', tone: 'plain' });
+  expect(droneLabel(7, ACTIVITY_CODE.Custody, 250, 'mid', null, false, 'deaf', 14, true)).toMatchObject({ line2: 'DEAF 0:14', tone: 'attention' });
+  expect(droneLabel(7, ACTIVITY_CODE.Custody, 250, 'near', null, false, 'jammed')?.line2).toBe('JAMMED · 250 M AGL');
+  // Contact loss takes precedence over a stale last-reported classification.
+  expect(droneLabel(7, ACTIVITY_CODE.Custody, 250, 'mid', 20, false, 'jammed')?.line2).toBe('LAST 0:20');
+});

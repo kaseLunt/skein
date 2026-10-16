@@ -27,6 +27,11 @@ export function SwatchView({ s }: { s: Swatch }) {
         {s.text}
       </span>
     );
+  if (s.kind === 'hatch') return (
+    <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">
+      <path d="M3 2H25V14H3Z M3 10L11 2 M7 14L19 2 M15 14L25 4 M23 14L25 12" fill="none" stroke={s.color} strokeWidth={s.widthPx} strokeOpacity={s.opacity}/>
+    </svg>
+  );
   if (s.kind === 'line')
     return (
       <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">

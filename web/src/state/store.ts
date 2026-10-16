@@ -161,6 +161,9 @@ export interface SkeinState {
   sendInput(input: OperatorInput): Promise<void>;
   /** Drawing a priority watch area on the map (`DrawTool`). */
   drawing: boolean;
+  /** The map has exactly one owner: selection, watch-area drawing, or exercise placement. */
+  tool: 'select' | 'draw' | 'place';
+  setTool(tool: 'select' | 'draw' | 'place'): void;
   /**
    * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where the
    * area drawn shows pending (Truth draws the operator's areas too, and stays). Refused with a
@@ -452,14 +455,15 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   drawing: false,
-  setDrawing: (on) => {
-    // At the run's last tick nothing drawn could be applied: refused at once, not after the drawing.
-    if (on && runEnded(get())) {
-      get().showToast(refusedAtEnd('Watch area'));
+  tool: 'select',
+  setDrawing: (on) => get().setTool(on ? 'draw' : 'select'),
+  setTool: (tool) => {
+    if (tool !== 'select' && runEnded(get())) {
+      get().showToast(refusedAtEnd(tool === 'draw' ? 'Watch area' : 'Exercise input'));
       return;
     }
-    if (on && get().lens === 'view') get().setLens('picture');
-    set(on ? { drawing: true, viewMode: 'map' } : { drawing: false });
+    if (tool === 'draw' && get().lens === 'view') get().setLens('picture');
+    set({ tool, drawing: tool === 'draw', ...(tool !== 'select' ? { viewMode: 'map' as const } : {}) });
   },
   keysOpen: false,
   setKeysOpen: (keysOpen) => set({ keysOpen }),
@@ -601,9 +605,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
     });
     // The run reached its end while a watch area was being drawn: nothing drawn now could be applied,
     // so the drawing stops at once and says why, rather than after it is named and placed (#10).
-    if (drawing && !frame.stats.preview && session !== null && frame.tick >= session.durationTicks) {
-      set({ drawing: false });
-      get().showToast(refusedAtEnd('Watch area'));
+    if (get().tool !== 'select' && !frame.stats.preview && session !== null && frame.tick >= session.durationTicks) {
+      const what = drawing ? 'Watch area' : 'Exercise input';
+      set({ drawing: false, tool: 'select' });
+      get().showToast(refusedAtEnd(what));
     }
   },
   resetEvents: (events, tick) => {
@@ -633,7 +638,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       for (const t of was.textures) t.dispose();
       closeImages(was.textures.map((t) => t.image));
     }
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders: [], drawing: false, tool: 'select', landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
   },
   setError: (message) => set({ error: message }),
   play: () => {
@@ -681,7 +686,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   listPanel: 'tracks',
   // A request goes with its panel: another panel, or the slot collapsed, never answers it later.
   setListPanel: (listPanel) =>
-    set({ listPanel, listQuery: '', ...(listPanel === 'alerts' ? {} : { alertFocus: null, alertFocusTakes: true }), ...(listPanel === 'orders' ? {} : { orderReveal: null }) }),
+    set({ listPanel, ...(listPanel !== 'exercise' && get().tool === 'place' ? { tool: 'select' as const } : {}), listQuery: '', ...(listPanel === 'alerts' ? {} : { alertFocus: null, alertFocusTakes: true }), ...(listPanel === 'orders' ? {} : { orderReveal: null }) }),
   alertFocus: null,
   alertFocusTakes: true,
   focusAlert: (alertFocus, opts) => {

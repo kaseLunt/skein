@@ -5,7 +5,7 @@ import type { Frame } from '../transport/frame';
 import type { SimEvent } from '../transport/types';
 import { type AlertView, type ExternalEntry, alertLog, alertsAt } from './alerts';
 import { attentionKeys, attentionNote } from './AlertsPanel';
-import { REGAIN_BATCH_S, commsEntries, commsExtra, dronesName } from './commsAlerts';
+import { REGAIN_BATCH_S, jammingEntries, commsEntries, commsExtra, dronesName } from './commsAlerts';
 
 describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
   test('one attention row per group silent 30 s or more, from 30 s after its newest heartbeat; one back-in-contact row per batch', () => {
@@ -213,4 +213,25 @@ describe("the comms rows' keys hold while their condition does (design §4.9: ke
     ]);
     expect(entriesAt(3000, [], [regained(3000, 7, 2000)]).map((r) => r.key)).toEqual(['regained:7:3000']);
   });
+});
+
+
+test('jamming alert onset and acknowledgment survive reports, clear, seek and reopen without source truth', () => {
+  const events: SimEvent[] = [
+    {tick: 10, kind: {InterferenceMeasured: {drone: 3, e: 100, n: 200}}},
+    {tick: 20, kind: {DegradedCustodian: {drone: 3, active: true}}},
+    {tick: 30, kind: {DegradedCustodian: {drone: 3, active: true}}},
+    {tick: 40, kind: {DegradedCustodian: {drone: 3, active: false}}},
+    {tick: 70, kind: {DegradedCustodian: {drone: 3, active: true}}},
+  ];
+  const rows = jammingEntries(events, 35);
+  expect(rows.map((r) => [r.key, r.level, r.holding])).toEqual([['interference:3:10', 'info', false], ['degraded:3:20', 'attention', true]]);
+  const at = (tick: number, acks = new Map<string, number>()) => alertsAt({log: alertLog([], 10), tick, duration: 1000, acks, place: () => '', extra: jammingEntries(events, tick)});
+  expect(at(35).count).toBe(1);
+  expect(at(35, new Map([['degraded:3:20@20', 20]])).count).toBe(0);
+  expect(at(45).active.find((r) => r.key === 'degraded:3:20')).toMatchObject({state: 'cleared', at: 40, counted: false});
+  expect(at(75).count).toBe(1);
+  expect(jammingEntries(events, 15)).toHaveLength(1);
+  expect(jammingEntries(events, 75).filter((r) => r.level === 'attention').map((r) => [r.onset, r.holding])).toEqual([[20, false], [70, true]]);
+  expect(rows[0].go).toEqual({kind: 'point', e: 100, n: 200});
 });

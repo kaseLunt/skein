@@ -77,7 +77,7 @@ const NO_LINKS = new Float32Array(0);
  * The lens bar's Comms words (U7; `commsWordsOf`), mounted while the Comms layer is on: in Truth, `COMMS` and how many links
  * the map does not draw unselected in the landed engine frame (`curr`, every row, whatever the selection, the map drawing them
  * at the selected drone): the weak links drawn only at the selection (D25 as the owner ruled) and the links a script cuts; in
- * Picture and View as, that the true links are Truth's alone. The operator's words in every lens, numbers in Truth only. The
+ * Picture, that links come from station reports; under View as, that the layer is not drawn. The operator's words in every lens, numbers in Truth only. The
  * words are a chrome-only sampler at `FIGURE_HZ` (`useSampled`), read again at once for a new lens, which re-renders them and
  * never the canvas. Its box is at least as wide as the longest it can read, each count at the most links a mesh of the
  * session's drones and the station holds (every pair), so no count resizes the lens bar and the furniture watcher never fires
@@ -96,7 +96,7 @@ function CommsCount({ lens }: { lens: Lens }) {
       {/* The longest the words can read, unseen: the box keeps its width whatever the counts read. */}
       <span className="reserve" aria-hidden="true">{`COMMS · ${maxLinks} weak · ${maxLinks} cut by script`}</span>
       <span className="reserve" aria-hidden="true">
-        COMMS · true links in Truth only
+        COMMS · not drawn under View as
       </span>
       <span data-testid="comms-count">{words}</span>
     </span>

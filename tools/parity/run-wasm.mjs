@@ -35,7 +35,13 @@ const inputs = a.inputs ? JSON.parse(readFileSync(a.inputs, 'utf8')) : [];
 
 const create = () => {
   const sim = new WasmSim(scenarioJson, headerJson, heights, roadsJson, seed);
-  for (const s of inputs) sim.scheduleInput(BigInt(s.tick), JSON.stringify(s.input));
+  for (const s of inputs) {
+    if (Object.hasOwn(s, 'input') === Object.hasOwn(s, 'exercise')) {
+      throw new Error('an input-log entry needs exactly one of input or exercise');
+    }
+    if (Object.hasOwn(s, 'exercise')) sim.scheduleExercise(BigInt(s.tick), JSON.stringify(s.exercise));
+    else sim.scheduleInput(BigInt(s.tick), JSON.stringify(s.input));
+  }
   return sim;
 };
 

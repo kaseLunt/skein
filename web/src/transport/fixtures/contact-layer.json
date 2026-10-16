@@ -54,6 +54,7 @@
     {
       "activity": "Search",
       "contact": "Silent",
+      "deaf": false,
       "footprint": [],
       "group": 1,
       "heard_station": 180,
@@ -70,6 +71,44 @@
         "n": 1308.353835342607,
         "u": 650.0
       },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 189,
+        "neighbors": [
+          {
+            "heard_tick": 186,
+            "node": 0,
+            "received_dbm": -51.61704286591251
+          },
+          {
+            "heard_tick": 189,
+            "node": 2,
+            "received_dbm": -89.92025894878462
+          },
+          {
+            "heard_tick": 188,
+            "node": 3,
+            "received_dbm": -85.74940730334882
+          },
+          {
+            "heard_tick": 187,
+            "node": 4,
+            "received_dbm": -90.05200768194888
+          },
+          {
+            "heard_tick": 166,
+            "node": 5,
+            "received_dbm": -91.93230875031352
+          },
+          {
+            "heard_tick": 185,
+            "node": 6,
+            "received_dbm": -86.9432308097435
+          }
+        ],
+        "noise_dbm": -102.0,
+        "window_start_tick": 169
+      },
       "reported_tick": 189,
       "tick": 300,
       "vel": {
@@ -81,6 +120,7 @@
     {
       "activity": "Custody",
       "contact": "Heard",
+      "deaf": false,
       "footprint": [],
       "group": null,
       "heard_station": 290,
@@ -113,6 +153,34 @@
         "n": 1534.037635761417,
         "u": 650.0
       },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 298,
+        "neighbors": [
+          {
+            "heard_tick": 298,
+            "node": 0,
+            "received_dbm": -49.16573091398602
+          },
+          {
+            "heard_tick": 298,
+            "node": 3,
+            "received_dbm": -85.93606401502714
+          },
+          {
+            "heard_tick": 297,
+            "node": 4,
+            "received_dbm": -88.65653260467762
+          },
+          {
+            "heard_tick": 296,
+            "node": 5,
+            "received_dbm": -89.45420753792114
+          }
+        ],
+        "noise_dbm": -105.0,
+        "window_start_tick": 278
+      },
       "reported_tick": 298,
       "tick": 300,
       "vel": {
@@ -124,6 +192,7 @@
     {
       "activity": "Custody",
       "contact": "Heard",
+      "deaf": false,
       "footprint": [],
       "group": null,
       "heard_station": 290,
@@ -156,6 +225,29 @@
         "n": 1796.394926665546,
         "u": 650.0
       },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 297,
+        "neighbors": [
+          {
+            "heard_tick": 297,
+            "node": 0,
+            "received_dbm": -49.51742056748079
+          },
+          {
+            "heard_tick": 294,
+            "node": 2,
+            "received_dbm": -87.33393907077456
+          },
+          {
+            "heard_tick": 296,
+            "node": 5,
+            "received_dbm": -84.60348159324329
+          }
+        ],
+        "noise_dbm": -103.0,
+        "window_start_tick": 277
+      },
       "reported_tick": 297,
       "tick": 300,
       "vel": {
@@ -167,6 +259,7 @@
     {
       "activity": "Custody",
       "contact": "Heard",
+      "deaf": false,
       "footprint": [],
       "group": null,
       "heard_station": 290,
@@ -199,6 +292,24 @@
         "n": 1211.037268316166,
         "u": 646.0000000000002
       },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 296,
+        "neighbors": [
+          {
+            "heard_tick": 296,
+            "node": 0,
+            "received_dbm": -53.6639095816781
+          },
+          {
+            "heard_tick": 294,
+            "node": 2,
+            "received_dbm": -88.81762712273787
+          }
+        ],
+        "noise_dbm": -103.0,
+        "window_start_tick": 276
+      },
       "reported_tick": 296,
       "tick": 300,
       "vel": {
@@ -210,6 +321,7 @@
     {
       "activity": "Custody",
       "contact": "Heard",
+      "deaf": false,
       "footprint": [],
       "group": null,
       "heard_station": 290,
@@ -242,6 +354,29 @@
         "n": 2002.7178023468707,
         "u": 650.0
       },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 295,
+        "neighbors": [
+          {
+            "heard_tick": 293,
+            "node": 0,
+            "received_dbm": -55.14749517866178
+          },
+          {
+            "heard_tick": 294,
+            "node": 2,
+            "received_dbm": -86.33942687669695
+          },
+          {
+            "heard_tick": 293,
+            "node": 3,
+            "received_dbm": -86.1690125165424
+          }
+        ],
+        "noise_dbm": -103.0,
+        "window_start_tick": 275
+      },
       "reported_tick": 295,
       "tick": 300,
       "vel": {
@@ -253,6 +388,7 @@
     {
       "activity": "Custody",
       "contact": "Silent",
+      "deaf": false,
       "footprint": [],
       "group": 6,
       "heard_station": 190,
@@ -281,6 +417,44 @@
         "e": 1587.7286395955111,
         "n": 1870.9878230283182,
         "u": 650.0
+      },
+      "radio": {
+        "jammed": false,
+        "measured_tick": 194,
+        "neighbors": [
+          {
+            "heard_tick": 191,
+            "node": 0,
+            "received_dbm": -50.08019069562942
+          },
+          {
+            "heard_tick": 190,
+            "node": 1,
+            "received_dbm": -90.98094209710548
+          },
+          {
+            "heard_tick": 194,
+            "node": 2,
+            "received_dbm": -90.79738645183033
+          },
+          {
+            "heard_tick": 193,
+            "node": 3,
+            "received_dbm": -74.2814229144991
+          },
+          {
+            "heard_tick": 187,
+            "node": 4,
+            "received_dbm": -90.47130439810296
+          },
+          {
+            "heard_tick": 191,
+            "node": 5,
+            "received_dbm": -83.80463600465073
+          }
+        ],
+        "noise_dbm": -105.0,
+        "window_start_tick": 174
       },
       "reported_tick": 194,
       "tick": 300,

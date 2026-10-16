@@ -1,4 +1,4 @@
-import type { Activity, SimEvent } from './types';
+import type { Activity, RadioPicture, SimEvent } from './types';
 
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
@@ -93,7 +93,7 @@ export const LINK_KIND = { custody: 0, handover: 1 } as const;
 /** One true radio link, `a < b` by node id (0 the station): the Truth lens only (M2 D1). */
 export const RADIO_LINK = { a: 0, b: 1, sinrAb: 2, sinrBa: 3, flags: 4 } as const;
 /** `RADIO_LINK.flags` bits. A cut row keeps bits 1 and 2, so a drawer reads `cut` first (`linkKind`). Bit 16 is M2b's, reserved for a bridge flag. `scene/radioLinks.ts`'s `LINK_STYLES` is the one place a bit maps to a style (Task 11). */
-export const RADIO_FLAG = { abUp: 1, baUp: 2, weak: 4, cut: 8 } as const;
+export const RADIO_FLAG = { abUp: 1, baUp: 2, weak: 4, cut: 8, bridge: 16 } as const;
 /** The one MESH row: the `Mesh 46/50 · 1 group out` readout and the station's antenna, m. `fleet` is N, never-heard drones in it. */
 export const MESH = { heard: 0, fleet: 1, groupsOut: 2, longestSilent: 3, antenna: 4 } as const;
 
@@ -165,6 +165,7 @@ export interface FrameStats {
 
 export interface Frame {
   tick: number;
+  radio?: RadioPicture;
   drones: Float32Array;
   vehicles: Float32Array;
   fleet: Float32Array;

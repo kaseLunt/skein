@@ -1,0 +1,206 @@
+{
+  "scenario_path": "scenarios/valley-watch-contested.json",
+  "node_version": "v22.23.2",
+  "wasm_sha256": "7ae53c73e03ba4136b4d184cadb2f80dd62f56dabc9f91e9b6bf04143cb0f17d",
+  "cpu": {
+    "Name": "Intel(R) Core(TM) Ultra 7 265KF",
+    "NumberOfLogicalProcessors": 20
+  },
+  "measurement": {
+    "scenario": "Valley Watch (contested) — Valley of Fire, NV",
+    "ticks": 12000,
+    "meanTickMs": 2.073869458333333,
+    "sourceOnTicks": 6000,
+    "sourceOnMeanTickMs": 2.1070895499999986,
+    "worstWindowMs": 2.516026000000002,
+    "snapshotBytes": 779133,
+    "snapshotMs": 2.212330000000293,
+    "loadSnapshotMs": 0.7356199999998353,
+    "sourceOnSnapshot": {
+      "tick": 6099,
+      "mesh": [
+        50,
+        50,
+        0,
+        0,
+        90
+      ],
+      "snapshotBytes": 968068,
+      "snapshotMs": 2.9570299999999405,
+      "loadSnapshotMs": 1.8433500000001004
+    },
+    "peakTracks": 13,
+    "trailBytes": 5808,
+    "frameBytes": {
+      "contact": 1400,
+      "radioLinks": 25500,
+      "mesh": 20
+    }
+  },
+  "guard": {
+    "rule": "Every sample rejects competing Rust build/CLI/test, Node benchmark/Playwright/Vitest/build, headless browser or Edge processes; every pre-window sample <15%; mean CPU <15%, no two consecutive samples >=15%. Node measurement itself is included.",
+    "accepted": false,
+    "mean_cpu_percent": 12.638861916084672,
+    "max_cpu_percent": 31.272122835667403,
+    "samples": [
+      {
+        "utc": "2026-10-16T06:48:03.3815754Z",
+        "phase": "before",
+        "cpu_percent": 5.885169918082456,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:04.6798789Z",
+        "phase": "before",
+        "cpu_percent": 11.824253415211071,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:05.9476212Z",
+        "phase": "before",
+        "cpu_percent": 5.0847002457776735,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:07.2218977Z",
+        "phase": "before",
+        "cpu_percent": 7.663414654892153,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:08.4933484Z",
+        "phase": "before",
+        "cpu_percent": 7.627240521497414,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:09.8137056Z",
+        "phase": "during",
+        "cpu_percent": 12.664091342490613,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:11.0894383Z",
+        "phase": "during",
+        "cpu_percent": 13.441130922302946,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:12.3686564Z",
+        "phase": "during",
+        "cpu_percent": 19.30422296703331,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:13.6630167Z",
+        "phase": "during",
+        "cpu_percent": 16.130765990137043,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:14.9520734Z",
+        "phase": "during",
+        "cpu_percent": 18.079130179995474,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:16.2298868Z",
+        "phase": "during",
+        "cpu_percent": 16.181551030855935,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:17.5152770Z",
+        "phase": "during",
+        "cpu_percent": 19.929932340947698,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:18.7980846Z",
+        "phase": "during",
+        "cpu_percent": 11.607919930374234,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:20.0856250Z",
+        "phase": "during",
+        "cpu_percent": 13.970350691699618,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:21.3519049Z",
+        "phase": "during",
+        "cpu_percent": 11.279038370741256,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:22.7532279Z",
+        "phase": "during",
+        "cpu_percent": 12.712282486463133,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:24.0765115Z",
+        "phase": "during",
+        "cpu_percent": 31.272122835667403,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:25.3667965Z",
+        "phase": "during",
+        "cpu_percent": 22.558574842799462,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:26.6364487Z",
+        "phase": "during",
+        "cpu_percent": 9.418760250918224,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:27.9094518Z",
+        "phase": "during",
+        "cpu_percent": 8.370585585878842,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:29.1854273Z",
+        "phase": "during",
+        "cpu_percent": 10.697981211706932,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:30.4590831Z",
+        "phase": "during",
+        "cpu_percent": 9.874396499137516,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:31.7263503Z",
+        "phase": "during",
+        "cpu_percent": 11.70007359926143,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:32.9914466Z",
+        "phase": "during",
+        "cpu_percent": 8.457830683603628,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:34.2375690Z",
+        "phase": "during",
+        "cpu_percent": 7.376522536939056,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-16T06:48:35.5052440Z",
+        "phase": "after",
+        "cpu_percent": 5.498366763786944,
+        "intruders": []
+      }
+    ]
+  },
+  "target_ms": 3,
+  "passed": false
+}

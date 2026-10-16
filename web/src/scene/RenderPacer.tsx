@@ -1,5 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
+import { useRadio } from '../state/radio';
 import { useStore } from '../state/store';
 import { reducedMotion, view } from './CameraRig';
 import { releaseFrames, render } from './demand';
@@ -30,6 +31,9 @@ export function RenderPacer() {
     const off = useStore.subscribe((next, prev) => {
       if (drawnChange(next, prev)) invalidate();
     });
+    const offRadio = useRadio.subscribe((next, prev) => {
+      if (next.truth !== prev.truth && useStore.getState().lens === 'truth' && useStore.getState().layers.sources) invalidate();
+    });
     const onVisibility = () => {
       if (document.visibilityState === 'visible') invalidate();
     };
@@ -40,6 +44,7 @@ export function RenderPacer() {
     invalidate();
     return () => {
       off();
+      offRadio();
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextrestored', request);
       releaseFrames(request);

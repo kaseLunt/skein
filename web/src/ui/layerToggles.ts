@@ -6,5 +6,5 @@
  * store's initial state would meet half-built. `layers.ts` re-exports both (S8); M2a has added `'comms'` here, off by
  * default.
  */
-export type LayerToggle = 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms';
-export const LAYER_DEFAULTS: Readonly<Record<LayerToggle, boolean>> = { contours: true, roads: true, context: true, trails: true, links: true, errorLines: true, grid: false, comms: false };
+export type LayerToggle = 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid' | 'comms' | 'interference' | 'sources';
+export const LAYER_DEFAULTS: Readonly<Record<LayerToggle, boolean>> = { contours: true, roads: true, context: true, trails: true, links: true, errorLines: true, grid: false, comms: false, interference: true, sources: true };

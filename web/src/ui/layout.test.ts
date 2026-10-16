@@ -51,17 +51,17 @@ function span(placement: string, sizes: number[]): [number, number] {
 }
 
 describe('the frame layout (design §3)', () => {
-  test('at 1600 × 900 the visible stage is 960 × 744 with the list and the card, 1,280 with the list, 1,552 with neither', () => {
+  test('at 1600 × 900 the visible stage is 960 × 734 with the list and the card, 1,280 with the list, 1,552 with neither', () => {
     const both = frameLayout(1600, 900, { list: true, card: true });
-    expect(both).toMatchObject({ compact: false, short: false, timelinePx: 72, canvasW: 1552, canvasH: 744, card: 'right' });
-    expect(both.visible).toEqual({ left: 272, top: 0, right: 1232, bottom: 744 });
+    expect(both).toMatchObject({ compact: false, short: false, timelinePx: 82, canvasW: 1552, canvasH: 734, card: 'right' });
+    expect(both.visible).toEqual({ left: 272, top: 0, right: 1232, bottom: 734 });
     expect(width(both) / 1600).toBeGreaterThanOrEqual(0.6);
     expect([true, false].flatMap((list) => [true, false].map((card) => width(frameLayout(1600, 900, { list, card }))))).toEqual([960, 1280, 1232, 1552]);
   });
 
   test('below 1500 px the card takes the list slot at 320 px: 1,046 px with the list, 998 with the card, at 1366 × 768', () => {
     const list = frameLayout(1366, 768, { list: true, card: false });
-    expect([list.compact, list.card, width(list), list.canvasH]).toEqual([true, null, 1046, 612]);
+    expect([list.compact, list.card, width(list), list.canvasH]).toEqual([true, null, 1046, 602]);
     const card = frameLayout(1366, 768, { list: true, card: true });
     expect([card.card, card.slotPx, card.visible.left, width(card)]).toEqual(['slot', 320, 320, 998]);
     expect([frameLayout(1500, 900, { list: false, card: true }).card, frameLayout(1499, 900, { list: false, card: true }).card]).toEqual(['right', 'slot']);
@@ -85,7 +85,7 @@ describe('the frame layout (design §3)', () => {
 
   test('below 720 px tall the timeline shrinks to 56 px: 1366 × 630 keeps a 490 px stage', () => {
     expect(frameLayout(1366, 630, { list: false, card: true })).toMatchObject({ short: true, timelinePx: 56, canvasH: 490 });
-    expect([frameLayout(1366, 720, { list: false, card: false }).timelinePx, frameLayout(1366, 719, { list: false, card: false }).timelinePx]).toEqual([72, 56]);
+    expect([frameLayout(1366, 720, { list: false, card: false }).timelinePx, frameLayout(1366, 719, { list: false, card: false }).timelinePx]).toEqual([82, 56]);
   });
 
   // On `.app`, so a card or a resize moves the furniture through the stylesheet: the scene takes no layout, and renders

@@ -223,5 +223,33 @@
         "last": 2980
       }
     }
+  },
+  {
+    "tick": 3016,
+    "kind": {
+      "DegradedCustodian": {
+        "drone": 37,
+        "active": true
+      }
+    }
+  },
+  {
+    "tick": 3017,
+    "kind": {
+      "DegradedCustodian": {
+        "drone": 37,
+        "active": false
+      }
+    }
+  },
+  {
+    "tick": 3018,
+    "kind": {
+      "InterferenceMeasured": {
+        "drone": 37,
+        "e": 321.0,
+        "n": 654.0
+      }
+    }
   }
 ]

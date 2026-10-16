@@ -6,9 +6,10 @@ import { droneCell } from '../scene/symbolGeometry';
 import { answersFor, answersKey, stationAnswersKey, usableInfo } from '../state/queryRule';
 import { type SkeinState, useStore } from '../state/store';
 import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneState } from '../transport/frame';
-import type { Activity, DroneInfo, SessionInfo, TerrainHeader } from '../transport/types';
-import { CardActions, CardHead, CardSection, type Fact, Facts } from './Card';
+import type { Activity, DroneInfo, RadioReport, SessionInfo, TerrainHeader } from '../transport/types';
+import { CardActions, CardHead, CardSection, CardTable, type Fact, Facts } from './Card';
 import { agoFact, altitudeFact, droneSummary, fromGsText, motionText, positionFact } from './cardText';
+import { ageClock } from './labels';
 import { formatClock } from './format';
 import { ChosenEarlierIcon, ChosenIcon, CenterOnIcon } from './icons';
 import { appliedAreas, areaSources, stageAreas } from './intent';
@@ -18,7 +19,7 @@ import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { CLAIMED_CAPTION, type WhyRow, agoText, areaAt, choiceOf, claimedByText, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { radioFacts, rosterCard, stationCard } from './stationCard';
+import { radioCardData, radioFacts, rosterCard, stationCard } from './stationCard';
 import { SymbolGlyph } from './SymbolGlyph';
 import { droneCardNames, ownName } from './trackNames';
 import { shallowEqual, useSampled } from './useSampled';
@@ -227,6 +228,7 @@ function HeardCard({ id }: { id: number }) {
   // The View-as stage draws the drone query alone: no footprint there to show.
   const viewing = lens === 'view';
   const viewingThis = viewing && viewDrone === id;
+  const radio = radioCardData(lens, id, sampled.curr?.tick ?? 0, sampled.station, sampled.viewResult?.view);
   const rows = (list: WhyRow[]) => list.map((row) => <OptionRow key={row.index} row={row} current={card.current} best={card.best} factors={open} />);
   return (
     <>
@@ -296,9 +298,10 @@ function HeardCard({ id }: { id: number }) {
         </p>
       </CardSection>
       {/* When it last heard the station, as its last heartbeat reported (M2a): the station's knowledge, Picture and Truth only. */}
-      {!viewing && sampled.station && (
+      {radio && (
         <CardSection title="Radio">
-          <Facts facts={radioFacts(sampled.station, session.tickHz)} testId="radio-facts" />
+          <Facts facts={radioFacts(radio, session.tickHz)} testId="radio-facts" />
+          <RadioNeighbors report={radio.radio} tick={sampled.curr?.tick ?? 0} hz={session.tickHz} own={viewing} />
         </CardSection>
       )}
       {/* Sensing and supervision only: see as the drone sees, bring it into view, show what its sensor covers. None sends an input. */}
@@ -384,6 +387,10 @@ function SilentCard({ id }: { id: number }) {
         {card.summary}
       </p>
       <Facts facts={card.facts} />
+      <CardSection title="Radio">
+        <Facts facts={radioFacts(info, session.tickHz)} testId="radio-facts" />
+        <RadioNeighbors report={info.radio} tick={info.tick} hz={session.tickHz} own={false} />
+      </CardSection>
       {/* Sensing and supervision only, as the heard drone's card: none sends an input. */}
       <CardActions>
         <button type="button" className="btn quiet" aria-pressed={false} data-testid="view-as" title="Its own knowledge on the stage (3)" onClick={() => setLens('view')}>
@@ -439,4 +446,11 @@ function RosterCard({ id }: { id: number }) {
       </CardActions>
     </>
   );
+}
+
+/** Neighbors come from the exact knowledge selected by the surrounding Radio section. */
+function RadioNeighbors({ report, tick, hz, own }: { report: RadioReport | null; tick: number; hz: number; own: boolean }) {
+  if (!report?.neighbors.length) return null;
+  const caption = own ? 'Own neighbors' : 'Reported neighbors';
+  return <details className="radio-neighbors"><summary>{caption}</summary><CardTable caption={caption} columns={['Node', 'Received', 'Last heard']} rows={report.neighbors.map((n) => ({ key: n.node, cells: [n.node === 0 ? 'Station' : `D${n.node}`, `${n.received_dbm.toFixed(1)} dBm`, `${ageClock((tick - n.heard_tick) / hz)} ago`] }))} /></details>;
 }

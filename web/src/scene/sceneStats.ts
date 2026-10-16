@@ -51,4 +51,8 @@ export const sceneStats = {
   commsDimLinks: 0,
   commsCut: 0,
   outlineSegments: 0,
+  sourceMarkers: 0,
+  sourceFootprintSegments: 0,
+  measuredRegionSegments: 0,
+  sourceFootprintBuilds: 0,
 };

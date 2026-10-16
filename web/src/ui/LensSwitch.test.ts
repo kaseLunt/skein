@@ -20,7 +20,7 @@ describe('the lens chrome says what the stage shows', () => {
     expect(coverageLegend(37)).toBe('Lighter ground: cells D37 knows were observed, lightest within 5 s, fading out by 2 min');
   });
 
-  test('the lens bar says what the Comms layer shows: in Truth, how many links it does not draw, the weak ones drawn only at the selection and the ones cut by script, a zero term left out; true links Truth-only elsewhere (U7; design batch Q12)', () => {
+  test('the lens bar says what the Comms layer shows: in Truth, how many links it does not draw, the weak ones drawn only at the selection and the ones cut by script, a zero term left out; station-known links in Picture, no links under View as (M2b; U7)', () => {
     expect([commsTag('truth', true, 533, 316), commsTag('truth', true, 533, 0), commsTag('truth', true, 0, 316), commsTag('truth', true, 0, 0)]).toEqual([
       'COMMS · 316 weak · 533 cut by script',
       'COMMS · 533 cut by script',
@@ -29,8 +29,8 @@ describe('the lens chrome says what the stage shows', () => {
     ]);
     // Picture's and View as's words are unchanged, whatever the counts; off, none.
     expect([commsTag('picture', true, 540, 316), commsTag('view', true, 0, 0), commsTag('truth', false, 540, 316)]).toEqual([
-      'COMMS · true links in Truth only',
-      'COMMS · true links in Truth only',
+      'COMMS · station-known links',
+      'COMMS · not drawn under View as',
       '',
     ]);
   });
@@ -48,7 +48,7 @@ describe('the lens chrome says what the stage shows', () => {
     const healthy = newHealthyEnds();
     expect([commsWordsOf('truth', rows, healthy), commsWordsOf('picture', rows, healthy), commsWordsOf('truth', new Float32Array(0), healthy)]).toEqual([
       'COMMS · 2 weak · 3 cut by script',
-      'COMMS · true links in Truth only',
+      'COMMS · station-known links',
       'COMMS',
     ]);
     // The lens bar reads its words through it, once a figure period, and again at once for a new lens.
@@ -56,7 +56,7 @@ describe('the lens chrome says what the stage shows', () => {
     expect(chrome).toMatch(/useSampled\(\(\) => commsWordsOf\(lens, useStore\.getState\(\)\.curr\?\.radioLinks \?\? NO_LINKS, healthy\), FIGURE_HZ, Object\.is, lens\)/);
   });
 
-  test("the Comms words show whenever the layer is on, in every lens: in Picture and View as they are the only cue it is on; the lens bar mounts them by that rule alone (M2a Task 11 review M-5)", () => {
+  test("the Comms words show whenever the layer is on, in every lens: Picture names received reports and View as explains the layer is hidden; the lens bar mounts them by that rule alone (M2a Task 11 review M-5)", () => {
     const lenses = ['picture', 'truth', 'view'] as const;
     expect(lenses.map((lens) => commsWordsShown(lens, true))).toEqual([true, true, true]);
     expect(lenses.map((lens) => commsWordsShown(lens, false))).toEqual([false, false, false]);

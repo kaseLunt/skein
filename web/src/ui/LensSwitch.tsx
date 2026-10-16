@@ -43,12 +43,13 @@ export function lensTag(lens: Lens, drone: number | null): string {
  * What the lens bar says of the Comms layer (U7), after the lens tag: in Truth, `COMMS` and how many links it does not draw
  * unselected (design batch Q12's grammar, `COMMS · 316 weak · 533 cut by script`): the `weak` ones drawn only at the
  * selection (`weakUndrawnCount`) and the ones a script `cut` (an exercise script, not physics), a zero term left out; in
- * Picture and View as, that the true links are Truth's alone (the station knows no link until M2b's neighbor tables).
+ * Picture, that links come from station reports; under View as, that the layer is not drawn. Neither reads true-link counts.
  * Empty while the layer is off. Map-amplifier case, as the tag's.
  */
 export function commsTag(lens: Lens, comms: boolean, cut: number, weak: number): string {
   if (!comms) return '';
-  if (lens !== 'truth') return 'COMMS · true links in Truth only';
+  if (lens === 'picture') return 'COMMS · station-known links';
+  if (lens === 'view') return 'COMMS · not drawn under View as';
   return `COMMS${weak > 0 ? ` · ${weak} weak` : ''}${cut > 0 ? ` · ${cut} cut by script` : ''}`;
 }
 
@@ -58,13 +59,12 @@ export function commsTag(lens: Lens, comms: boolean, cut: number, weak: number):
  * each counted into its own term (Task 12b review m-1). Pure but for the scratch; allocates nothing but its words.
  */
 export function commsWordsOf(lens: Lens, rows: Float32Array, healthy: Uint8Array): string {
-  return commsTag(lens, true, cutCount(rows), weakUndrawnCount(rows, healthy));
+  return lens === 'truth' ? commsTag(lens, true, cutCount(rows), weakUndrawnCount(rows, healthy)) : commsTag(lens, true, 0, 0);
 }
 
 /**
  * Whether the lens bar shows the Comms layer's words (`commsTag`) in `_lens`: whenever the layer is on, whatever the lens.
- * In Picture and under View as, where the layer draws nothing, they are the only cue that it is on (the design-lead's
- * ruling, M2a Task 11).
+ * Picture identifies the station's reports; under View as the words explain why the enabled layer draws nothing.
  */
 export function commsWordsShown(_lens: Lens, comms: boolean): boolean {
   return comms;

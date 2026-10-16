@@ -26,7 +26,7 @@ function frameWith(tick: number, high: boolean): Frame {
 
 describe('the operator input keys (spec §7.5)', () => {
   beforeEach(() => {
-    useStore.setState({ curr: null, prev: null, events: [], selection: null, pending: [], drawing: false, viewMode: 'map', keysOpen: false, toast: null });
+    useStore.setState({ curr: null, prev: null, events: [], selection: null, pending: [], drawing: false, tool: 'select', viewMode: 'map', keysOpen: false, toast: null });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
   });
 
@@ -214,7 +214,7 @@ describe('every key means one thing (design §5, F36)', () => {
     const keys = shortcuts().map((s) => s.key);
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
-    for (const k of ['x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+    for (const k of ['a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
   test('B is bound once, to Relief or Imagery, which it switches through the store; the plan no longer reserves it (design §4.4 F14, §5; M1.5d Task 3)', () => {
@@ -233,7 +233,7 @@ describe('every key means one thing (design §5, F36)', () => {
   });
 
   test('C is bound once, to the Comms layer, which it toggles through the store; the plan no longer reserves it (M2 §9; M2a Task 11)', () => {
-    expect(shortcuts().filter((k) => k.key === 'c').map((k) => k.label)).toEqual(['The Comms layer: true radio links (Truth)']);
+    expect(shortcuts().filter((k) => k.key === 'c').map((k) => k.label)).toEqual(['The Comms layer: links known in this lens']);
     expect('c' in KEY_PLAN).toBe(false);
     const toggleLayer = vi.fn();
     const real = useStore.getState().toggleLayer;
@@ -271,7 +271,7 @@ describe('every key means one thing (design §5, F36)', () => {
 
   test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
     expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
-    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'd', 'x']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'd']);
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
     onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
     shortcutFor('L', false)!.run();

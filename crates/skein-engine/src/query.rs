@@ -12,6 +12,7 @@ use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
 use skein_model::msg::{Claim, Held, NodeId, TrackId};
 use skein_model::params::SensorParams;
+use skein_model::radio_observation::RadioReport;
 use skein_model::sensor::{TARGET_HEIGHT_M, observable};
 use skein_model::terrain::Terrain;
 use skein_model::view::Activity;
@@ -56,6 +57,9 @@ pub struct DroneView {
     /// newest version it received from the ground station, never the station's. Empty for a drone
     /// whose policy keeps none.
     pub intent: MissionIntent,
+    pub radio: Option<RadioReport>,
+    pub deaf: bool,
+    pub heard_station: Option<u64>,
 }
 
 /// The grid cells a sensor at `pos` could observe a vehicle at now, in cell order: range,
@@ -100,6 +104,8 @@ pub struct StationDroneInfo {
     pub held_track: Option<TrackId>,
     pub heard_station: Option<u64>,
     pub footprint: Vec<u32>,
+    pub radio: Option<RadioReport>,
+    pub deaf: bool,
 }
 
 /// The sensor limits the footprint is cut by (`skein_model::sensor::observable`): the operator
@@ -196,6 +202,11 @@ impl Sim {
             claims: d.record.claims.clone(),
             intent_version: intent.version,
             intent,
+            radio: d.brain.radio_report().cloned(),
+            heard_station: d.brain.heard_station(),
+            deaf: d.brain.radio_report().is_some()
+                && now.saturating_sub(d.brain.heard_station().unwrap_or(0))
+                    > 10 * u64::from(crate::TICK_HZ),
         })
     }
 
@@ -220,6 +231,10 @@ impl Sim {
             held_track: self.picture_held_track(&e),
             heard_station: e.heard_station,
             footprint: footprint(&b.scenario.sensor, &b.terrain, &self.mission().grid, at),
+            radio: self.state.station.fleet_radio(id).cloned(),
+            deaf: self.state.station.fleet_radio(id).is_some()
+                && e.contact(now, self.contact_ticks()) == Contact::Heard
+                && e.deaf(now, 10 * u64::from(crate::TICK_HZ)),
         })
     }
 

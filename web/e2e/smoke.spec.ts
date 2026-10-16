@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type BrowserContext, type Locator, type Page, expect, test } from '@playwright/test';
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
+import { ringSquare } from '../src/scene/contextRing';
 import { FLY_MS } from '../src/scene/flight';
 import { GRID_FINE_MPP, GRID_SAMPLE_M, gridLines } from '../src/scene/grid';
 import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
@@ -10,7 +11,7 @@ import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
-import type { SimEvent, TerrainHeader } from '../src/transport/types';
+import type { SimEvent, StationDroneInfo, TerrainHeader } from '../src/transport/types';
 import { HELD_SINCE_TITLE } from '../src/ui/cardText';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
@@ -21,10 +22,11 @@ import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/u
 import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { TRACK_AGE_TITLE } from '../src/ui/lists';
+import { FRAME } from '../src/ui/layout';
 import { gridText, utmFrameOf } from '../src/ui/mgrs';
 import { FIGURE_HZ, FIGURE_MS, PULSE_MS } from '../src/ui/rates';
 import { TOAST_MS } from '../src/ui/alerts';
-import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
+import { LANES, LANE_GAP_PX, LANE_NAMES, LANE_OF, LANE_PX, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -65,6 +67,7 @@ interface TestStore {
       vehicles: number;
       /** The scenario as loaded; a contested world's mast, when it has one (M2a: Far Valleys raises its 90 m mast at 481 s). */
       scenario: { name: string; mast?: { height_m: number; up_at_s: number } };
+      terrain: { header: TerrainHeader };
       frameStrides: Record<string, number>;
       stale_after_s: number;
     } | null;
@@ -374,13 +377,14 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12 in custody · evaluator$/);
   await page.keyboard.press('1');
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
-  // The strip's three lanes (F32) at 720 px tall, the shortest window that keeps them (C10; the laptop's strip test folds
-  // them at 630): Tracks, Custody and Orders, 8 px each and 2 px apart, 28 px, and the slider 2 px under them.
+  // At 720 px the strip keeps all lanes (F32; C10 folds them at 630), including M2b's Exercise lane.
+  // Each stays 8 px tall and 2 px apart, and the slider stays 2 px below the derived strip height.
+  const laneCount = LANES.length, laneHeight = stripHeightPx(laneCount);
   const lanesCanvas = page.getByTestId('event-strip');
-  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', String(LANES.length));
   const stripBox = (await page.locator('.event-strip').boundingBox())!;
   const sliderBox = (await page.getByRole('slider', { name: 'Simulation time' }).boundingBox())!;
-  expect([(await lanesCanvas.boundingBox())!.height, stripBox.height, sliderBox.y - (stripBox.y + stripBox.height)]).toEqual([28, 28, 2]);
+  expect([(await lanesCanvas.boundingBox())!.height, stripBox.height, sliderBox.y - (stripBox.y + stripBox.height)]).toEqual([laneHeight, laneHeight, 2]);
   const log = await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     return { events: s.events as SimEvent[], duration: s.session!.durationTicks, hz: s.session!.tickHz };
@@ -391,10 +395,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     .getByRole('toolbar', { name: 'Events' })
     .getByRole('button')
     .evaluateAll((els) => els.map((el) => ({ tick: Number((el as HTMLElement).dataset.tick), top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
-  const laneOfTick = (tick: number) => laneBox(markOf(markedEvents.find((e) => e.tick === tick)!)!, 3, 28);
+  const laneOfTick = (tick: number) => laneBox(markOf(markedEvents.find((e) => e.tick === tick)!)!, laneCount, laneHeight);
   expect(buttons.map((b) => [b.tick, b.top, b.height])).toEqual(buttons.map((b) => [b.tick, laneOfTick(b.tick).top, laneOfTick(b.tick).height]));
   // The premise: buttons in the Tracks and the Custody lanes both.
-  expect(new Set(buttons.map((b) => laneAt(b.top + b.height / 2, 3, 28)))).toEqual(new Set(['tracks', 'custody']));
+  expect(new Set(buttons.map((b) => laneAt(b.top + b.height / 2, laneCount, laneHeight)))).toEqual(new Set(['tracks', 'custody']));
   // Hovering a lane where it holds no mark names the lane in the notice line (design §4.3): the first tick past the first
   // mark with no mark within 8 px in any lane, the Orders lane 24 px down the strip.
   const xs = markedEvents.map((e) => stripX(e.tick, log.duration, stripBox.width, THUMB_PX));
@@ -409,12 +413,15 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   expect(Math.abs(laneTipBox.y - noteBox.y)).toBeLessThanOrEqual(0.5);
   await expect(page.locator('.event-strip')).not.toHaveClass(/over-mark/);
   // The other lanes by name at the same tick, top to bottom; the 2 px gap between two lanes names none.
-  await page.mouse.move(clearX, stripBox.y + 4);
-  await expect(laneTip).toHaveText(LANE_NAMES.tracks);
-  await page.mouse.move(clearX, stripBox.y + 14);
-  await expect(laneTip).toHaveText(LANE_NAMES.custody);
-  await page.mouse.move(clearX, stripBox.y + 9);
-  await expect(laneTip).toHaveCount(0);
+  for (const [index, lane] of LANES.entries()) {
+    const top = stripBox.y + index * (LANE_PX + LANE_GAP_PX);
+    await page.mouse.move(clearX, top + LANE_PX / 2);
+    await expect(laneTip).toHaveText(LANE_NAMES[lane]);
+    if (index < LANES.length - 1) {
+      await page.mouse.move(clearX, top + LANE_PX + LANE_GAP_PX / 2);
+      await expect(laneTip).toHaveCount(0);
+    }
+  }
   // A hover takes only its own lane's marks: over a confirmation alone at its tick (no other mark within 8 px), the
   // Orders lane is still named, and the Tracks lane names the confirmation.
   const lone = markedEvents.find((e, i) => 'TrackConfirmed' in e.kind && xs.every((x, j) => j === i || Math.abs(x - xs[i]) > 8))!;
@@ -573,7 +580,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
   const tip = page.getByRole('tooltip');
   /**
    * Hovers the mark at `markX`, in its lane at `markY`, and reads the tip: where it stands on the strip, px from its left,
-   * and the timeline's other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so
+   * and the timeline's other controls it meets (design §4.3, pre-flight L5). It shares their height in the derived timeline band, so
    * only standing on the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
    */
   const tipAt = async (markX: number, markY: number) => {
@@ -817,7 +824,8 @@ test('the keys list is a modal dialog: focus moves in and stays, a close button,
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog).toBeFocused();
   // Its legend names the timeline's lanes top to bottom (notes §4.1; Task 10 review R3).
-  await expect(dialog.getByTestId('lanes-legend').getByRole('listitem')).toHaveText([LANE_NAMES.tracks, LANE_NAMES.custody, LANE_NAMES.orders]);
+  await expect(dialog.getByTestId('lanes-legend').getByRole('listitem')).toHaveText(LANES.map(lane => LANE_NAMES[lane]));
+  await expect(dialog.locator('dl > div').filter({has: page.locator('dt', {hasText: /^X$/})})).toHaveText('XExercise control (white cell)');
   // While it is open only ? and Esc act (F36): P leaves the view as it is. A key runs in its keydown, so a read after the
   // press sees what it did.
   await page.keyboard.press('p');
@@ -1397,7 +1405,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   const layers = page.getByTestId('layers-panel');
   const groups = layers.locator('.layer-group:not([data-group="glossary"]) > h3');
   await page.keyboard.press('l');
-  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'Comms']);
+  await expect(layers.locator('[data-row="interference"]')).toBeVisible();
+  await expect(layers.locator('[data-row="sources"], [data-row="sourceFootprint"]')).toHaveCount(0);
   await expect(layers.locator('[data-glossary] dt').first()).toHaveText('T039');
   await page.keyboard.press('2');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
@@ -1407,7 +1417,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // layer drew in its latest frame (`sceneStats`, read from what it handed the GPU) goes to nothing with its box unchecked,
   // the store's record off, and returns with the box checked. Each change is a frame drawn; then the canvas settles (render
   // on demand).
-  await expect(groups).toHaveText(['Basemap', 'Picture', 'Truth']);
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'Truth', 'Comms']);
+  await expect(layers.locator('[data-row="sources"], [data-row="sourceFootprint"]')).toHaveCount(2);
   const toggled: [string, keyof TestSceneStats, 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines'][] = [
     ['Show contours', 'contourAlpha', 'contours'],
     ['Show roads', 'roadSegments', 'roads'],
@@ -1464,7 +1475,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await layers.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus();
   await page.keyboard.press('1');
   await expect(layers.getByRole('heading', { name: 'Layers', exact: true })).toBeFocused();
-  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'Comms']);
   await page.keyboard.press('2');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // A press on the map ends the panel's memory of its focus (Task 13 review m-6): the lens key that then takes the checkbox
@@ -1517,6 +1528,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(layers).toBeVisible();
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
   await expect(groups).toHaveText(['Basemap', 'Picture', 'View as']);
+  await expect(layers.locator('[data-row="interference"], [data-row="sources"], [data-row="sourceFootprint"]')).toHaveCount(0);
   await expect(layers.locator('[data-group="view"] .layer-label')).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
   await expect(legend).toBeVisible();
   // The footprint's checkbox follows the card's Footprint control: off here, where no footprint is drawn, it says why in
@@ -2093,6 +2105,7 @@ test('a click on a label selects what it names, and a press on one still pans th
   // make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 16.0 s × 5.5 × 1.6
   // = 141 s. PR #10's CI fix (round 4) chooses its label once the seek's frames settle (`framesSettled`): re-timed by the
   // same rule, 16.8, 17.6, 13.8, 15.3, 16.4 and 12.0 s, so 17.6 s × 5.5 × 1.6 = 155 s.
+  // M2b's explicit ring-margin setup passed three loaded runs in 16.887, 17.256 and 16.948 s; the 17.6 s basis stays.
   test.setTimeout(onCi(ciTimeout(17_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
@@ -2134,6 +2147,18 @@ test('a click on a label selects what it names, and a press on one still pans th
   const { origin, seq } = trackOfKey(label!.key);
   await page.mouse.click(label!.x, label!.y);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${origin}.${seq}`);
+  // The full-tile fit can leave less than 80 px to the context ring's west edge. Zoom in so this drag tests label
+  // pointer ownership with room to pan, then settle the camera before choosing its origin and measuring movement.
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await framesSettled(page);
+  const ring = ringSquare(await page.evaluate(() => window.__skeinStore.getState().session!.terrain.header));
+  const room = await page.evaluate(({ e0, n1 }) => {
+    const { footprint: f, mpp } = window.__skeinView;
+    const corners = [0, 2, 4, 6, 8, 10, 12, 14];
+    return { west: (Math.min(...corners.map((k) => f[k])) - e0) / mpp, north: (n1 - Math.max(...corners.map((k) => f[k + 1]))) / mpp };
+  }, ring);
+  expect(room.west, 'room for the 80 px rightward drag before the west ring clamp').toBeGreaterThan(80);
+  expect(room.north, 'room for the 40 px downward drag before the north ring clamp').toBeGreaterThan(40);
   // The card now stands over the canvas's right: the labels leave it for the visible stage, and one is picked there.
   await expect.poll(() => labelsOutside(page)).toEqual([]);
   // A drag that starts on a label pans the map: the selection stays and nothing new is picked. The
@@ -4282,7 +4307,7 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   };
   const stage = await box('stage');
   // The list slot open on Tracks by default (design §3.1): the visible stage starts beside its 272 px.
-  expect(await bounds()).toMatchObject({ left: 272, top: 0, right: 1552, bottom: 744 });
+  expect(await bounds()).toMatchObject({ left: 272, top: 0, right: 1552, bottom: 734 });
   // One step in from the fit, about the fleet at the tile's centre, so the drags have room: the map never shows past the
   // context ring (R5), and at the fit a pan stops some 140 px (at 1366 × 768) to 220 px (at 1600 × 900) from its start.
   const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
@@ -4296,7 +4321,7 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   });
   await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'right');
   expect(await box('stage')).toEqual(stage);
-  expect(await bounds()).toMatchObject({ left: 272, right: 1232, bottom: 744 });
+  expect(await bounds()).toMatchObject({ left: 272, right: 1232, bottom: 734 });
   await straddle(1232);
   await labelsInside();
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -4305,7 +4330,7 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   expect([card.x, card.width]).toEqual([48, 320]);
   // The canvas still runs under the card: the window less the rail.
   expect((await box('stage')).width).toBe(1318);
-  expect(await bounds()).toMatchObject({ left: 320, right: 1318, bottom: 612 });
+  expect(await bounds()).toMatchObject({ left: 320, right: 1318, bottom: 602 });
   await straddle(320);
   await labelsInside();
   await page.setViewportSize({ width: 1366, height: 630 });
@@ -4908,7 +4933,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     const snap = await strip.ariaSnapshot();
     return { full: snap.split(full).length - 1, scenario: snap.split(full.split(' · ')[0]).length - 1 };
   };
-  // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
+  // Below 720 px tall the event strip folds all its lanes into one 12 px strip (C10), and the timeline, the strip, the
   // slider and the notice line in it, still fits its 56 px.
   const lanesCanvas = page.getByTestId('event-strip');
   await expect(lanesCanvas).toHaveAttribute('data-lanes', '1');
@@ -4935,13 +4960,14 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('keys')).toHaveCount(0);
-  // The laptop's taller screen: the same strip, as the width alone decides it. The event strip's three lanes come back, its
-  // marks redrawn in them though its width is the same: the canvas 28 px tall, its pixels too.
+  // The laptop's taller screen: all lanes return, including Exercise. The canvas and its backing pixels
+  // use the same derived height; the timeline keeps its strip and notice wholly inside the band.
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', String(LANES.length));
   await expect.poll(async () => Number(await lanesCanvas.getAttribute('data-draws'))).toBeGreaterThan(foldedDraws);
-  expect(await band()).toEqual({ timeline: 72, strip: 28, inside: true });
-  expect(await lanesCanvas.evaluate((c) => (c as HTMLCanvasElement).height === Math.round(28 * (window.devicePixelRatio || 1)))).toBe(true);
+  const laneHeight = stripHeightPx(LANES.length);
+  expect(await band()).toEqual({ timeline: FRAME.timelinePx, strip: laneHeight, inside: true });
+  expect(await lanesCanvas.evaluate((c, h) => (c as HTMLCanvasElement).height === Math.round(h * (window.devicePixelRatio || 1)), laneHeight)).toBe(true);
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(dtgShown).toBeVisible();
   await settled(1366);
@@ -7448,17 +7474,23 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
     (window as unknown as { __stationAnswer: unknown }).__stationAnswer = window.__skeinStore.getState().stationInfo;
   });
   await page.keyboard.press('3');
-  // Under View as the card is D36's own record (D12): no banner, its summary, and no Radio facts, the station's knowledge.
+  // Under View as the card is D36's own record (D12): no station banner, its summary, and its own radio observations.
   await expect(page.getByTestId('contact-banner')).toHaveCount(0, FRAME_WAIT);
   await expect(page.getByTestId('summary')).toBeVisible(FRAME_WAIT);
-  await expect(page.getByTestId('radio-facts')).toHaveCount(0);
-  // The lens rule itself, not the poller's clearing: the station's answer handed back to the store under View as (the poller
-  // delivers none there), and across the card's next figure sample (`FIGURE_MS`, its words' clock) its Radio facts stay out,
-  // read once, unretried (Task 13 review m-1; the card's `!viewing` gate).
-  await page.evaluate(() => window.__skeinStore.getState().setStationInfo((window as unknown as { __stationAnswer: { id: number; tick: number } }).__stationAnswer));
-  expect(await page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), 'the answer handed back').toBe(36);
+  const ownRadio = page.getByTestId('radio-facts');
+  await expect(ownRadio).toBeVisible(FRAME_WAIT);
+  const ownRadioBefore = await ownRadio.innerText();
+  // Poison the station answer under View as. Across the next figure samples the card must keep its own
+  // measurements, never fallback to station knowledge merely because a station answer remains available.
+  await page.evaluate(() => {
+    const answer = (window as unknown as { __stationAnswer: StationDroneInfo }).__stationAnswer;
+    const poisoned: StationDroneInfo = {...answer, radio: {...answer.radio!, noise_dbm: 777777}};
+    window.__skeinStore.getState().setStationInfo(poisoned);
+  });
+  expect(await page.evaluate(() => window.__skeinStore.getState().stationInfo?.id ?? null), 'the poisoned answer handed back').toBe(36);
   await page.waitForTimeout(2 * FIGURE_MS + 500);
-  expect(await page.getByTestId('radio-facts').count(), 'Radio facts under View as with the station answer in the store').toBe(0);
+  expect(await ownRadio.innerText(), 'own Radio facts with a poisoned station answer in the store').toBe(ownRadioBefore);
+  await expect(ownRadio).not.toContainText('777777');
   // Under View as D36 with the Alerts panel open beside its card: the queue stays the operator's (its comms row names
   // drones), and no station number shows anywhere on the page (the Lenses constraint).
   await page.keyboard.press('n');
@@ -7508,9 +7540,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   // labels' owed frame.
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused: Truth, Comms, ghosts, a silent drone selected').toBeLessThanOrEqual(2);
-  // Picture, the Comms layer still on: the lens bar's words are its only cue there (Task 11 M-5).
+  // Picture, the Comms layer still on: the bar identifies station-known links, without any true-link counts.
   await page.keyboard.press('1');
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · true links in Truth only', FRAME_WAIT);
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · station-known links', FRAME_WAIT);
   expect(await framesWhileStill(page, frame), 'frames paused: Picture, outlines, the station card').toBeLessThanOrEqual(2);
 });
 
@@ -7663,7 +7695,7 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
-  // Its six facts (M1.5b) in the card's facts block, and its Radio section's one (M2a), Heard GS, each block counted alone.
+  // Its six facts in the card's facts block, and the Radio section's four, each block counted alone.
   // The Radio section shows once the station's answer about the drone lands, at the card's next read after it (`answersKey`
   // reads no station answer), so up to a second after the facts. A count of every fact on the card raced that answer:
   // 6 before it, 7 after, which PR #12's first CI run read on every poll. So the section is awaited first.
@@ -7672,8 +7704,8 @@ test("the cards: a track is named by its station number in its label, its card a
   const facts = card.getByTestId('facts');
   await expect(facts.locator('[data-fact]')).toHaveCount(6);
   await expect(facts.locator('[data-fact] dt')).toHaveText(['Position', 'Altitude', 'Speed', 'Task', 'From GS', 'Last report']);
-  await expect(radio.locator('[data-fact]')).toHaveCount(1);
-  await expect(radio.locator('[data-fact] dt')).toHaveText(['Heard GS']);
+  await expect(radio.locator('[data-fact]')).toHaveCount(4);
+  await expect(radio.locator('[data-fact] dt')).toHaveText(['Heard GS', 'Noise + interference', 'Classification', 'Neighbors heard']);
   await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();

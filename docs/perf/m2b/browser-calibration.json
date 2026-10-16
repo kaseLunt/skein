@@ -1,0 +1,175 @@
+{
+  "purpose": "Loaded browser timeout calibration; not quiet-machine performance acceptance",
+  "sourceParents": [
+    "e5c9df1d13f36e14106afe42f7e36993b68f9d03",
+    "ba4ac3225d39e5d771d2f10379836a24419ae9e0"
+  ],
+  "snapshotFormat": 9,
+  "platform": "Windows desktop; Chromium headless; 1280 x 720 default Desktop Chrome viewport",
+  "startTimeUtc": "2026-10-16T05:53:11.724Z",
+  "durationMs": 392229.73199999996,
+  "passed": 18,
+  "unexpected": 0,
+  "flaky": 0,
+  "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/jamming.spec.ts --project=chromium --workers=1 --repeat-each=3 --output=../target/m2b-jamming-loaded --reporter=json",
+  "load": {
+    "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/smoke.spec.ts --grep \"Valley Watch draws custody links and explains a custodian\" --project=chromium --workers=1 --repeat-each=60 --reporter=json",
+    "firstBatch": {
+      "startTime": "2026-10-16T05:52:34.402Z",
+      "duration": 349698.381,
+      "expected": 60,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "continuation": "The same smoke browser case immediately continued with --repeat-each=90. That load-only runner was intentionally stopped after calibration finished; its partial run is not a correctness result."
+  },
+  "timeoutRule": "Each maximum rounded up to the next 100 ms, then ciTimeout(localMs) = max(60000, ceil(localMs * 5.5 * 1.6)); existing onCi wrapper doubles the budget on CI.",
+  "rawReportSha256": "828ff5811924dba864a31de7c0d9989e6a79b857585d09d6dfe77accd0115ef1",
+  "cases": [
+    {
+      "title": "white cell places and lifts sources; seek and replay links reproduce the same state",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:53:12.503Z",
+          "durationMs": 6909,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:55:20.100Z",
+          "durationMs": 9869,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:57:47.713Z",
+          "durationMs": 9473,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 9869,
+      "timeoutLocalInputMs": 9900,
+      "timeoutBaseMs": 87120,
+      "timeoutCiMs": 174240
+    },
+    {
+      "title": "Picture and View as draw zero source geometry even with poisoned truth, including lens transitions",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:53:19.542Z",
+          "durationMs": 20940,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:55:30.084Z",
+          "durationMs": 23229,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:57:57.610Z",
+          "durationMs": 22512,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 23229,
+      "timeoutLocalInputMs": 23300,
+      "timeoutBaseMs": 205040,
+      "timeoutCiMs": 410080
+    },
+    {
+      "title": "a jammed station produces silent cards that ignore a poisoned live drone record",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:53:40.492Z",
+          "durationMs": 6560,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:55:53.318Z",
+          "durationMs": 6891,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:58:20.128Z",
+          "durationMs": 6029,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 6891,
+      "timeoutLocalInputMs": 6900,
+      "timeoutBaseMs": 60720,
+      "timeoutCiMs": 121440
+    },
+    {
+      "title": "@heavy the contested run fits the 64 MiB snapshot budget and restores an active-source state after thinning",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:53:47.058Z",
+          "durationMs": 72091,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:56:00.217Z",
+          "durationMs": 90775,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:58:26.164Z",
+          "durationMs": 67600,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 90775,
+      "timeoutLocalInputMs": 90800,
+      "timeoutBaseMs": 799040,
+      "timeoutCiMs": 1598080
+    },
+    {
+      "title": "placement and watch-area drawing have one map owner, and Escape cancels the active tool",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:54:59.155Z",
+          "durationMs": 7843,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:57:30.998Z",
+          "durationMs": 7796,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:59:33.771Z",
+          "durationMs": 5455,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 7843,
+      "timeoutLocalInputMs": 7900,
+      "timeoutBaseMs": 69520,
+      "timeoutCiMs": 139040
+    },
+    {
+      "title": "a live lift after seeking replaces an obsolete future lift and rejects invalid branches without changing replay",
+      "runs": [
+        {
+          "startTimeUtc": "2026-10-16T05:55:07.004Z",
+          "durationMs": 5582,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:57:38.800Z",
+          "durationMs": 4383,
+          "status": "passed"
+        },
+        {
+          "startTimeUtc": "2026-10-16T05:59:39.233Z",
+          "durationMs": 4644,
+          "status": "passed"
+        }
+      ],
+      "maximumMs": 5582,
+      "timeoutLocalInputMs": 5600,
+      "timeoutBaseMs": 60000,
+      "timeoutCiMs": 120000
+    }
+  ]
+}

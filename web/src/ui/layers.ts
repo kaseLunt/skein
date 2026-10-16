@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { MEASURED_STYLE, SOURCE_FOOTPRINT_STYLE } from '../scene/InterferenceLayer';
 import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
 import { GRID_STYLE } from '../scene/grid';
@@ -43,6 +44,7 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
 export type Swatch =
   | { kind: 'glyph'; cell: number; ink: 'friendly' | 'friendly-silent' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
+  | { kind: 'hatch'; color: string; widthPx: number; opacity: number }
   | { kind: 'ground'; color: string }
   | { kind: 'wash'; ground: string; washed: string }
   | { kind: 'badge'; text: string };
@@ -60,7 +62,7 @@ export interface LayerRow {
 }
 
 export interface LayerGroup {
-  id: 'basemap' | 'picture' | 'truth' | 'view';
+  id: 'basemap' | 'picture' | 'truth' | 'view' | 'comms';
   title: string;
   rows: LayerRow[];
   foot?: string;
@@ -219,19 +221,19 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'errorLines', label: 'Error line: vehicle to its track', caption: 'and from a drone the station does not hear to where it is held', swatch: line(ERROR_LINE_STYLE), toggle: 'errorLines' },
         // A drone the station does not hear, at its true position: no toggle, as the vehicles' ghosts have none (C13).
         { id: 'droneGhost', label: 'Drone ghost', caption: 'True position of a drone the station does not hear', swatch: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' }, toggle: null },
-        // A row of Truth's group, its one lens in M2a (the design-lead's ruling (d)); while it is on, the out-of-contact
-        // outlines give way to the true links (ruling (c): `shownOutlinesInto`), and its caption says so. Which links draw is
-        // D25 as the owner ruled (design batch Q12): weak ones where a drone has no healthy link, the rest at the selection.
-        {
-          id: 'comms',
-          label: 'Comms (C)',
-          caption: 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
-          swatch: line(COMMS_STYLE),
-          toggle: 'comms',
-        },
+        { id: 'sources', label: 'Interference source', caption: 'Evaluator source and footprint at 250 m AGL', swatch: { kind: 'glyph', cell: cellOf('jammer-ghost'), ink: 'truth' }, toggle: 'sources' },
+        { id: 'sourceFootprint', label: 'True interference footprint', caption: 'At 250 m AGL; shown with the source', swatch: { kind: 'hatch', color: SOURCE_FOOTPRINT_STYLE.color, widthPx: SOURCE_FOOTPRINT_STYLE.widthPx, opacity: SOURCE_FOOTPRINT_STYLE.opacity }, toggle: null },
       ],
     });
   }
+  if (ctx.lens !== 'view') groups.push({
+    id: 'comms', title: 'Comms', rows: [
+      { id: 'comms', label: 'Comms (C)', caption: ctx.lens === 'truth' ? 'True radio links; while on, the out-of-contact outlines are not drawn' : 'Station-known radio links from received reports', swatch: line(COMMS_STYLE, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: 'comms' },
+      { id: 'commsCues', label: 'Weak, one-way and bridge links', caption: 'Weak dotted, one-way with a chevron, bridge 3 px; other links at the selected drone', swatch: line({ ...COMMS_STYLE, widthPx: LINE_PX.radioBridge }, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: null },
+      { id: 'interference', label: 'Interference (measured)', caption: 'Raised receiver measurements; unsampled ground stays blank', swatch: { kind: 'hatch', color: MEASURED_STYLE.color, widthPx: MEASURED_STYLE.widthPx, opacity: MEASURED_STYLE.opacity }, toggle: 'interference' },
+      { id: 'degraded', label: 'Drone radio degraded', caption: 'JAMMED or DEAF; amber only when custody depends on it', swatch: { kind: 'glyph', cell: droneCell('custody', false, 'plain'), ink: 'friendly' }, toggle: null },
+    ],
+  });
   if (ctx.lens === 'view') groups.push({ id: 'view', title: 'View as', rows: [{ id: 'coverage', label: coverageLegend(ctx.viewDrone), swatch: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() }, toggle: null }] });
   return groups;
 }

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { PENDING_DASH_PX, areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { MEASURED_STYLE, SOURCE_FOOTPRINT_STYLE } from '../scene/InterferenceLayer';
 import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
 import { GRID_STYLE, gridFigure } from '../scene/grid';
@@ -100,6 +101,11 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     droneGhost: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' },
     // The true links as the Comms layer draws its solid ones (`COMMS_STYLE`, M2a Task 11).
     comms: line(COMMS_STYLE),
+    commsCues: line({ ...COMMS_STYLE, widthPx: LINE_PX.radioBridge }),
+    interference: { kind: 'hatch', color: MEASURED_STYLE.color, widthPx: MEASURED_STYLE.widthPx, opacity: MEASURED_STYLE.opacity },
+    sources: { kind: 'glyph', cell: cellOf('jammer-ghost'), ink: 'truth' },
+    sourceFootprint: { kind: 'hatch', color: SOURCE_FOOTPRINT_STYLE.color, widthPx: SOURCE_FOOTPRINT_STYLE.widthPx, opacity: SOURCE_FOOTPRINT_STYLE.opacity },
+    degraded: { kind: 'glyph', cell: droneCell('custody', false, 'plain'), ink: 'friendly' },
     coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
   };
   expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
@@ -169,11 +175,11 @@ test("the contour swatch's width is the terrain shader's own falloff: the shader
 });
 
 test("Truth's group shows only in Truth, View as's only under View as; a toggle only where hiding is safe (C13)", () => {
-  expect(layerGroups({ lens: 'picture', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture']);
-  expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
+  expect(layerGroups({ lens: 'picture', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'comms']);
+  expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth', 'comms']);
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
   const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
-  expect(toggled.sort()).toEqual(['basemap', 'comms', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
+  expect(toggled.sort()).toEqual(['basemap', 'comms', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'interference', 'links', 'roads', 'sources', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
@@ -191,18 +197,15 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect([LAYER_DEFAULTS.grid, rows('picture').get('grid')!.toggle, rows('picture').get('grid')!.caption]).toEqual([false, 'grid', 'on the map; 1 km, 100 m when close']);
 });
 
-test("the Comms layer's row closes the Truth group, its one lens (the design-lead's ruling (d)), and says what it draws, weak links where a drone hangs by one (D25 as the owner ruled), and that the out-of-contact outlines give way to it (ruling (c); M2a Task 11; design batch Q12)", () => {
-  const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
-  // After the error lines and the drone ghost (M2a Task 12, which goes before it).
-  expect(truth.rows.map((r) => r.id).slice(-3)).toEqual(['errorLines', 'droneGhost', 'comms']);
-  const comms = truth.rows.at(-1)!;
-  expect([comms.label, comms.caption, comms.toggle]).toEqual([
-    'Comms (C)',
-    'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines are not drawn',
-    'comms',
-  ]);
-  // No other lens lists it: Picture and View as draw no true link.
-  expect([rows('picture').has('comms'), rows('view').has('comms')]).toEqual([false, false]);
+test('Comms extends the shared layer into Picture; source and footprint legend rows stay in Truth', () => {
+  for (const lens of ['picture', 'truth'] as const) {
+    const comms = layerGroups({ lens, viewDrone: null }).find((group) => group.id === 'comms')!;
+    expect(comms.rows.map((row) => row.id)).toEqual(['comms', 'commsCues', 'interference', 'degraded']);
+    expect(comms.rows[0].caption).toContain(lens === 'truth' ? 'True radio links' : 'Station-known radio links');
+    expect(rows(lens).has('sources')).toBe(lens === 'truth');
+    expect(rows(lens).has('sourceFootprint')).toBe(lens === 'truth');
+  }
+  expect(['comms', 'interference', 'sources', 'sourceFootprint'].filter((id) => rows('view').has(id))).toEqual([]);
 });
 
 test("the footprint's toggle follows the card's Footprint control by the map's own rule: off under View as, where no footprint is drawn (SYNC B7 (2))", () => {
@@ -268,7 +271,7 @@ test("M2a's rows (S8): a silent drone, its group's outline and the mast up close
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).find((g) => g.id === 'picture')!.rows.map((r) => r.id).slice(-2)).toEqual(['footprint', 'station']);
   expect(['droneSilent', 'groupOut', 'mast'].filter((id) => rows('view').has(id))).toEqual([]);
   const truth = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'truth')!;
-  expect(truth.rows.map((r) => r.id)).toEqual(['ghost', 'untracked', 'errorLines', 'droneGhost', 'comms']);
+  expect(truth.rows.map((r) => r.id)).toEqual(['ghost', 'untracked', 'errorLines', 'droneGhost', 'sources', 'sourceFootprint']);
   // Only Truth lists the drone ghost.
   expect([rows('picture').has('droneGhost'), rows('view').has('droneGhost')]).toEqual([false, false]);
   const r = rows('truth');

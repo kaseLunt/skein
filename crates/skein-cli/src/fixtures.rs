@@ -6,8 +6,8 @@
 
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
 use skein_engine::frame::{
-    Contact, RADIO_CUT, RADIO_UP_AB, RADIO_UP_BA, RADIO_WEAK, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES,
-    TRAIL_STRIDE, activity_code, contact_code, held_kind_code, link_kind_code,
+    Contact, RADIO_BRIDGE, RADIO_CUT, RADIO_UP_AB, RADIO_UP_BA, RADIO_WEAK, TRAIL_PERIOD_TICKS,
+    TRAIL_SAMPLES, TRAIL_STRIDE, activity_code, contact_code, held_kind_code, link_kind_code,
 };
 use skein_engine::query::{
     CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
@@ -141,6 +141,19 @@ fn events() -> Vec<Event> {
             drone: 37,
             last: 2980,
         },
+        EventKind::DegradedCustodian {
+            drone: 37,
+            active: true,
+        },
+        EventKind::DegradedCustodian {
+            drone: 37,
+            active: false,
+        },
+        EventKind::InterferenceMeasured {
+            drone: 37,
+            e: 321.0,
+            n: 654.0,
+        },
     ]);
     for k in &kinds {
         match k {
@@ -155,7 +168,9 @@ fn events() -> Vec<Event> {
             | EventKind::TrackStale { .. }
             | EventKind::TrackFresh { .. }
             | EventKind::ContactLost { .. }
-            | EventKind::ContactRegained { .. } => {}
+            | EventKind::ContactRegained { .. }
+            | EventKind::DegradedCustodian { .. }
+            | EventKind::InterferenceMeasured { .. } => {}
         }
     }
     kinds
@@ -344,6 +359,9 @@ fn drone_view() -> DroneView {
             areas: vec![watch_area()],
             high: vec![T],
         },
+        radio: None,
+        deaf: false,
+        heard_station: None,
     }
 }
 
@@ -407,7 +425,7 @@ fn frame_codes() -> serde_json::Value {
         "contact": { "heard": contact_code(Contact::Heard), "silent": contact_code(Contact::Silent) },
         "held_kind": { "none": held_kind_code(None), "custody": held_kind_code(Some(held(false))), "handover": held_kind_code(Some(held(true))) },
         "link_kind": { "custody": link_kind_code(false), "handover": link_kind_code(true) },
-        "radio_flags": { "ab_up": RADIO_UP_AB, "ba_up": RADIO_UP_BA, "weak": RADIO_WEAK, "cut": RADIO_CUT },
+        "radio_flags": { "ab_up": RADIO_UP_AB, "ba_up": RADIO_UP_BA, "weak": RADIO_WEAK, "cut": RADIO_CUT, "bridge": RADIO_BRIDGE },
     })
 }
 
@@ -437,6 +455,8 @@ fn station_drones() -> Vec<StationDroneInfo> {
         held_track: None,
         heard_station: Some(3170),
         footprint: vec![4140, 4141, 4243],
+        radio: None,
+        deaf: false,
     };
     let heard = StationDroneInfo {
         id: 5,

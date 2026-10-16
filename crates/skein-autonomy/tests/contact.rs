@@ -82,6 +82,7 @@ fn step(w: &World, s: &mut StationBrain, tick: u64, inbox: &[Message]) {
         mission: &w.mission,
         tracking: &w.tracking,
         radio: &w.radio,
+        radio_observation: None,
     };
     s.decide(&view, &mut StationIntents::default());
 }

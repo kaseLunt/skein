@@ -1,6 +1,6 @@
 import { heightAt } from '../scene/coords';
 import { ACTIVITY_CODE, type DroneState, droneState } from '../transport/frame';
-import type { Activity, FleetGroupFile, StationDroneInfo, TerrainHeader, Vec2 } from '../transport/types';
+import type { Activity, DroneView, FleetGroupFile, RadioReport, StationDroneInfo, TerrainHeader, Vec2 } from '../transport/types';
 import type { Fact } from './Card';
 import { altitudeFact, motionText, positionFact } from './cardText';
 import { formatClock } from './format';
@@ -53,8 +53,19 @@ export function stationBanner(info: StationDroneInfo, hz: number): string {
  * When it last heard the station, as its last heartbeat reported: a heard drone's RADIO section, whose last report is
  * already M1.5b's sixth fact (so not repeated), and a silent card's second-last fact.
  */
-export function radioFacts(info: StationDroneInfo, hz: number): Fact[] {
-  return [{ label: 'Heard GS', value: info.heard_station === null ? 'never' : formatClock(info.heard_station, hz), title: 'When this drone last heard the ground station, as its last heartbeat reported' }];
+export function radioFacts(info: Pick<StationDroneInfo, 'heard_station' | 'radio' | 'deaf'>, hz: number): Fact[] {
+  return [
+    { label: 'Heard GS', value: info.heard_station === null ? 'never' : formatClock(info.heard_station, hz), title: 'When this drone last heard the ground station, as its last heartbeat reported' },
+    { label: 'Noise + interference', value: info.radio?.noise_dbm == null ? 'Not measured' : `${info.radio.noise_dbm} dBm` },
+    { label: 'Classification', value: info.radio?.jammed ? 'JAMMED' : info.deaf ? 'DEAF' : 'No degradation reported' },
+    { label: 'Neighbors heard', value: String(info.radio?.neighbors.length ?? 0) },
+  ];
+}
+
+/** A missing View-as answer stays empty; it never falls back to station knowledge. */
+export function radioCardData(lens: 'picture' | 'truth' | 'view', id: number, tick: number, station: StationDroneInfo | null, own: DroneView | undefined): { radio: RadioReport | null; heard_station: number | null; deaf: boolean } | null {
+  const data = lens === 'view' ? own?.id === id && own.tick <= tick ? own : null : station?.id === id && station.tick <= tick ? station : null;
+  return data ? { radio: data.radio ?? null, heard_station: data.heard_station ?? null, deaf: data.deaf ?? false } : null;
 }
 
 /** A silent card's last fact: when the station last heard it, and how long ago. */
@@ -77,7 +88,6 @@ export function stationCard(info: StationDroneInfo, s: { coordFormat: CoordForma
       { label: 'Altitude', value: altitudeFact(info.pos.u - ground, info.pos.u) },
       { label: 'Speed', value: motionText(Math.hypot(info.vel.e, info.vel.n), (Math.atan2(info.vel.e, info.vel.n) * 180) / Math.PI) },
       { label: 'Task', value: taskOf(info) },
-      ...radioFacts(info, hz),
       lastReportFact(info, hz),
     ],
   };

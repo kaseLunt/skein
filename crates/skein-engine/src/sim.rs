@@ -3,6 +3,7 @@
 use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
+use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
 use crate::links::{self, LinkCache};
 use crate::scenario::{ChannelKind, Policy, ScenarioBundle};
@@ -48,7 +49,21 @@ impl DroneBrain {
         }
     }
 
-    /// The drone's tracks and fusion state.
+    /// The drone's own radio observations, never a source description.
+    pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
+        match self {
+            Self::Patrol(b) => b.radio_report(),
+            Self::Custody(b) => b.radio_report(),
+        }
+    }
+
+    pub fn heard_station(&self) -> Option<u64> {
+        match self {
+            Self::Patrol(b) => b.heard_station(),
+            Self::Custody(b) => b.heard_station(),
+        }
+    }
+
     pub fn perception(&self) -> &skein_autonomy::Perception {
         match self {
             Self::Patrol(b) => b.perception(),
@@ -263,6 +278,19 @@ pub enum EventKind {
         drone: NodeId,
         last: u64,
     },
+    /// Station-observed attention condition: a heard, degraded drone is the sole custodian
+    /// of an operator track. False closes the episode; a new heartbeat alone never reopens it.
+    DegradedCustodian {
+        drone: NodeId,
+        active: bool,
+    },
+    /// The retained measured region became nonempty. The point is a received observation,
+    /// never an emitter position. A quiet region's next rise begins another episode.
+    InterferenceMeasured {
+        drone: NodeId,
+        e: f64,
+        n: f64,
+    },
 }
 
 /// A track turns stale when its age (ticks since its last measurement) reaches this, s (M1.5 notes §3.1; standards ruling
@@ -372,6 +400,7 @@ pub enum SimError {
     },
     /// An operator input the engine cannot apply, with the reason (`OperatorInput::validate`).
     InvalidInput(String),
+    InvalidExercise(String),
     /// An operator input for a tick after the run's last: the run never steps there.
     InputAfterEnd {
         tick: u64,
@@ -390,6 +419,7 @@ impl std::fmt::Display for SimError {
                 )
             }
             Self::InvalidInput(m) => write!(f, "invalid operator input: {m}"),
+            Self::InvalidExercise(m) => write!(f, "invalid exercise input: {m}"),
             Self::InputAfterEnd { tick, last } => write!(
                 f,
                 "the run ends at tick {last}; an input for tick {tick} would never be applied"
@@ -435,8 +465,16 @@ pub struct Sim {
     custody_before: Vec<Option<Custodian>>,
     /// Scratch for this tick's custody in `display_events`, swapped with `custody_before`: no allocation per tick.
     custody_now: Vec<Option<Custodian>>,
+    /// Station-derived alert predicates, outside state/digest, rebuilt after snapshot restore.
+    degraded_before: Vec<bool>,
+    degraded_now: Vec<bool>,
+    region_raised_before: bool,
     /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
     positions: Vec<Vec3>,
+    /// Derived receiver levels and physical transmitters; rebuilt after restore, never hashed.
+    ni_dbm: Vec<f64>,
+    pub(crate) truth_interference: std::cell::RefCell<Option<crate::radio_view::InterferenceTruth>>,
+    transmitted: Vec<bool>,
     /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
     /// refilled every tick.
     heartbeat_ages: Vec<u64>,
@@ -517,7 +555,7 @@ impl Sim {
         };
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
-        Self {
+        let mut sim = Self {
             mission,
             state: SimState {
                 tick: 0,
@@ -549,7 +587,13 @@ impl Sim {
             contact_now: vec![(false, None); n],
             custody_before: vec![None; n],
             custody_now: vec![None; n],
+            degraded_before: vec![false; n],
+            degraded_now: vec![false; n],
+            region_raised_before: false,
             positions: Vec::new(),
+            ni_dbm: Vec::with_capacity(n + 1),
+            truth_interference: std::cell::RefCell::new(None),
+            transmitted: Vec::with_capacity(n + 1),
             heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             #[cfg(test)]
@@ -558,7 +602,58 @@ impl Sim {
             unfiltered_guards: Vec::new(),
             decide_reversed: false,
             bundle,
+        };
+        if let Some(c) = sim.state.channel.radio_mut() {
+            c.jamming.initialize(&sim.bundle.scenario, n + 1);
         }
+        sim.restore_radio_scratch(true);
+        sim
+    }
+
+    /// At construction compute source loss before initial hysteresis; at restore preserve cached loss.
+    fn restore_radio_scratch(&mut self, initialize: bool) {
+        let sc = &self.bundle.scenario;
+        self.positions.clear();
+        if let Some(c) = self.state.channel.radio_mut() {
+            links::fill_positions(
+                &mut self.positions,
+                sc,
+                &self.bundle.terrain,
+                self.state.tick,
+                self.state.drones.iter().map(|d| d.kin.pos),
+            );
+            if initialize {
+                c.jamming.refresh(
+                    sc,
+                    &self.bundle.terrain,
+                    &self.positions,
+                    self.state.tick,
+                    TrackingParams::ticks(sc.radio.refresh_s, DT),
+                    &mut self.ni_dbm,
+                );
+                c.set_links(LinkCache::new_with_ni(
+                    &self.positions,
+                    &self.bundle.terrain,
+                    &sc.radio,
+                    &sc.active_cuts(self.state.tick, self.positions.len()),
+                    &self.ni_dbm,
+                ));
+            } else {
+                c.jamming
+                    .fill_ni(&sc.radio, &self.positions, &mut self.ni_dbm);
+            }
+        }
+    }
+
+    pub fn jamming_evidence(&self) -> Option<&crate::jamming::JammingEvidence> {
+        self.state.channel.radio().map(|c| &c.jamming.evidence)
+    }
+
+    pub fn noise_dbm(&self, node: NodeId) -> f64 {
+        self.ni_dbm
+            .get(node as usize)
+            .copied()
+            .unwrap_or(self.bundle.scenario.radio.noise_floor_dbm)
     }
 
     pub fn bundle(&self) -> &ScenarioBundle {
@@ -674,6 +769,88 @@ impl Sim {
 
     pub fn clear_pending_inputs(&mut self) {
         self.state.pending.clear();
+        if let Some(c) = self.state.channel.radio_mut() {
+            c.jamming.pending.clear();
+        }
+    }
+
+    pub fn check_exercise(&self, input: &ExerciseInput) -> Result<(), SimError> {
+        self.check_exercise_in_future(input, false)
+    }
+
+    /// Validate a new replay branch without its abandoned future inputs. Pure: refusal leaves
+    /// pending inputs, display events, snapshots and the current state untouched.
+    pub fn check_exercise_after_branch(&self, input: &ExerciseInput) -> Result<(), SimError> {
+        self.check_exercise_in_future(input, true)
+    }
+
+    fn check_exercise_in_future(
+        &self,
+        input: &ExerciseInput,
+        branch: bool,
+    ) -> Result<(), SimError> {
+        let tick = self.tick() + 1;
+        if tick > self.duration_ticks() {
+            return Err(SimError::InputAfterEnd {
+                tick,
+                last: self.duration_ticks(),
+            });
+        }
+        let c = self.state.channel.radio().ok_or_else(|| {
+            SimError::InvalidExercise("exercise jammers need the radio channel".into())
+        })?;
+        let mut prospective = c.jamming.clone();
+        if branch {
+            prospective.pending.clear();
+        }
+        prospective
+            .schedule(
+                ScheduledExercise {
+                    tick,
+                    exercise: input.clone(),
+                },
+                &self.bundle.scenario,
+                &self.bundle.terrain,
+            )
+            .map_err(SimError::InvalidExercise)
+    }
+
+    pub fn inject(&mut self, exercise: ExerciseInput) -> Result<ScheduledExercise, SimError> {
+        self.check_exercise(&exercise)?;
+        let s = ScheduledExercise {
+            tick: self.tick() + 1,
+            exercise,
+        };
+        self.schedule_exercise(s.clone())?;
+        Ok(s)
+    }
+
+    pub fn schedule_exercise(&mut self, s: ScheduledExercise) -> Result<(), SimError> {
+        if s.tick <= self.tick() {
+            return Err(SimError::InputInPast {
+                tick: s.tick,
+                current: self.tick(),
+            });
+        }
+        if s.tick > self.duration_ticks() {
+            return Err(SimError::InputAfterEnd {
+                tick: s.tick,
+                last: self.duration_ticks(),
+            });
+        }
+        let c = self.state.channel.radio_mut().ok_or_else(|| {
+            SimError::InvalidExercise("exercise jammers need the radio channel".into())
+        })?;
+        c.jamming
+            .schedule(s, &self.bundle.scenario, &self.bundle.terrain)
+            .map_err(SimError::InvalidExercise)
+    }
+
+    pub fn schedule_entry(&mut self, entry: InputEntry) -> Result<(), SimError> {
+        match entry {
+            InputEntry::Operator(s) => self.schedule(s),
+            InputEntry::Exercise(s) => self.schedule_exercise(s),
+        }
     }
 
     /// Whether `apply` would take `input` now, without queueing it: a caller that must not act on
@@ -751,6 +928,10 @@ impl Sim {
         }
         st.metrics.inputs_applied += self.due_inputs.len() as u64;
 
+        if let Some(c) = st.channel.radio_mut() {
+            c.jamming.apply_due(t, &bundle.scenario, terrain);
+        }
+
         // 2. World truth advances under last tick's commands.
         for (i, v) in st.vehicles.iter_mut().enumerate() {
             vehicles::step(v, roads, seed, i as u32, DT);
@@ -813,6 +994,16 @@ impl Sim {
             );
         }
         let cuts = sc.active_cuts(t, st.drones.len() + 1);
+        if let Some(c) = st.channel.radio_mut() {
+            c.jamming.refresh(
+                sc,
+                terrain,
+                &self.positions,
+                t,
+                TrackingParams::ticks(sc.radio.refresh_s, DT),
+                &mut self.ni_dbm,
+            );
+        }
         let air = Air {
             seed,
             tick: t,
@@ -821,8 +1012,14 @@ impl Sim {
             radio: &sc.radio,
             stagger: TrackingParams::ticks(sc.radio.refresh_s, DT),
             cuts: &cuts,
+            ni_dbm: &self.ni_dbm,
         };
-        st.metrics.messages_delivered += st.channel.deliver(&air, &mut self.inboxes);
+        st.metrics.messages_delivered +=
+            st.channel
+                .deliver_observed(&air, &mut self.inboxes, &mut self.transmitted);
+        if let Some(c) = st.channel.radio_mut() {
+            c.observe_radio(&air, &self.transmitted);
+        }
 
         // 5. Every drone decides against the same frozen state.
         let map = PublicMap { terrain, roads };
@@ -847,6 +1044,11 @@ impl Sim {
                 tracking,
                 search,
                 custody,
+                radio: &sc.radio,
+                radio_observation: st
+                    .channel
+                    .radio()
+                    .and_then(|c| c.jamming.observations.get(d.id as usize)),
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];
@@ -886,6 +1088,10 @@ impl Sim {
             mission: &self.mission,
             tracking,
             radio: &sc.radio,
+            radio_observation: st
+                .channel
+                .radio()
+                .and_then(|c| c.jamming.observations.first()),
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -905,6 +1111,41 @@ impl Sim {
         }
 
         // 8. The evaluator compares the operator picture with truth. Nothing reads it back.
+        if let Some(channel) = st.channel.radio_mut() {
+            crate::jamming_evidence::evaluate_tick(
+                channel,
+                &st.station,
+                &self.inboxes[GROUND_STATION as usize],
+                sc,
+                terrain,
+                t,
+            );
+            crate::jamming_evidence::evaluate_classifications(
+                channel,
+                sc,
+                terrain,
+                t,
+                st.drones.iter().map(|drone| {
+                    (
+                        drone.kin.pos,
+                        drone
+                            .brain
+                            .radio_report()
+                            .is_some_and(|report| report.jammed),
+                    )
+                }),
+            );
+            for drone in &st.drones {
+                channel.jamming.evidence.jammed_node_ticks += u64::from(
+                    drone
+                        .brain
+                        .radio_report()
+                        .is_some_and(|report| report.jammed),
+                );
+                channel.jamming.evidence.deaf_node_ticks +=
+                    u64::from(t.saturating_sub(drone.brain.heard_station().unwrap_or(0)) > 100);
+            }
+        }
         self.vehicle_truth.clear();
         self.vehicle_truth.extend(
             st.vehicles
@@ -965,6 +1206,14 @@ impl Sim {
         self.contact_into(&mut contact);
         let mut custody = std::mem::take(&mut self.custody_now);
         self.custody_into(&mut custody);
+        let mut degraded = std::mem::take(&mut self.degraded_now);
+        self.degraded_into(&custody, &mut degraded);
+        let raised = self
+            .state
+            .station
+            .measured_region()
+            .first_raised(t, DT, self.bundle.scenario.radio.noise_floor_dbm)
+            .copied();
         let now = self.track_conditions();
         let station = &self.state.station;
         let (picture, renames, ledger) = (
@@ -1040,6 +1289,23 @@ impl Sim {
                 (false, true, Some(last)) => push(EventKind::ContactRegained { drone, last }),
                 _ => {}
             }
+        }
+        for (i, (&was, &is)) in self.degraded_before.iter().zip(&degraded).enumerate() {
+            if was != is {
+                push(EventKind::DegradedCustodian {
+                    drone: i as NodeId + 1,
+                    active: is,
+                });
+            }
+        }
+        if !self.region_raised_before
+            && let Some(report) = raised
+        {
+            push(EventKind::InterferenceMeasured {
+                drone: report.reporter,
+                e: report.pos.e,
+                n: report.pos.n,
+            });
         }
         // The drones' own custody wins (world truth): the evaluator's input, which the operator's log replaces with the
         // station's takes below.
@@ -1139,6 +1405,33 @@ impl Sim {
         self.conditions = now;
         self.contact_now = std::mem::replace(&mut self.contact_before, contact);
         self.custody_now = std::mem::replace(&mut self.custody_before, custody);
+        self.degraded_now = std::mem::replace(&mut self.degraded_before, degraded);
+        self.region_raised_before = raised.is_some();
+    }
+
+    /// Heard, degraded sole custodians, from received heartbeats and station-matched custody.
+    /// `custody_into` excludes silent drones and handovers; no decision record or source is read.
+    fn degraded_into(&self, custody: &[Option<Custodian>], out: &mut Vec<bool>) {
+        out.clear();
+        for (i, held) in custody.iter().enumerate() {
+            let id = i as NodeId + 1;
+            let degraded = self.station_fleet().get(&id).is_some_and(|entry| {
+                entry.contact(self.tick(), self.contact_ticks()) == Contact::Heard
+                    && (entry.deaf(self.tick(), 10 * u64::from(TICK_HZ))
+                        || self.state.station.fleet_radio(id).is_some_and(|r| r.jammed))
+            });
+            out.push(
+                degraded
+                    && held.is_some_and(|held| {
+                        custody
+                            .iter()
+                            .flatten()
+                            .filter(|other| other.number == held.number)
+                            .count()
+                            == 1
+                    }),
+            );
+        }
     }
 
     /// Each drone's custody by the station's custody picture now, ids 1..=N, into `out` (reused: no allocation per tick):
@@ -1299,8 +1592,11 @@ fn custody_takes<'a>(
 /// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
 /// merged, M2a's state with M1.5's ledger after the station's display groups; 8: the evaluator's
 /// full association, its position error split fresh and stale and its NEES skips counted, owner
-/// ruling OD39).
-const SNAPSHOT_FORMAT: u32 = 8;
+/// ruling OD39; 9: merge that evaluator with M2b's source registry, exercise queue, source-path
+/// cache and radio sensor history, measurement-derived reports/classifier/region state,
+/// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
+/// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9).
+const SNAPSHOT_FORMAT: u32 = 9;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -1470,6 +1766,16 @@ impl Sim {
                 body.coverage.len()
             )));
         }
+        if let Some(c) = body.state.channel.radio() {
+            c.jamming
+                .validate(
+                    sc,
+                    &self.bundle.terrain,
+                    sc.fleet.count() as usize + 1,
+                    body.state.tick,
+                )
+                .map_err(SimError::Snapshot)?;
+        }
         let grids = snapshot::decode(body.coverage, self.mission.grid.len())
             .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?;
         let mut state = body.state;
@@ -1506,6 +1812,16 @@ impl Sim {
         let mut custody = Vec::new();
         self.custody_into(&mut custody);
         self.custody_before = custody;
+        let mut degraded = Vec::new();
+        self.degraded_into(&self.custody_before, &mut degraded);
+        self.degraded_before = degraded;
+        self.region_raised_before = self
+            .state
+            .station
+            .measured_region()
+            .first_raised(self.tick(), DT, self.bundle.scenario.radio.noise_floor_dbm)
+            .is_some();
+        self.restore_radio_scratch(false);
         Ok(())
     }
 
@@ -2973,6 +3289,7 @@ mod tests {
                 pos: &[],
                 terrain: &b.terrain,
                 radio: &b.scenario.radio,
+                ni_dbm: &[],
                 stagger: 1,
                 cuts: &[],
             };
@@ -3860,11 +4177,25 @@ mod tests {
                     radio: &b.scenario.radio,
                     stagger: TrackingParams::ticks(b.scenario.radio.refresh_s, DT),
                     cuts: &cuts,
+                    ni_dbm: &[],
                 };
                 c.deliver(&air, &mut vec![Vec::new(); pos.len()]);
                 c.radio().unwrap().stats().clone()
             };
-            let got = s.radio().unwrap().stats().clone();
+            let mut got = s.radio().unwrap().stats().clone();
+            // The full step also sends the next tick's messages after delivery. Compare all
+            // receiver outcomes here while keeping sent counts at the delivery-only boundary.
+            let sent = stats(s.seed());
+            let (a, b) = (&mut *got.by_class, &*sent.by_class);
+            for (actual, expected) in [
+                (&mut a.intent, &b.intent),
+                (&mut a.coordination, &b.coordination),
+                (&mut a.reports, &b.reports),
+                (&mut a.heartbeat, &b.heartbeat),
+                (&mut a.coverage, &b.coverage),
+            ] {
+                actual.sent = expected.sent;
+            }
             assert_eq!(stats(s.seed()), got, "tick {}", s.tick());
             other_differs |= stats(s.seed() + 1) != got;
         }
@@ -4106,7 +4437,8 @@ mod tests {
             )),
             "{err}"
         );
-        // The previous format had no station ledger: this build's snapshot relabelled to it is refused.
+        // Both pre-merge branches used format 8 for different state layouts. A snapshot labelled
+        // with either previous format is refused before its body is decoded.
         let mut older = s.snapshot();
         assert_eq!(
             u32::from(older[0]),
@@ -5672,3 +6004,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod radio_event_tests;

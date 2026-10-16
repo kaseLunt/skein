@@ -19,7 +19,7 @@ import {
   interpolateInto,
   interpolateTracksInto,
 } from '../transport/frame';
-import type { DroneViewResult, SessionInfo } from '../transport/types';
+import type { DroneViewResult, RadioNode, SessionInfo } from '../transport/types';
 import { collectGroups, newSilentGroups } from './contact';
 import { heightAt } from './coords';
 import { type Focus, focus, updateFocus } from './focus';
@@ -32,7 +32,7 @@ export const MAX_DRONES = 512;
 /** Most true vehicles drawn (the Truth lens's ghosts). */
 export const MAX_VEHICLES = 256;
 
-/** No rows: the true links outside Truth, or with the Comms layer off. */
+/** No radio rows while the Comms layer is off or under View as. */
 const EMPTY = new Float32Array(0);
 
 /** The display frame's buffers, allocated once. */
@@ -46,6 +46,7 @@ export function newFrameCache() {
      */
     at: 0,
     tick: 0,
+    tickHz: 10,
     /**
      * The lens the display frame was filled for, and the drone it views (null outside View as), written by `FrameDriver`
      * after `displayFrame` (M3). What reads the frame tells by these whose knowledge it holds: the labels drop texts made
@@ -95,10 +96,13 @@ export function newFrameCache() {
      */
     links: new Float32Array(0) as Float32Array,
     /**
-     * The true radio links (RADIO_LINK), the newer frame's rows, not interpolated: world truth, which only Truth with the
-     * Comms layer on holds (`displayFrame`; M2 §9, §10, D1). Empty in Picture and under View as, whatever the frame carries.
+     * The newer frame's radio rows: true links in Truth, received neighbor reports in Picture. Never both;
+     * empty under View as or with Comms off. `radioSource` also chooses the positions the segments use.
      */
-    radioLinks: EMPTY as Float32Array,
+    radioLinks: EMPTY as Float32Array | readonly number[],
+    /** Last reported receiver observations; under View as, the viewed drone's own observation only. */
+    radioNodes: [] as readonly RadioNode[],
+    radioSource: 'truth' as 'truth' | 'picture',
     /**
      * The coverage grid the terrain washes (seconds since each search cell was observed): under
      * View as, the viewed drone's own (`DroneViewResult.coverage`); null otherwise, and no wash.
@@ -155,6 +159,7 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
   interpolateInto(c.vehicles, prev.vehicles, curr.vehicles, VEHICLE_STRIDE, HEADING_OFFSET, t, VEHICLE.holderOrigin);
   c.vehicleCount = Math.min(MAX_VEHICLES, Math.floor(curr.vehicles.length / VEHICLE_STRIDE));
   c.links = curr.links;
+  c.radioNodes = curr.radio?.nodes ?? [];
   c.tick = curr.tick;
   c.version++;
 }
@@ -192,6 +197,7 @@ function updateViewFrame(
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
+  c.radioNodes = usable?.view.radio ? [{ ...usable.view.radio, id: usable.view.id, deaf: usable.view.deaf ?? false, heard_station: usable.view.heard_station ?? null }] : [];
   // The viewed drone knows itself: one heard row, its own activity, no slot the station matched. Element by element: this
   // runs every frame, and allocates nothing.
   c.contactCount = v.fleetCount;
@@ -253,6 +259,7 @@ export function displayFrame(
   t: number,
   session: Pick<SessionInfo, 'terrain' | 'tickHz'>,
 ): void {
+  c.tickHz = session.tickHz;
   const { prev, curr } = s;
   if (!prev || !curr) return;
   if (s.lens === 'view') {
@@ -265,8 +272,9 @@ export function displayFrame(
       c.droneCount = 0;
     }
   }
-  // The true links, the newer frame's rows: Truth's alone, and only while the Comms layer is on (M2 §10, D1).
-  c.radioLinks = s.lens === 'truth' && s.layers.comms ? curr.radioLinks : EMPTY;
+  // One radio source per lens: true rows in Truth, receiver reports in Picture, none under View as.
+  c.radioSource = s.lens === 'truth' ? 'truth' : 'picture';
+  c.radioLinks = !s.layers.comms ? EMPTY : s.lens === 'truth' ? curr.radioLinks : s.lens === 'picture' ? curr.radio?.links ?? EMPTY : EMPTY;
   // The out-of-contact groups, once per frame and before any layer draws, in every lens (under View as no row is silent, so
   // there are none): the outlines, the symbols and the labels count one set.
   collectGroups(c);

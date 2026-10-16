@@ -12,6 +12,7 @@ use crate::contact::{StationContact, heartbeat};
 use crate::forecast::forecast;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
+use crate::radio::RadioState;
 use crate::search::{Coverage, best_cells, cell_of};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,7 @@ pub struct CustodyBrain {
     intent: MissionIntent,
     /// What this drone has heard from the ground station, for its heartbeat.
     contact: StationContact,
+    radio: Option<RadioState>,
 }
 
 impl CustodyBrain {
@@ -98,12 +100,21 @@ impl CustodyBrain {
             updates: 0,
             intent: MissionIntent::default(),
             contact: StationContact::default(),
+            radio: None,
         }
     }
 
     /// The operator's intent as this drone last received it.
     pub fn intent(&self) -> &MissionIntent {
         &self.intent
+    }
+
+    pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
+        self.radio.as_ref().map(RadioState::report)
+    }
+
+    pub fn heard_station(&self) -> Option<u64> {
+        self.contact.heard()
     }
 
     pub fn perception(&self) -> &Perception {
@@ -752,6 +763,15 @@ impl DroneAutonomy for CustodyBrain {
         self.perception.step_drone(view);
         self.follow_renames();
         self.contact.hear(view.inbox);
+        if let Some(observation) = view.radio_observation {
+            self.radio.get_or_insert_with(RadioState::default).update(
+                view.tick,
+                view.dt,
+                view.radio.noise_floor_dbm,
+                observation,
+                view.inbox,
+            );
+        }
         self.ingest(view);
         self.rename_claims();
         self.check_duty(view);
@@ -779,6 +799,7 @@ impl DroneAutonomy for CustodyBrain {
                 self.record.activity,
                 self.held(),
                 self.contact,
+                self.radio_report(),
             ));
         }
         let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);

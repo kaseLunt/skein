@@ -46,9 +46,9 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
     const c = newFrameCache();
     c.drones.set([1000, 0, 300, 0, 0, 2]);
     c.droneCount = 1;
-    c.radioLinks = new Float32Array([0, 1, 30, 25, 16 | 3, 0, 1, 30, 25, 16]);
-    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, null, 10) }).toEqual({ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 });
-    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, 1, 10) }).toEqual({ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0 });
+    c.radioLinks = new Float32Array([0, 1, 30, 25, 32 | 3, 0, 1, 30, 25, 32]);
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, null, 10) }).toEqual({ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, 1, 10) }).toEqual({ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
   });
 
   test('a weak link whole in the dashed set where a drone hangs by it, one-way solid with a chevron, healthy and cut ones only at the selected drone; with a selection, what does not touch it dimmed', () => {
@@ -68,14 +68,14 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
     const station = { x: 0, y: 0, z: 0 };
     const out = newCommsOut();
     const none = { ...commsSegmentsInto(out, c, station, null, 10) };
-    expect(none).toEqual({ solid: 3, weak: 1, broken: 0, solidDim: 0, weakDim: 0 });
+    expect(none).toEqual({ solid: 3, weak: 1, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
     // The weak link lands in the dashed set whole: the station to drone 2's true position (three.js: x = e, y = u, z = −n).
     expect([...out.weak.subarray(0, 6)]).toEqual([0, 0, 0, 0, 300, -1000]);
     // Drone 3 selected: both its cut links, each in two halves, full; the weak and one-way links, which do not touch it, dimmed.
-    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 3, 10) }).toEqual({ solid: 0, weak: 0, broken: 4, solidDim: 3, weakDim: 1 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 3, 10) }).toEqual({ solid: 0, weak: 0, broken: 4, solidDim: 3, weakDim: 1, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
     // Drone 1 selected: its healthy link to the station is drawn too, its one-way link full, and its weak cut link to drone 3,
     // broken; the weak link between the station and drone 2 dimmed.
-    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 1, 10) }).toEqual({ solid: 4, weak: 0, broken: 2, solidDim: 0, weakDim: 1 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, station, 1, 10) }).toEqual({ solid: 4, weak: 0, broken: 2, solidDim: 0, weakDim: 1, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
   });
 
   test('which weak links draw (D25 as the owner ruled): whole, unselected, only where an end has no healthy two-way link, the station an end as any drone; otherwise only at the selection; a cut row never healthy and a weak cut row by the cut rule', () => {
@@ -97,21 +97,21 @@ describe('the true links (M2 §9, D25 and F41; M2a Task 11)', () => {
     const station = { x: 0, y: 0, z: 0 };
     const at = (selected: number | null) => ({ ...commsSegmentsInto(newCommsOut(), c, station, selected, 10) });
     // Nothing selected: the weak links 2–3, 3–4 and 2–5 and the weak one-way 1 → 5 dotted, its chevron's two arms solid.
-    expect(at(null)).toEqual({ solid: 2, weak: 4, broken: 0, solidDim: 0, weakDim: 0 });
+    expect(at(null)).toEqual({ solid: 2, weak: 4, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
     // Drone 2 selected: its healthy link and its three weak ones full, the weak link 0–2 among them; the rest dimmed.
-    expect(at(2)).toEqual({ solid: 1, weak: 3, broken: 0, solidDim: 2, weakDim: 2 });
+    expect(at(2)).toEqual({ solid: 1, weak: 3, broken: 0, solidDim: 2, weakDim: 2, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
     // Drone 5 selected: its two cut links broken, its weak and one-way links full; 2–3 and 3–4 dimmed.
-    expect(at(5)).toEqual({ solid: 2, weak: 2, broken: 4, solidDim: 0, weakDim: 2 });
+    expect(at(5)).toEqual({ solid: 2, weak: 2, broken: 4, solidDim: 0, weakDim: 2, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 });
     // The lens bar's count of the weak links drawn only at the selection: 0–2 alone. A cut row counts as cut, never weak.
     const healthy = new Uint8Array(MAX_DRONES + 1);
     expect([weakUndrawnCount(c.radioLinks, healthy), cutCount(c.radioLinks)]).toEqual([1, 2]);
     // The station is an end as any drone: with no healthy link of its own, its weak link to healthy drone 1 is drawn, and
     // counted as drawn.
     c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3]);
-    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 1, broken: 0, solidDim: 0, weakDim: 0 }, 0]);
+    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 1, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 }, 0]);
     // And with one, the same weak link only at the selection, and counted.
     c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3, 0, 2, 30, 30, 3]);
-    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 1]);
+    expect([at(null), weakUndrawnCount(c.radioLinks, healthy)]).toEqual([{ solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 }, 1]);
     // One scratch over frames: what an earlier frame marked healthy answers nothing in the next.
     c.radioLinks = new Float32Array([0, 1, 16, 15, 7, 1, 2, 30, 30, 3]);
     expect(weakUndrawnCount(c.radioLinks, healthy)).toBe(0);
@@ -263,12 +263,12 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
     const station = { x: 0, y: 0, z: 0 };
     // The solid set holds two segments, the dotted set none.
     const out = { ...newCommsOut(), solid: new Float32Array(2 * 6), weak: new Float32Array(0) };
-    expect([{ ...commsSegmentsInto(out, c, station, null, 10) }, out.cut]).toEqual([{ solid: 2, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 8]);
+    expect([{ ...commsSegmentsInto(out, c, station, null, 10) }, out.cut]).toEqual([{ solid: 2, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 }, 8]);
     // What was kept is the first two: the link 1 → 2 and its first arm.
     expect([...out.solid.subarray(0, 3)]).toEqual([1000, 300, -0]);
     // Each frame counts its own: a frame that fits refuses none.
     c.radioLinks = new Float32Array([0, 1, 30, 25, 3]);
-    expect([{ ...commsSegmentsInto(out, c, station, 1, 10) }, out.cut]).toEqual([{ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, 0]);
+    expect([{ ...commsSegmentsInto(out, c, station, 1, 10) }, out.cut]).toEqual([{ solid: 1, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 }, 0]);
     // The layer's buffers at their size (`MAX_COMMS_SEGMENTS`): 5,500 one-way rows among 200 drones write 16,500 solid segments,
     // of which the set keeps 16,384; the 116 refused are the scene stat the browser tests read, and the next frame's own.
     const res = commsLayers();
@@ -300,8 +300,10 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
       // `commsSegments` sums every set's drawn count, so each set's line is written as a `<primitive>` in the component.
       const source = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       const sets = Object.entries(res).flatMap(([key, v]) => (typeof v === 'object' && v !== null && 'line' in v ? [key] : []));
-      expect(sets.sort()).toEqual(['broken', 'solid', 'solidDim', 'weak', 'weakDim']);
-      for (const key of sets) expect(source, key).toContain(`<primitive object={res.${key}.line} />`);
+      expect(sets.sort()).toEqual(['bridge', 'bridgeDim', 'bridgeWeak', 'bridgeWeakDim', 'broken', 'solid', 'solidDim', 'weak', 'weakDim']);
+      expect(source).toContain('COMMS_SETS.map((key) =>');
+      expect(source).toContain('object={res[key].line}');
+      for (const key of sets) expect(source, key).toContain(`'${key}'`);
     } finally {
       disposeCommsLayers(res);
     }
@@ -346,6 +348,45 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
     }
     // The layer draws each frame through it, with the focus's selection.
     const layer = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8');
-    expect(layer).toMatch(/useFrame\(\(state\) => drawCommsFor\(res, frameCache, station, focus\.selection, view\.mpp, state\.size\.width, state\.size\.height\)\);/);
+    expect(layer).toMatch(/drawCommsFor\(res, frameCache, station, focus\.selection, view\.mpp, state\.size\.width, state\.size\.height, badges\);/);
   });
+});
+
+
+test('bridge width is independent of weakness and direction, and a cut still takes precedence', () => {
+  const c = newFrameCache();
+  c.droneCount = 2;
+  c.drones.set([1000, 0, 300, 0, 0, 2, 2000, 0, 300, 0, 0, 2]);
+  c.radioLinks = new Float32Array([0, 1, 20, 20, 19, 1, 2, 12, 0, 21]);
+  const res = commsLayers();
+  try {
+    drawComms(res, c, { x: 0, y: 0, z: 0 }, null, 10, 800, 600);
+    // A healthy bridge, the weak bridge's solid chevron, and its dotted main segment.
+    expect([res.bridge.geometry.instanceCount, res.bridgeWeak.geometry.instanceCount]).toEqual([3, 1]);
+    expect([res.bridge.material.linewidth, res.bridgeWeak.material.linewidth]).toEqual([3, 3]);
+    expect([res.bridge.material.dashed, res.bridgeWeak.material.dashed]).toEqual([false, true]);
+    expect(sceneStats.commsSegments).toBe(4);
+    expect(linkStyle(19).selectedOnly).toBe(false);
+    expect(linkStyle(27).kind).toBe('cut');
+    c.radioLinks = new Float32Array(0);
+    drawComms(res, c, { x: 0, y: 0, z: 0 }, null, 10, 800, 600);
+    expect([res.bridge.geometry.instanceCount, res.bridgeWeak.geometry.instanceCount, sceneStats.commsSegments]).toEqual([0, 0, 0]);
+  } finally { disposeCommsLayers(res); }
+});
+
+test('Picture links use last-reported fleet positions, ignoring poisoned world positions; same-badge links are omitted', () => {
+  const c = newFrameCache();
+  c.radioSource = 'picture'; c.fleetCount = 2;
+  c.fleet.set([1, 100, 200, 300, 0, 2, 400, 500, 600, 0]);
+  c.drones.fill(NaN); c.droneCount = 0;
+  c.radioLinks = [1, 2, 20, 0, 1];
+  const res = commsLayers();
+  try {
+    drawComms(res, c, { x: 0, y: 0, z: 0 }, null, 10, 800, 600);
+    expect([...res.solid.positions.subarray(0, 6)]).toEqual([100, 300, -200, 400, 600, -500]);
+    expect(res.solid.material.color.getHexString()).toBe(COLORS.link.slice(1));
+    expect(sceneStats.commsSegments).toBe(3);
+    drawComms(res, c, { x: 0, y: 0, z: 0 }, null, 10, 800, 600, false, new Map([[1, 5], [2, 5]]));
+    expect(sceneStats.commsSegments).toBe(0);
+  } finally { disposeCommsLayers(res); }
 });

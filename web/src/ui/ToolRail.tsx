@@ -114,6 +114,7 @@ export function ToolRail() {
       <button type="button" className="rail-button" data-panel="layers" aria-label="Layers" title="Layers (L)" aria-pressed={listPanel === 'layers' && !cardTakesSlot} onClick={() => togglePanel('layers')}>
         <LayersIcon size={20} />
       </button>
+      <button type="button" className="rail-button" data-panel="exercise" aria-label="Exercise control" title="Exercise control · white cell (X)" aria-pressed={listPanel === 'exercise' && !cardTakesSlot} onClick={() => togglePanel('exercise')}>X</button>
       <button type="button" className="rail-button rail-foot" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
         <KeysIcon size={20} />
       </button>

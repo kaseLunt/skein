@@ -1,0 +1,58 @@
+{
+  "status": "source_tick_prepacking_playback_and_scale_accepted_packed_headed_capture_pending",
+  "recorded_at": "2026-10-16T10:23:25.659284-07:00",
+  "accepted_runs": 4,
+  "accepted": [
+    "wasm-tick.json",
+    "headed-before-snapshot-packing.json",
+    "scale-200.json",
+    "scale-500.json"
+  ],
+  "pending": [
+    "An accepted full and uncapped headed capture after checkpoint packing. Browser probes pass, but every fresh CPU/process guard rejected. Owner ended the retry window on 2026-10-16 and chose to finish the commit and CI with performance acceptance pending. PR #13 remains draft."
+  ],
+  "headed_guard": "headed-before-snapshot-packing-guard.json",
+  "method": "measurements.md",
+  "prior_retry_log": "timing-attempts.txt",
+  "rejected_runs": [
+    "wasm-tick-discarded-2026-10-15-reconciliation.json",
+    "wasm-tick-discarded-2026-10-15-settling.json",
+    "headed-guard-discarded-exit-accounting.json",
+    "scale-200-discarded-bursts.json",
+    "headed-guard-discarded-2026-10-16-attribution.json",
+    "headed-guard-discarded-2026-10-16-background.json",
+    "headed-guard-discarded-2026-10-16-bursts.json",
+    "headed-guard-discarded-2026-10-16-download.json"
+  ],
+  "node_wasm_sha256": "7ae53c73e03ba4136b4d184cadb2f80dd62f56dabc9f91e9b6bf04143cb0f17d",
+  "approved_interference_sha256": "782d8bd3c07757a632e2bf558c47056c869cf38e5de0eb22b7b8a5f5f82457c8",
+  "guard_correction": "Own and total CPU use the same counter interval; descendant and competing-job detection share one process inventory. Only valid finite counters and process identities protected by retained handles can subtract own CPU. Invalid totals reject; missing process identities conservatively count as other CPU. Acceptance requires exit 0. Thresholds unchanged; no rejected run retroactively accepted. Scale samples also attribute processes when total CPU reaches 15%.",
+  "snapshot_packing": "snapshot-packing.json",
+  "snapshot_review": "snapshot-review.md",
+  "headed_before_packing": [
+    "headed-before-snapshot-packing.json",
+    "headed-before-snapshot-packing-guard.json"
+  ],
+  "latest_headed_attempt": {
+    "guard": "headed-guard.json",
+    "accepted": false,
+    "captures": [
+      "headed-contested.json",
+      "headed-contested-uncapped.json"
+    ],
+    "build_revision": "fdcd8952ab6d453ed97cdd3fc30c1c60e6951945",
+    "browser_probes_passed": 2
+  },
+  "guard_review": "guard-review.md",
+  "guard_sources": {
+    "m2b-headed-guard.ps1": "3f73ed7834f091bf5728ee40a17aea042c22e298e2b30a399709ff1959e40b12",
+    "m2b-process-guard.ps1": "fa137c4e1bca62768d2439b909781618e638f73f695ab7eebdad8f4fdf7dbd54"
+  },
+  "hosted_ci": {
+    "head": "fdcd8952ab6d453ed97cdd3fc30c1c60e6951945",
+    "run": "https://github.com/kaseLunt/skein/actions/runs/38868927104",
+    "jobs_passed": 12,
+    "jobs_total": 12,
+    "final_evidence_revision_checks": "https://github.com/kaseLunt/skein/pull/13/checks"
+  }
+}

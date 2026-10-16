@@ -120,6 +120,7 @@ export function commsEntries(events: SimEvent[], contact: Float32Array, fleet: F
     if (f !== undefined) batch.points.push({ e: fleet[f + FLEET.e], n: fleet[f + FLEET.n] });
   }
   flush();
+  out.push(...jammingEntries(events, tick));
   return out;
 }
 
@@ -136,4 +137,31 @@ export function commsExtra(s: Pick<SkeinState, 'events' | 'landedFrame' | 'lande
   const rows = f && s.session ? commsEntries(s.events, f.contact, f.fleet, s.landed ?? f.tick, s.session.tickHz) : [];
   memo = { key, rows };
   return rows;
+}
+
+
+/** Station-observed episodes; fresh reports never move their onset or acknowledgment identity. */
+export function jammingEntries(events: readonly SimEvent[], tick: number): ExternalEntry[] {
+  const out: ExternalEntry[] = [];
+  const open = new Map<number, ExternalEntry>();
+  for (const e of events) {
+    if (e.tick > tick) continue;
+    if ('InterferenceMeasured' in e.kind) {
+      const m = e.kind.InterferenceMeasured;
+      out.push({ key: `interference:${m.drone}:${e.tick}`, level: 'info', onset: e.tick, name: `D${m.drone}`, message: 'interference first measured', go: {kind: 'point', e: m.e, n: m.n}, holding: false });
+    } else if ('DegradedCustodian' in e.kind) {
+      const d = e.kind.DegradedCustodian;
+      const entry = open.get(d.drone);
+      if (d.active && !entry) {
+        const row: ExternalEntry = {key: `degraded:${d.drone}:${e.tick}`, level: 'attention', onset: e.tick, name: `D${d.drone}`, message: 'degraded sole custodian', go: {kind: 'drone', id: d.drone}, holding: true};
+        out.push(row);
+        open.set(d.drone, row);
+      } else if (!d.active && entry) {
+        entry.holding = false;
+        entry.cleared = e.tick;
+        open.delete(d.drone);
+      }
+    }
+  }
+  return out;
 }

@@ -379,7 +379,7 @@ describe('the context ring (design §4.4 TR6, F13)', () => {
     [115, 2115, 10115, 2115, 10115, 8115, 115, 8115].forEach((v, k) => expect(fp[k], `value ${k}`).toBeCloseTo(v, 0));
   });
 
-  test('zooms out past the fit by 1.28× at 1600 × 900, and at 1366 × 630 clamps the fit itself so the ring covers the canvas (R5; pre-flight M7)', () => {
+  test('zooms out past the fit by 1.26× at 1600 × 900, and at 1366 × 630 clamps the fit itself so the ring covers the canvas (R5; pre-flight M7)', () => {
     const ratios = ([[1600, 900], [1366, 768], [1366, 630], [1280, 720], [1920, 1080]] as const).map(([w, h]) => {
       const l = frameLayout(w, h, { list: false, card: false });
       const most = ringMaxMpp(RING, l.canvasW, l.canvasH);
@@ -389,7 +389,8 @@ describe('the context ring (design §4.4 TR6, F13)', () => {
       expect(fit.e - halfE >= RING.e0 - 1e-6 && fit.e + halfE <= RING.e1 + 1e-6 && fit.n - halfN >= RING.n0 && fit.n + halfN <= RING.n1, `${w} × ${h}`).toBe(true);
       return Math.round((most / fit.mpp) * 100) / 100;
     });
-    expect(ratios).toEqual([1.28, 1.21, 1, 1.18, 1.35]);
+    // The fourth timeline lane makes the full band 82 px; the folded 630 px frame is unchanged.
+    expect(ratios).toEqual([1.26, 1.19, 1, 1.15, 1.34]);
   });
 });
 

@@ -89,6 +89,7 @@ const DRAWN: (keyof SkeinState)[] = [
   'toast',
   'toastSeq',
   'drawing',
+  'tool',
   'viewMode',
   'showFootprint',
   'context',

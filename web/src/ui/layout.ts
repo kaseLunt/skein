@@ -2,12 +2,14 @@ import { useSyncExternalStore } from 'react';
 import { requestFrame } from '../scene/demand';
 // A type alone, so no import at run time: the store imports this file (`focusAlert`), never the reverse.
 import type { Selection } from '../state/store';
+import { LANES, stripHeightPx } from './timelineMath';
 
 /**
  * The frame's fixed sizes, px (design §3.1, §3.2): the one place they are written. `.app` takes them as custom properties
  * (`frameVars`), so the stylesheet and the code that fits the camera and places labels agree.
+ * Timeline chrome needs 44 px beyond the lanes (slider, notice, gaps and padding); adding a lane grows its band too.
  */
-export const FRAME = { bannerPx: 20, stripPx: 44, railPx: 48, listPx: 272, cardPx: 320, timelinePx: 72, timelineShortPx: 56, compactBelowPx: 1500, shortBelowPx: 720 } as const;
+export const FRAME = { bannerPx: 20, stripPx: 44, railPx: 48, listPx: 272, cardPx: 320, timelinePx: stripHeightPx(LANES.length) + 44, timelineShortPx: 56, compactBelowPx: 1500, shortBelowPx: 720 } as const;
 
 /** A rectangle in the canvas, px from its top left. */
 export interface StageRect {

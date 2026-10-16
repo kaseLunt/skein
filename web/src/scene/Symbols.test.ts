@@ -114,8 +114,11 @@ describe('writeSymbols', () => {
     // More losses within the last 60 s than the writer draws: the newest `MAX_LOST_MARKS`, so the rings after them fit.
     const losses = Array.from({ length: MAX_LOST_MARKS + 4 }, (_, i) => dropped(500 + i, 100 + i, 10 * i, 0, 400));
     const alerts: AlertMarks = { log: alertLog(losses, 10), acks: new Map(), ground: () => 0 };
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0, alerts);
-    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES);
+    c.lens = 'truth';
+    const scratch = newSymbolScratch();
+    scratch.sources = { tick: c.tick, grid: { cols: 2, rows: 2, cell_m: 500 }, jammers: Array.from({ length: 4 }, (_, id) => ({ id, site: { e: 0, n: 0 }, pos: { e: id, n: 0, u: 0 }, power_w: 1, active: true, footprint: [0] })) };
+    writeSymbols(w, c, scratch, { x: 0, y: 0, z: 0, mastM: null }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0, alerts);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES + 4);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included, every drone's ghost, every group's anchor, and the
     // newest lost marks.
@@ -130,9 +133,11 @@ describe('writeSymbols', () => {
     ]);
     // The newest lost marks, then every vehicle's ghost: untracked, each is drawn over the picture (design §4.5). The drone
     // ghosts, drawn before the station, leave this tail as it is.
-    const lost = marks.count - MAX_VEHICLES - MAX_LOST_MARKS;
+    const lost = marks.count - MAX_VEHICLES - MAX_LOST_MARKS - 4;
     expect(Array.from(marks.a.subarray(lost, lost + MAX_LOST_MARKS))).toEqual(Array.from({ length: MAX_LOST_MARKS }, (_, i) => 100 + MAX_LOST_MARKS + 3 - i));
-    expect(Array.from(marks.kind.subarray(marks.count - MAX_VEHICLES, marks.count)).every((k) => k === MARK.ghost)).toBe(true);
+    expect(Array.from(marks.kind.subarray(marks.count - MAX_VEHICLES - 4, marks.count - 4)).every((k) => k === MARK.ghost)).toBe(true);
+    expect(count(MARK.jammer)).toBe(4);
+    expect(sceneStats.sourceMarkers).toBe(4);
     expect(marks.count).toBe(MAX_MARKS);
     // Exactly `MAX_LOST_MARKS` squares among the instances drawn, not only among the marks recorded, and the 4 older ones
     // counted, not dropped unseen (Task 8 review m-4, RM6); the last instance is the last pulse, whole.
@@ -1006,4 +1011,38 @@ describe('writeSymbols', () => {
     // A selected track: every drone linked to it, the one handing over included.
     expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, T011: 1, T012: dim, D1: 1, D2: 1, D3: dim });
   });
+});
+
+
+test('poisoned source truth never writes a source sprite in Picture or View as, including after Truth', () => {
+  const c = newFrameCache(), s = newSymbolScratch(), w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+  c.tick = 100;
+  s.sources = { tick: 100, grid: { cols: 2, rows: 2, cell_m: 500 }, jammers: [{ id: 999, site: { e: 0, n: 0 }, pos: { e: 0, n: 0, u: 0 }, power_w: 10, active: true, footprint: [0] }] };
+  for (const lens of ['truth', 'picture', 'view', 'truth', 'picture'] as const) {
+    c.lens = lens;
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, s, { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+    w.finish();
+    const cells = Array.from({ length: w.count }, (_, i) => w.cell.getX(i));
+    expect(cells.filter((cell) => cell === cellOf('jammer-ghost')).length).toBe(lens === 'truth' ? 1 : 0);
+    expect(count(MARK.jammer)).toBe(lens === 'truth' ? 1 : 0);
+    expect(sceneStats.sourceMarkers).toBe(lens === 'truth' ? 1 : 0);
+  }
+});
+
+test('all drone activities retain their frame with the degraded NE badge; only a sole heard custodian gets amber', () => {
+  const c = newFrameCache(), w = new SymbolWriter(SYMBOL_CAPACITY, marks), scratch = newSymbolScratch();
+  c.tick = 200; c.fleetCount = 1; c.contactCount = 1;
+  c.fleet.set([1, 0, 0, 250, 0]);
+  c.radioNodes = [{ id: 1, noise_dbm: -80, jammed: true, deaf: false, heard_station: 199, measured_tick: 199, window_start_tick: 179, neighbors: [] }];
+  for (const [activity, name] of [[2, 'search'], [3, 'custody'], [4, 'handover'], [0, 'idle']] as const) {
+    c.contact.set([1, 0, activity, -1, -1, 0, 0]);
+    for (const sole of [true, false]) {
+      c.links = new Float32Array(sole ? [1, 5, 2, 0] : [1, 5, 2, 0, 2, 5, 2, 0]);
+      w.begin(camera(true), 800, 600);
+      writeSymbols(w, c, scratch, { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+      const row = Array.from(marks.kind.subarray(0, marks.count)).indexOf(MARK.drone);
+      expect(marks.cell[row]).toBe(droneCell(name, false, sole ? 'attention' : 'plain'));
+    }
+  }
 });

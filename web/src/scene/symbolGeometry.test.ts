@@ -74,15 +74,16 @@ describe('symbols (spec §9 rule 2)', () => {
         // The station's mast (M2a) is its one path past the installation's shapes, a badge stroke at the NE anchor.
         const role =
           spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
-          : spec.name === 'ghost' || spec.name === 'drone-ghost' ? 'symbolGhost'
+          : spec.name === 'ghost' || spec.name === 'drone-ghost' || spec.name === 'jammer-ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
+          : spec.name.includes('-degraded-plain') && i >= SYMBOLS[droneCell(spec.name.slice(6).split('-')[0] as 'search' | 'custody' | 'handover' | 'idle')].shapes.length ? 'badge'
           : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
           : 'symbolStroke';
         expect(s.width, `${spec.name} shape ${i}`).toBe(LINE_PX[role]);
       });
       // The no-contact badge is a badge stroke in the mark channel (M2a); the triangle stays `symbolStroke`.
-      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(spec.name.endsWith('-silent') ? LINE_PX.badge : LINE_PX.symbolStroke);
+      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(spec.name.endsWith('-silent') || spec.name.endsWith('-degraded-attention') ? LINE_PX.badge : LINE_PX.symbolStroke);
     }
     expect([STROKE_PX, HALO_PX]).toEqual([LINE_PX.symbolStroke, LINE_PX.symbolHalo]);
     // The badge's and the untracked ghost's widths (design §4.5; S5: M2a reuses the badge's, never redefines it).
@@ -216,7 +217,7 @@ describe('symbols (spec §9 rule 2)', () => {
     const e = Array.from(EXTENTS.subarray(cellOf('drone-ghost') * 4, cellOf('drone-ghost') * 4 + 4));
     [-9.75, -11.25, 9.75, 11.25].forEach((v, k) => expect(e[k], `[${k}]`).toBeCloseTo(v, 5));
     // M2a appends after the lost point, so no earlier cell index moves: the drone ghost last (Task 10).
-    expect(SYMBOLS.slice(cellOf('lost') + 1).map((s) => s.name)).toEqual([
+    expect(SYMBOLS.slice(cellOf('lost') + 1, cellOf('jammer-ghost')).map((s) => s.name)).toEqual([
       'drone-search-silent',
       'drone-custody-silent',
       'drone-handover-silent',
@@ -628,5 +629,5 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
   // mark, stroked in the halo's pass and its own (M2a); the station's mast, one open path, in the frame's pass and the
   // halo's (M2a Task 8); and the drone ghost's arch, the same (M2a Task 10).
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1));
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1 + 1 + 8 + 4 + 8));
 });

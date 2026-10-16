@@ -258,13 +258,13 @@ describe('the M2a frame layers (M2a Task 12)', () => {
       contact: { ...CONTACT_CODE },
       held_kind: { ...HELD_KIND },
       link_kind: { ...LINK_KIND },
-      radio_flags: { ab_up: RADIO_FLAG.abUp, ba_up: RADIO_FLAG.baUp, weak: RADIO_FLAG.weak, cut: RADIO_FLAG.cut },
+      radio_flags: { ab_up: RADIO_FLAG.abUp, ba_up: RADIO_FLAG.baUp, weak: RADIO_FLAG.weak, cut: RADIO_FLAG.cut, bridge: RADIO_FLAG.bridge },
     });
   });
 
-  test("the station's card decodes with its 13 keys, a silent drone's slot by its report alone", () => {
+  test("the station's card decodes with its 15 keys, a silent drone's slot by its report alone", () => {
     const [silent, heard] = (fixture('station-drone.json') as unknown[]).map((v) => decodeStationDrone(v));
-    expect(Object.keys(silent).sort()).toEqual(['activity', 'contact', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'reported_tick', 'tick', 'vel']);
+    expect(Object.keys(silent).sort()).toEqual(['activity', 'contact', 'deaf', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'radio', 'reported_tick', 'tick', 'vel']);
     expect([silent.contact, silent.group, silent.held_track, silent.held?.slot.track]).toEqual(['Silent', 36, null, { origin: 12, seq: 3 }]);
     expect([heard.contact, heard.group, heard.held_track, heard.held?.handover]).toEqual(['Heard', null, { origin: 12, seq: 3 }, true]);
   });

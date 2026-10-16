@@ -2,6 +2,7 @@
 
 use crate::geom::{Vec2, Vec3};
 use crate::mission::{MissionArea, MissionIntent};
+use crate::radio_observation::RadioReport;
 use crate::view::Activity;
 use serde::{Deserialize, Serialize};
 
@@ -104,6 +105,27 @@ pub enum Payload {
     },
     /// The operator's intent, broadcast by the ground station whenever it changes (spec §7.5).
     Intent(MissionIntent),
+    /// Radio-channel heartbeat extension. Appended so ideal messages keep their encoded bytes.
+    RadioHeartbeat {
+        heartbeat: Heartbeat,
+        radio: RadioReport,
+    },
+}
+
+impl Payload {
+    pub fn heartbeat(&self) -> Option<&Heartbeat> {
+        match self {
+            Self::Heartbeat(heartbeat) | Self::RadioHeartbeat { heartbeat, .. } => Some(heartbeat),
+            _ => None,
+        }
+    }
+
+    pub fn radio_report(&self) -> Option<&RadioReport> {
+        match self {
+            Self::RadioHeartbeat { radio, .. } => Some(radio),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
-import type { LoadStage, OperatorInput, QueryKind, QueryResults, SessionInfo, SimEvent, SimTransport } from './types';
+import type { ExerciseInput, LoadStage, OperatorInput, QueryKind, QueryResults, RecordedInput, SessionInfo, SimEvent, SimTransport } from './types';
 import type { WorkerOptions } from './workerOptions';
 
 export interface WorkerLike {
@@ -102,15 +102,19 @@ export class WorkerTransport implements SimTransport {
     }
   }
 
-  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo> {
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[]): Promise<SessionInfo> {
     return this.request((requestId) => {
       if (onStage) this.stageListeners.set(requestId, onStage);
-      return { type: 'start', scenarioUrl, seed, requestId, options: this.options };
+      return { type: 'start', scenarioUrl, seed, requestId, options: this.options, ...(inputs ? {inputs} : {}) };
     });
   }
 
   send(input: OperatorInput): Promise<number> {
     return this.request((requestId) => ({ type: 'input', input, requestId }));
+  }
+
+  inject(exercise: ExerciseInput): Promise<number> {
+    return this.request((requestId) => ({ type: 'exercise', exercise, requestId }));
   }
 
   onFrame(cb: (frame: Frame) => void): () => void {
@@ -161,6 +165,7 @@ export class WorkerTransport implements SimTransport {
   setRate(ticksPerSecond: number): void {
     this.worker.postMessage({ type: 'rate', ticksPerSecond });
   }
+
 
   dispose(): void {
     this.worker.terminate();

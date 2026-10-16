@@ -1,0 +1,1271 @@
+{
+  "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+  "bound_s": 60,
+  "explained_raises": 0,
+  "noise_explained_raises": 0,
+  "unexplained_raises": 0,
+  "quiet_raised_ticks": 0,
+  "seeds": [
+    {
+      "seed": 1,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 129406,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961816,
+            "lost_to_error": 37934,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30441,
+            "delivered": 1505233,
+            "lost_to_error": 16717,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3022141,
+            "lost_to_error": 37559,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2962554,
+            "lost_to_error": 37196,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 2,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 158852,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2956224,
+            "lost_to_error": 43526,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 26695,
+            "delivered": 1305953,
+            "lost_to_error": 28547,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3016307,
+            "lost_to_error": 43393,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2956364,
+            "lost_to_error": 43386,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 3,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 135657,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961398,
+            "lost_to_error": 38352,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 29493,
+            "delivered": 1454336,
+            "lost_to_error": 20214,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3021113,
+            "lost_to_error": 38587,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2961246,
+            "lost_to_error": 38504,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 4,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 150868,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2957949,
+            "lost_to_error": 41801,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 27629,
+            "delivered": 1355919,
+            "lost_to_error": 25431,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3017986,
+            "lost_to_error": 41714,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2957828,
+            "lost_to_error": 41922,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 5,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 135766,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961702,
+            "lost_to_error": 38048,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 31249,
+            "delivered": 1541432,
+            "lost_to_error": 20868,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3021209,
+            "lost_to_error": 38491,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2961391,
+            "lost_to_error": 38359,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 6,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 130558,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2962415,
+            "lost_to_error": 37335,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 28224,
+            "delivered": 1392814,
+            "lost_to_error": 18236,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3022307,
+            "lost_to_error": 37393,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2962156,
+            "lost_to_error": 37594,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 7,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 139503,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2960223,
+            "lost_to_error": 39527,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 29465,
+            "delivered": 1452096,
+            "lost_to_error": 21054,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3020270,
+            "lost_to_error": 39430,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2960258,
+            "lost_to_error": 39492,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 8,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 172355,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2953234,
+            "lost_to_error": 46516,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 28151,
+            "delivered": 1373824,
+            "lost_to_error": 33626,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3013810,
+            "lost_to_error": 45890,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2953427,
+            "lost_to_error": 46323,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 9,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 138365,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2960906,
+            "lost_to_error": 38844,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 29476,
+            "delivered": 1452066,
+            "lost_to_error": 21584,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3020645,
+            "lost_to_error": 39055,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2960868,
+            "lost_to_error": 38882,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 10,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 123088,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2963203,
+            "lost_to_error": 36547,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30462,
+            "delivered": 1508588,
+            "lost_to_error": 14312,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3023607,
+            "lost_to_error": 36093,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2963614,
+            "lost_to_error": 36136,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 11,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 129463,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2962849,
+            "lost_to_error": 36901,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 28262,
+            "delivered": 1394652,
+            "lost_to_error": 18448,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3022750,
+            "lost_to_error": 36950,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2962586,
+            "lost_to_error": 37164,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 12,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 166783,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2954662,
+            "lost_to_error": 45088,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 26864,
+            "delivered": 1311455,
+            "lost_to_error": 31745,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3014690,
+            "lost_to_error": 45010,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2954810,
+            "lost_to_error": 44940,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 13,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 139503,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2960973,
+            "lost_to_error": 38777,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 26933,
+            "delivered": 1323385,
+            "lost_to_error": 23165,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3021075,
+            "lost_to_error": 38625,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2960814,
+            "lost_to_error": 38936,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 14,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 136180,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961468,
+            "lost_to_error": 38282,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30671,
+            "delivered": 1512298,
+            "lost_to_error": 21052,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3021464,
+            "lost_to_error": 38236,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2961140,
+            "lost_to_error": 38610,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 15,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 141556,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2959647,
+            "lost_to_error": 40103,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 28596,
+            "delivered": 1407859,
+            "lost_to_error": 21841,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3020102,
+            "lost_to_error": 39598,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2959736,
+            "lost_to_error": 40014,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 16,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 150931,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2957905,
+            "lost_to_error": 41845,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 29125,
+            "delivered": 1430805,
+            "lost_to_error": 25295,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3017684,
+            "lost_to_error": 42016,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2957975,
+            "lost_to_error": 41775,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 17,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 170404,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2953067,
+            "lost_to_error": 46683,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 26690,
+            "delivered": 1303406,
+            "lost_to_error": 30894,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3013450,
+            "lost_to_error": 46250,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2953173,
+            "lost_to_error": 46577,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 18,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 158216,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2955565,
+            "lost_to_error": 44185,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 24758,
+            "delivered": 1212496,
+            "lost_to_error": 25154,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3014997,
+            "lost_to_error": 44703,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2955576,
+            "lost_to_error": 44174,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 19,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 139467,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2960703,
+            "lost_to_error": 39047,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30217,
+            "delivered": 1488206,
+            "lost_to_error": 22394,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3020628,
+            "lost_to_error": 39072,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2960796,
+            "lost_to_error": 38954,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    },
+    {
+      "seed": 20,
+      "evidence": {
+        "explained_raises": 0,
+        "noise_explained_raises": 0,
+        "unexplained_raises": 0,
+        "quiet_raised_ticks": 0,
+        "first_active_tick": null,
+        "first_raised_tick": null,
+        "jammed_node_ticks": 0,
+        "deaf_node_ticks": 0,
+        "jammed_inside_footprint_node_ticks": 0,
+        "jammed_outside_footprint_node_ticks": 0,
+        "first_quiet_raise": null,
+        "activation_started": 0,
+        "activation_met": 0,
+        "activation_timeouts": 0,
+        "activation_censored": 0,
+        "max_raise_delay_ticks": 0,
+        "raised_cell_samples": 0,
+        "raised_inside_footprint_samples": 0,
+        "raised_outside_footprint_samples": 0
+      },
+      "channel": {
+        "lost_to_error": 153336,
+        "unreachable": 0,
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2957348,
+            "lost_to_error": 42402,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 26873,
+            "delivered": 1316964,
+            "lost_to_error": 26536,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3017523,
+            "lost_to_error": 42177,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2957529,
+            "lost_to_error": 42221,
+            "unreachable": 0
+          }
+        }
+      },
+      "raised_after_s": null,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

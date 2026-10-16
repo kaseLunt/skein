@@ -1,5 +1,5 @@
-import { DRONE, DRONE_STRIDE, RADIO_LINK, RADIO_LINK_STRIDE } from '../transport/frame';
-import { type FrameCache, MAX_DRONES } from './frameCache';
+import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, RADIO_LINK, RADIO_LINK_STRIDE } from '../transport/frame';
+import { type FrameCache, MAX_DRONES, findFleet } from './frameCache';
 // LINK_STYLES begin: from here to its end marker is the one place in the app a RADIO_LINK flag bit is read (radioLinks.test.ts).
 import { RADIO_FLAG } from '../transport/frame';
 
@@ -19,6 +19,7 @@ export interface LinkStyle {
    * hanging by a weak thread, the attention signal D25 intends, as the owner ruled (design batch Q12).
    */
   weakShows: boolean;
+  bridge?: boolean;
 }
 
 /**
@@ -29,6 +30,9 @@ export interface LinkStyle {
  */
 export const LINK_STYLES: readonly { mask: number; style: LinkStyle }[] = [
   { mask: RADIO_FLAG.cut, style: { kind: 'cut', draw: 'broken', chevron: 0, selectedOnly: true, weakShows: false } },
+  { mask: RADIO_FLAG.bridge | RADIO_FLAG.abUp | RADIO_FLAG.baUp, style: { kind: 'twoWay', draw: 'line', chevron: 0, selectedOnly: false, weakShows: true, bridge: true } },
+  { mask: RADIO_FLAG.bridge | RADIO_FLAG.abUp, style: { kind: 'oneWayAB', draw: 'line', chevron: 1, selectedOnly: false, weakShows: true, bridge: true } },
+  { mask: RADIO_FLAG.bridge | RADIO_FLAG.baUp, style: { kind: 'oneWayBA', draw: 'line', chevron: -1, selectedOnly: false, weakShows: true, bridge: true } },
   { mask: RADIO_FLAG.abUp | RADIO_FLAG.baUp, style: { kind: 'twoWay', draw: 'line', chevron: 0, selectedOnly: true, weakShows: true } },
   { mask: RADIO_FLAG.abUp, style: { kind: 'oneWayAB', draw: 'line', chevron: 1, selectedOnly: false, weakShows: true } },
   { mask: RADIO_FLAG.baUp, style: { kind: 'oneWayBA', draw: 'line', chevron: -1, selectedOnly: false, weakShows: true } },
@@ -55,7 +59,7 @@ export const linkKind = (flags: number): LinkKind => linkStyle(flags).kind;
 export const isWeak = (flags: number): boolean => (flags & WEAK_MASK) !== 0;
 
 /** How many rows a script cut (the lens bar's count, U7). */
-export function cutCount(rows: Float32Array): number {
+export function cutCount(rows: ArrayLike<number>): number {
   let n = 0;
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) if (linkKind(rows[o + RADIO_LINK.flags]) === 'cut') n++;
   return n;
@@ -88,7 +92,11 @@ export interface CommsOut {
   /** With a selection, the solid and weak links that do not touch it: drawn at `DIM` (spec §9 rule 6; design batch Q13). */
   solidDim: Float32Array;
   weakDim: Float32Array;
-  counts: { solid: number; weak: number; broken: number; solidDim: number; weakDim: number };
+  bridge: Float32Array;
+  bridgeWeak: Float32Array;
+  bridgeDim: Float32Array;
+  bridgeWeakDim: Float32Array;
+  counts: { solid: number; weak: number; broken: number; solidDim: number; weakDim: number; bridge: number; bridgeWeak: number; bridgeDim: number; bridgeWeakDim: number };
   /** The links drawn into the dim twins this frame, each once, its chevron not counted: what a selection set aside (Task 16). */
   dimLinks: number;
   /** The segments this frame's sets refused, each past its buffer's end (`MAX_COMMS_SEGMENTS`): 0 while every one fits. */
@@ -102,7 +110,7 @@ export const newHealthyEnds = (): Uint8Array => new Uint8Array(MAX_DRONES + 1);
 
 export function newCommsOut(): CommsOut {
   const buf = () => new Float32Array(MAX_COMMS_SEGMENTS * 6);
-  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0 }, dimLinks: 0, cut: 0, healthy: newHealthyEnds() };
+  return { solid: buf(), weak: buf(), broken: buf(), solidDim: buf(), weakDim: buf(), bridge: buf(), bridgeWeak: buf(), bridgeDim: buf(), bridgeWeakDim: buf(), counts: { solid: 0, weak: 0, broken: 0, solidDim: 0, weakDim: 0, bridge: 0, bridgeWeak: 0, bridgeDim: 0, bridgeWeakDim: 0 }, dimLinks: 0, cut: 0, healthy: newHealthyEnds() };
 }
 
 /**
@@ -110,7 +118,7 @@ export function newCommsOut(): CommsOut {
  * kind `twoWay` that is neither weak nor cut (a cut row is read as cut first, whatever its radio bits). Every mark of an
  * earlier frame is cleared first. Allocates nothing.
  */
-export function markHealthyEnds(rows: Float32Array, healthy: Uint8Array): void {
+export function markHealthyEnds(rows: ArrayLike<number>, healthy: Uint8Array): void {
   healthy.fill(0);
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
     const flags = rows[o + RADIO_LINK.flags];
@@ -134,7 +142,7 @@ const shownUnselected = (st: LinkStyle, weak: boolean, hangs: boolean): boolean 
  * style a weak line would show whose two ends both have a healthy two-way link. Every row, whatever the selection, as
  * `cutCount` counts; a cut row counts as cut, never here. `healthy` is the scratch `markHealthyEnds` fills. Allocates nothing.
  */
-export function weakUndrawnCount(rows: Float32Array, healthy: Uint8Array): number {
+export function weakUndrawnCount(rows: ArrayLike<number>, healthy: Uint8Array): number {
   markHealthyEnds(rows, healthy);
   let n = 0;
   for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) {
@@ -165,6 +173,7 @@ export function commsSegmentsInto(
   selected: number | null,
   mpp: number,
   focused = selected !== null,
+  badges: ReadonlyMap<number, number> | null = null,
 ): CommsOut['counts'] {
   const k = out.counts;
   k.solid = 0;
@@ -172,6 +181,7 @@ export function commsSegmentsInto(
   k.broken = 0;
   k.solidDim = 0;
   k.weakDim = 0;
+  k.bridge = 0; k.bridgeWeak = 0; k.bridgeDim = 0; k.bridgeWeakDim = 0;
   out.dimLinks = 0;
   out.cut = 0;
   const rows = c.radioLinks;
@@ -184,8 +194,10 @@ export function commsSegmentsInto(
     const weak = isWeak(flags);
     const touches = selected !== null && (a === selected || b === selected);
     if (st.draw === 'none' || !(touches || shownUnselected(st, weak, hangsBy(out.healthy, a, b)))) continue;
-    // Ends: the station's anchor, or a drone's true position; a row naming a drone the frame does not hold is skipped.
-    if (a > c.droneCount || b > c.droneCount) continue;
+    const badge = badges?.get(a);
+    if (badge !== undefined && badge === badges?.get(b)) continue;
+    // Each lens uses positions from the same knowledge as its link rows.
+    if (c.radioSource === 'truth' ? a > c.droneCount || b > c.droneCount : (a !== 0 && findFleet(c.fleet, c.fleetCount, a) < 0) || (b !== 0 && findFleet(c.fleet, c.fleetCount, b) < 0)) continue;
     const x0 = endX(c, station, a);
     const y0 = endY(c, station, a);
     const z0 = endZ(c, station, a);
@@ -207,22 +219,20 @@ export function commsSegmentsInto(
     // Full where it touches the selection or nothing is selected; else its set's dim twin.
     const dim = focused && !touches;
     if (dim) out.dimLinks++;
-    if (weak && dim) k.weakDim = put(out, out.weakDim, k.weakDim, x0, y0, z0, x1, y1, z1);
-    else if (weak) k.weak = put(out, out.weak, k.weak, x0, y0, z0, x1, y1, z1);
-    else if (dim) k.solidDim = put(out, out.solidDim, k.solidDim, x0, y0, z0, x1, y1, z1);
-    else k.solid = put(out, out.solid, k.solid, x0, y0, z0, x1, y1, z1);
+    const set = st.bridge ? weak ? dim ? 'bridgeWeakDim' : 'bridgeWeak' : dim ? 'bridgeDim' : 'bridge' : weak ? dim ? 'weakDim' : 'weak' : dim ? 'solidDim' : 'solid';
+    k[set] = put(out, out[set], k[set], x0, y0, z0, x1, y1, z1);
     if (st.chevron !== 0) {
       // The chevron points to the end that hears: b for a -> b. Its arms run back from the midpoint, 0.6 of their length aside.
       const sign = st.chevron;
       const dx = ux * sign;
       const dz = uz * sign;
       const arm = CHEVRON_PX * mpp;
-      const buf = dim ? out.solidDim : out.solid;
-      let n = dim ? k.solidDim : k.solid;
+      const arrow = st.bridge ? dim ? 'bridgeDim' : 'bridge' : dim ? 'solidDim' : 'solid';
+      const buf = out[arrow];
+      let n = k[arrow];
       n = put(out, buf, n, mx, my, mz, mx - (dx - dz * 0.6) * arm, my, mz - (dz + dx * 0.6) * arm);
       n = put(out, buf, n, mx, my, mz, mx - (dx + dz * 0.6) * arm, my, mz - (dz - dx * 0.6) * arm);
-      if (dim) k.solidDim = n;
-      else k.solid = n;
+      k[arrow] = n;
     }
   }
   return k;
@@ -244,7 +254,7 @@ function put(out: CommsOut, buf: Float32Array, n: number, x0: number, y0: number
   return n + 1;
 }
 
-/** Where node `id` stands, three.js coordinates: the station's anchor for 0, else the drone's true position. */
-const endX = (c: FrameCache, s: { x: number }, id: number) => (id === 0 ? s.x : c.drones[(id - 1) * DRONE_STRIDE + DRONE.e]);
-const endY = (c: FrameCache, s: { y: number }, id: number) => (id === 0 ? s.y : c.drones[(id - 1) * DRONE_STRIDE + DRONE.u]);
-const endZ = (c: FrameCache, s: { z: number }, id: number) => (id === 0 ? s.z : -c.drones[(id - 1) * DRONE_STRIDE + DRONE.n]);
+/** The station anchor or a drone's position in the link rows' knowledge source. */
+const endX = (c: FrameCache, s: { x: number }, id: number) => id === 0 ? s.x : c.radioSource === 'truth' ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.e] : c.fleet[findFleet(c.fleet, c.fleetCount, id) * FLEET_STRIDE + FLEET.e];
+const endY = (c: FrameCache, s: { y: number }, id: number) => id === 0 ? s.y : c.radioSource === 'truth' ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.u] : c.fleet[findFleet(c.fleet, c.fleetCount, id) * FLEET_STRIDE + FLEET.u];
+const endZ = (c: FrameCache, s: { z: number }, id: number) => id === 0 ? s.z : c.radioSource === 'truth' ? -c.drones[(id - 1) * DRONE_STRIDE + DRONE.n] : -c.fleet[findFleet(c.fleet, c.fleetCount, id) * FLEET_STRIDE + FLEET.n];

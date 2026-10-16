@@ -42,6 +42,7 @@ export const MARK_INK: Readonly<Record<Mark, string>> = {
   drop: COLORS.alert,
   duplicate: COLORS.boundary,
   input: COLORS.intent,
+  exercise: COLORS.truth,
 };
 
 /**

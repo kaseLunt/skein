@@ -1,0 +1,483 @@
+{
+  "command": "target/release/skein.exe bench --scenario scenarios/valley-watch-contested.json --seed 1 --drones 200 --warm-up 4000 --ticks 300",
+  "measurement": {
+    "scenario": "Valley Watch (contested) — Valley of Fire, NV",
+    "drones": 200,
+    "vehicles": 12,
+    "warm_up_ticks": 4000,
+    "ticks": 300,
+    "total_ms": 5671.8503000000055,
+    "mean_tick_us": 18906.167666666686,
+    "final_digest": "01fcf5100b22f39f530ca5608bbd73383cd436158fed21490c4fc4e51f0215e8"
+  },
+  "source_active_during_timed_window": true,
+  "reported_not_gated": true,
+  "guard": {
+    "accepted": true,
+    "rule": "Every sample rejects competing Rust build/CLI/test, Node benchmark/Playwright/Vitest/build, headless browser or Edge processes; all pre samples <15%, whole-run mean <15%, no two consecutive samples >=15%. Warm-up and measured process are included.",
+    "mean_cpu_percent": 9.519490198474488,
+    "samples": [
+      {
+        "utc": "2026-10-16T07:03:36.9389326Z",
+        "phase": "before",
+        "cpu_percent": 8.632159537171791,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:38.3595685Z",
+        "phase": "before",
+        "cpu_percent": 6.430621058438235,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:39.7581719Z",
+        "phase": "before",
+        "cpu_percent": 4.76776348849024,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:41.1625557Z",
+        "phase": "before",
+        "cpu_percent": 3.8101750044845617,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:42.5486396Z",
+        "phase": "before",
+        "cpu_percent": 5.711872780635618,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:43.9607171Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 10.190157868764238,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:45.3815497Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.046081762320135,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:46.8042637Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 14.071451290302395,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:48.1981674Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.898798230655236,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:49.5975648Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.846072936118068,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:51.0057956Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.714952316611411,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:52.4106705Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.696897967039074,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:53.8163852Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.120594079868205,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:55.2274097Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.116842073401976,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:56.6409785Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.514219480850919,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:58.0438712Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 10.731993949386798,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:03:59.4539417Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.338948336693352,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:00.8641044Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.251004438522092,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:02.2568073Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.259765024522004,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:03.6630589Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.00975051338212,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:05.0644871Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.538684930606724,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:06.4515501Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.263908034926047,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:07.8617363Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.322319648917665,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:09.3018306Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 14.340916495413769,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:10.6964878Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.5254916462721315,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:12.0951602Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.4444770941857,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:13.4952106Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.852889161647468,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:14.9080886Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.136622657148285,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:16.3120130Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.204252332067897,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:17.7127295Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 10.096231510842035,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:19.1076133Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.88772585629103,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:20.5176973Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.524655081493824,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:21.9321722Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.647940744351157,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:23.3183948Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.065065912144112,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:24.7125426Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.581263468232793,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:26.1224196Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 10.631916461336044,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:27.5234756Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.23558709039234,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:28.9341789Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.41622076406896,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:30.3446047Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.1785230362324,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:31.7618428Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.230533316194833,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:33.1723631Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.371266226584808,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:34.5662627Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.956493650324869,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:35.9664845Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.655158592999157,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:37.3724766Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 10.962347831720532,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:38.7737544Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.756990757176185,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:40.1735397Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.848821381500771,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:41.5807403Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.336961571177916,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:42.9846480Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 6.683351774355573,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:44.3710758Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.964990504892066,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:45.7859089Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 11.172314835115692,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:47.1989933Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.081078521147166,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:48.5990606Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 12.740502510668906,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:49.9892998Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.649855515655091,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:51.4015125Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 7.63882459626789,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:52.8813486Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 42.678680122895926,
+        "intruders": [],
+        "busy_processes": [
+          {
+            "name": "msedgewebview2",
+            "process_id": 26632,
+            "cpu_percent": 30.03637161560253
+          },
+          {
+            "name": "skein",
+            "process_id": 52148,
+            "cpu_percent": 4.662134016671131
+          },
+          {
+            "name": "system",
+            "process_id": 4,
+            "cpu_percent": 0.9935695445364704
+          },
+          {
+            "name": "memory compression",
+            "process_id": 3840,
+            "cpu_percent": 0.9935695445364704
+          },
+          {
+            "name": "chatgpt",
+            "process_id": 42268,
+            "cpu_percent": 0.9171411180336652
+          },
+          {
+            "name": "dwm",
+            "process_id": 2160,
+            "cpu_percent": 0.7642842650280544
+          },
+          {
+            "name": "explorer",
+            "process_id": 11744,
+            "cpu_percent": 0.6114274120224434
+          },
+          {
+            "name": "brave",
+            "process_id": 35560,
+            "cpu_percent": 0.2292852795084163
+          }
+        ]
+      },
+      {
+        "utc": "2026-10-16T07:04:54.2818932Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.401552933578339,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:55.6813058Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.799890256176568,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:57.0643065Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 8.875104178125026,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:58.4412159Z",
+        "phase": "warm-up-and-measurement",
+        "cpu_percent": 9.861022620934378,
+        "intruders": [],
+        "busy_processes": []
+      },
+      {
+        "utc": "2026-10-16T07:04:59.8354434Z",
+        "phase": "after",
+        "cpu_percent": 5.448856146748304,
+        "intruders": [],
+        "busy_processes": []
+      }
+    ]
+  }
+}

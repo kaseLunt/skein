@@ -12,7 +12,7 @@ import { findFleet, frameCache } from '../scene/frameCache';
 import { groupRelated } from '../scene/groupOutlineGeometry';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
@@ -88,9 +88,8 @@ const TEXT_STALE = 8;
  */
 const TEXT_UNTRACKED = 1e8;
 /**
- * A drone text's flags in its cache key (`DRONE_SILENT | DRONE_GROUPED`, 0 to 3), times this: above the id (≤ `MAX_DRONES`)
- * plus a tier and the selection (at most 3e8 + 5e8), so the largest key, 3 × 1e9 + 8e8 + 512 ≈ 3.8e9, stays under
- * `KEY_SPAN` (1e10): no two drones or flag sets share a text, nor reach the next kind.
+ * A drone text's contact, grouping and radio flags in its cache key. Text keys use the negative range,
+ * so added flags cannot collide with positive label keys or another entity's cached text.
  */
 const TEXT_DRONE_FLAGS = 1e9;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
@@ -493,10 +492,10 @@ export function collectLabels(
       const textTier = selected || namedDrone ? 'near' : tier;
       // The flags in the text's key, so a drone that falls silent or is heard again between the figures' refreshes reads
       // its new words on that frame; its age figure keeps their 1 Hz. The label's own key, which its slot follows, is the id's.
-      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS;
+      const textKey = -(key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS);
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, m.num[k], (flags & DRONE_DEPENDS) !== 0);
         st.cache.set(textKey, text);
       }
       // Related through the display frame's links: the station's in Picture and Truth
@@ -526,6 +525,14 @@ export function collectLabels(
       st.by0[cell] = Math.min(st.by0[cell], own >= 0 ? b.ob[o + 1] : y);
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
+    } else if (kind === MARK.jammer) {
+      const key = KEY.jammer + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = { line1: `J${a} · ${m.value[k]} W`, line2: 'FOOTPRINT AT 250 M AGL', tone: 'truth', priority: PRIORITY.ghost };
+        st.cache.set(key, text);
+      }
+      addFor(st, key, text, text.priority, x, y, own, false);
     } else if (kind === MARK.station) {
       // `GS`, and `MAST 90 M` beneath it while its mast is up (U12): the mark's value, the mast's height, 0 while it is down
       // and under View as (`writeSymbols`). The words with the mast are made on a figure refresh, as a drone's are; without
@@ -1736,6 +1743,16 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
       if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);
+      const radio = useStore.getState().curr?.radio;
+      if (useStore.getState().layers.interference && frameCache.lens !== 'view' && radio && radio.raised.length > 0) {
+        const cell = radio.raised[0], e = (cell % radio.grid.cols + .5) * radio.grid.cell_m, n = (Math.floor(cell / radio.grid.cols) + .5) * radio.grid.cell_m;
+        const projected = st.v.set(e, heightAt(header, heights, e, n) + LIFT_M, -n).project(camera);
+        if (Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1 && Math.abs(projected.z) <= 1) {
+          const x = (projected.x + 1) / 2 * width, y = (1 - projected.y) / 2 * height;
+          const text: LabelText = { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area };
+          add(st, KEY.interference, text, text.priority, x, y, x, y, x, y, -1);
+        }
+      }
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       writeCount(now);

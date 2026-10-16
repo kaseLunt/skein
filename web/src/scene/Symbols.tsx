@@ -15,9 +15,10 @@ import {
   VEHICLE_STRIDE,
   droneState,
 } from '../transport/frame';
+import { useRadio } from '../state/radio';
 import { sameHover } from '../state/selection';
 import { type Hover, type Lens, useStore } from '../state/store';
-import type { SessionInfo } from '../transport/types';
+import type { InterferenceTruth, SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { type StageRect, stageBounds } from '../ui/layout';
 import { namesNeverHeard } from '../ui/meshText';
@@ -28,9 +29,9 @@ import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
 import { LABEL_LIFT_PX, groundOffsetInto, labeledGroup } from './groupOutlineGeometry';
-import { custodiansInto, heldInto } from './holders';
+import { custodiansInto, custodyDependsOn, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
 import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
@@ -49,7 +50,7 @@ export const SYMBOL_RENDER_ORDER = 20;
  * the selected symbol drawn again with its ring, a list row's hover ring (R8, E9), the pulse of each drone a jump names
  * (R13), and Truth's ghost of every drone the station does not hear, one each (U1).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED + MAX_DRONES + 4;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
 /**
@@ -80,6 +81,7 @@ const CELL = {
   groupAnchor: cellOf('group-anchor'),
   /** Truth's drone ghost (M2a, U1): the drones' arch, hollow, at a drone's true position. */
   droneGhost: cellOf('drone-ghost'),
+  jammer: cellOf('jammer-ghost'),
 };
 
 /** What the map draws from the alert queue (C4): the log's episodes, the acknowledgments, and the ground under a lost mark. */
@@ -103,6 +105,7 @@ function trackCellAt(c: FrameCache, i: number, held: boolean, mark: boolean): nu
 export function newSymbolScratch() {
   return {
     /** Per track of the display frame: 1 when a custody link reaches it. */
+    sources: null as InterferenceTruth | null,
     held: new Uint8Array(MAX_TRACKS),
     /** Per track: its custodians, handovers apart (`custodiansInto`): the short rule's count. */
     custodians: new Uint8Array(MAX_TRACKS),
@@ -356,13 +359,16 @@ export function writeSymbols(
     const silent = rowSilent(c, i);
     const g = c.rowGroupIndex[i];
     const grouped = labeledGroup(c, g);
-    const cell = droneCell(droneState(activity), silent);
-    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0);
+    const radio = silent ? undefined : c.radioNodes.find((node) => node.id === id);
+    const degraded = radio?.jammed || radio?.deaf;
+    const depends = degraded && custodyDependsOn(id, c.links);
+    const cell = droneCell(droneState(activity), silent, degraded ? depends ? 'attention' : 'plain' : false);
+    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0) | (radio?.deaf ? DRONE_DEAF : 0) | (radio?.jammed ? DRONE_JAMMED : 0) | (depends ? DRONE_DEPENDS : 0);
     const alpha = focusAlpha(f, droneRelated(f, id));
     const e = c.fleet[o + FLEET.e];
     const n = c.fleet[o + FLEET.n];
     const u = c.fleet[o + FLEET.u];
-    w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
+    w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], radio?.deaf ? Math.max(0, (c.tick - (radio.heard_station ?? 0)) / c.tickHz) : c.fleet[o + FLEET.age]);
     if (grouped && w.within(e, u, -n, s.stage, LABEL_LIFT_PX) && (s.groupRow[g] < 0 || w.withinY < s.groupY[g])) {
       s.groupRow[g] = i;
       s.groupY[g] = w.withinY;
@@ -412,12 +418,26 @@ export function writeSymbols(
     w.put(c.vehicles[o + VEHICLE.e], c.vehicles[o + VEHICLE.u] + LIFT_M, -c.vehicles[o + VEHICLE.n], CELL.ghostUntracked, s.truth, 1, MARK.ghost, v, 0, GHOST_UNTRACKED);
   }
 
+  sceneStats.sourceMarkers = 0;
+  if (c.lens === 'truth' && s.sources && s.sources.tick <= c.tick) {
+    for (const source of s.sources.jammers) {
+      if (!source.active) continue;
+      const before = w.count;
+      w.put(source.pos.e, source.pos.u + LIFT_M, -source.pos.n, CELL.jammer, s.truth, 1, MARK.jammer, source.id, 0, 0, source.power_w);
+      sceneStats.sourceMarkers += w.count - before;
+    }
+  }
+
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
   if (selection?.kind === 'drone' && row >= 0) {
     const silent = rowSilent(c, row);
-    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent), silent ? s.silent : s.friendly, 1, 0);
+    const id = c.fleet[row * FLEET_STRIDE + FLEET.id];
+    const radio = silent ? undefined : c.radioNodes.find((node) => node.id === id);
+    const degraded = radio?.jammed || radio?.deaf;
+    const tone = degraded ? custodyDependsOn(id, c.links) ? 'attention' : 'plain' : false;
+    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent, tone), silent ? s.silent : s.friendly, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);
@@ -501,6 +521,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     // reduced motion (design §4.12), where the named drones' labels alone show. The view's scale and turn ride on the
     // scratch, so a group's anchor stands on its outline's top, up the screen from its member, and the visible stage, so it
     // stands above one in sight (B4 keeps the parameters).
+    res.scratch.sources = st.layers.sources && !st.curr?.stats.preview ? useRadio.getState().truth : null;
     res.scratch.mpp = view.mpp;
     res.scratch.azimuth = view.azimuth;
     res.scratch.stage = stageBounds;

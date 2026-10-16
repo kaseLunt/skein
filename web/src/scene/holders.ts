@@ -82,3 +82,9 @@ export function custodiansInto(out: Uint8Array, tracks: Float32Array, count: num
   }
   return out;
 }
+
+/** A degraded drone needs amber only when it is the sole heard custodian of its station track. */
+export function custodyDependsOn(id: number, links: Float32Array): boolean {
+  const holding = holdingOf(links, id);
+  return holding !== null && !holding.handover && holdersOf(links, holding.origin, holding.seq).custody.length === 1;
+}

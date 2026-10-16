@@ -1,7 +1,9 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
-import { startFlags, startParams } from './startParams';
+import { replayInputs, startFlags, startParams } from './startParams';
+import { setTruth } from './state/radio';
+import { ExerciseQueries } from './ui/ExercisePanel';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
@@ -43,6 +45,7 @@ export function App() {
     // The first frame is marked: the context ring waits for it, and the smoke test times the ring's fetch against it.
     let firstFrame = true;
     const offFrame = transport.onFrame((f) => {
+      if (f.stats.ticksStepped === 0) setTruth(null);
       useStore.getState().receiveFrame(f, performance.now());
       noteFirstFrame();
       if (firstFrame) {
@@ -62,9 +65,11 @@ export function App() {
       transport
         .start(scenario, seed, (st) => {
           if (active) setStage(st);
-        })
+        }, replayInputs())
         .then((s) => {
           if (!active) return;
+          const expected = new URLSearchParams(window.location.search).get('engine');
+          if (expected && expected !== s.engineVersion) throw new Error(`Replay engine ${expected} differs from this build (${s.engineVersion})`);
           // The session's UTC start, where the strip's DTG counts from (C11): now, or the URL's `?epoch=` for tests,
           // captures and share links; one refused is said in the DTG's tooltip.
           const epoch = sessionEpoch(window.location.search, Date.now());
@@ -115,6 +120,7 @@ export function App() {
       <Hud />
       <ToolRail />
       {listPanel !== null && layout.card !== 'slot' && <SlotPanel key={listPanel} panel={listPanel} />}
+      <ExerciseQueries session={session} />
       <Scene session={session} />
       <Panel slot={layout.card} />
       <Timeline />

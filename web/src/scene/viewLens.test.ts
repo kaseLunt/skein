@@ -1086,3 +1086,12 @@ describe('the coverage wash (spec §7.3)', () => {
     expect([coverageFreshness(120), coverageFreshness(4000), coverageFreshness(65535)]).toEqual([0, 0, 0]);
   });
 });
+
+
+test('M2b selects station-known links in Picture and never exchanges them with true links', () => {
+  const withRadio = (frame: Frame): Frame => ({ ...frame, radio: { tick: frame.tick, grid: { cols: 2, rows: 2, cell_m: 500 }, raised: [1], nodes: [], links: [0, 1, 8, 16, 7] } });
+  expect([...show('picture', null, null, undefined, withRadio, true).c.radioLinks]).toEqual([0, 1, 8, 16, 7]);
+  expect(show('picture', null, null, undefined, withRadio, false).c.radioLinks.length).toBe(0);
+  expect(show('view', result, null, undefined, withRadio, true).c.radioLinks.length).toBe(0);
+  expect(leaks(show('truth', null, null, undefined, withRadio, true).c.radioLinks, 5)).toEqual([S[0], S[1]]);
+});

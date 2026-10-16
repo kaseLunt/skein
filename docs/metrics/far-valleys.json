@@ -2,15 +2,15 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "70c6a6c0f6c946c3904bdab5e72130dd992be491ab1b552ecbe4a26ca5f2b389",
+  "final_digest": "8d2a1a3ba763e83bb3348b0abd705a6c392571b8a7cd98a1623ea351f3b35be5",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
     "clearance_interventions": 0,
     "messages_sent": 30608,
-    "messages_delivered": 166358,
+    "messages_delivered": 166366,
     "inputs_applied": 0,
-    "bytes_sent": 3850662,
+    "bytes_sent": 4345812,
     "sent_by_node": [
       960,
       4796,
@@ -21,28 +21,28 @@
       5240
     ],
     "bytes_by_node": [
-      55540,
-      609393,
-      632355,
-      629133,
-      622279,
-      621115,
-      680847
+      103920,
+      683928,
+      706791,
+      703530,
+      696889,
+      695472,
+      755282
     ],
     "custody_transfers": 12
   },
   "load": {
     "station": {
       "messages_per_s": 1.0,
-      "bytes_per_s": 57.854166666666664
+      "bytes_per_s": 108.25
     },
     "drone_mean": {
       "messages_per_s": 5.147222222222222,
-      "bytes_per_s": 658.8753472222222
+      "bytes_per_s": 736.4395833333333
     },
     "drone_max": {
       "messages_per_s": 5.458333333333333,
-      "bytes_per_s": 709.215625
+      "bytes_per_s": 786.7520833333333
     },
     "busiest_drone": 6
   },
@@ -427,8 +427,40 @@
     ]
   },
   "channel": {
-    "lost_to_error": 20,
-    "unreachable": 17258,
-    "max_hops": 2
+    "lost_to_error": 22,
+    "unreachable": 17248,
+    "max_hops": 2,
+    "by_class": {
+      "intent": {
+        "sent": 0,
+        "delivered": 0,
+        "lost_to_error": 0,
+        "unreachable": 0
+      },
+      "coordination": {
+        "sent": 5760,
+        "delivered": 31795,
+        "lost_to_error": 7,
+        "unreachable": 2758
+      },
+      "reports": {
+        "sent": 12368,
+        "delivered": 67978,
+        "lost_to_error": 0,
+        "unreachable": 6224
+      },
+      "heartbeat": {
+        "sent": 6720,
+        "delivered": 34799,
+        "lost_to_error": 7,
+        "unreachable": 5508
+      },
+      "coverage": {
+        "sent": 5760,
+        "delivered": 31794,
+        "lost_to_error": 8,
+        "unreachable": 2758
+      }
+    }
   }
 }
