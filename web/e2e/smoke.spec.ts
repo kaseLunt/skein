@@ -8956,6 +8956,13 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
 });
 
 test("the Layers legend's out-of-contact group row says where its outline is drawn, by the outline's own gate: ringed on the top-down map; not drawn tilted, in 3D or in Truth with Comms on, and what marks the group then; each caption whole in its row at the laptop's 1280 px (Task 16; the Step 6 design review's answer (a))", async ({ page }) => {
+  // About 20 s here (19.9 and 20.4 s, one worker): the load, the Layers panel, two right-drags of the map, 3D and back, Truth
+  // and the Comms layer on and off, the caption read in each of eight states. With no budget of its own it ran out of the
+  // 60 s default on PR #12's first CI run at its third state, every value read till then right. By the loaded rule this
+  // file keeps (the slowest of three runs on one worker beside a second browser running the smoke suite, the QoS watcher
+  // on; the cards test's comment): 24.3, 25.4 and 25.2 s, the slowest, 25.413 s, taken as 25.5 s: 25.5 s × 5.5 × 1.6 =
+  // 224.4 s (`ciTimeout`), doubled on CI (`onCi`).
+  test.setTimeout(onCi(ciTimeout(25_500)));
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
