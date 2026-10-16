@@ -31,7 +31,7 @@ nobody is still out 5 s after it.
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.6545 ms [1.6358–1.6547], 55 % of the budget; the base, `bced299`, 1.6430 ms [1.6337–1.6459] in the same rounds: +0.0115 ms, within the noise | [`wasm-tick.json`](../perf/m2a-ui/wasm-tick.json) |
 | The new frame layers at 51 nodes, largest over the run | RADIO_LINK 25,500 B (all 1,275 pairs had a direction up at some sampled tick); CONTACT 1,400 B; MESH 20 B | same |
 | Render frame, Cut Off at the cut, every layer on (design §7: p95 ≤ 16.7 ms at 16×) | Truth with Comms: p95 0.9 ms in Relief, 1.19 ms in Imagery; Picture: 1.09 and 1 ms; no long animation frame over 50 ms; labels p95 0.19 ms | [`ui-desktop.json`](../perf/m2a-ui/ui-desktop.json), [`ui-desktop-picture.json`](../perf/m2a-ui/ui-desktop-picture.json), [measurements](../perf/m2a-ui/measurements.md#step-2-the-render-frame-with-every-layer-on) |
-| Tests | At Task 17's head (`e5d557c`, its last code or test commit): 1,340 web unit tests; smoke 78 of 78; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. After the final review's fix wave: smoke 74 of 74; parity 9 of 9, every digest as before. The web at Task 16's head (its gates): 1,328 unit tests; smoke 74 of 74; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. The Rust, parity and CLI gates: Task 15's, parity 9 of 9. At the close-out: 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; `@capture` 57 of 60, then 60 of 60 after three re-pins | [Gates](#gates) |
+| Tests | At Task 17's fix round (`82799e0`): 1,344 web unit tests. At Task 17's head before it (`e5d557c`): 1,340 web unit tests; smoke 78 of 78; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. After the final review's fix wave: smoke 74 of 74; parity 9 of 9, every digest as before. The web at Task 16's head (its gates): 1,328 unit tests; smoke 74 of 74; `@capture` 61 of 61; `@readability` 11 of 11, every gated count 0. The Rust, parity and CLI gates: Task 15's, parity 9 of 9. At the close-out: 518 Rust tests; 1,313 web unit tests; smoke 72 of 72; `@capture` 57 of 60, then 60 of 60 after three re-pins | [Gates](#gates) |
 
 **The limits that matter most:** with the mast off, Far Valleys' team holds no custody, since the
 station hears nobody; a heard drone's state lags its record by up to the contact time; a silent
@@ -177,9 +177,18 @@ checks its scene before the shot:
     D1·#13, at 4,204, and a selection keyed by identity read `T006` back at T+06:00, "not in the operator picture",
     beside T006's lost square. The rule predates M2a (M1.5b's naming rule over M1c's identity-keyed selection); a dropped
     identity's reuse in Cut Off exposed it. A track selection is now the operator track it was made on, keyed by its
-    station number ([Decisions](#decisions)): the card, the ring, the focus, the list row, the custodian query, the HUD
-    and the chevrons read one rule (`showsTrack`), so the card and the map never name two tracks (`selection.test.ts`,
-    the restated follow tests in `store.test.ts`, a smoke test of the seek).
+    station number ([Decisions](#decisions)). Every reader of it reads one rule (`showsTrack`), so the card and the map
+    never name two tracks. Each reader is pinned where the number and the identity part (T014 as D25·#5, or not yet in
+    the picture):
+    - the card, the ring, the focus dim and the follow rule: `selection.test.ts` and the restated follow tests in
+      `store.test.ts`;
+    - the list row: `ListPanel.test.ts`;
+    - the custodian query: `useSelectionQuery.test.ts`;
+    - the HUD's next unheld: `Hud.test.ts`;
+    - H: `keys.test.ts`;
+    - F's fly, the selected label, the off-screen chevron and the focus a closed card hands back: the seek's smoke test
+      (the focus also by `store.test.ts`). A closed card whose number the picture does not hold hands the focus to its
+      opener or the rail, never to the row of the track that shares its identity (the review's I-1).
   - **The watch-area drawing hint covers no chrome:** it stands centred in the furniture's second row, where View as's
     legend stands, clear of the lens bar (Truth's with its counts reached past a hint centred in the top row at 1280 px)
     and Map · 3D at 1280, 1600 and 1920 px; the notices step below it (a smoke test).
@@ -632,6 +641,23 @@ port 5294, one worker, the QoS watcher on.
   card resolving by identity again (`selection.test.ts` and the seek's smoke test); the hint back in the top row (the
   smoke test); the one rule keyed by identity again (`selection.test.ts`, `ListPanel.test.ts` and the seek's smoke test);
   and `follow` undoing a merge on a seek back (`store.test.ts`). No mutant built a capture.
+
+**Task 17's fix round**, 2026-10-15, on `82799e0` (the review's I-1, m-1 and m-3; port 5294, one worker, the QoS
+watcher on):
+- **Web.** Lint and typecheck: clean. `npm test`: 1,344 passed and 10 skipped in 115 files, the four new unit tests
+  among them. The build: exit 0.
+- **The smoke tests that close a card, return its focus or move a list's focus,** with the seek's: 6 of 6. They are the
+  laptop's card and back control, Esc after a paused selection, the contested scene's focus across the station card,
+  the lists and instruments, the focus that never falls to the page, and the seek's (31.4 s). The a11y spec: 1 of 1.
+  The change reaches no further than the card's focus return and the tests, so no full smoke, `@capture` or
+  `@readability` ran.
+- **Seven mutants, all red, each restored with git:**
+  - the focus return by the selection's identity again (`store.test.ts` and the seek's smoke test);
+  - the custodian query by identity (`useSelectionQuery.test.ts`);
+  - the HUD's next unheld by identity (`Hud.test.ts`);
+  - H by identity (`keys.test.ts`);
+  - F's fly by identity, the selected label by identity, and the chevron by identity (the seek's smoke test, each on
+    its own build).
 
 ## Honest limits
 
