@@ -1,7 +1,9 @@
 # Headed performance guard source review
 
 An independent review agent inspected the Windows guard source on 2026-10-16:
-[headed runner](m2b-headed-guard.ps1) and [process filter](m2b-process-guard.ps1).
+[headed runner](../../../tools/perf/m2b-headed-guard.ps1) and
+[process filter](../../../tools/perf/m2b-process-guard.ps1). Both were subsequently moved unchanged
+to `tools/perf/`; [timing status](timing-status.json) retains their reviewed SHA-256 hashes.
 This was a read-only source review. No tests, builds, benchmarks or browser runs were performed
 by the reviewer. The review does not establish acceptance of the subsequent capture.
 
@@ -34,7 +36,8 @@ The review requested three further changes, all present in the reviewed source:
 - Any identified competing job, an over-limit sample, or a nonzero probe exit prevents acceptance.
 
 The review found no further blocking accounting issue in that source. Thresholds were not
-relaxed. The original rejected [capture](headed-contested-discarded-2026-10-16-attribution.json)
-and [guard](headed-guard-discarded-2026-10-16-attribution.json) remain rejected; these corrections
+relaxed. The original rejected capture and guard, identified in the
+[private-archive index](measurements.md#archived-rejected-captures), remain rejected; these corrections
 do not retroactively accept them. Measured results and their acceptance belong in
-[the timing record](measurements.md) and [status](timing-status.json).
+[the timing record](measurements.md) and [status](timing-status.json). Fresh headed acceptance is
+the named post-merge follow-up M2B-PERF, not a result of this source review.

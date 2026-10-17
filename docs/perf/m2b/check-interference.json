@@ -1,6 +1,7 @@
 {
   "scenario": "Valley Watch (contested) — Valley of Fire, NV",
   "bound_s": 60,
+  "require_activation": true,
   "explained_raises": 172296,
   "noise_explained_raises": 0,
   "unexplained_raises": 0,

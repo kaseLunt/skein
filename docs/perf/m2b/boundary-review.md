@@ -50,8 +50,9 @@ WASM check supplements the permanent regressions above.
   and directed reception opportunities. [Classification and region retention](../../../crates/skein-autonomy/src/radio.rs)
   use own measurements and received heartbeats, without source descriptions.
 - [Station radio queries](../../../crates/skein-engine/src/radio_view.rs) contain received
-  reports. Source geometry has a separate privileged Truth query. Its presentation cache
-  neither consumes randomness nor changes the digest.
+  reports. Source geometry has a separate ordinary WASM query, available to any caller; it is
+  not an access-control boundary. The web lens gate restricts source geometry to Truth.
+  Its presentation cache neither consumes randomness nor changes the digest.
 - New attention events read station reports and station-matched custody only.
   [Event tests](../../../crates/skein-engine/src/sim/radio_event_tests.rs) cover source/drone-truth
   poisoning, repeated reports, sole versus multiple custodians, silence, measured observation
@@ -84,11 +85,34 @@ These are 66 focused Rust tests and 47 web tests. The reviewer inspected the imp
 broader test and clippy evidence but did not duplicate the full suite, parity, summaries or
 performance runs coordinated by the integrator.
 
+## Review-fix addendum, 2026-10-16
+
+The follow-up engine commit `c912b41` received an independent read-only review of its reconnect
+alarm qualification. No actionable finding remained. The review checked the preceding-tick
+contact-expiry boundary, old/duplicate heartbeat handling, custom contact-history retention,
+unchanged classification windows, snapshot reconstruction and observation-only inputs.
+`StationBrain::contact_confirmed` derives its result solely from received heartbeat history;
+it adds no source field, timer or snapshot layout. The full Rust suite passed 610 tests with
+four existing intentional ignores, and the boundary check and all-target clippy passed.
+
+A complementary independent read-only review covered activation requirements, full-window
+freshness before per-cell selection, endpoint provenance, evaluator isolation and the actual
+directed-link burn-through regression. It also found no actionable issue. The normal quiet
+control and the pre-existing timeout/noise/explainability checks remain enforced.
+
+D24's activation query reads retained station reports; the activation time and true-sample
+provenance remain in the engine's evaluator. The new feedback regression clears its measurement
+history and evaluation bookkeeping while retaining physical sources, path caches and sensor
+observations, then compares all remaining state and emitted events over activation and expiry.
+The region query cannot send source truth back into autonomy. The approved physics module's
+SHA-256 remains `782d8bd3c07757a632e2bf558c47056c869cf38e5de0eb22b7b8a5f5f82457c8`.
+
 ## Limits
 
-Browser tests proving zero source-marker and footprint geometry in Picture and View as,
-final hosted CI and clean performance acceptance are separate release gates. This review
-does not replace those results. It verifies implementation consistency and the information
+Browser tests proving zero source-marker and footprint geometry in Picture and View as and
+hosted CI are separate verification evidence. Fresh headed acceptance is now the owner-assigned
+post-merge follow-up M2B-PERF. The baseline review and scoped engine addendum do not replace
+those results or certify the pending web review fixes. They verify implementation consistency and the information
 boundary; predictive physical accuracy against measured radios or field data is not established.
 The region gate checks explainability, detection timing and expiry. Overlap with the true
 footprint is measured and reported, not a pass/fail threshold.

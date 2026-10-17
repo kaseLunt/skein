@@ -1,6 +1,7 @@
 {
   "scenario": "Valley Watch (radio) — Valley of Fire, NV",
   "bound_s": 60,
+  "require_activation": false,
   "explained_raises": 0,
   "noise_explained_raises": 0,
   "unexplained_raises": 0,

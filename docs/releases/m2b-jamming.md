@@ -1,16 +1,20 @@
 # M2b jamming
 
 M2b connects the approved interference module to the radio channel, drone observations and the
-operator display. The implementation checkpoint is preserved on `m2b`; reconciliation onto main
-`e5c9df1` began on 2026-10-15 in `codex/m2b-integration`. [Plan](../plans/2026-10-02-m2b-jamming.md) ·
+operator display. Implementation checkpoint `ba4ac32` was reconciled onto main `e5c9df1`, beginning
+on 2026-10-15. [Plan](../plans/2026-10-02-m2b-jamming.md) ·
 [Study note](../study/m2b-jamming.md) · [Design](../specs/2026-09-28-m2-contested-design.md).
 
-Reconciliation, correctness verification and the information-boundary review are complete.
-Hosted CI on `fdcd895` passed all twelve jobs and all 85 browser cases. Source-on WASM and native
-scale measurements are accepted. Release acceptance remains open: the fresh headed probes passed
-their tests, but their process/CPU guards rejected the captures. [PR #13](https://github.com/kaseLunt/skein/pull/13)
-remains draft pending an accepted headed measurement after checkpoint packing. At the owner's
-request, this checkpoint finishes the commit and CI work and leaves performance acceptance pending.
+The reconciled baseline `27efb11` passed correctness verification, information-boundary review
+and [all twelve hosted CI jobs](https://github.com/kaseLunt/skein/actions/runs/38939525395), including
+all 85 browser cases. [PR #13](https://github.com/kaseLunt/skein/pull/13) is ready for review.
+The engine/docs review fixes have fresh local correctness evidence below; the separate web fixes
+remain open. [Current hosted checks](https://github.com/kaseLunt/skein/pull/13/checks) track the PR head.
+The owner assigned
+fresh headed performance acceptance to **M2B-PERF**, a named post-merge follow-up rather than a
+merge blocker. The historical source-on WASM and native scale captures remain accepted, while
+the rejected headed captures establish no fresh post-packing performance result. This note does
+not claim that all UI budgets are met or that the PR has merged.
 
 ## Try it
 
@@ -43,9 +47,25 @@ A silent drone's card and footprint use the station's last report.
   receiver levels and presentation footprints remain scratch. Ideal heartbeats keep their original
   encoded variant.
 
+The review fixes qualify the **deaf-only sole-custodian alarm** after contact returns: it waits
+one heartbeat period, or a distinct heartbeat sent after the return. The first report can still
+carry the drone's old station-heard time. D27's deaf classification stays immediate, as does a
+jammed sole-custodian alarm. Confirmation uses received-heartbeat history already in the snapshot;
+there is no new state field or format bump. Tests cover transient recovery, sustained deafness,
+old/duplicate reports, custom contact horizons and exact snapshot continuation.
+
+The contested D24 runner now explicitly requires a met activation in **every seed**. Disabling
+sources or never switching one on fails that runner; the quiet control still permits no sources.
+Detection requires a full measurement window from the new activation, so a retained region cannot
+instantly satisfy a later activation. The provenance check matches both ends of each three-sample
+window. An unexplained raise is a fail-closed provenance/mismatch result, not another physical
+cause. A feedback guard clears the D24 history and counters and checks that all other simulation
+state and events stay identical. Burn-through now also has a regression through the real
+`LinkCache` up/down hysteresis, beyond the analytic SINR check.
+
 ## Evidence
 
-The final 20-seed contested run in
+The regenerated 20-seed contested run for engine fix `c912b41` in
 [`check-interference.json`](../perf/m2b/check-interference.json) passes D24:
 
 | Measure | Result |
@@ -58,6 +78,8 @@ The final 20-seed contested run in
 | Classified drone-seconds inside / outside the 250 m footprint cells | 83,268.9 / 102.0 |
 | Raised-cell samples inside / outside that footprint, sampled at 1 Hz | 277,104 / 74,774 |
 
+Every seed meets the now-required activation; the measured figures are unchanged from `27efb11`.
+
 D24 gates explainability, detection timing and expiry. Overlap with the true footprint is
 measured and reported, not a pass/fail threshold. Actual samples have different altitudes, and a
 retained report can outlive the source window. The JSON also records every seed's delivery counts
@@ -65,7 +87,7 @@ by class; one broadcast send can produce many receiver outcomes.
 
 The [quiet radio arm](../perf/m2b/check-interference-quiet.json) passes all 20 seeds with zero
 raised cells, jammed time or deaf time. The existing [custody gate](../perf/m2b/custody.json) passes
-at 0.832961 mean against 0.80; [Cut Off contact](../perf/m2b/contact.json) passes all 20 seeds,
+at 0.832961 mean against 0.80; [Cut Off contact](../perf/m2a/check-contact.json) passes all 20 seeds,
 with silence after 4.9 seconds and recovery after 0.9 seconds.
 
 The [comparison against main `e5c9df1`](../perf/m2b/summary-compatibility.json) names every
@@ -83,11 +105,11 @@ comparison at 1/10 W. It supports retaining the current 10 W scenario: 30.25% of
 raised at 250 m and 36.75% at 400 m. These are fixed-grid diagnostics, with sampling limits stated;
 the moving-fleet evidence above determines the actual exercise outcome.
 
-Integrated Rust verification passes: 596 tests, four existing intentional ignores, formatting,
+At the baseline, integrated Rust verification passed: 596 tests, four existing intentional ignores, formatting,
 clippy with warnings denied, and the boundary check. The web build, lint and TypeScript checks
-pass; 1,376 ordinary unit tests across 120 files pass. The full alarm report's eleven opt-in tests also pass.
-All ten native/WASM parity cases pass. All 85 browser cases pass in the
-[green hosted run on `fdcd895`](https://github.com/kaseLunt/skein/actions/runs/38868927104), including
+passed; 1,376 ordinary unit tests across 120 files passed. The full alarm report's eleven opt-in tests also passed.
+All ten native/WASM parity cases passed. All 85 browser cases passed in the
+[final baseline hosted run on `27efb11`](https://github.com/kaseLunt/skein/actions/runs/38939525395), including
 the dependent accessibility/probe checks. The [browser record](../perf/m2b/browser-verification.json)
 also preserves the earlier local sweep and focused reruns as combined coverage.
 Before snapshot packing, the contested replay regression checked the 64 MiB snapshot budget,
@@ -95,7 +117,17 @@ snapshot thinning and exact source-active restoration. Its partition check uses 
 station hears one-way heartbeats. Vehicle-truth parity and the sixteen drone activity/contact
 cues remain covered by the existing regressions.
 
-**Snapshot-packing correctness; headed acceptance pending.** The worker now retains independent,
+For engine fix `c912b41`, the full Rust suite passes **610 tests**, with the same four intentional
+ignores; formatting, all-target clippy and the boundary check pass. All ten parity cases and all
+five 20-seed gates pass. Alert logs, transport fixtures, all eleven JSON summaries and paired arms
+regenerate unchanged; required `--check` runs and the recorded comparison hashes against `e5c9df1`
+remain valid. The web WASM build, lint, TypeScript and production build pass. All 1,376 ordinary
+web tests have passing coverage across the full run and the focused report-consistency rerun.
+The full alarm report's eleven opt-in tests pass after recounting all 200 runs. Hosted results for
+the follow-up commits are listed in the [current PR checks](https://github.com/kaseLunt/skein/pull/13/checks).
+These are correctness results, not new performance measurements.
+
+**Snapshot-packing correctness; M2B-PERF follow-up.** The worker now retains independent,
 lossless packed checkpoints, preserving the public engine snapshot bytes and format 9,
 100-tick cadence, 64 MiB budget and thinning fallback. The [production-codec evidence](../perf/m2b/snapshot-packing.json)
 reduces all 121 actual contested seed-1 checkpoints from **108,849,085 to 41,269,953 bytes**.
@@ -106,10 +138,11 @@ all 121 restored digests and 396 continuation steps. Its raw `Buffer.slice()` al
 fixed with owned copies and a regression; no findings remain. Browser cases for full retention
 at 64 MiB and exact restoration after thinning at 8 MiB each passed three loaded runs,
 with zero retries and the timeout unchanged. These checks also passed in hosted CI.
-A replacement headed measurement that passes the process/CPU guard remains pending.
+A replacement headed measurement that passes the process/CPU guard remains pending under
+M2B-PERF after merge.
 
 The [verification and timing record](../perf/m2b/measurements.md) gives the commands, measurement
-windows and process guards. The accepted [Node WASM capture](../perf/m2b/wasm-tick.json) meets the
+windows and process guards. The accepted historical [Node WASM capture](../perf/m2b/wasm-tick.json) meets the
 3 ms gate: **1.997 ms mean with the source on**, 1.986 ms over the full run. Its slowest measured
 batch averaged 2.336 ms; that is not a worst individual tick.
 
@@ -132,7 +165,7 @@ later explicit simulated seeks passed, worst 344.3 ms. Main's M2a UI ideal-scena
 measured contested-scenario miss, not a previously accepted limit; the different scenario,
 build and probe do not establish an M2b-specific cause. Snapshot packing addresses the checkpoint
 retention and replay-gap issue with byte-exact and browser verification, but its performance
-acceptance remains open. In the historical capture, cold load was 3.91 MB, TTI 570.1 ms, and first-visible state-to-screen p95 17.9 ms, within
+acceptance remains open under M2B-PERF. In the historical capture, cold load was 3.91 MB, TTI 570.1 ms, and first-visible state-to-screen p95 17.9 ms, within
 their budgets. Shown-whole p95 122.4 ms is the intentionally interpolated result, reported
 separately. Far-ahead seeks beyond simulated history took 21.470 s at load and 7.483 s after input.
 
@@ -140,6 +173,9 @@ Fresh full and uncapped frame-cost probe tests passed after packing, but their p
 guards rejected the captures. The latest attempt encountered Teams, a background downloader
 and Defender activity. None establishes a fresh accepted packed-seek result. The
 [timing record](../perf/m2b/measurements.md) retains these observations and the earlier real misses.
+Rejected artifacts are privately archived; the
+[archive index](../perf/m2b/measurements.md#archived-rejected-captures) records their hashes and
+rejection reasons. Accepted historical captures remain committed.
 
 The corrected guard shares one process inventory for descendant recognition and competing-job
 checks, uses the same counter interval for total and own CPU, validates counters, and retains
@@ -153,6 +189,12 @@ evidence. At 1 Hz the normal retention after the newest sample is about 58 secon
 test includes two elevated samples followed by a quiet outlier, and adds no source knowledge to
 the station.
 
+The owner reaffirmed this expiry rule on 2026-10-16 after reviewing the original two seeds'
+0.8–0.9-second misses. The [roadmap decision](../roadmap.md#m2b-review-decisions-2026-10-16)
+records that history. The owner also retained Valley Watch (contested) as a reported contingency:
+it demonstrates degradation and a measured region, without promising a group losing station
+contact. One-way reports can keep drones heard when the two-way routing graph splits.
+
 **Information boundary review.** The [formal review](../perf/m2b/boundary-review.md) covers the
 reconciled model, autonomy, engine and worker boundaries and has no remaining findings. It found
 and verified the fix for replay branching: an input is checked against the future that will
@@ -161,12 +203,26 @@ independent actual-Timeline/rebuilt-WASM reproduction prove earlier lifts, inval
 atomicity, abandoned-input removal, source limits and exact replay. New alert tests prove that
 source/drone-truth poisoning cannot change station-derived events or their locations.
 
-The full [alarm report](../perf/m1-5/c-alerts.json) covers ten worlds and twenty seeds each,
+The regenerated [alarm report](../perf/m1-5/c-alerts.json) for `c912b41` covers ten worlds and twenty seeds each,
 including M2b entries from the actual shared queue. Every gated custody world passes the rate
 and flood limits, with zero event/frame disagreements in all 200 runs. Contested Valley Watch
 is reported separately: 3.5 annunciations per ten minutes on average, a busiest window of 26,
 and two of twenty seeds above the flood threshold. The scenario's deliberate degradation does
 not waive that operator-load limitation; it is measured rather than treated as a steady-world gate.
+The reconnect qualification fix reduces Far Valleys from **228 to 114 annunciations**, with a
+busiest window of 8 and zero flood seeds (previously 14 and eight). Cut Off falls from **65 to 59**,
+with a busiest window of 5 and zero flood seeds. Their means are 3.563 and 2.458 per ten minutes,
+respectively; both remain reported contested worlds under the existing owner rulings. Contested
+Valley Watch's 140 annunciations and the quiet-world figures are unchanged.
+
+The [seed-15 episode audit](../perf/m2b/comms-episodes-seed15.json) explains the remaining repeated
+alarms from station-known before/after facts. It has 25 openings and no `ContactLost`: six openings
+coincide with jam classification, nineteen with becoming the sole custodian. Twenty-two closures
+gain another custodian, three clear deafness, and none clears jam classification. D36 accounts for
+eleven openings. This is chiefly custody-dependence churn; the reconnect fix does not suppress it.
+The complete event-edge report is regenerated by
+`node tools/metrics/comms-episodes.mjs scenarios/valley-watch-contested.json 15 --out docs/perf/m2b/comms-episodes-seed15.json`.
+It describes the alarm condition, not a physical cause of packet loss.
 
 ## Reconciliation acceptance
 
@@ -193,17 +249,27 @@ context-ring boundary: the fitted view had only 68.6803 px of room for an 80 px 
 now establishes enough pan room before the drag, retaining its original 3 px tolerance;
 three loaded repetitions passed with zero retries and the timeout unchanged.
 
-The subsequent [hosted run](https://github.com/kaseLunt/skein/actions/runs/38868927104) on
-`fdcd895` passed all twelve jobs: Rust, parity, all five 20-seed gate runners, all five web shards,
+The final baseline [hosted run](https://github.com/kaseLunt/skein/actions/runs/38939525395) on
+`27efb11` passed all twelve jobs: Rust, parity, all five 20-seed gate runners, all five web shards,
 and the dependent accessibility/probe checks. All 85 browser cases passed. Both packed-checkpoint
 memory cases also have three successful loaded local runs each.
 
-Still open: a fresh headed capture that passes the process/CPU guard and establishes the
-post-packing UI budgets. PR #13 remains draft. Accepted source-on WASM and 200/500-drone scale
-captures are unchanged, and the pre-packing headed result remains historical evidence.
-The single format-9 merge commit includes regenerated summaries, paired arms, gate reports,
-alert logs, web fixtures and the full alarm-count report. This checkpoint does not close release
-acceptance or claim that all UI budgets are met.
+Still open under **M2B-PERF**: a fresh full and uncapped headed capture, after the web review fixes,
+that passes the unchanged process/CPU guard and establishes the post-packing UI budgets. The owner
+approved carrying this as a post-merge follow-up. PR #13 is ready for review; the engine/docs fixes
+have the fresh correctness evidence above. The separate web fixes still need their own checks.
+Accepted historical
+source-on WASM and 200/500-drone scale captures remain, along with the pre-packing headed result.
+The initial format-9 merge commit includes regenerated summaries, paired arms, gate reports,
+alert logs, web fixtures and the full alarm-count report. Follow-up fixes land as new commits.
+No merge or fresh headed acceptance is claimed here.
+
+The separate web review lane still owns custody-dependent amber rows and label priority,
+disarming placement when its panel disappears, the expanded 150-scene readability evidence,
+per-frame radio/region cost fixes, and the Exercise frame/tag and wording corrections. Passing
+the earlier 85 browser cases does not certify those pending fixes or the expanded readability
+suite. The owner retained the Exercise panel in the list slot and deferred View-as map Comms
+to M2c Heal; the existing own-radio card and neighbor table remain in M2b.
 
 The existing implementation and evidence are preserved in a checkpoint commit before this work.
 The generic OD36 observation-only delivery log belongs to **M2c Heal**, by the owner's assignment.

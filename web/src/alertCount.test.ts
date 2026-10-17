@@ -26,8 +26,9 @@ import { numberName } from './ui/trackNames';
  * reopens, how long an entry holds, the red toasts and their busiest two minutes, and how many drops the likely-duplicate
  * rule downgraded that were real losses. ISA's lines GATE the custody worlds, whose fleets take custody as tasked; the
  * patrol worlds are measured and reported apart, a known limit (the controller's ruling of 2 October, 22:40), and so are
- * the contested worlds, whose silence is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
- * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted). On every tick
+ * the contested worlds, whose communication disruption is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
+ * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted; Valley Watch contested
+ * by the owner's of 16 October, for observed degradation and a measured region). On every tick
  * it checks that the transition events and the frame's layers agree, read as every view reads them (`trackState.ts`;
  * Review Focus 2). At T+05:10 of Valley Watch seed 1, the five-second test's scene, it records the queue as the operator
  * would find it, nothing acknowledged: the figure the North-star check and the release note quote (OD26; M22). It writes
@@ -56,7 +57,7 @@ const CUSTODY_WORLDS = ['valley-watch', 'valley-watch-radio', 'ridge-handoff', '
 /** The patrol worlds (`fleet.policy` patrol, its default): measured and reported apart, never gated. */
 const PATROL_WORLDS = ['valley-watch-m0', 'test-ridges', 'straight-road'] as const;
 /**
- * The contested worlds (`fleet.policy` custody, built to cut the team off): measured and reported apart, never gated, each
+ * The contested worlds (`fleet.policy` custody, built to disrupt communications): measured and reported apart, never gated, each
  * for its reason (`CONTESTED_REASONS`).
  */
 const CONTESTED_WORLDS = ['cut-off', 'far-valleys', 'valley-watch-contested'] as const;
@@ -75,9 +76,10 @@ const PATROL_LIMIT =
 /** Why each contested world is reported, not gated, in the report's `contested.reasons`. */
 const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], string>> = {
   'valley-watch-contested':
-    'Reported, not gated. The scripted source is active from 300 s to 900 s to degrade communications and partition ' +
-    'the team. Its resulting comms and custody alarms describe the intended contingency rather than steady-state ' +
-    'nuisance alarms. The complete queue is counted; the quiet Valley Watch radio arm remains gated.',
+    "Reported, not gated (the owner's ruling of 16 October). The scripted source is active from 300 s to 900 s, " +
+    'demonstrating jammed/deaf drones and a measured region. It does not promise a group losing station contact: ' +
+    'one-way reports can keep drones heard while the two-way routing graph splits. The complete queue and repeated ' +
+    'custody-dependent alarm episodes are reported; the quiet Valley Watch radio arm remains gated.',
   'cut-off':
     "Reported, not gated (the owner's ruling of 15 October). Cut Off's silence is a scripted contingency: its 15 drones, " +
     'D36-D50, are cut off from the team and the station from 300 s to 420 s. Counted as the queue counts, with its comms ' +
