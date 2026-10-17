@@ -1411,13 +1411,21 @@ impl Sim {
 
     /// Heard, degraded sole custodians, from received heartbeats and station-matched custody.
     /// `custody_into` excludes silent drones and handovers; no decision record or source is read.
+    /// Deaf-only alarms wait one heartbeat after contact returns, or for a heartbeat sent after
+    /// the return. The first report may predate the drone hearing the station again. Jam reports
+    /// remain immediate; D27's deaf classification itself is unchanged.
     fn degraded_into(&self, custody: &[Option<Custodian>], out: &mut Vec<bool>) {
         out.clear();
         for (i, held) in custody.iter().enumerate() {
             let id = i as NodeId + 1;
             let degraded = self.station_fleet().get(&id).is_some_and(|entry| {
                 entry.contact(self.tick(), self.contact_ticks()) == Contact::Heard
-                    && (entry.deaf(self.tick(), 10 * u64::from(TICK_HZ))
+                    && ((entry.deaf(self.tick(), 10 * u64::from(TICK_HZ))
+                        && self.state.station.contact_confirmed(
+                            id,
+                            self.tick(),
+                            self.contact_ticks(),
+                        ))
                         || self.state.station.fleet_radio(id).is_some_and(|r| r.jammed))
             });
             out.push(

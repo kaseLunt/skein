@@ -79,7 +79,7 @@ jobs:
         run: ./target/release/skein check-interference --scenario scenarios/valley-watch-radio.json --seeds 20
       - name: Contested measured region, 20 seeds (M2b D24)
         if: matrix.gate == 'interference-contested'
-        run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20
+        run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,

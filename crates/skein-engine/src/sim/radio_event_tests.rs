@@ -230,6 +230,155 @@ fn a_heard_deaf_custodian_needs_no_jam_classification_to_raise_attention() {
     );
 }
 
+fn returning_custodian(jammed: bool) -> (Sim, Held, Vec<Event>) {
+    let mut sim = world();
+    clear_fleet(&mut sim, 31);
+    let held = holding(&sim, false);
+    assert!(receive(&mut sim, 82, &[]).is_empty());
+    assert_eq!(
+        sim.station_fleet()[&1].contact(82, sim.contact_ticks()),
+        Contact::Silent
+    );
+    let events = receive(
+        &mut sim,
+        132,
+        &[heartbeat(1, 132, Some(held), jammed, Some(1), false)],
+    );
+    assert!(
+        sim.station_fleet()[&1].deaf(132, 100),
+        "D27 still marks the first report deaf"
+    );
+    assert_eq!(
+        sim.station_fleet()[&1].contact(132, sim.contact_ticks()),
+        Contact::Heard
+    );
+    (sim, held, events)
+}
+
+#[test]
+fn a_stale_first_heartbeat_after_contact_returns_does_not_raise_a_fleeting_alarm() {
+    let (mut sim, held, first) = returning_custodian(false);
+    assert!(first.is_empty());
+    for tick in 133..142 {
+        assert!(receive(&mut sim, tick, &[]).is_empty());
+    }
+    assert!(
+        receive(
+            &mut sim,
+            142,
+            &[heartbeat(1, 142, Some(held), false, Some(140), false)]
+        )
+        .is_empty(),
+        "the next normal heartbeat clears deafness before any alarm"
+    );
+}
+
+#[test]
+fn persistent_deafness_raises_after_one_heartbeat_and_survives_restore_during_the_wait() {
+    let (mut direct, held, first) = returning_custodian(false);
+    assert!(first.is_empty());
+    assert!(receive(&mut direct, 136, &[]).is_empty());
+    let mut resumed = world();
+    resumed.load_snapshot(&direct.snapshot()).unwrap();
+    assert_eq!(direct.digest(), resumed.digest());
+    for tick in 137..=143 {
+        let reports = if tick == 143 {
+            vec![heartbeat(1, tick, Some(held), false, Some(tick), false)]
+        } else {
+            vec![]
+        };
+        let actual = receive(&mut direct, tick, &reports);
+        assert_eq!(
+            receive(&mut resumed, tick, &reports),
+            actual,
+            "restored alarm at {tick}"
+        );
+        assert_eq!(direct.digest(), resumed.digest());
+        let expected = match tick {
+            142 => vec![degraded(1, true)],
+            143 => vec![degraded(1, false)],
+            _ => vec![],
+        };
+        assert_eq!(kinds(actual), expected, "alarm at {tick}");
+    }
+}
+
+#[test]
+fn a_distinct_heartbeat_sent_after_the_return_confirms_deafness_but_old_reports_do_not() {
+    let (mut sim, held, first) = returning_custodian(false);
+    assert!(first.is_empty());
+    for (tick, sent) in [(133, 132), (134, 131)] {
+        assert!(
+            receive(
+                &mut sim,
+                tick,
+                &[heartbeat(1, sent, Some(held), false, Some(1), false)]
+            )
+            .is_empty(),
+            "duplicate or older heartbeat does not confirm"
+        );
+    }
+    assert_eq!(
+        kinds(receive(
+            &mut sim,
+            138,
+            &[heartbeat(1, 137, Some(held), false, Some(1), false)]
+        )),
+        vec![degraded(1, true)]
+    );
+}
+
+#[test]
+fn a_jammed_sole_custodian_raises_immediately_on_its_first_returned_heartbeat() {
+    let (_, _, events) = returning_custodian(true);
+    assert_eq!(kinds(events), vec![degraded(1, true)]);
+}
+
+#[test]
+fn a_long_custom_contact_horizon_does_not_restart_confirmation_when_history_would_expire() {
+    let mut sim = world();
+    Arc::make_mut(&mut sim.bundle).scenario.radio.contact_s = 30.0;
+    clear_fleet(&mut sim, 31);
+    let held = holding(&sim, false);
+    assert!(
+        receive(
+            &mut sim,
+            32,
+            &[heartbeat(1, 32, Some(held), false, Some(32), false)]
+        )
+        .is_empty()
+    );
+    for tick in 33..=250 {
+        let messages = if tick == 250 {
+            vec![heartbeat(
+                1,
+                tick,
+                Some(holding(&sim, false)),
+                false,
+                Some(32),
+                false,
+            )]
+        } else {
+            vec![]
+        };
+        let events = kinds(receive(&mut sim, tick, &messages));
+        assert_eq!(
+            events,
+            if tick == 133 {
+                vec![degraded(1, true)]
+            } else {
+                vec![]
+            },
+            "tick {tick}"
+        );
+    }
+    assert!(
+        sim.state
+            .station
+            .contact_confirmed(1, 250, sim.contact_ticks())
+    );
+}
+
 #[test]
 fn measured_region_events_name_received_observation_positions_and_only_new_episodes() {
     let mut sim = world();

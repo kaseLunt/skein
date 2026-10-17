@@ -1,7 +1,9 @@
 use std::cell::RefCell;
 
 use proptest::prelude::*;
+use skein_engine::channel::Air;
 use skein_engine::interference::{InterferenceSource, RX_BANDWIDTH_MHZ, ni_at, ni_by_node};
+use skein_engine::links::LinkCache;
 use skein_model::geom::Vec3;
 use skein_model::radio::{RadioParams, fspl_db, link_loss_db};
 use skein_model::terrain::Terrain;
@@ -294,6 +296,66 @@ fn default_burn_through_brackets_the_specs_up_and_down_ratios() {
     assert!(sinr(0.19) < radio.sinr_up_db());
     assert!(sinr(0.21) > radio.sinr_down_db());
     assert!(sinr(0.23) < radio.sinr_down_db());
+}
+
+#[test]
+fn default_burn_through_drives_the_directed_link_cache_through_hysteresis() {
+    let radio = RadioParams::default();
+    let terrain = Terrain::from_heights("flat", 3, 3, 1000.0, vec![0.0; 9]).unwrap();
+    let sources = [InterferenceSource::new(Vec3::new(0.0, 0.0, 250.0))];
+    let receiver = Vec3::new(1000.0, 0.0, 250.0);
+    // The receiver stays 1 km from the source; only the desired sender moves. Both endpoints
+    // are drones (1 -> 2), avoiding the station's stronger transmit power and antenna gain.
+    let positions = |ratio: f64| {
+        [
+            Vec3::new(0.0, 1000.0, 250.0),
+            Vec3::new(receiver.e + ratio * 1000.0, receiver.n, receiver.u),
+            receiver,
+        ]
+    };
+    let path = |a, b| link_loss_db(&terrain, a, b, &radio);
+    let mut ni = Vec::new();
+    let initial = positions(0.19);
+    ni_by_node(&radio, &sources, &initial, &path, &mut ni);
+    let receiver_ni = ni[2];
+    let mut cache = LinkCache::new_with_ni(&initial, &terrain, &radio, &[], &ni);
+    let initial_sinr = cache.sinr_db(1, 2, &radio, receiver_ni);
+    assert!(initial_sinr > radio.sinr_down_db() && initial_sinr < radio.sinr_up_db());
+    assert!(
+        !cache.directed(1, 2),
+        "a new link at ratio 0.19 starts down inside the hysteresis band"
+    );
+
+    for (tick, ratio, expected_up) in [
+        (1, 0.17, true),
+        (2, 0.21, true),
+        (3, 0.23, false),
+        (4, 0.19, false),
+        (5, 0.17, true),
+    ] {
+        let pos = positions(ratio);
+        ni_by_node(&radio, &sources, &pos, &path, &mut ni);
+        assert_eq!(ni[2].to_bits(), receiver_ni.to_bits());
+        cache.refresh(&Air {
+            seed: 1,
+            tick,
+            stagger: 1,
+            pos: &pos,
+            terrain: &terrain,
+            radio: &radio,
+            cuts: &[],
+            ni_dbm: &ni,
+        });
+        let sinr = cache.sinr_db(1, 2, &radio, ni[2]);
+        assert_eq!(
+            cache.directed(1, 2),
+            expected_up,
+            "tick {tick}: link/source distance ratio {ratio}, SINR {sinr} dB"
+        );
+        if ratio == 0.19 || ratio == 0.21 {
+            assert!(sinr > radio.sinr_down_db() && sinr < radio.sinr_up_db());
+        }
+    }
 }
 
 #[test]

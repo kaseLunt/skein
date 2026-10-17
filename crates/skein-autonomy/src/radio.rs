@@ -1,5 +1,6 @@
 //! Classification and the station's measured region, using only own measurements and messages.
 
+use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::mission::CellGrid;
@@ -40,6 +41,20 @@ impl RadioState {
         observation: &RadioObservation,
         inbox: &[Message],
     ) {
+        self.update_retaining(now, dt, floor_dbm, observation, inbox, 0);
+    }
+
+    /// The station also derives contact confirmation from this received-heartbeat history. Keep
+    /// its contact horizon when longer than the classifier's two windows; no new timer is stored.
+    pub(crate) fn update_retaining(
+        &mut self,
+        now: u64,
+        dt: f64,
+        floor_dbm: f64,
+        observation: &RadioObservation,
+        inbox: &[Message],
+        retain_ticks: u64,
+    ) {
         if let Some(sample) = observation.measurement
             && sample.noise_dbm.is_finite()
             && sample.tick <= now
@@ -55,13 +70,14 @@ impl RadioState {
         }
         let window = TrackingParams::ticks(10.0, dt);
         self.heartbeats
-            .retain(|h| now.saturating_sub(h.received_tick) < 2 * window);
+            .retain(|h| now.saturating_sub(h.received_tick) < (2 * window).max(retain_ticks));
         for msg in inbox {
             if msg.payload.heartbeat().is_some()
-                && !self
-                    .heartbeats
-                    .iter()
-                    .any(|h| h.node == msg.from && h.sent_tick == msg.sent_tick)
+                && !self.heartbeats.iter().any(|h| {
+                    h.node == msg.from
+                        && h.sent_tick == msg.sent_tick
+                        && now.saturating_sub(h.received_tick) < 2 * window
+                })
             {
                 self.heartbeats.push(HeardHeartbeat {
                     node: msg.from,
@@ -86,6 +102,31 @@ impl RadioState {
         self.report.neighbors.clone_from(&observation.neighbors);
     }
 
+    /// A heard contact has lasted one heartbeat period, or a heartbeat sent after its return has
+    /// arrived. Reconstruct the current episode from received evidence, including after restore.
+    /// Delayed or repeated older heartbeats cannot confirm a return.
+    pub(crate) fn contact_confirmed(&self, node: NodeId, now: u64, contact_ticks: u64) -> bool {
+        let mut latest_sent = None;
+        let mut started = None;
+        for h in self.heartbeats.iter().filter(|h| h.node == node) {
+            if latest_sent.is_some_and(|last| h.sent_tick <= last) {
+                continue;
+            }
+            // Contact transitions compare with the end of the preceding tick. A heartbeat
+            // arriving on the tick it would otherwise expire keeps that contact continuous.
+            if latest_sent.is_none_or(|last| {
+                h.received_tick.saturating_sub(1).saturating_sub(last) > contact_ticks
+            }) {
+                started = Some(h.received_tick);
+            }
+            latest_sent = Some(h.sent_tick);
+        }
+        started.is_some_and(|start| {
+            now.saturating_sub(start) >= HEARTBEAT_PERIOD_TICKS
+                || latest_sent.is_some_and(|sent| sent > start)
+        })
+    }
+
     fn poor_delivery(&self, now: u64, dt: f64, window: u64) -> bool {
         if self
             .last_heartbeat
@@ -96,7 +137,10 @@ impl RadioState {
         let prior: BTreeSet<NodeId> = self
             .heartbeats
             .iter()
-            .filter(|h| now.saturating_sub(h.received_tick) >= window)
+            .filter(|h| {
+                let age = now.saturating_sub(h.received_tick);
+                age >= window && age < 2 * window
+            })
             .map(|h| h.node)
             .collect();
         let current = self
@@ -184,6 +228,18 @@ impl MeasuredRegion {
         })
     }
 
+    /// Whether any retained raised report's whole measurement window starts at or after `since`.
+    /// Check reports before selecting the strongest per cell: an older, stronger report in the
+    /// same cell must not hide a newer qualifying observation. This reads reported data only.
+    pub fn has_raised_since(&self, now: u64, dt: f64, noise_floor_dbm: f64, since: u64) -> bool {
+        let age = TrackingParams::ticks(REGION_AGE_S, dt);
+        self.reports.iter().any(|report| {
+            report.observation_tick >= since
+                && now.saturating_sub(report.observation_tick) <= age
+                && report.noise_dbm - noise_floor_dbm >= RAISED_DB
+        })
+    }
+
     /// The raised cells only; unsampled and quiet ground remains blank.
     pub fn cells(&self, now: u64, dt: f64, noise_floor_dbm: f64) -> Vec<MeasuredCell> {
         let age = TrackingParams::ticks(REGION_AGE_S, dt);
@@ -201,5 +257,68 @@ impl MeasuredRegion {
             }
         }
         cells.into_values().collect()
+    }
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+
+    #[test]
+    fn contact_can_expire_between_receipts_but_not_on_the_receipt_tick() {
+        let state = |received_tick| RadioState {
+            heartbeats: vec![
+                HeardHeartbeat {
+                    node: 1,
+                    sent_tick: 10,
+                    received_tick: 11,
+                },
+                HeardHeartbeat {
+                    node: 1,
+                    sent_tick: 60,
+                    received_tick,
+                },
+            ],
+            ..RadioState::default()
+        };
+        assert!(
+            state(61).contact_confirmed(1, 61, 50),
+            "contact was heard at tick 60"
+        );
+        assert!(
+            !state(62).contact_confirmed(1, 62, 50),
+            "contact was silent at tick 61"
+        );
+        assert!(
+            state(62).contact_confirmed(1, 72, 50),
+            "the returned report persisted one period"
+        );
+    }
+
+    #[test]
+    fn extended_contact_history_does_not_change_the_classifiers_two_windows() {
+        let extended = RadioState {
+            heartbeats: vec![
+                HeardHeartbeat {
+                    node: 1,
+                    sent_tick: 0,
+                    received_tick: 0,
+                },
+                HeardHeartbeat {
+                    node: 2,
+                    sent_tick: 250,
+                    received_tick: 250,
+                },
+            ],
+            last_heartbeat: Some(250),
+            ..RadioState::default()
+        };
+        let mut ordinary = extended.clone();
+        ordinary.heartbeats.remove(0);
+        assert!(!ordinary.poor_delivery(250, 0.1, 100));
+        assert_eq!(
+            extended.poor_delivery(250, 0.1, 100),
+            ordinary.poor_delivery(250, 0.1, 100)
+        );
     }
 }

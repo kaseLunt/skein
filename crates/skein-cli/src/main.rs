@@ -27,7 +27,7 @@ commands:
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
-  check-interference --scenario FILE [--seeds N] [ARM]
+  check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
   export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
@@ -317,14 +317,29 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             Ok(())
         }
         "check-interference" => {
-            flags.accept(command, &[&["scenario", "seeds"][..], &ARM_FLAGS].concat())?;
+            flags.accept(
+                command,
+                &[&["scenario", "seeds", "require-activation"][..], &ARM_FLAGS].concat(),
+            )?;
+            let require_activation = match flags.get("require-activation") {
+                None => false,
+                Some("true") => true,
+                Some(value) => {
+                    return Err(CliError(format!(
+                        "--require-activation takes true, found {value}"
+                    )));
+                }
+            };
             let arm = arm(&flags)?;
             let bundle = arm_bundle(&flags, &arm)?;
             let mut check = check_interference(&bundle, flags.number("seeds", 20u64)?)?;
+            if require_activation {
+                check.require_activation();
+            }
             check.arm = arm.name();
             emit(to_json(&check), None)?;
             if !check.passed {
-                return Err(CliError("interference gate failed: an unexplained or quiet-region raise, more than one noise-explained raise in the arm, or no region within 60 s of activation".into()));
+                return Err(CliError("interference gate failed: an unexplained or quiet-region raise, more than one noise-explained raise in the arm, no region within 60 s of activation, or a required activation was not met in every seed".into()));
             }
             Ok(())
         }
@@ -539,6 +554,40 @@ mod tests {
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
         assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");
+    }
+
+    #[test]
+    fn the_contested_gate_flag_refuses_disabled_or_never_active_sources() {
+        let dir = World::new("skein-cli-contested-gate");
+        let path = dir.join("crossing.json");
+        let mut scenario: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        scenario["channel"] = "radio".into();
+        scenario["duration_s"] = 5.0.into();
+        scenario["jammers"] = serde_json::json!([{
+            "site": {"e": 1000.0, "n": 1000.0}, "on": [[10.0, 20.0]]
+        }]);
+        std::fs::write(&path, scenario.to_string()).unwrap();
+        let base = [
+            "check-interference",
+            "--scenario",
+            path.to_str().unwrap(),
+            "--seeds",
+            "1",
+        ];
+        for arm in [&[][..], &["--jammers", "off"][..]] {
+            cli(&args(&[&base[..], arm].concat())).unwrap();
+            let err = cli(&args(
+                &[&base[..], arm, &["--require-activation", "true"]].concat(),
+            ))
+            .unwrap_err();
+            assert!(err.0.contains("required activation was not met"), "{err}");
+        }
+        let err = cli(&args(
+            &[&base[..], &["--require-activation", "false"]].concat(),
+        ))
+        .unwrap_err();
+        assert!(err.0.starts_with("--require-activation takes true"));
     }
 
     #[test]

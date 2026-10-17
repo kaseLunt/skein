@@ -119,6 +119,14 @@ impl StationBrain {
         self.fleet_radio.get(&id)
     }
 
+    /// Whether a heard contact has outlasted its first heartbeat, using received messages only.
+    /// This qualifies deaf-only alarms; it does not change the drone's reported deafness.
+    pub fn contact_confirmed(&self, id: NodeId, now: u64, contact_ticks: u64) -> bool {
+        self.radio
+            .as_ref()
+            .is_some_and(|r| r.contact_confirmed(id, now, contact_ticks))
+    }
+
     pub fn measured_region(&self) -> &MeasuredRegion {
         &self.measured_region
     }
@@ -162,13 +170,17 @@ impl StationBrain {
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
         self.picture.step_station(view);
         if let Some(observation) = view.radio_observation {
-            self.radio.get_or_insert_with(RadioState::default).update(
-                view.tick,
-                view.dt,
-                view.radio.noise_floor_dbm,
-                observation,
-                view.inbox,
-            );
+            self.radio
+                .get_or_insert_with(RadioState::default)
+                .update_retaining(
+                    view.tick,
+                    view.dt,
+                    view.radio.noise_floor_dbm,
+                    observation,
+                    view.inbox,
+                    TrackingParams::ticks(view.radio.contact_s, view.dt)
+                        .saturating_add(HEARTBEAT_PERIOD_TICKS),
+                );
             self.measured_region.prepare(
                 CellGrid::covering(
                     view.map.terrain.width_m(),

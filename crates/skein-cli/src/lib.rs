@@ -661,12 +661,26 @@ pub struct InterferenceCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arm: Option<String>,
     pub bound_s: u64,
+    /// The contested gate requires a measured activation in every seed; quiet arms do not.
+    pub require_activation: bool,
     pub explained_raises: u64,
     pub noise_explained_raises: u64,
     pub unexplained_raises: u64,
     pub quiet_raised_ticks: u64,
     pub seeds: Vec<SeedInterference>,
     pub passed: bool,
+}
+
+impl InterferenceCheck {
+    /// Prevent a contested gate from passing vacuously when its sources never activate or all
+    /// activation windows are censored. This is explicit so quiet control arms remain valid.
+    pub fn require_activation(&mut self) {
+        self.require_activation = true;
+        for seed in &mut self.seeds {
+            seed.passed &= seed.evidence.activation_met > 0;
+        }
+        self.passed &= self.seeds.iter().all(|seed| seed.passed);
+    }
 }
 
 impl SeedInterference {
@@ -733,6 +747,7 @@ fn summarize_interference(scenario: String, seeds: Vec<SeedInterference>) -> Int
         scenario,
         arm: None,
         bound_s: INTERFERENCE_BOUND_S,
+        require_activation: false,
         explained_raises,
         noise_explained_raises,
         unexplained_raises,
@@ -1504,6 +1519,47 @@ mod tests {
         let two = summarize_interference("two".into(), vec![seed(1), seed(2)]);
         assert_eq!(two.noise_explained_raises, 2);
         assert!(!two.passed);
+    }
+
+    #[test]
+    fn contested_mode_requires_a_met_activation_in_every_seed() {
+        let met = JammingEvidence {
+            activation_started: 1,
+            activation_met: 1,
+            ..JammingEvidence::default()
+        };
+        let censored = JammingEvidence {
+            activation_started: 1,
+            activation_censored: 1,
+            ..JammingEvidence::default()
+        };
+        for missing in [JammingEvidence::default(), censored] {
+            let mut check = summarize_interference(
+                "control".into(),
+                vec![
+                    SeedInterference::from_evidence(1, met.clone()),
+                    SeedInterference::from_evidence(2, missing),
+                ],
+            );
+            assert!(
+                check.passed,
+                "quiet and short-window control arms remain valid"
+            );
+            check.require_activation();
+            assert!(check.require_activation);
+            assert!(check.seeds[0].passed);
+            assert!(!check.seeds[1].passed);
+            assert!(
+                !check.passed,
+                "one detected seed cannot cover an undetected seed"
+            );
+        }
+        let mut check = summarize_interference(
+            "contested".into(),
+            vec![SeedInterference::from_evidence(1, met)],
+        );
+        check.require_activation();
+        assert!(check.passed);
     }
 
     /// Drone 1 is cut over ticks [100, 200); drone 2 never is.
