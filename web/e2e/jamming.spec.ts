@@ -148,6 +148,57 @@ test('the measured region and its label give way to the true links in Truth whil
     expect(errors).toEqual([]);
 });
 
+test('about 3 simulated seconds of play in the jamming window rebuild the measured region and its label\'s clusters only for each new radio picture, never per frame', async ({ page }) => {
+    // Three local runs, one worker: 20.0, 19.9 and 20.1 s; the slowest taken.
+    test.setTimeout(onCi(ciTimeout(20_100)));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    // 7:00, inside the scripted source's window (300–900 s), to be played at 1×: a frame a tick, a new picture a second.
+    await page.evaluate(async () => { const s = (window as unknown as TestWindow).__skeinStore.getState(); s.pause(); s.setRate(10); await s.seek(4200); });
+    // Positive control: the station's picture holds raised cells there, drawn in Picture.
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinSceneStats.measuredRegionSegments)).toBeGreaterThan(0);
+    await framesSettled(page);
+    const counts = () => page.evaluate(() => {
+        const w = window as unknown as TestWindow;
+        return { region: w.__skeinSceneStats.measuredRegionBuilds, clusters: w.__skeinSceneStats.measuredClusterBuilds, tick: w.__skeinStore.getState().curr!.tick };
+    });
+    const before = await counts();
+    // Play until 30 playback frames have reached the store, counting the radio pictures they hold, then pause.
+    const pictures = await page.evaluate(async () => {
+        const store = (window as unknown as TestWindow).__skeinStore;
+        const seen = new Set<unknown>();
+        let frames = 0;
+        await new Promise<void>((resolve) => {
+            const off = store.subscribe((s, p) => {
+                if (s.curr === p.curr || s.curr === null || s.curr.stats.ticksStepped === 0) return;
+                seen.add(s.curr.radio);
+                if (++frames < 30) return;
+                off();
+                resolve();
+            });
+            store.getState().play();
+        });
+        store.getState().pause();
+        return seen.size;
+    });
+    await framesSettled(page);
+    const after = await counts();
+    const played = { ticks: after.tick - before.tick, pictures, region: after.region - before.region, clusters: after.clusters - before.clusters };
+    // 30 frames step at least 30 ticks; under 50, so at most four new pictures (at 7:01, 7:02, 7:03 and 7:04) are due.
+    expect(played.ticks, JSON.stringify(played)).toBeGreaterThanOrEqual(30);
+    expect(played.ticks, JSON.stringify(played)).toBeLessThan(50);
+    // The frames share each picture object until the next is decoded: a handful of pictures, not one a frame.
+    expect(played.pictures, JSON.stringify(played)).toBeLessThanOrEqual(4);
+    // Each new picture rebuilds the region and its clusters once (at least one came); the frames between rebuild nothing.
+    expect(played.region, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
+    expect(played.region, JSON.stringify(played)).toBeLessThanOrEqual(4);
+    expect(played.clusters, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
+    expect(played.clusters, JSON.stringify(played)).toBeLessThanOrEqual(4);
+    expect(errors).toEqual([]);
+});
+
 test('a jammed station produces silent cards that ignore a poisoned live drone record', async ({ page }) => {
     test.setTimeout(onCi(ciTimeout(6_900)));
     await page.goto('/?scenario=/valley-watch-radio.json&lookahead=0');

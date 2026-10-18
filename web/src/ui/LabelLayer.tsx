@@ -16,6 +16,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { interferenceClusters } from '../scene/radio';
+import { sceneStats } from '../scene/sceneStats';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
@@ -1712,7 +1713,8 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     const gridFor = (step: number, frame: UtmFrame): GridLabels =>
       step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
     // The measured region's clusters, its cells in the order its label tries them (`interferenceClusters`), made again only
-    // for a new radio picture; the ground its label stands over.
+    // for a new radio picture, which the store keeps as one object until the worker decodes the next (`carryRadio`;
+    // `sceneStats.measuredClusterBuilds` counts each); the ground its label stands over.
     let interferenceFor: RadioPicture | null = null;
     let measuredClusters: number[][] = [];
     const ground = (e: number, n: number) => heightAt(header, heights, e, n);
@@ -1808,6 +1810,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         if (radio !== interferenceFor) {
           interferenceFor = radio;
           measuredClusters = interferenceClusters(radio.raised, radio.grid);
+          sceneStats.measuredClusterBuilds++;
         }
         addInterferenceLabel(st, measuredClusters, radio.grid, ground, camera, width, height, stageBounds);
       }

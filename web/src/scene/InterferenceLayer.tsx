@@ -49,6 +49,7 @@ export function InterferenceLayer({ session }: { session: SessionInfo }) {
   useEffect(() => () => { disposeWideLines(res.measured); disposeWideLines(res.footprint); }, [res]);
   useFrame(({ size }) => {
     const s = useStore.getState(), frame = s.curr;
+    // Rebuilt only for another picture: the store keeps one picture object until the worker decodes the next (`carryRadio`).
     const measured = drawsMeasuredRegion(frameCache.lens, s.layers) ? frame?.radio ?? null : null;
     if (measured !== res.radio) {
       const lines = measured ? interferenceSegments(measured.raised, measured.grid, ground, MEASURED_DIAGONAL) : new Float32Array();
@@ -57,6 +58,7 @@ export function InterferenceLayer({ session }: { session: SessionInfo }) {
       res.measured.geometry.instanceCount = count;
       uploadWideLines(res.measured, count);
       res.radio = measured;
+      sceneStats.measuredRegionBuilds++;
     }
     const answer = useRadio.getState().truth;
     const truth = s.layers.sources && frameCache.lens === 'truth' && frame && !frame.stats.preview && answer && answer.tick <= frame.tick ? answer : null;
