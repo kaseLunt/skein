@@ -1,7 +1,7 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import { decodeDroneInfo, decodeDroneView, decodeInterferenceTruth, decodeRadioPicture, decodeStationDrone, decodeViewConfig } from '../transport/decode';
-import { type Frame, TRAIL_STRIDE, strideMismatches, trailDue } from '../transport/frame';
-import type { DroneViewResult, LoadStage, RadioPicture, SessionInfo, WorkerResource } from '../transport/types';
+import { type Frame, TRAIL_STRIDE, radioDue, strideMismatches, trailDue } from '../transport/frame';
+import type { DroneViewResult, LoadStage, SessionInfo, WorkerResource } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
 import { loadScenario, sessionTerrain, withFileUrl } from './load';
 import { Pacer } from './pacer';
@@ -46,7 +46,8 @@ const pacer = new Pacer(performance.now());
 let looping = false;
 /** The trail layer's newest-sample tick as last posted (−1: none since the start); see `trailDue`. */
 let lastTrailTick = -1;
-let radioPicture: RadioPicture | null = null;
+/** The tick of the radio picture last decoded and posted (null: none since the start); see `radioDue`. */
+let radioTick: number | null = null;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
@@ -62,7 +63,9 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
   const trailTick = s.trailTick();
   const trailData = trailDue(lastTrailTick, trailTick, ticksStepped) ? s.trails() : null;
   if (trailData) lastTrailTick = trailTick;
-  if (!radioPicture || ticksStepped === 0 || Math.floor(radioPicture.tick / TICK_HZ) !== Math.floor(t.tick / TICK_HZ)) radioPicture = decodeRadioPicture(JSON.parse(s.radioPicture()));
+  // Decoded and cloned only on the frames `radioDue` names; the page keeps it for the frames between (`carryRadio`).
+  const radio = radioDue(radioTick, t.tick, ticksStepped, TICK_HZ) ? decodeRadioPicture(JSON.parse(s.radioPicture())) : null;
+  if (radio) radioTick = radio.tick;
   const frame: Frame = {
     tick: t.tick,
     drones: s.drones(),
@@ -74,8 +77,8 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     contact: s.contact(),
     radioLinks: s.radioLinks(),
     mesh: s.mesh(),
-    radio: radioPicture,
-    ...(trailData ? { trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
+    ...(radio ? { radio } : {}),
+    ...(trailData ?{ trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
     events,
     stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
   };
@@ -236,7 +239,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     }
     failed = false;
     lastTrailTick = -1;
-    radioPicture = null;
+    radioTick = null;
     const terrain = sessionTerrain(loaded);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.

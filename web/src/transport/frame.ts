@@ -116,6 +116,26 @@ export function trailDue(last: number, tick: number, ticksStepped: number): bool
   return ticksStepped === 0 || tick !== last;
 }
 
+/**
+ * Whether the worker decodes the station's radio picture afresh for a frame at `tick`, and sends it with that frame alone:
+ * every snap frame (a start's, and a seek's preview, progress and landing), the first since the start (`last`, the tick of
+ * the picture last sent, null for none), and the first in each new simulated second at `tickHz`.
+ */
+export function radioDue(last: number | null, tick: number, ticksStepped: number, tickHz: number): boolean {
+  return last === null || ticksStepped === 0 || Math.floor(last / tickHz) !== Math.floor(tick / tickHz);
+}
+
+/**
+ * The frame as the view keeps it: one sent without a radio picture (`radioDue`) holds the one `previous`, the frame before
+ * it, holds, the same object, so what is built from a picture is built again only for a new one. A snap frame never takes
+ * one: the worker sends every start and seek frame its own, so no frame shown after a seek, or in a new session, can hold a
+ * picture from before it. The frame's own when it has one, or none to take.
+ */
+export function carryRadio(frame: Frame, previous: Frame | null): Frame {
+  if (frame.radio || frame.stats.ticksStepped === 0 || !previous?.radio) return frame;
+  return { ...frame, radio: previous.radio };
+}
+
 export const STRIDES: Readonly<Record<string, number>> = {
   drone: DRONE_STRIDE,
   vehicle: VEHICLE_STRIDE,
@@ -165,6 +185,10 @@ export interface FrameStats {
 
 export interface Frame {
   tick: number;
+  /**
+   * The station's radio picture, on the frames `radioDue` names; absent otherwise, and the store gives the frame the last one
+   * sent (`carryRadio`), so each frame it holds shows the picture the worker last decoded at or before it.
+   */
   radio?: RadioPicture;
   drones: Float32Array;
   vehicles: Float32Array;

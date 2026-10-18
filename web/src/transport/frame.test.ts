@@ -3,16 +3,20 @@ import { ACTIVITIES } from './decode';
 import {
   ACTIVITY_CODE,
   DRONE_STRIDE,
+  type Frame,
   HEADING_OFFSET,
   TRACK_STRIDE,
   alphaAt,
+  carryRadio,
   interpolateInto,
   interpolateTracksInto,
   droneState,
   lerpAngle,
+  radioDue,
   strideMismatches,
   trailDue,
 } from './frame';
+import type { RadioPicture } from './types';
 
 describe('activity codes', () => {
   test('code each activity as the drone layer does, in the engine declaration order (the fixture pins the values)', () => {
@@ -112,5 +116,44 @@ describe('alphaAt', () => {
 describe('the trail layer travels (build notes §2.3)', () => {
   test('on every start, seek and branch frame, and whenever its newest sample is new', () => {
     expect([trailDue(-1, 0, 0), trailDue(90, 90, 0), trailDue(90, 90, 3), trailDue(90, 100, 2)]).toEqual([true, true, false, true]);
+  });
+});
+
+/** A frame at `tick`, with `radio` the picture it carries, if any; `ticksStepped` 0 for a start or seek frame. */
+function radioFrame(tick: number, ticksStepped: number, radio?: RadioPicture): Frame {
+  const none = new Float32Array(0);
+  return { tick, ...(radio ? { radio } : {}), drones: none, vehicles: none, fleet: none, tracks: none, links: none, contact: none, radioLinks: none, mesh: none, events: [], stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+}
+
+/** A radio picture decoded at `tick`. */
+const picture = (tick: number): RadioPicture => ({ tick, grid: { cols: 2, rows: 2, cell_m: 500 }, raised: [1], nodes: [], links: [] });
+
+describe('the radio picture travels only when decoded (M2b review)', () => {
+  test('the worker decodes and sends it on the first frame since a start, every start and seek frame, and the first frame of each new simulated second; never on the rest', () => {
+    // None sent yet: the start frame, or a first playback frame.
+    expect([radioDue(null, 0, 0, 10), radioDue(null, 7, 3, 10)]).toEqual([true, true]);
+    // Within the second of the last one sent: playback frames go without; a seek frame there, a preview or its landing, has its own.
+    expect([radioDue(4200, 4201, 1, 10), radioDue(4203, 4209, 6, 10), radioDue(4205, 4205, 0, 10), radioDue(4205, 4207, 0, 10)]).toEqual([false, false, true, true]);
+    // A new second: at its first tick, or stepped past it, forward or (a seek frame) back.
+    expect([radioDue(4209, 4210, 1, 10), radioDue(4205, 4213, 8, 10), radioDue(4205, 700, 0, 10)]).toEqual([true, true, true]);
+  });
+
+  test('the view keeps the last picture sent for a frame without one, the same object; a frame with its own keeps it', () => {
+    const p = picture(4200);
+    const q = picture(4210);
+    const kept = carryRadio(radioFrame(4201, 1), radioFrame(4200, 0, p));
+    expect(kept.radio).toBe(p);
+    expect(kept.tick).toBe(4201);
+    const own = radioFrame(4210, 1, q);
+    expect(carryRadio(own, kept)).toBe(own);
+  });
+
+  test('a start or seek frame never takes the picture of the frame before it, so nothing shown after a seek or in a new session holds one from before', () => {
+    const before = radioFrame(4209, 1, picture(4200));
+    expect(carryRadio(radioFrame(700, 0), before).radio).toBeUndefined();
+    // With nothing to take, the frame is itself.
+    const first = radioFrame(1, 1);
+    expect(carryRadio(first, null)).toBe(first);
+    expect(carryRadio(first, radioFrame(0, 0))).toBe(first);
   });
 });

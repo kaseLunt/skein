@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
 import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
-import { type Frame, TRACK, TRACK_STRIDE, type TrailLayer } from '../transport/frame';
+import { type Frame, TRACK, TRACK_STRIDE, type TrailLayer, carryRadio } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
@@ -233,6 +233,7 @@ export interface SkeinState {
    */
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
+  /** Take a frame the worker sent at `now`; one sent without a radio picture keeps the last one sent (`carryRadio`). */
   receiveFrame(frame: Frame, now: number): void;
   /**
    * Counts start and seek frames (no ticks stepped) that are not a seek's preview: the query pollers
@@ -570,8 +571,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
   showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: ++toastsRaised } }),
   seekTo: null,
   seekSince: null,
-  receiveFrame: (frame, now) => {
+  receiveFrame: (sent, now) => {
     const { curr, currAt, events, selection, pending, seeks, landed, drawing, session } = get();
+    // The worker sends the radio picture only when it decodes one: a frame without one keeps the last, never across a start
+    // or a seek frame, which carries its own (`carryRadio`). Every reader of the frame's picture sees the same object.
+    const frame = carryRadio(sent, curr);
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
