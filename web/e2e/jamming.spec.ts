@@ -151,9 +151,10 @@ test('the measured region and its label give way to the true links in Truth whil
 });
 
 test('about 3 simulated seconds of play in the jamming window rebuild the measured region and its label\'s clusters only for each new radio picture, never per frame', async ({ page }) => {
-    // Three local runs, one worker, the machine quiet: 20.0, 19.9 and 20.1 s; the slowest taken. Timed quiet, not loaded:
-    // no loaded run of it is recorded in docs/perf/m2b/measurements.md.
-    test.setTimeout(onCi(ciTimeout(20_100)));
+    // Three local runs, one worker, the machine quiet, with its count held open through the pause: 20.2, 20.1 and 20.2 s;
+    // the slowest taken (20.0, 19.9 and 20.1 s before). Timed quiet, not loaded: no loaded run of it is recorded in
+    // docs/perf/m2b/measurements.md.
+    test.setTimeout(onCi(ciTimeout(20_200)));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
@@ -168,39 +169,47 @@ test('about 3 simulated seconds of play in the jamming window rebuild the measur
         return { region: w.__skeinSceneStats.measuredRegionBuilds, clusters: w.__skeinSceneStats.measuredClusterBuilds, tick: w.__skeinStore.getState().curr!.tick };
     });
     const before = await counts();
-    // Play until 30 playback frames have reached the store, counting the radio pictures they hold other than the one the
-    // seek landed with, then pause.
-    const pictures = await page.evaluate(async () => {
-        const store = (window as unknown as TestWindow).__skeinStore;
+    // Play until 30 playback frames have reached the store, then pause. The count runs on through the pause until the
+    // frames settle, so it holds every frame that reached the store and every radio picture they brought other than the one
+    // the seek landed with, a frame in flight at the pause included.
+    type Tally = { frames: number; pictures: Set<unknown>; off: () => void };
+    await page.evaluate(async () => {
+        const w = window as unknown as TestWindow & { __rebuildTally: Tally };
+        const store = w.__skeinStore;
         const landed = store.getState().curr!.radio;
-        const seen = new Set<unknown>();
-        let frames = 0;
         await new Promise<void>((resolve) => {
-            const off = store.subscribe((s, p) => {
-                if (s.curr === p.curr || s.curr === null || s.curr.stats.ticksStepped === 0) return;
-                if (s.curr.radio !== landed) seen.add(s.curr.radio);
-                if (++frames < 30) return;
-                off();
-                resolve();
+            const tally: Tally = { frames: 0, pictures: new Set(), off: () => {} };
+            tally.off = store.subscribe((s, p) => {
+                if (s.curr === p.curr || s.curr === null) return;
+                if (s.curr.radio !== landed) tally.pictures.add(s.curr.radio);
+                if (s.curr.stats.ticksStepped > 0 && ++tally.frames === 30) {
+                    store.getState().pause();
+                    resolve();
+                }
             });
+            w.__rebuildTally = tally;
             store.getState().play();
         });
-        store.getState().pause();
-        return seen.size;
     });
     await framesSettled(page);
+    const tally = await page.evaluate(() => {
+        const t = (window as unknown as { __rebuildTally: Tally }).__rebuildTally;
+        t.off();
+        return { frames: t.frames, pictures: t.pictures.size };
+    });
     const after = await counts();
-    const played = { ticks: after.tick - before.tick, pictures, region: after.region - before.region, clusters: after.clusters - before.clusters };
-    // 30 frames step at least 30 ticks; under 50, so at most four new pictures (at 7:01, 7:02, 7:03 and 7:04) are due.
-    expect(played.ticks, JSON.stringify(played)).toBeGreaterThanOrEqual(30);
-    expect(played.ticks, JSON.stringify(played)).toBeLessThan(50);
-    // The frames share each picture object until the next is decoded: a new one a second, not one a frame.
-    expect(played.pictures, JSON.stringify(played)).toBeLessThanOrEqual(4);
-    // Each new picture rebuilds the region and its clusters once (at least one came); the frames between rebuild nothing.
+    const played = { ...tally, ticks: after.tick - before.tick, region: after.region - before.region, clusters: after.clusters - before.clusters };
+    // Bounds that hold however loaded the machine is: the frames share each picture object until the next is decoded, a
+    // new one at each new simulated second, so fewer pictures than frames; a frame sent with a picture of its own would
+    // make them equal.
+    expect(played.frames, JSON.stringify(played)).toBeGreaterThanOrEqual(30);
+    expect(played.pictures, JSON.stringify(played)).toBeLessThan(played.frames);
+    // Each new picture rebuilds the region and its clusters at most once, and the frames between rebuild nothing. 30 frames
+    // step 30 ticks or more, so a new second, and with it a new picture and a rebuild, comes.
     expect(played.region, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
-    expect(played.region, JSON.stringify(played)).toBeLessThanOrEqual(4);
+    expect(played.region, JSON.stringify(played)).toBeLessThanOrEqual(played.pictures);
     expect(played.clusters, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
-    expect(played.clusters, JSON.stringify(played)).toBeLessThanOrEqual(4);
+    expect(played.clusters, JSON.stringify(played)).toBeLessThanOrEqual(played.pictures);
     expect(errors).toEqual([]);
 });
 

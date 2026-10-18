@@ -372,11 +372,13 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  // An opt-in suite: five viewports, 75 scenes, and the 75 contested ones (M2a's 45, Task 13, and M2b's 30), 150 in all. 6.2 min for the 75 at
-  // M1.5c's close-out with other sessions on the machine; 9.3 min for the 120 at M2a Task 13, the machine otherwise quiet
-  // (15 more page loads, Cut Off's seeking 3600 ticks each). Loaded as the hidden-alerts sweep's budget assumes (2.74×),
-  // 9.3 min × 2.74 × 1.6 = 40.8 min, inside the 41 min kept here.
-  test.setTimeout(2_460_000);
+  // An opt-in suite: five viewports, 75 scenes, and the 75 contested ones (M2a's 45 and M2b's 30), 150 in all. 6.2 min for
+  // the 75 at M1.5c's close-out with other sessions on the machine; 9.3 min for the 120 at M2a Task 13, the machine otherwise
+  // quiet (15 more page loads, Cut Off's seeking 3600 ticks each); 12.2 min for the 150 in the M2b web review lane's run at
+  // 2ddce4c, the machine quiet (30 more page loads, Valley Watch Contested's seeking 4,200 ticks each), of the 27.0 min its
+  // eleven tests took, from the run's start to this test's `scenesMeasuredAt`. Loaded as the hidden-alerts sweep's budget
+  // assumes (2.74×), 12.2 min × 2.74 × 1.6 = 53.5 min: past the 41 min the 120 were given, so 54 min is kept here.
+  test.setTimeout(3_240_000);
   mkdirSync(OUT, { recursive: true });
   const scenes: Scene[] = [];
   let decoder: { node: string; browser: string } | null = null;
