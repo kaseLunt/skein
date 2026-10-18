@@ -984,24 +984,52 @@ export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera:
 /** The measured region's one label (M2 §6.5, §9), at the area's priority: placed with the map's structure, under the alerts. */
 const INTERFERENCE_LABEL: LabelText = { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area };
 
+/** Scratch: a raised cell's centre on the stage, px (`cellOnStage`). */
+const cellAt = new Float64Array(2);
+
+/** Whether `cell`'s centre, `LIFT_M` over the ground, stands inside the visible stage `inside` as `camera` sees it; if so, where, into `cellAt`. */
+function cellOnStage(st: LabelState, cell: number, grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): boolean {
+  const e = ((cell % grid.cols) + 0.5) * grid.cell_m;
+  const n = (Math.floor(cell / grid.cols) + 0.5) * grid.cell_m;
+  const v = st.v.set(e, ground(e, n) + LIFT_M, -n).project(camera);
+  if (Math.abs(v.z) > 1) return false;
+  cellAt[0] = ((v.x + 1) / 2) * width;
+  cellAt[1] = ((1 - v.y) / 2) * height;
+  return cellAt[0] >= inside.left && cellAt[0] <= inside.right && cellAt[1] >= inside.top && cellAt[1] <= inside.bottom;
+}
+
 /**
- * Add the measured region's label at the centre of the first cell of `order` that `camera` shows inside the visible stage
- * `inside`, `LIFT_M` over the ground (`ground`, m): `order` is the raised cells' clusters in turn, each nearest its centroid
- * first (`interferenceClusters`), so the label stands on the largest cluster while any of its cells is on the stage, else
- * on the next cluster with one, and none when no raised cell is. Allocates nothing.
+ * Add the measured region's label, `clusters` being the raised cells' clusters, largest first, each nearest its centroid
+ * first (`interferenceClusters`): anchored at the centre of the first cell `camera` shows inside the visible stage `inside`,
+ * `LIFT_M` over the ground (`ground`, m), so on the largest cluster while any of its cells is on the stage, else on the
+ * next cluster with one, and none when no raised cell is. That cluster's other cells on the stage, in the same order, are
+ * its other anchors (`altCount`, at most `MAX_LABEL_ALTS` within the frame's `MAX_ALTS`), as an area's points along its
+ * outline are: where its first cell has no room, among the drones a source degrades, it stands by another cell of the same
+ * cluster, never by another cluster's. Allocates nothing.
  */
-export function addInterferenceLabel(st: LabelState, order: readonly number[], grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
-  for (let k = 0; k < order.length; k++) {
-    const cell = order[k];
-    const e = ((cell % grid.cols) + 0.5) * grid.cell_m;
-    const n = (Math.floor(cell / grid.cols) + 0.5) * grid.cell_m;
-    const v = st.v.set(e, ground(e, n) + LIFT_M, -n).project(camera);
-    if (Math.abs(v.z) > 1) continue;
-    const x = ((v.x + 1) / 2) * width;
-    const y = ((1 - v.y) / 2) * height;
-    if (x < inside.left || x > inside.right || y < inside.top || y > inside.bottom) continue;
-    add(st, KEY.interference, INTERFERENCE_LABEL, INTERFERENCE_LABEL.priority, x, y, x, y, x, y, -1);
-    return;
+export function addInterferenceLabel(st: LabelState, clusters: readonly (readonly number[])[], grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  const b = st.b;
+  for (let c = 0; c < clusters.length; c++) {
+    const cells = clusters[c];
+    let i = -1;
+    for (let k = 0; k < cells.length; k++) {
+      if (!cellOnStage(st, cells[k], grid, ground, camera, width, height, inside)) continue;
+      const x = cellAt[0];
+      const y = cellAt[1];
+      if (i < 0) {
+        i = add(st, KEY.interference, INTERFERENCE_LABEL, INTERFERENCE_LABEL.priority, x, y, x, y, x, y, -1);
+        if (i < 0) return;
+        b.altStart[i] = b.alts;
+        continue;
+      }
+      if (b.altCount[i] >= MAX_LABEL_ALTS || b.alts >= MAX_ALTS) break;
+      b.altX[b.alts] = x;
+      b.altY[b.alts] = y;
+      b.altMask[b.alts] = EVERY_SLOT;
+      b.alts++;
+      b.altCount[i]++;
+    }
+    if (i >= 0) return;
   }
 }
 
@@ -1683,10 +1711,10 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let gridFine: GridLabels | null = null;
     const gridFor = (step: number, frame: UtmFrame): GridLabels =>
       step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
-    // The measured region's cells in the order its label tries them (`interferenceClusters`), made again only for a new
-    // radio picture; the ground its label stands over.
+    // The measured region's clusters, its cells in the order its label tries them (`interferenceClusters`), made again only
+    // for a new radio picture; the ground its label stands over.
     let interferenceFor: RadioPicture | null = null;
-    let interferenceOrder: number[] = [];
+    let measuredClusters: number[][] = [];
     const ground = (e: number, n: number) => heightAt(header, heights, e, n);
     const stage = host.parentElement;
     let chromeAt = -Infinity;
@@ -1779,9 +1807,9 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       if (radio && drawsMeasuredRegion(frameCache.lens, useStore.getState().layers)) {
         if (radio !== interferenceFor) {
           interferenceFor = radio;
-          interferenceOrder = interferenceClusters(radio.raised, radio.grid).flat();
+          measuredClusters = interferenceClusters(radio.raised, radio.grid);
         }
-        addInterferenceLabel(st, interferenceOrder, radio.grid, ground, camera, width, height, stageBounds);
+        addInterferenceLabel(st, measuredClusters, radio.grid, ground, camera, width, height, stageBounds);
       }
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);

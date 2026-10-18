@@ -2227,33 +2227,37 @@ describe('the measured region\'s label (M2 §6.5, §9): "Interference (measured)
   // 100 m cells, 10 × 10. A 2 × 2 cluster (46, 47, 56, 57; centres 650 to 750 m east, 450 to 550 m north) and cell 22
   // alone (centre 250, 250), which the report lists first: the label once stood on `raised[0]`.
   const grid = { cell_m: 100, cols: 10, rows: 10 };
-  const order = interferenceClusters([22, 46, 47, 56, 57], grid).flat();
+  const clusters = interferenceClusters([22, 46, 47, 56, 57], grid);
   const stage = { left: 0, top: 0, right: 800, bottom: 600 };
-  /** The label's anchor this frame on the visible stage `inside`, px, or null when it has none. */
-  const anchor = (inside: typeof stage) => {
+  const px = (v: number) => Math.round(v * 1e6) / 1e6;
+  /** The label this frame on the visible stage `inside`: its anchor and its other anchors, px, or null when it has none. */
+  const anchors = (inside: typeof stage) => {
     const st = newLabelState(measure);
     collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-    addInterferenceLabel(st, order, grid, () => 0, mapCamera(), 800, 600, inside);
+    addInterferenceLabel(st, clusters, grid, () => 0, mapCamera(), 800, 600, inside);
     const labels = labelsOf(st, 'interference');
     if (labels.length === 0) return null;
     expect(labels).toEqual([{ key: KEY.interference, text: { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area } }]);
-    const i = Array.from(st.keys.subarray(0, st.b.count)).indexOf(KEY.interference);
-    return [st.b.ax[i], st.b.ay[i]].map((v) => Math.round(v * 1e6) / 1e6);
+    const b = st.b;
+    const i = Array.from(st.keys.subarray(0, b.count)).indexOf(KEY.interference);
+    const others = Array.from({ length: b.altCount[i] }, (_, k) => [px(b.altX[b.altStart[i] + k]), px(b.altY[b.altStart[i] + k])]);
+    expect(Array.from(b.altMask.subarray(b.altStart[i], b.altStart[i] + b.altCount[i]))).toEqual(others.map(() => EVERY_SLOT));
+    return { at: [px(b.ax[i]), px(b.ay[i])], others };
   };
 
   test("stands on the largest cluster's cell nearest its centroid while it is on the stage, not on the cell the report lists first", () => {
-    expect(order).toEqual([46, 47, 56, 57, 22]);
-    // Cell 46's centre, (650, 450) m.
-    expect(anchor(stage)).toEqual([550, 350]);
+    expect(clusters).toEqual([[46, 47, 56, 57], [22]]);
+    // Cell 46's centre, (650, 450) m; where it has no room, by 47, 56 and 57 in turn, never by cell 22, another cluster.
+    expect(anchors(stage)).toEqual({ at: [550, 350], others: [[650, 350], [550, 250], [650, 250]] });
   });
 
   test("moves to the cluster's next cell the visible stage shows, then to the next cluster, and is not drawn when no raised cell is on the stage", () => {
-    // A panel over the stage's left 600 px leaves 47 (750, 450) and 57 the cluster's only cells in sight: 47 comes first.
-    expect(anchor({ ...stage, left: 600 })).toEqual([650, 350]);
+    // A panel over the stage's left 600 px leaves 47 (750, 450) and 57 the cluster's only cells in sight: 47 first, then 57.
+    expect(anchors({ ...stage, left: 600 })).toEqual({ at: [650, 350], others: [[650, 250]] });
     // The cluster off the visible stage (a panel over its right half): cell 22, the next cluster, at (250, 250) m.
-    expect(anchor({ ...stage, right: 400 })).toEqual([150, 550]);
+    expect(anchors({ ...stage, right: 400 })).toEqual({ at: [150, 550], others: [] });
     // No raised cell in sight: no label, rather than one off the stage.
-    expect(anchor({ left: 0, top: 0, right: 100, bottom: 100 })).toBeNull();
+    expect(anchors({ left: 0, top: 0, right: 100, bottom: 100 })).toBeNull();
   });
 });
 

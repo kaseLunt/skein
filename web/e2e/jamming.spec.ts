@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { useStore } from '../src/state/store';
 import type { useRadio } from '../src/state/radio';
 import { ciTimeout, framesSettled, labelKeys, labelsOutside, openGround } from './frame';
+import { KEY } from '../src/ui/labelKeys';
 import type { sceneStats } from '../src/scene/sceneStats';
 import { MARK } from '../src/scene/marks';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
@@ -112,9 +113,9 @@ test('Picture and View as draw zero source geometry even with poisoned truth, in
     await expect.poll(() => labelsOutside(page)).toEqual([]);
 });
 
-test('the measured region and its label give way to the true links in Truth while Comms is on, and the legend says so; the region is drawn again with Comms off (ruling (c))', async ({ page }) => {
-    // Three local runs, one worker: 15.1, 15.2 and 14.5 s; the slowest taken.
-    test.setTimeout(onCi(ciTimeout(15_200)));
+test('the measured region and its label give way to the true links in Truth while Comms is on, and the legend says so; with Comms off the region and its label are drawn again (ruling (c))', async ({ page }) => {
+    // Three local runs, one worker: 17.6, 17.4 and 17.3 s; the slowest taken.
+    test.setTimeout(onCi(ciTimeout(17_600)));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
@@ -139,6 +140,11 @@ test('the measured region and its label give way to the true links in Truth whil
     await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().toggleLayer('comms'));
     await expect.poll(measured).toBeGreaterThan(0);
     await expect(caption).toHaveText('Raised receiver measurements; unsampled ground stays blank');
+    // Its label is back. Here the main cluster's cell nearest its centroid has no room among the drones the source degrades
+    // (with that cell its only anchor, no label stood), so the label stands by another of the cluster's cells, its other
+    // anchors (`addInterferenceLabel`).
+    await framesSettled(page);
+    expect(await labelKeys(page, 'interference')).toEqual([KEY.interference]);
     expect(errors).toEqual([]);
 });
 
