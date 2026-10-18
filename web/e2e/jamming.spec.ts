@@ -165,15 +165,17 @@ test('about 3 simulated seconds of play in the jamming window rebuild the measur
         return { region: w.__skeinSceneStats.measuredRegionBuilds, clusters: w.__skeinSceneStats.measuredClusterBuilds, tick: w.__skeinStore.getState().curr!.tick };
     });
     const before = await counts();
-    // Play until 30 playback frames have reached the store, counting the radio pictures they hold, then pause.
+    // Play until 30 playback frames have reached the store, counting the radio pictures they hold other than the one the
+    // seek landed with, then pause.
     const pictures = await page.evaluate(async () => {
         const store = (window as unknown as TestWindow).__skeinStore;
+        const landed = store.getState().curr!.radio;
         const seen = new Set<unknown>();
         let frames = 0;
         await new Promise<void>((resolve) => {
             const off = store.subscribe((s, p) => {
                 if (s.curr === p.curr || s.curr === null || s.curr.stats.ticksStepped === 0) return;
-                seen.add(s.curr.radio);
+                if (s.curr.radio !== landed) seen.add(s.curr.radio);
                 if (++frames < 30) return;
                 off();
                 resolve();
@@ -189,7 +191,7 @@ test('about 3 simulated seconds of play in the jamming window rebuild the measur
     // 30 frames step at least 30 ticks; under 50, so at most four new pictures (at 7:01, 7:02, 7:03 and 7:04) are due.
     expect(played.ticks, JSON.stringify(played)).toBeGreaterThanOrEqual(30);
     expect(played.ticks, JSON.stringify(played)).toBeLessThan(50);
-    // The frames share each picture object until the next is decoded: a handful of pictures, not one a frame.
+    // The frames share each picture object until the next is decoded: a new one a second, not one a frame.
     expect(played.pictures, JSON.stringify(played)).toBeLessThanOrEqual(4);
     // Each new picture rebuilds the region and its clusters once (at least one came); the frames between rebuild nothing.
     expect(played.region, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
