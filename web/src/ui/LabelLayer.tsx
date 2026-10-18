@@ -498,7 +498,7 @@ export function collectLabels(
       const textKey = -(key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS);
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, m.num[k], (flags & DRONE_DEPENDS) !== 0);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, Number.isNaN(m.num[k]) ? null : m.num[k], (flags & DRONE_DEPENDS) !== 0);
         st.cache.set(textKey, text);
       }
       // Related through the display frame's links: the station's in Picture and Truth

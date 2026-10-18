@@ -166,7 +166,7 @@ export const LAST_WORD = 'LAST';
  * ink at the alert priority, labeled at the middle tier unless `grouped` (its group's label stands for it); `grouped`, at
  * the near tier, at `PRIORITY.grouped`, just below the alert, which its group's label carries.
  */
-export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false, condition: 'deaf' | 'jammed' | null = null, deafS = 0, depends = false): LabelText | null {
+export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false, condition: 'deaf' | 'jammed' | null = null, deafS: number | null = 0, depends = false): LabelText | null {
   const line1 = `D${id}`;
   if (silentS !== null) {
     // Out of contact (M2 §9, OD22): `LAST 0:42`, the attention ink, the alert priority. In a group, the middle tier leaves it
@@ -181,7 +181,7 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   const state = droneState(activity);
   const holding = state === 'custody' || state === 'handover';
   if (condition !== null) {
-    const amplifier = condition === 'jammed' ? 'JAMMED' : `DEAF ${ageClock(deafS)}`;
+    const amplifier = condition === 'jammed' ? 'JAMMED' : deafS === null ? 'DEAF' : `DEAF ${ageClock(deafS)}`;
     // Amber and the alert rank only where a held track depends on this drone (M2 §9); otherwise the rank its activity earns.
     const earned = state === 'handover' ? PRIORITY.alert : holding ? PRIORITY.held : PRIORITY.search;
     return { line1, mono: true, line2: tier === 'near' ? `${amplifier} · ${altitudeAmplifier(aglM)}` : amplifier, tone: depends ? 'attention' : 'plain', priority: depends ? PRIORITY.alert : earned };

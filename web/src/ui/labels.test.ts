@@ -188,6 +188,9 @@ test('M2b degraded labels keep uppercase amplifiers and reserve amber for custod
   expect(droneLabel(7, ACTIVITY_CODE.Search, 250, 'far', null, false, 'jammed', 0, false)).toMatchObject({ line1: 'D7', line2: 'JAMMED', tone: 'plain' });
   expect(droneLabel(7, ACTIVITY_CODE.Custody, 250, 'mid', null, false, 'deaf', 14, true)).toMatchObject({ line2: 'DEAF 0:14', tone: 'attention' });
   expect(droneLabel(7, ACTIVITY_CODE.Custody, 250, 'near', null, false, 'jammed')?.line2).toBe('JAMMED · 250 M AGL');
+  // A deaf drone that has never heard the station has no clock to read: DEAF alone, never DEAF 0:00 (counted from tick 0).
+  expect(droneLabel(7, ACTIVITY_CODE.Search, 250, 'far', null, false, 'deaf', null, false)).toMatchObject({ line2: 'DEAF' });
+  expect(droneLabel(7, ACTIVITY_CODE.Search, 250, 'near', null, false, 'deaf', null, false)?.line2).toBe('DEAF · 250 M AGL');
   // Amber and the alert rank go together; a degraded drone nothing depends on ranks as its activity does (M2 §9).
   for (const [condition, text] of [['jammed', 'JAMMED'], ['deaf', 'DEAF 0:14']] as const) {
     expect(droneLabel(7, ACTIVITY_CODE.Search, 250, 'mid', null, false, condition, 14, true)).toMatchObject({ line2: text, tone: 'attention', priority: PRIORITY.alert });

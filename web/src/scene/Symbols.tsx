@@ -368,7 +368,7 @@ export function writeSymbols(
     const e = c.fleet[o + FLEET.e];
     const n = c.fleet[o + FLEET.n];
     const u = c.fleet[o + FLEET.u];
-    w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], radio?.deaf ? Math.max(0, (c.tick - (radio.heard_station ?? 0)) / c.tickHz) : c.fleet[o + FLEET.age]);
+    w.put(e, u, -n, cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], radio?.deaf ? radio.heard_station === null ? NaN : Math.max(0, (c.tick - radio.heard_station) / c.tickHz) : c.fleet[o + FLEET.age]);
     if (grouped && w.within(e, u, -n, s.stage, LABEL_LIFT_PX) && (s.groupRow[g] < 0 || w.withinY < s.groupY[g])) {
       s.groupRow[g] = i;
       s.groupY[g] = w.withinY;
