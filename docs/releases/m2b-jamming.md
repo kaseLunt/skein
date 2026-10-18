@@ -8,8 +8,9 @@ on 2026-10-15. [Plan](../plans/2026-10-02-m2b-jamming.md) ·
 The reconciled baseline `27efb11` passed correctness verification, information-boundary review
 and [all twelve hosted CI jobs](https://github.com/kaseLunt/skein/actions/runs/38939525395), including
 all 85 browser cases. [PR #13](https://github.com/kaseLunt/skein/pull/13) is ready for review.
-The engine/docs review fixes have fresh local correctness evidence below; the separate web fixes
-remain open. [Current hosted checks](https://github.com/kaseLunt/skein/pull/13/checks) track the PR head.
+The engine/docs review fixes have fresh local correctness evidence below; the separate web review
+lane delivers the web fixes, each with the test that pins it ([Reconciliation acceptance](#reconciliation-acceptance)).
+[Current hosted checks](https://github.com/kaseLunt/skein/pull/13/checks) track the PR head.
 The owner assigned
 fresh headed performance acceptance to **M2B-PERF**, a named post-merge follow-up rather than a
 merge blocker. The historical source-on WASM and native scale captures remain accepted, while
@@ -24,7 +25,20 @@ and appear on the exercise timeline. The replay link includes the mixed operator
 The scripted source is active from 300 to 900 seconds.
 
 Press **C** for Comms. Picture uses received neighbor reports and the team's measured region.
-Truth adds source ghosts and source-only footprint cells at 250 m AGL. View as shows the drone's
+Truth shows source ghosts and source-only footprint cells at 250 m AGL; while Comms is on it does not
+draw the measured region or its label, whose lines would read as true links, and with Comms off it
+draws them again (`web/e2e/jamming.spec.ts`, "the measured region and its label give way to the true
+links in Truth while Comms is on, and the legend says so; with Comms off the region and its label are
+drawn again (ruling (c))"). The measured region hatches south-west to north-east and the footprint
+north-west to south-east, so where they overlap they cross-hatch (`web/src/scene/radio.test.ts`,
+"each hatch runs its own way across every cell, the union edge the same either way: south-west to
+north-east (the measured region's), north-west to south-east (Truth's footprint's)"). The region's
+"Interference (measured)" label stands on its largest connected cluster, by the cell nearest the
+cluster's centroid (`web/src/ui/LabelLayer.test.ts`, "stands on the largest cluster's cell nearest its
+centroid while it is on the stage, not on the cell the report lists first"), and keeps that cell
+while it stays raised, in the cluster and on the stage (same file, "keeps the cell it stood by, not
+its place in the order, when a new picture reorders the cluster: the cell nearest the centroid, or the
+one it stood by because that had no room, and its slot there"). View as shows the drone's
 own radio report and neighbor table; it has no neighbor coordinates with which to draw map edges.
 A silent drone's card and footprint use the station's last report.
 
@@ -257,8 +271,8 @@ memory cases also have three successful loaded local runs each.
 Still open under **M2B-PERF**: a fresh full and uncapped headed capture, after the web review fixes,
 that passes the unchanged process/CPU guard and establishes the post-packing UI budgets. The owner
 approved carrying this as a post-merge follow-up. PR #13 is ready for review; the engine/docs fixes
-have the fresh correctness evidence above. The separate web fixes still need their own checks.
-Accepted historical
+have the fresh correctness evidence above, and the web review lane's fixes have the tests and the
+readability run the next paragraph cites. Accepted historical
 source-on WASM and 200/500-drone scale captures remain, along with the pre-packing headed result.
 The initial format-9 merge commit includes regenerated summaries, paired arms, gate reports,
 alert logs, web fixtures and the full alarm-count report. Follow-up fixes land as new commits.
@@ -267,26 +281,29 @@ No merge or fresh headed acceptance is claimed here.
 The separate web review lane delivers these fixes: custody-dependent amber rows and label priority
 (`web/src/ui/labels.test.ts`, "M2b degraded labels keep uppercase amplifiers and reserve amber for custody
 dependence", and `web/src/ui/lists.test.ts`, "a degraded drone needs attention only as the sole heard
-custodian"); placement disarming when a card takes the Exercise panel's slot (`web/e2e/jamming.spec.ts`,
-"below 1500 px a card taking the slot from the exercise panel disarms Place"); the per-frame radio and
-region cost, bounded by rebuild counts, not by a timing (`web/e2e/jamming.spec.ts`, "about 3 simulated
-seconds of play in the jamming window rebuild the measured region and its label's clusters only for each new
-radio picture, never per frame"); and the Exercise panel's frame and lens-bar tag (`web/e2e/jamming.spec.ts`,
-"at 1600 px with the panel shown Place still schedules a source, and the lens bar ends with the EXERCISE
-tag", and the panel's scene in `web/e2e/a11y.spec.ts`). The expanded readability suite, 150 reference
+custodian"); placement disarming when a card takes the Exercise panel's list slot below 1500 px
+(`web/e2e/jamming.spec.ts`, "below 1500 px a card taking the slot from the exercise panel disarms Place:
+the tool returns to select and a map click places nothing"); the per-frame radio and region cost, bounded
+by rebuild counts, not by a timing (`web/e2e/jamming.spec.ts`, "about 3 simulated seconds of play in the
+jamming window rebuild the measured region and its label's clusters only for each new radio picture, never
+per frame"); the Exercise panel's hatched frame and its EXERCISE lens-bar tag, which ends the bar and
+moves none of its words (`web/e2e/jamming.spec.ts`, "at 1600 px with the panel shown in its hatched frame
+Place still schedules a source, and the lens bar ends with the EXERCISE tag, moving nothing"); the
+panel's mono coordinates and D26's four-source cap (`web/src/ui/ExercisePanel.test.ts`); the panel's text
+contrast, an axe scene in `web/e2e/a11y.spec.ts` ("exercise panel with a source placed, and the lens-bar
+tag"); exercise marks on the Picture timeline in the operator-input ink (`web/src/ui/timelineMath.test.ts`);
+and the measured region's label keeping its cell from one radio picture to the next, until that cell or
+its cluster changes (`web/src/ui/LabelLayer.test.ts`, "keeps the cell it stood by, not its place in the
+order, when a new picture reorders the cluster: the cell nearest the centroid, or the one it stood by
+because that had no room, and its slot there", "lets the cell go when it is no longer raised, when it
+leaves the cluster the label stands on, or when it leaves the visible stage: the label then stands by the
+order's first cell" and "forgets the cell where the layer forgets its scene: at a landing, while the
+region is not drawn, and while the label has no place"). The expanded readability suite, 150 reference
 scenes, passed every gate at `2ddce4c`; its figures are the "Readability" section of
 [`docs/perf/m2b/measurements.md`](../perf/m2b/measurements.md#readability). Headed performance is still
 unmeasured here: those cost fixes are checked by counts, and the headed run is the post-merge follow-up
 M2B-PERF. The owner retained the Exercise panel in the list slot and deferred View-as map Comms to M2c Heal;
 the existing own-radio card and neighbor table remain in M2b.
-
-The Exercise panel's web-review fixes (Task 3): placement disarms when a card takes the list slot
-below 1500 px (`web/e2e/jamming.spec.ts`, "below 1500 px a card taking the slot from the exercise
-panel disarms Place"); the mono coordinates and the four-source cap of D26 are pinned by
-`web/src/ui/ExercisePanel.test.ts`; the EXERCISE lens-bar tag, which ends the bar and moves none of
-its words, is pinned at 1600 px by the second new `jamming.spec.ts` case; the panel's text contrast is an axe scene in
-`web/e2e/a11y.spec.ts`; exercise marks on the Picture timeline use the operator-input ink
-(`web/src/ui/timelineMath.test.ts`).
 
 The existing implementation and evidence are preserved in a checkpoint commit before this work.
 The generic OD36 observation-only delivery log belongs to **M2c Heal**, by the owner's assignment.

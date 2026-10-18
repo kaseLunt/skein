@@ -25,7 +25,8 @@ design review); the extended five-second test is not met, five of six answers at
 (the [M1.5d release note](releases/m1-5d.md)). M2 Contested's M2a is done, engine and UI: its UI
 part closed on 2026-10-13 (the [M2a UI release note](releases/m2a-ui.md)). M2b Jamming
 is reconciled in [PR #13](https://github.com/kaseLunt/skein/pull/13), open for review. Engine/docs
-review fixes are locally validated; the separate web fixes remain open. Headed performance is
+review fixes are locally validated; the separate web review lane delivers the web fixes, each with its
+test, and a 150-scene readability run ([measurements](perf/m2b/measurements.md#readability)). Headed performance is
 the named post-merge follow-up M2B-PERF, not a merge blocker
 (owner, 2026-10-16). M2c Heal follows M2b.** M2a's engine part (2026-10-01): keep-station custody, the radio channel, partitions and the
 station's contact knowledge. Its UI part (2026-10-13): silent drones and their groups on the map, the
@@ -48,7 +49,8 @@ and no rejected run became accepted. Engine review fix `c912b41` passes 610 Rust
 cases and five 20-seed gates; generated summaries and paired arms remain unchanged. The full
 200-run alarm recount reduces Far Valleys from 228 to 114 annunciations and Cut Off from 65 to 59,
 with zero event/frame disagreements. The [current PR checks](https://github.com/kaseLunt/skein/pull/13/checks)
-record hosted results for the follow-up commits; the separate web fixes require their own validation.
+record hosted results for the follow-up commits; the web review lane's fixes are validated by the tests
+its [release note](releases/m2b-jamming.md#reconciliation-acceptance) cites and that readability run.
 The generic OD36 delivery log belongs to M2c Heal; M2b keeps its
 existing per-class counters.
 
