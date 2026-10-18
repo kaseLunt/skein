@@ -558,6 +558,30 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await expect(page.getByTestId('alerts-panel')).toBeVisible();
       },
     },
+    {
+      // The exercise panel (M2b web review, Task 3): its hatched frame, the muted white-cell caption, a placed source's
+      // mono coordinates, on Valley Watch (contested) with one source placed; checked within the panel (the lens-bar tag
+      // is only waited for). A page of its own.
+      name: 'exercise panel with a source placed, and the lens-bar tag',
+      // It checked 10 when added: the floor is two under.
+      floor: 8,
+      within: '[data-testid="exercise-panel"]',
+      reads: 'exercise-panel',
+      show: async () => {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
+        await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().landed === 100, undefined, { timeout: 20_000 });
+        await page.evaluate(async () => {
+          const s = (window as unknown as Win).__skeinStore.getState() as unknown as { pause(): void; transport: { inject(i: unknown): Promise<number> } };
+          s.pause();
+          await s.transport.inject({ PlaceJammer: { site: { e: 6000, n: 5300 }, power_w: 1 } });
+        });
+        await page.keyboard.press('x');
+        await expect(page.getByTestId('exercise-tag')).toBeVisible();
+        await expect(page.getByTestId('exercise-panel').getByRole('button', { name: /Lift J/ })).toHaveCount(1, { timeout: 20_000 });
+        await expect(page.getByTestId('exercise-panel').locator('.mono')).toHaveText(/^E -?\d+ · N -?\d+ m$/);
+      },
+    },
   ];
   const failures: string[] = [];
   let mutedChecked = 0;

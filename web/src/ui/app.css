@@ -651,7 +651,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--attention); }
 
 /* White-cell controls stay visibly separate from operator orders. */
-.exercise-panel { overflow-y: auto; padding: 12px; border-right: var(--line-rule) solid var(--muted); }
+/* The hatched frame: a narrow diagonal-stripe border in the muted chrome ink marks the exercise panel apart from operator panels. */
+.exercise-panel { overflow-y: auto; padding: 12px; border: calc(2 * var(--line-rule)) solid transparent; border-image: repeating-linear-gradient(45deg, var(--muted) 0 var(--line-rule), transparent var(--line-rule) calc(2.5 * var(--line-rule))) 4; }
+.exercise-panel .muted { color: var(--muted); }
+.exercise-panel .small { font-size: 12px; }
 .exercise-panel header, .exercise-actions, .exercise-sources li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .exercise-panel p { margin: 8px 0; }
 .exercise-sources { list-style: none; margin: 8px 0; padding: 0; }
