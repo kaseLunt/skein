@@ -244,7 +244,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
   }
   if (ctx.lens !== 'view') groups.push({
     id: 'comms', title: 'Comms', rows: [
-      { id: 'comms', label: 'Comms (C)', caption: ctx.lens === 'truth' ? 'True radio links; while on, the out-of-contact outlines and the measured interference are not drawn' : 'Station-known radio links from received reports', swatch: line(COMMS_STYLE, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: 'comms' },
+      { id: 'comms', label: 'Comms (C)', caption: ctx.lens === 'truth' ? 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines and the measured interference are not drawn' : 'Station-known radio links from received reports', swatch: line(COMMS_STYLE, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: 'comms' },
       { id: 'commsCues', label: 'Weak, one-way and bridge links', caption: 'Weak dotted, one-way with a chevron, bridge 3 px; other links at the selected drone', swatch: line({ ...COMMS_STYLE, widthPx: LINE_PX.radioBridge }, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: null },
       // Its caption says where the region is drawn now, by its layer's own gate, as the out-of-contact group's row does.
       { id: 'interference', label: 'Interference (measured)', caption: MEASURED_CAPTIONS[measuredRegionState(ctx.lens, ctx.comms ?? false)], swatch: hatch(MEASURED_STYLE, MEASURED_DIAGONAL), toggle: 'interference' },

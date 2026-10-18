@@ -202,7 +202,7 @@ test('Comms extends the shared layer into Picture; source and footprint legend r
   for (const lens of ['picture', 'truth'] as const) {
     const comms = layerGroups({ lens, viewDrone: null }).find((group) => group.id === 'comms')!;
     expect(comms.rows.map((row) => row.id)).toEqual(['comms', 'commsCues', 'interference', 'degraded']);
-    expect(comms.rows[0].caption).toContain(lens === 'truth' ? 'True radio links' : 'Station-known radio links');
+    expect(comms.rows[0].caption).toBe(lens === 'truth' ? 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines and the measured interference are not drawn' : 'Station-known radio links from received reports');
     expect(rows(lens).has('sources')).toBe(lens === 'truth');
     expect(rows(lens).has('sourceFootprint')).toBe(lens === 'truth');
   }
@@ -334,7 +334,7 @@ test("the measured interference gives way to the true links as the out-of-contac
   expect([draws('picture', false, false), draws('truth', false, false), draws('view', true, false), draws('view', true, true), draws('truth', true, true)]).toEqual([false, false, false, false, false]);
   // Truth's Comms row names both it gives way over.
   const truthComms = layerGroups({ lens: 'truth', viewDrone: null }).find((g) => g.id === 'comms')!.rows[0].caption;
-  expect(truthComms).toBe('True radio links; while on, the out-of-contact outlines and the measured interference are not drawn');
+  expect(truthComms).toBe('True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines and the measured interference are not drawn');
 });
 
 test("each hatched swatch draws its layer's own diagonal: the measured region's strokes rise left to right, south-west to north-east, Truth's footprint's fall, north-west to south-east, in the same frame", () => {
