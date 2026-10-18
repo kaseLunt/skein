@@ -102,9 +102,12 @@ twelve jobs. Review-fix checks are tracked on [PR #13](https://github.com/kaseLu
 
 ## Readability
 
-The web review lane's readability run, on the integrated lane at commit 2ddce4c, by
+The web review lane's readability run, on the integrated lane at commit d716543 (after the measured
+region's label began keeping its cell), by
 `READABILITY=1 npx playwright test e2e/readability.spec.ts --workers=1` on the production build
-(port 5294, the quality-of-service watcher running): 11 tests passed in 27.0 min, every gate unchanged.
+(port 5294, the quality-of-service watcher running): 11 tests passed in 27.2 min, the reference scenes
+12.2 min of it, every gate unchanged. Every figure below reads as it did in the lane's earlier run at
+2ddce4c (27.0 min).
 The reference scenes are 10 sets (the five Valley Watch ticks; Cut Off in Picture and in Truth
 with Comms; Far Valleys before its mast; and Valley Watch Contested at T+07:00, tick 4,200, in Picture
 and in Truth with Comms) at five viewports and three camera setups, 150 scenes. The figures are the
@@ -301,7 +304,8 @@ There is no current canonical headed capture. The accepted pre-packing capture r
 and is the only headed capture in the accepted list in [timing-status.json](timing-status.json).
 PR #13 is ready for review; engine/docs review-fix validation is recorded above, and the web review
 lane's fixes in the [Readability](#readability) section and the release note's cited tests. Clean
-headed acceptance belongs to M2B-PERF after merge. The accepted historical source-on Node and native scale records remain.
+headed acceptance belongs to M2B-PERF after merge. The accepted historical source-on Node and native
+scale records remain.
 
 ## Prior checkpoint timing history
 

@@ -299,7 +299,7 @@ because that had no room, and its slot there", "lets the cell go when it is no l
 leaves the cluster the label stands on, or when it leaves the visible stage: the label then stands by the
 order's first cell" and "forgets the cell where the layer forgets its scene: at a landing, while the
 region is not drawn, and while the label has no place"). The expanded readability suite, 150 reference
-scenes, passed every gate at `2ddce4c`; its figures are the "Readability" section of
+scenes, passed every gate at `d716543`; its figures are the "Readability" section of
 [`docs/perf/m2b/measurements.md`](../perf/m2b/measurements.md#readability). Headed performance is still
 unmeasured here: those cost fixes are checked by counts, and the headed run is the post-merge follow-up
 M2B-PERF. The owner retained the Exercise panel in the list slot and deferred View-as map Comms to M2c Heal;
