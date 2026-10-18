@@ -176,14 +176,16 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
     const last = `${LAST_WORD} ${ageClock(silentS)}`;
     return { line1, mono: true, line2: tier === 'near' ? `${last} · ${altitudeAmplifier(aglM)}` : last, tone: 'attention', priority: grouped ? PRIORITY.grouped : PRIORITY.alert };
   }
-  if (condition !== null) {
-    const amplifier = condition === 'jammed' ? 'JAMMED' : `DEAF ${ageClock(deafS)}`;
-    return { line1, mono: true, line2: tier === 'near' ? `${amplifier} · ${altitudeAmplifier(aglM)}` : amplifier, tone: depends ? 'attention' : 'plain', priority: PRIORITY.alert };
-  }
   // The activity code is the station's, the drone's last-heard activity (CONTACT; under View as the viewed drone's own),
   // classed by `droneState`.
   const state = droneState(activity);
   const holding = state === 'custody' || state === 'handover';
+  if (condition !== null) {
+    const amplifier = condition === 'jammed' ? 'JAMMED' : `DEAF ${ageClock(deafS)}`;
+    // Amber and the alert rank only where a held track depends on this drone (M2 §9); otherwise the rank its activity earns.
+    const earned = state === 'handover' ? PRIORITY.alert : holding ? PRIORITY.held : PRIORITY.search;
+    return { line1, mono: true, line2: tier === 'near' ? `${amplifier} · ${altitudeAmplifier(aglM)}` : amplifier, tone: depends ? 'attention' : 'plain', priority: depends ? PRIORITY.alert : earned };
+  }
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;
   const altitude = tier === 'near' ? altitudeAmplifier(aglM) : '';
   if (state === 'handover') {

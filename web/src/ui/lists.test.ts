@@ -224,6 +224,21 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     expect(droneModel(c, [{ ...guard, tick: 1010 }], 1000, 10).groups[0].title).toBe('Custody');
   });
 
+  test('a degraded drone needs attention only as the sole heard custodian of a track; otherwise it keeps its state group and its status names the condition (M2 §9)', () => {
+    const node = (id: number, jammed: boolean, deaf: boolean) => ({ id, noise_dbm: -88, measured_tick: 80, window_start_tick: 60, jammed, deaf, heard_station: 80, neighbors: [] });
+    // D1 and D2 hold different tracks alone (jammed, deaf); D3 and D4 share a track (D3 jammed); D5 searches, jammed.
+    const c = cache([track(1, 0, 1, 1), track(2, 0, 2, 1), track(3, 0, 3, 1)], [[1, 1, 0, 0], [2, 2, 0, 0], [3, 3, 0, 0], [4, 3, 0, 0]]);
+    setFleet(c, [[1, 0, 0, 400, 0], [2, 0, 0, 400, 0], [3, 0, 0, 400, 0], [4, 0, 0, 400, 0], [5, 0, 0, 400, 0]], [200, 200, 200, 200, 200], [ACTIVITY_CODE.Custody, ACTIVITY_CODE.Custody, ACTIVITY_CODE.Custody, ACTIVITY_CODE.Custody, ACTIVITY_CODE.Patrol]);
+    Object.assign(c, { radioNodes: [node(1, true, false), node(2, false, true), node(3, true, false), node(5, true, false)] });
+    const m = droneModel(c, [], 1000, 10);
+    expect(rowsOf(m)).toEqual([
+      ['Needs attention', ['D1 JAMMED · holding T001 200 m AGL', 'D2 DEAF · holding T002 200 m AGL']],
+      ['Custody', ['D3 JAMMED · holding T003 200 m AGL', 'D4 holding T003 200 m AGL']],
+      ['Searching', ['D5 JAMMED · searching 200 m AGL']],
+    ]);
+    expect(m.groups.flatMap((g) => g.rows).map((r) => [r.name, r.attention])).toEqual([['D1', true], ['D2', true], ['D3', false], ['D4', false], ['D5', false]]);
+  });
+
   test("a drone's task names the track its link reaches by the one holder rule (holders.ts): held, handed over, or unnumbered", () => {
     // D1 holds T003 and D4 hands it over (make-before-break); D5 holds (7, 2), which the station has not numbered yet.
     const c = cache([track(2, 0, 3, 1), track(7, 2, 0, 1)], [[1, 2, 0, 0], [4, 2, 0, 1], [5, 7, 2, 0]]);
