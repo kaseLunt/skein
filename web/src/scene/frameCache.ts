@@ -201,15 +201,11 @@ function updateViewFrame(
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
-  // Its own radio observation, field by field into the one node: this runs every frame, and allocates nothing.
+  // Its own radio observation copied whole into the one node, so a field added to the report is carried too, then the
+  // node's own fields: this runs every frame, and allocates nothing.
   const radio = usable?.view.radio;
   if (radio) {
-    const node = c.viewNodes[0];
-    node.noise_dbm = radio.noise_dbm;
-    node.measured_tick = radio.measured_tick;
-    node.window_start_tick = radio.window_start_tick;
-    node.jammed = radio.jammed;
-    node.neighbors = radio.neighbors;
+    const node = Object.assign(c.viewNodes[0], radio);
     node.id = usable.view.id;
     node.deaf = usable.view.deaf ?? false;
     node.heard_station = usable.view.heard_station ?? null;

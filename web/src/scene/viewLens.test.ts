@@ -151,6 +151,13 @@ describe('the View-as lens (spec §7.3)', () => {
     const second = nodes(next);
     expect([second === first, second[0] === node]).toEqual([true, true]);
     expect(second).toEqual([{ ...next.view.radio, id: 2, deaf: true, heard_station: 90 }]);
+    // A field the report gains is carried too, into the same node: it takes the whole report, not a list of its fields.
+    const grown = own(-90, false);
+    Object.assign(grown.view.radio!, { snr_db: 12 });
+    const third = nodes(grown);
+    expect([third === first, third[0] === node]).toEqual([true, true]);
+    expect(third).toEqual([{ ...grown.view.radio, id: 2, deaf: false, heard_station: 90 }]);
+    expect(third[0]).toHaveProperty('snr_db', 12);
     // An answer holding no observation: none, the same empty list each frame.
     const none = nodes(result);
     expect(none).toEqual([]);
