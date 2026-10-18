@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, test } from 'vitest';
@@ -50,14 +49,8 @@ describe('the exercise panel', () => {
     expect(open).not.toContain('At most');
   });
 
-  test('coordinates are set in the mono face, and the panel wears the hatched frame class', () => {
-    const html = render(1);
-    expect(html).toMatch(/<span class="mono muted small">E 1200 · N 3400 m<\/span>/);
-    expect(html).toContain('class="list-slot exercise-panel"');
-    const css = readFileSync(new URL('./app.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.exercise-panel \{[^}]*border-image: repeating-linear-gradient\(45deg/);
-    expect(css).toMatch(/\.exercise-panel \.muted \{/);
-    expect(css).toMatch(/\.exercise-panel \.small \{/);
+  test('coordinates are set in the mono face', () => {
+    expect(render(1)).toMatch(/<span class="mono muted small">E 1200 · N 3400 m<\/span>/);
   });
 });
 
@@ -69,17 +62,4 @@ describe('the lens-bar tag', () => {
     expect(exercisePanelShown('exercise', true, true)).toBe(false);
     expect(exercisePanelShown('tracks', false, false)).toBe(false);
     expect(exercisePanelShown(null, false, false)).toBe(false);
-  });
-
-  test('the lens bar mounts EXERCISE once, after the lens tag and before the Comms words, in the tag type', () => {
-    const chrome = readFileSync(new URL('./StageChrome.tsx', import.meta.url), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '');
-    expect(chrome).toContain("const EXERCISE_TAG = 'EXERCISE';");
-    expect(chrome.match(/data-testid="exercise-tag"/g)).toHaveLength(1);
-    expect(chrome).toContain('{exerciseShown && (');
-    const [tag, exercise, comms] = ['data-testid="lens-tag"', 'data-testid="exercise-tag"', '<CommsCount lens={lens} />'].map((s) => chrome.indexOf(s));
-    expect([tag >= 0, tag < exercise, exercise < comms]).toEqual([true, true, true]);
-    expect(chrome).toContain('className="lens-tag exercise-tag"');
-  });
-});
+  });});

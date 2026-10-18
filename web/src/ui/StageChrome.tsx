@@ -72,8 +72,8 @@ function SettleStatus() {
 }
 
 /**
- * The lens bar's mark of the white cell's panel (spec M2 §8), after the lens tag and in its type, while the exercise panel is
- * on screen. A fixed word: its box is as wide as it reads, so it never resizes with the bar's other words.
+ * The lens bar's mark of the white cell's panel (spec M2 §8), in the lens tag's type, while the exercise panel is on screen.
+ * It ends the bar, after the Comms words and the untracked count, so mounting or unmounting it moves none of them.
  */
 const EXERCISE_TAG = 'EXERCISE';
 
@@ -240,11 +240,6 @@ export function StageChrome() {
         <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
           {lensTag(lens, viewDrone)}
         </span>
-        {exerciseShown && (
-          <span className="lens-tag exercise-tag" data-testid="exercise-tag">
-            {EXERCISE_TAG}
-          </span>
-        )}
         {commsWordsShown(lens, comms) && <CommsCount lens={lens} />}
         {lens === 'truth' && (
           <span className="untracked-count">
@@ -253,6 +248,11 @@ export function StageChrome() {
               {notInPictureText(declared)}
             </span>
             <span data-untracked-count data-testid="untracked-count" />
+          </span>
+        )}
+        {exerciseShown && (
+          <span className="lens-tag exercise-tag" data-testid="exercise-tag">
+            {EXERCISE_TAG}
           </span>
         )}
       </div>

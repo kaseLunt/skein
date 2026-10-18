@@ -279,17 +279,25 @@ test('below 1500 px a card taking the slot from the exercise panel disarms Place
     await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 
-test('at 1600 px with the panel shown Place still schedules a source, and the lens bar carries the EXERCISE tag after the lens tag', async ({page}) => {
+test('at 1600 px with the panel shown Place still schedules a source, and the lens bar ends with the EXERCISE tag, moving nothing', async ({page}) => {
     test.setTimeout(onCi(ciTimeout(8_500)));
     await page.setViewportSize({width: 1600, height: 900});
     await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
     await expect(page.getByTestId('stage')).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().curr?.tick)).toBe(100);
     await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+    // Truth with the Comms words on: the tag ends the bar and moves none of the words before it.
+    await page.keyboard.press('c');
+    await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().setLens('truth'));
+    await expect(page.getByTestId('comms-count')).toBeVisible();
+    const words = ['lens-tag', 'comms-count', 'untracked-count'];
+    const boxes = () => Promise.all(words.map((id) => page.getByTestId(id).boundingBox()));
+    const before = await boxes();
     await page.keyboard.press('x');
     await expect(page.getByTestId('exercise-tag')).toBeVisible();
-    const [lens, tag] = await Promise.all(['lens-tag', 'exercise-tag'].map((id) => page.getByTestId(id).boundingBox()));
-    expect(tag!.x).toBeGreaterThanOrEqual(lens!.x + lens!.width);
+    expect(await boxes()).toEqual(before);
+    const [last, tag] = await Promise.all(['untracked-count', 'exercise-tag'].map((id) => page.getByTestId(id).boundingBox()));
+    expect(tag!.x).toBeGreaterThanOrEqual(last!.x + last!.width);
     await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
     const box = await page.getByTestId('stage').boundingBox();
     await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);
