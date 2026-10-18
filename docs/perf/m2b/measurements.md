@@ -303,7 +303,7 @@ copies, are privately archived with the other rejected captures. The
 There is no current canonical headed capture. The accepted pre-packing capture remains committed
 and is the only headed capture in the accepted list in [timing-status.json](timing-status.json).
 PR #13 is ready for review; engine/docs review-fix validation is recorded above, and the web review
-lane's fixes in the [Readability](#readability) section and the release note's cited tests. Clean
+lane's fixes are validated by the [Readability](#readability) section and the release note's cited tests. Clean
 headed acceptance belongs to M2B-PERF after merge. The accepted historical source-on Node and native
 scale records remain.
 

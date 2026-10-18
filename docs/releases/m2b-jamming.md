@@ -36,9 +36,10 @@ north-east (the measured region's), north-west to south-east (Truth's footprint'
 "Interference (measured)" label stands on its largest connected cluster, by the cell nearest the
 cluster's centroid (`web/src/ui/LabelLayer.test.ts`, "stands on the largest cluster's cell nearest its
 centroid while it is on the stage, not on the cell the report lists first"), and keeps that cell
-while it stays raised, in the cluster and on the stage (same file, "keeps the cell it stood by, not
-its place in the order, when a new picture reorders the cluster: the cell nearest the centroid, or the
-one it stood by because that had no room, and its slot there"). View as shows the drone's
+while it stays raised, in the cluster, on the stage and has room for the label (same file,
+"keeps the cell it stood by, not its place in the order, when a new picture reorders the cluster:
+the cell nearest the centroid, or the one it stood by because that had no room, and its slot
+there"). View as shows the drone's
 own radio report and neighbor table; it has no neighbor coordinates with which to draw map edges.
 A silent drone's card and footprint use the station's last report.
 
@@ -293,9 +294,10 @@ panel's mono coordinates and D26's four-source cap (`web/src/ui/ExercisePanel.te
 contrast, an axe scene in `web/e2e/a11y.spec.ts` ("exercise panel with a source placed, and the lens-bar
 tag"); exercise marks on the Picture timeline in the operator-input ink (`web/src/ui/timelineMath.test.ts`);
 and the measured region's label keeping its cell from one radio picture to the next, until that cell or
-its cluster changes (`web/src/ui/LabelLayer.test.ts`, "keeps the cell it stood by, not its place in the
-order, when a new picture reorders the cluster: the cell nearest the centroid, or the one it stood by
-because that had no room, and its slot there", "lets the cell go when it is no longer raised, when it
+its cluster changes or higher-priority labels fill its room (`web/src/ui/LabelLayer.test.ts`,
+"keeps the cell it stood by, not its place in the order, when a new picture reorders the cluster:
+the cell nearest the centroid, or the one it stood by because that had no room, and its slot
+there", "lets the cell go when it is no longer raised, when it
 leaves the cluster the label stands on, or when it leaves the visible stage: the label then stands by the
 order's first cell" and "forgets the cell where the layer forgets its scene: at a landing, while the
 region is not drawn, and while the label has no place"). The expanded readability suite, 150 reference
