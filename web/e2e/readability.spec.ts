@@ -23,9 +23,9 @@ import { decodePng } from './png';
  * runs them):  READABILITY=1 npx playwright test --grep @readability
  * Valley Watch, seed 1, unless a check names another world.
  * - The reference scenes: five ticks × five viewports (1366 × 768 and 1366 × 630: a laptop, design
- *   §3.2) × three camera setups, and M2a's three contested scenes (`CONTESTED`: Cut Off at its cut in
- *   Picture and in Truth with the Comms layer, Far Valleys before its mast rises) at the same viewports
- *   and setups. In each, the least space between any two labels and the pairs
+ *   §3.2) × three camera setups, and five contested scenes (`CONTESTED`: Cut Off at its cut in
+ *   Picture and in Truth with the Comms layer, Far Valleys before its mast rises, and M2b's Valley Watch Contested at
+ *   its jamming window in Picture and in Truth with the Comms layer) at the same viewports and setups. In each, the least space between any two labels and the pairs
  *   closer than `LABEL_GAP_PX` (rule 4: two pills edge to edge read as one), labels of alert
  *   priority or more that found no place, labels outside the visible stage or over the stage
  *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
@@ -67,17 +67,20 @@ const VIEWPORTS = [
 const MODES = ['map', 'map-3x', '3d'] as const;
 type Mode = (typeof MODES)[number];
 /**
- * M2a's contested reference scenes (Task 13), each opened by a query of `open`'s form at the same fixed session start and
+ * The contested reference scenes (M2a Task 13; M2b adds the last two), each opened by a query of `open`'s form at the same fixed session start and
  * gated as the 75 are, at each viewport and camera setup, in Relief: Cut Off at T+06:00, a minute into its cut, in Picture
  * and in Truth with the Comms layer on (the drone ghosts' labels judged against the group's by the one solver); and Far
  * Valleys 10 s before its mast rises (`beforeRaiseS`, the tick read from the scenario's `mast.up_at_s`, as the smoke test reads
  * it: Task 13 review m-5), its whole team silent near the launch island. Far Valleys' zoomed setup zooms about that team
- * (`zoomOn`), which a zoom about the stage centre would leave off the stage.
+ * (`zoomOn`), which a zoom about the stage centre would leave off the stage. Valley Watch Contested is read at T+07:00
+ * (tick 4,200), in Picture and in Truth with the Comms layer, where the measured interference region is not drawn.
  */
 const CONTESTED: readonly { world: string; query: string; tick?: number; beforeRaiseS?: number; zoomOn: 'centre' | 'silent' }[] = [
   { world: 'cut-off-picture', query: 'scenario=/cut-off.json&seed=1', tick: 3600, zoomOn: 'centre' },
   { world: 'cut-off-truth-comms', query: 'scenario=/cut-off.json&seed=1&lens=truth&comms=1', tick: 3600, zoomOn: 'centre' },
   { world: 'far-valleys', query: 'scenario=/far-valleys.json&seed=1', beforeRaiseS: 10, zoomOn: 'silent' },
+  { world: 'vw-contested-picture', query: 'scenario=/valley-watch-contested.json&seed=1', tick: 4200, zoomOn: 'centre' },
+  { world: 'vw-contested-truth-comms', query: 'scenario=/valley-watch-contested.json&seed=1&lens=truth&comms=1', tick: 4200, zoomOn: 'centre' },
 ];
 /**
  * One wheel event of this delta about the stage centre: three's controls zoom by 1 / 0.95 for each
@@ -369,7 +372,7 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  // An opt-in suite: five viewports, 75 scenes, and M2a's 45 contested ones (Task 13), 120 in all. 6.2 min for the 75 at
+  // An opt-in suite: five viewports, 75 scenes, and the 75 contested ones (M2a's 45, Task 13, and M2b's 30), 150 in all. 6.2 min for the 75 at
   // M1.5c's close-out with other sessions on the machine; 9.3 min for the 120 at M2a Task 13, the machine otherwise quiet
   // (15 more page loads, Cut Off's seeking 3600 ticks each). Loaded as the hidden-alerts sweep's budget assumes (2.74×),
   // 9.3 min × 2.74 × 1.6 = 40.8 min, inside the 41 min kept here.
@@ -1130,11 +1133,12 @@ test('@readability the slot maps as drawn: each live condition changes its sprit
   await open(page, 1600, 900);
   const sprites = await page.evaluate(() => (window as unknown as { __skeinSlotSprites: () => Promise<{ name: string; inside: number; outside: number }[]> }).__skeinSlotSprites());
   record({ slotSprites: sprites });
-  // Every live atlas condition with a base: the drone's custody, idle, handover and no contact (M2a: the NE broken ring, in
-  // the mark channel); the track's held, needs attention and high; the untracked ghost; the station's mast up (M2a Task 8:
+  // Every live atlas condition with a base: the drone's custody, idle, handover, no contact (M2a: the NE broken ring, in
+  // the mark channel) and degraded (M2b: jammed or deaf); the track's held, needs attention and high; the untracked ghost; the station's mast up (M2a Task 8:
   // the mast in its NE slot, in the frame's ink). Exact, so a condition the maps lose fails here.
-  expect(sprites.map((s) => s.name)).toHaveLength(9);
+  expect(sprites.map((s) => s.name)).toHaveLength(10);
   expect(sprites.map((s) => s.name)).toContain('drone: no contact');
+  expect(sprites.map((s) => s.name)).toContain('drone: degraded');
   expect(sprites.map((s) => s.name)).toContain('station: mast up');
   for (const s of sprites) {
     expect(s.inside, s.name).toBeGreaterThan(8);
