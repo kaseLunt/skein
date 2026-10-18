@@ -20,7 +20,8 @@ type TestWindow = {
         kind: Uint8Array;
     };
 };
-// Loaded-run calibration is recorded in docs/perf/m2b/measurements.md.
+// Loaded-run calibration of the reconciliation's cases is recorded in docs/perf/m2b/measurements.md; the web review lane's
+// four cases were timed with the machine quiet, and their budget comments say so.
 const onCi = (ms: number) => process.env.CI ? 2 * ms : ms;
 
 test('white cell places and lifts sources; seek and replay links reproduce the same state', async ({ page }) => {
@@ -114,7 +115,8 @@ test('Picture and View as draw zero source geometry even with poisoned truth, in
 });
 
 test('the measured region and its label give way to the true links in Truth while Comms is on, and the legend says so; with Comms off the region and its label are drawn again (ruling (c))', async ({ page }) => {
-    // Three local runs, one worker: 17.6, 17.4 and 17.3 s; the slowest taken.
+    // Three local runs, one worker, the machine quiet: 17.6, 17.4 and 17.3 s; the slowest taken. Timed quiet, not loaded:
+    // no loaded run of it is recorded in docs/perf/m2b/measurements.md.
     test.setTimeout(onCi(ciTimeout(17_600)));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -149,7 +151,8 @@ test('the measured region and its label give way to the true links in Truth whil
 });
 
 test('about 3 simulated seconds of play in the jamming window rebuild the measured region and its label\'s clusters only for each new radio picture, never per frame', async ({ page }) => {
-    // Three local runs, one worker: 20.0, 19.9 and 20.1 s; the slowest taken.
+    // Three local runs, one worker, the machine quiet: 20.0, 19.9 and 20.1 s; the slowest taken. Timed quiet, not loaded:
+    // no loaded run of it is recorded in docs/perf/m2b/measurements.md.
     test.setTimeout(onCi(ciTimeout(20_100)));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -347,6 +350,8 @@ test('placement and watch-area drawing have one map owner, and Escape cancels th
 });
 
 test('below 1500 px a card taking the slot from the exercise panel disarms Place: the tool returns to select and a map click places nothing', async ({page}) => {
+    // Three local runs, one worker, the machine quiet: 3.2, 3.1 and 2.9 s, inside the 8.5 s it was given when added. Timed
+    // quiet, not loaded: no loaded run of it is recorded in docs/perf/m2b/measurements.md.
     test.setTimeout(onCi(ciTimeout(8_500)));
     await page.setViewportSize({width: 1400, height: 900});
     await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
@@ -368,7 +373,9 @@ test('below 1500 px a card taking the slot from the exercise panel disarms Place
     await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 
-test('at 1600 px with the panel shown Place still schedules a source, and the lens bar ends with the EXERCISE tag, moving nothing', async ({page}) => {
+test('at 1600 px with the panel shown in its hatched frame Place still schedules a source, and the lens bar ends with the EXERCISE tag, moving nothing', async ({page}) => {
+    // Three local runs, one worker, the machine quiet, the frame's check included: 3.3, 3.3 and 3.3 s, inside the 8.5 s it
+    // was given when added. Timed quiet, not loaded: no loaded run of it is recorded in docs/perf/m2b/measurements.md.
     test.setTimeout(onCi(ciTimeout(8_500)));
     await page.setViewportSize({width: 1600, height: 900});
     await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
@@ -387,6 +394,8 @@ test('at 1600 px with the panel shown Place still schedules a source, and the le
     expect(await boxes()).toEqual(before);
     const [last, tag] = await Promise.all(['untracked-count', 'exercise-tag'].map((id) => page.getByTestId(id).boundingBox()));
     expect(tag!.x).toBeGreaterThanOrEqual(last!.x + last!.width);
+    // The panel's hatched frame (app.css): diagonal stripes drawn as the image of a border that has width.
+    expect(await page.getByTestId('exercise-panel').evaluate((el) => { const s = getComputedStyle(el); return { image: s.borderImageSource, width: parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderLeftWidth) > 0 }; })).toEqual({ image: expect.stringMatching(/^repeating-linear-gradient\(45deg, /), width: true });
     await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
     const box = await page.getByTestId('stage').boundingBox();
     await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);

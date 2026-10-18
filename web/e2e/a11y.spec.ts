@@ -559,9 +559,9 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
       },
     },
     {
-      // The exercise panel (M2b web review, Task 3): its hatched frame, the muted white-cell caption, a placed source's
-      // mono coordinates, on Valley Watch (contested) with one source placed; checked within the panel (the lens-bar tag
-      // is only waited for). A page of its own.
+      // The exercise panel (M2b): the text contrast of its muted white-cell caption and a placed source's mono coordinates,
+      // on Valley Watch (contested) with one source placed; checked within the panel (the lens-bar tag is only waited for;
+      // the hatched frame is no text, and `jamming.spec.ts` checks it). A page of its own.
       name: 'exercise panel with a source placed, and the lens-bar tag',
       // It checked 10 when added: the floor is two under.
       floor: 8,
