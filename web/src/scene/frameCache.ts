@@ -34,6 +34,8 @@ export const MAX_VEHICLES = 256;
 
 /** No radio rows while the Comms layer is off or under View as. */
 const EMPTY = new Float32Array(0);
+/** No receiver observation: a frame without a radio picture, or a viewed drone whose answer holds none. */
+const NO_NODES: readonly RadioNode[] = [];
 
 /** The display frame's buffers, allocated once. */
 export function newFrameCache() {
@@ -100,8 +102,10 @@ export function newFrameCache() {
      * empty under View as or with Comms off. `radioSource` also chooses the positions the segments use.
      */
     radioLinks: EMPTY as Float32Array | readonly number[],
-    /** Last reported receiver observations; under View as, the viewed drone's own observation only. */
-    radioNodes: [] as readonly RadioNode[],
+    /** Last reported receiver observations; under View as, the viewed drone's own observation only (`viewNodes`). */
+    radioNodes: NO_NODES,
+    /** What `radioNodes` holds under View as: the viewed drone's observation in one node, written in place each frame. */
+    viewNodes: [{ noise_dbm: null, measured_tick: null, window_start_tick: null, jammed: false, neighbors: [], id: 0, deaf: false, heard_station: null }] as [RadioNode],
     radioSource: 'truth' as 'truth' | 'picture',
     /**
      * The coverage grid the terrain washes (seconds since each search cell was observed): under
@@ -159,7 +163,7 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
   interpolateInto(c.vehicles, prev.vehicles, curr.vehicles, VEHICLE_STRIDE, HEADING_OFFSET, t, VEHICLE.holderOrigin);
   c.vehicleCount = Math.min(MAX_VEHICLES, Math.floor(curr.vehicles.length / VEHICLE_STRIDE));
   c.links = curr.links;
-  c.radioNodes = curr.radio?.nodes ?? [];
+  c.radioNodes = curr.radio?.nodes ?? NO_NODES;
   c.tick = curr.tick;
   c.version++;
 }
@@ -197,7 +201,20 @@ function updateViewFrame(
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
-  c.radioNodes = usable?.view.radio ? [{ ...usable.view.radio, id: usable.view.id, deaf: usable.view.deaf ?? false, heard_station: usable.view.heard_station ?? null }] : [];
+  // Its own radio observation, field by field into the one node: this runs every frame, and allocates nothing.
+  const radio = usable?.view.radio;
+  if (radio) {
+    const node = c.viewNodes[0];
+    node.noise_dbm = radio.noise_dbm;
+    node.measured_tick = radio.measured_tick;
+    node.window_start_tick = radio.window_start_tick;
+    node.jammed = radio.jammed;
+    node.neighbors = radio.neighbors;
+    node.id = usable.view.id;
+    node.deaf = usable.view.deaf ?? false;
+    node.heard_station = usable.view.heard_station ?? null;
+  }
+  c.radioNodes = radio ? c.viewNodes : NO_NODES;
   // The viewed drone knows itself: one heard row, its own activity, no slot the station matched. Element by element: this
   // runs every frame, and allocates nothing.
   c.contactCount = v.fleetCount;

@@ -131,6 +131,32 @@ describe('the View-as lens (spec §7.3)', () => {
     expect([viewAgeAt(0.5, 20, 0.1), viewAgeAt(99 * 0.1, 1, 0.1), viewAgeAt(Math.fround(9.9), 1, 0.1), viewAgeAt(0.5, -5, 0.1)]).toEqual([2.5, 10, 10, 0.5]);
   });
 
+  test("the viewed drone's own radio observation is one node, reused frame to frame and written in place, so the View-as frame allocates nothing for it (M2b review)", () => {
+    const c = newFrameCache();
+    const f = newFocus();
+    const v = viewLayers();
+    const own = (noise: number, deaf: boolean): DroneViewResult => ({
+      ...result,
+      view: { ...result.view, radio: { noise_dbm: noise, measured_tick: 99, window_start_tick: 80, jammed: noise > -80, neighbors: [{ node: 0, received_dbm: noise, heard_tick: 98 }] }, deaf, heard_station: 90 },
+    });
+    const nodes = (viewResult: DroneViewResult | null) => {
+      displayFrame(c, f, v, { prev: poisoned(99), curr: poisoned(100), selection: null, lens: 'view', viewResult, layers: LAYER_DEFAULTS }, 0.5, session);
+      return c.radioNodes;
+    };
+    const first = nodes(own(-70, false));
+    const node = first[0];
+    expect(first).toEqual([{ noise_dbm: -70, measured_tick: 99, window_start_tick: 80, jammed: true, neighbors: [{ node: 0, received_dbm: -70, heard_tick: 98 }], id: 2, deaf: false, heard_station: 90 }]);
+    // The next answer: the same list and node, its fields the new answer's.
+    const next = own(-95, true);
+    const second = nodes(next);
+    expect([second === first, second[0] === node]).toEqual([true, true]);
+    expect(second).toEqual([{ ...next.view.radio, id: 2, deaf: true, heard_station: 90 }]);
+    // An answer holding no observation: none, the same empty list each frame.
+    const none = nodes(result);
+    expect(none).toEqual([]);
+    expect(nodes(result)).toBe(none);
+  });
+
   test('a new query replaces the last: tracks and links it no longer knows are gone', () => {
     const out = viewLayers();
     loadView(out, result);
