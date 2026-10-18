@@ -78,7 +78,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     radioLinks: s.radioLinks(),
     mesh: s.mesh(),
     ...(radio ? { radio } : {}),
-    ...(trailData ?{ trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
+    ...(trailData ? { trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
     events,
     stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
   };

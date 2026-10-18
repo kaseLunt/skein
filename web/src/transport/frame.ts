@@ -126,10 +126,10 @@ export function radioDue(last: number | null, tick: number, ticksStepped: number
 }
 
 /**
- * The frame as the view keeps it: one sent without a radio picture (`radioDue`) holds the one `previous`, the frame before
- * it, holds, the same object, so what is built from a picture is built again only for a new one. A snap frame never takes
- * one: the worker sends every start and seek frame its own, so no frame shown after a seek, or in a new session, can hold a
- * picture from before it. The frame's own when it has one, or none to take.
+ * The frame as the view keeps it: one sent without a radio picture (`radioDue`) takes the picture of `previous`, the frame
+ * before it, as the same object, so what is built from a picture is built again only for a new one. A snap frame never
+ * takes one: the worker sends every start and seek frame its own, so no frame shown after a seek, or in a new session, can
+ * hold a picture from before it. The frame itself when it has its own, or there is none to take.
  */
 export function carryRadio(frame: Frame, previous: Frame | null): Frame {
   if (frame.radio || frame.stats.ticksStepped === 0 || !previous?.radio) return frame;
