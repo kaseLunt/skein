@@ -89,6 +89,15 @@ export function disposeCommsLayers(res: CommsLayers): void {
 export const selectedDroneOf = (selection: Selection | null): number | null => (selection?.kind === 'drone' ? selection.id : null);
 
 /**
+ * Whether the frame step computes the far tier's count badges (`radioBadgeGroups`), which only the links read: while
+ * display frame `c` holds links to draw (the Comms layer on, outside View as) and at the far tier at `mpp` m per px. The
+ * layer's frame loop runs every frame, its toggle off included, so otherwise it would group the drones for nothing.
+ */
+export function drawsBadges(c: Pick<FrameCache, 'radioLinks'>, mpp: number): boolean {
+  return c.radioLinks.length > 0 && tierOf(mpp) === 'far';
+}
+
+/**
  * One frame of the Comms layer for `selection` (`drawComms`): the drone it names, if any, is the end the links must touch to
  * show, and any selection, a track's included, which no link touches, dims the links that do not touch it (design batch Q13;
  * Task 12b review m-2). The layer's frame step.
@@ -145,7 +154,7 @@ export function Comms({ session }: { session: SessionInfo }) {
   const station = useMemo(() => stationAnchor(session), [session]);
 
   useFrame((state) => {
-    const badges = tierOf(view.mpp) === 'far' ? radioBadgeGroups(marks, state.size.width, state.size.height, selectedDroneOf(focus.selection), useStore.getState().named?.drones ?? []) : null;
+    const badges = drawsBadges(frameCache, view.mpp) ? radioBadgeGroups(marks, state.size.width, state.size.height, selectedDroneOf(focus.selection), useStore.getState().named?.drones ?? []) : null;
     drawCommsFor(res, frameCache, station, focus.selection, view.mpp, state.size.width, state.size.height, badges);
   });
 

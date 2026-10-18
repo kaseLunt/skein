@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
-import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, drawCommsFor, selectedDroneOf } from './Comms';
+import { COMMS_STYLE, commsLayers, disposeCommsLayers, drawComms, drawCommsFor, drawsBadges, selectedDroneOf } from './Comms';
 import { contrast, over, parseHex } from '../ui/contrast';
 import { MAX_DRONES, newFrameCache } from './frameCache';
 import { COLORS, DIM } from './palette';
@@ -321,6 +321,19 @@ describe('the Comms layer draws what the display frame holds (M2a Task 11)', () 
     // The unmount cleanup, as `Trails` and `GroupOutlines` free theirs (M1.5c Task 12's review: a remount leaked a layer's buffers).
     const layer = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8');
     expect(layer).toMatch(/useEffect\(\s*\(\)\s*=>\s*\(\)\s*=>\s*disposeCommsLayers\(res\),\s*\[res\]\s*\);/);
+  });
+
+  test("the far tier's count badges are computed only while the links they group are drawn: a display frame holding links (the layer on, outside View as), at the far tier (M2b review)", () => {
+    const c = newFrameCache();
+    // The layer off, or under View as: no rows, at any scale.
+    c.radioLinks = new Float32Array(0);
+    expect([drawsBadges(c, 40), drawsBadges(c, 10), drawsBadges(c, 2)]).toEqual([false, false, false]);
+    // Rows to draw: the far tier alone (over 16 m per px).
+    c.radioLinks = new Float32Array([0, 1, 30, 25, 3]);
+    expect([drawsBadges(c, 40), drawsBadges(c, 16), drawsBadges(c, 10), drawsBadges(c, 2)]).toEqual([true, false, false, false]);
+    // The layer's frame step asks it before grouping the drones.
+    const layer = readFileSync(new URL('./Comms.tsx', import.meta.url), 'utf8');
+    expect(layer).toMatch(/const badges = drawsBadges\(frameCache, view\.mpp\) \? radioBadgeGroups\(/);
   });
 
   test('a healthy or cut link shows at a selected drone, never at a selected track', () => {
