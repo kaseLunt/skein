@@ -660,7 +660,6 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .exercise-sources { list-style: none; margin: 8px 0; padding: 0; }
 .exercise-sources li { border-top: var(--line-rule) solid var(--line); padding: 8px 0; }
 .exercise-panel input { width: 100%; color: var(--text); background: var(--panel); border: var(--line-rule) solid var(--muted); }
-.radio-caption { position: absolute; left: calc(var(--vs-left) + 16px); bottom: 112px; z-index: 12; color: var(--muted); background: var(--panel); padding: 3px 6px; pointer-events: none; }
 /* Viewer-authored exercise inputs have a separate neutral timeline lane. */
 .radio-neighbors { margin-top: 8px; font-size: 12px; line-height: 16px; }
 .radio-neighbors summary { color: var(--control); cursor: pointer; }

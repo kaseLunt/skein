@@ -191,6 +191,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <GroupOutlines />
         <Stalks />
         <Symbols session={session} />
+        {/* After Symbols: Comms' frame callback reads the marks Symbols writes in the same frame (the badge groups), and R3F runs callbacks in mount order. */}
         <Comms session={session} />
         <LabelDriver />
       </SkeinCanvas>

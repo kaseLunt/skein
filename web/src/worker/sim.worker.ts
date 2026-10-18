@@ -322,8 +322,6 @@ function query(msg: Extract<ToWorker, { type: 'query' }>): void {
       result = { ...timeline!.memory(), wasmBytes: wasmMemory?.buffer.byteLength ?? 0 };
     } else if (msg.kind === 'inputLog') {
       result = timeline!.log.all();
-    } else if (msg.kind === 'radioPicture') {
-      result = decodeRadioPicture(JSON.parse(s.radioPicture()));
     } else if (msg.kind === 'interferenceTruth') {
       result = decodeInterferenceTruth(JSON.parse(s.interferenceTruth()));
 
