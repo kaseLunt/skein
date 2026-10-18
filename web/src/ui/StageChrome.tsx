@@ -9,6 +9,7 @@ import { newHealthyEnds } from '../scene/radioLinks';
 import { type Lens, SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
 import { LensSwitch, commsWordsOf, commsWordsShown, coverageLegend, lensTag } from './LensSwitch';
+import { useExerciseShown } from './ExercisePanel';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
@@ -69,6 +70,12 @@ function SettleStatus() {
     </>
   );
 }
+
+/**
+ * The lens bar's mark of the white cell's panel (spec M2 §8), after the lens tag and in its type, while the exercise panel is
+ * on screen. A fixed word: its box is as wide as it reads, so it never resizes with the bar's other words.
+ */
+const EXERCISE_TAG = 'EXERCISE';
 
 /** No rows: the cut count before the first frame. */
 const NO_LINKS = new Float32Array(0);
@@ -176,6 +183,7 @@ export function StageChrome() {
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
   const comms = useStore((s) => s.layers.comms);
+  const exerciseShown = useExerciseShown();
   // Every vehicle the scenario declares: the most the count can name, so the longest it can read.
   const declared = useStore((s) => s.session?.scenario.vehicles.count ?? 0);
   const [probe] = useState(() => probeRequested(window.location.search));
@@ -232,6 +240,11 @@ export function StageChrome() {
         <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
           {lensTag(lens, viewDrone)}
         </span>
+        {exerciseShown && (
+          <span className="lens-tag exercise-tag" data-testid="exercise-tag">
+            {EXERCISE_TAG}
+          </span>
+        )}
         {commsWordsShown(lens, comms) && <CommsCount lens={lens} />}
         {lens === 'truth' && (
           <span className="untracked-count">

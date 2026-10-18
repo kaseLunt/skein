@@ -257,6 +257,48 @@ test('placement and watch-area drawing have one map owner, and Escape cancels th
     expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
 });
 
+test('below 1500 px a card taking the slot from the exercise panel disarms Place: the tool returns to select and a map click places nothing', async ({page}) => {
+    test.setTimeout(onCi(ciTimeout(8_500)));
+    await page.setViewportSize({width: 1400, height: 900});
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().curr?.tick)).toBe(100);
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toHaveText('EXERCISE');
+    await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('place');
+    // A drone's card takes the slot at this width and unmounts the panel.
+    await page.evaluate(() => (window as unknown as TestWindow & {__skeinStore: {getState(): {select(s: {kind: 'drone'; id: number}): void}}}).__skeinStore.getState().select({kind: 'drone', id: 1}));
+    await expect(page.getByTestId('exercise-panel')).toHaveCount(0);
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
+    const box = await page.getByTestId('stage').boundingBox();
+    await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().transport!.query('inputLog', 0))).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
+    await expect(page.getByTestId('toast')).toHaveCount(0);
+});
+
+test('at 1600 px with the panel shown Place still schedules a source, and the lens bar carries the EXERCISE tag after the lens tag', async ({page}) => {
+    test.setTimeout(onCi(ciTimeout(8_500)));
+    await page.setViewportSize({width: 1600, height: 900});
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().curr?.tick)).toBe(100);
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toBeVisible();
+    const [lens, tag] = await Promise.all(['lens-tag', 'exercise-tag'].map((id) => page.getByTestId(id).boundingBox()));
+    expect(tag!.x).toBeGreaterThanOrEqual(lens!.x + lens!.width);
+    await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
+    const box = await page.getByTestId('stage').boundingBox();
+    await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);
+    await expect(page.getByTestId('toast')).toContainText('Exercise input scheduled');
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().transport!.query('inputLog', 0))).toHaveLength(1);
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+});
+
 test('a live lift after seeking replaces an obsolete future lift and rejects invalid branches without changing replay', async ({page}) => {
     test.setTimeout(onCi(ciTimeout(5_600)));
     await page.goto('/?scenario=/valley-watch-radio.json&lookahead=0&at=0');

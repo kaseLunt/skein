@@ -271,6 +271,14 @@ the earlier 85 browser cases does not certify those pending fixes or the expande
 suite. The owner retained the Exercise panel in the list slot and deferred View-as map Comms
 to M2c Heal; the existing own-radio card and neighbor table remain in M2b.
 
+The Exercise panel's web-review fixes (Task 3): placement disarms when a card takes the list slot
+below 1500 px (`web/e2e/jamming.spec.ts`, "below 1500 px a card taking the slot from the exercise
+panel disarms Place"); the hatched frame, the mono coordinates, the four-source cap of D26 and the
+EXERCISE lens-bar tag after the lens tag are pinned by `web/src/ui/ExercisePanel.test.ts` and, at
+1600 px, by the second new `jamming.spec.ts` case; its text contrast is an axe scene in
+`web/e2e/a11y.spec.ts`; exercise marks on the Picture timeline use the operator-input ink
+(`web/src/ui/timelineMath.test.ts`).
+
 The existing implementation and evidence are preserved in a checkpoint commit before this work.
 The generic OD36 observation-only delivery log belongs to **M2c Heal**, by the owner's assignment.
 M2b's aggregate per-class delivery counters remain in serialized channel state; they are not that
