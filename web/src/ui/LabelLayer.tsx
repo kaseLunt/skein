@@ -131,6 +131,14 @@ export interface LabelState {
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
+  /**
+   * The raised cell the measured region's label stood by when last placed (`placeLabels`), by grid cell, not by its place in
+   * the anchor order, which a new picture or a camera move rebuilds (`addInterferenceLabel`); −1 for none: not placed last
+   * frame (hidden, or the region not drawn), or a landing since. `interferenceAnchors` holds this frame's anchors' cells, its
+   * own anchor's first.
+   */
+  interferenceCell: number;
+  interferenceAnchors: Int32Array;
   /** Labels the buffers had no room for this frame that count as hidden alerts (`countsHidden`). */
   dropped: number;
   /** The untracked ghosts among this frame's marks, on the stage or off it (design §4.5). */
@@ -207,6 +215,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     numbers: new Map(),
     measure,
     memory: new SlotMemory(),
+    interferenceCell: -1,
+    interferenceAnchors: new Int32Array(1 + MAX_LABEL_ALTS),
     dropped: 0,
     untracked: 0,
     untrackedHidden: 0,
@@ -418,7 +428,11 @@ export function collectLabels(
     st.numbers.clear();
   }
   const newLanding = landing !== null && landing !== st.landing;
-  if (newLanding) st.landing = landing;
+  if (newLanding) {
+    st.landing = landing;
+    // A new scene: the measured region's label takes its cell afresh.
+    st.interferenceCell = -1;
+  }
   b.count = 0;
   b.alts = 0;
   b.hards = 0;
@@ -1006,21 +1020,28 @@ function cellOnStage(st: LabelState, cell: number, grid: SearchGrid, ground: (e:
  * next cluster with one, and none when no raised cell is. That cluster's other cells on the stage, in the same order, are
  * its other anchors (`altCount`, at most `MAX_LABEL_ALTS` within the frame's `MAX_ALTS`), as an area's points along its
  * outline are: where its first cell has no room, among the drones a source degrades, it stands by another cell of the same
- * cluster, never by another cluster's. Allocates nothing.
+ * cluster, never by another cluster's. The cell it stood by when last placed (`interferenceCell`) comes first, in its slot
+ * then, while that cell is in this cluster and on the stage, so a new picture or a camera move that reorders the cells moves
+ * the label only when its cell or its cluster changes (main spec §9 rules 7 and 8). Allocates nothing.
  */
 export function addInterferenceLabel(st: LabelState, clusters: readonly (readonly number[])[], grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
   const b = st.b;
+  const kept = st.interferenceCell;
   for (let c = 0; c < clusters.length; c++) {
     const cells = clusters[c];
+    // Projected here, its place is in `cellAt` for the pass below to take first.
+    const first = kept >= 0 && cells.includes(kept) && cellOnStage(st, kept, grid, ground, camera, width, height, inside) ? kept : -1;
     let i = -1;
-    for (let k = 0; k < cells.length; k++) {
-      if (!cellOnStage(st, cells[k], grid, ground, camera, width, height, inside)) continue;
+    for (let k = first >= 0 ? -1 : 0; k < cells.length; k++) {
+      const cell = k < 0 ? first : cells[k];
+      if (k >= 0 && (cell === first || !cellOnStage(st, cell, grid, ground, camera, width, height, inside))) continue;
       const x = cellAt[0];
       const y = cellAt[1];
       if (i < 0) {
         i = add(st, KEY.interference, INTERFERENCE_LABEL, INTERFERENCE_LABEL.priority, x, y, x, y, x, y, -1);
         if (i < 0) return;
         b.altStart[i] = b.alts;
+        st.interferenceAnchors[0] = cell;
         continue;
       }
       if (b.altCount[i] >= MAX_LABEL_ALTS || b.alts >= MAX_ALTS) break;
@@ -1029,8 +1050,13 @@ export function addInterferenceLabel(st: LabelState, clusters: readonly (readonl
       b.altMask[b.alts] = EVERY_SLOT;
       b.alts++;
       b.altCount[i]++;
+      st.interferenceAnchors[b.altCount[i]] = cell;
     }
-    if (i >= 0) return;
+    if (i < 0) continue;
+    // The solver's memory names an anchor by its place in last frame's order: by the kept cell, now its own anchor, its slot
+    // alone; without that cell, no place.
+    b.prev[i] = first >= 0 && b.prev[i] >= 0 ? b.prev[i] % SLOTS : -1;
+    return;
   }
 }
 
@@ -1190,12 +1216,17 @@ export const labelSwitches = { cover: true };
 
 /**
  * Place this frame's labels, inside the visible stage (`inside`) when given, and remember each placed label's slot by key
- * for the next frame.
+ * for the next frame, and the cell the measured region's label stands by (`interferenceCell`).
  */
 export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
   solveLabels(b, width, height, labelSwitches.cover, inside);
-  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], placeOf(b, i));
+  st.interferenceCell = -1;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0) continue;
+    st.memory.remember(st.keys[i], placeOf(b, i));
+    if (st.keys[i] === KEY.interference) st.interferenceCell = st.interferenceAnchors[b.anchor[i]];
+  }
   st.memory.commit();
 }
 

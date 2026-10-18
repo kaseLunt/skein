@@ -2259,6 +2259,92 @@ describe('the measured region\'s label (M2 §6.5, §9): "Interference (measured)
     // No raised cell in sight: no label, rather than one off the stage.
     expect(anchors({ left: 0, top: 0, right: 100, bottom: 100 })).toBeNull();
   });
+
+  /**
+   * One frame of the layer on `st` for a picture's raised cells: on the visible stage `inside`, with symbol boxes (x0, y0,
+   * x1, y1) in the way, after a landing when given, the region drawn unless `drawn` is false. The cell the label stands by
+   * (`interferenceCell`), its box's top-left corner (null when hidden or not drawn), and its anchors' cells.
+   */
+  const frame = (st: LabelState, raised: number[], { inside = stage, walls = [] as number[][], landing = null as object | null, drawn = true } = {}) => {
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600, inside, '', undefined, landing);
+    for (const wall of walls) st.b.ob.set(wall, 4 * st.b.obstacles++);
+    if (drawn) addInterferenceLabel(st, interferenceClusters(raised, grid), grid, () => 0, mapCamera(), 800, 600, inside);
+    placeLabels(st, 800, 600, inside);
+    const i = Array.from(st.keys.subarray(0, st.b.count)).indexOf(KEY.interference);
+    const at = i >= 0 && st.b.slot[i] >= 0 ? [st.b.x[i], st.b.y[i]] : null;
+    const cells = i >= 0 ? Array.from(st.interferenceAnchors.subarray(0, 1 + st.b.altCount[i])) : [];
+    return { cell: st.interferenceCell, at, cells };
+  };
+  /**
+   * A 2 × 2 cluster west of the stage centre: 43 and 44 (centres 350 and 450 m east, 450 m north), 53 and 54 a row north.
+   * Right of cell 43's centre, (250, 350) px, a slot's gap off it; of cell 44's, (350, 350) px; the label is 169 × 18 px.
+   */
+  const SQUARE = [43, 44, 53, 54];
+  const BY_43 = [256, 341];
+  const BY_44 = [356, 341];
+  /** Symbols round cell 43's centre that take all eight of its slots, and none of cell 44's right one. */
+  const ROUND_43 = [
+    [260, 340, 300, 360],
+    [100, 340, 200, 360],
+    [170, 310, 220, 340],
+    [170, 358, 220, 390],
+  ];
+
+  test('keeps the cell it stood by, not its place in the order, when a new picture reorders the cluster: the cell nearest the centroid, or the one it stood by because that had no room, and its slot there', () => {
+    const st = newLabelState(measure);
+    expect(st.interferenceCell).toBe(-1);
+    expect(frame(st, SQUARE)).toEqual({ cell: 43, at: BY_43, cells: [43, 44, 53, 54] });
+    // Two more cells east: 44 and 54 are now nearest the centroid, and head the order.
+    expect(interferenceClusters([43, 44, 45, 53, 54, 55], grid)).toEqual([[44, 54, 43, 45, 53, 55]]);
+    expect(frame(st, [43, 44, 45, 53, 54, 55])).toEqual({ cell: 43, at: BY_43, cells: [43, 44, 54, 45, 53, 55] });
+    // Cell 43 walled in: the label stands by 44, its next anchor, and keeps that cell once 43 is free, in a picture whose
+    // order puts 53 second, where 44 stood.
+    const walled = newLabelState(measure);
+    expect(frame(walled, SQUARE, { walls: ROUND_43 })).toEqual({ cell: 44, at: BY_44, cells: [43, 44, 53, 54] });
+    expect(interferenceClusters([42, 43, 44, 53, 54], grid)).toEqual([[43, 53, 44, 54, 42]]);
+    expect(frame(walled, [42, 43, 44, 53, 54])).toEqual({ cell: 44, at: BY_44, cells: [44, 43, 53, 54, 42] });
+    // Walled on its right, it stands left of 43, and stays left of 43 in the reordered picture, not left of 44.
+    const left = newLabelState(measure);
+    expect(frame(left, SQUARE, { walls: [ROUND_43[0]] })).toMatchObject({ cell: 43, at: [75, 341] });
+    expect(frame(left, [43, 44, 45, 53, 54, 55])).toMatchObject({ cell: 43, at: [75, 341] });
+  });
+
+  test("lets the cell go when it is no longer raised, when it leaves the cluster the label stands on, or when it leaves the visible stage: the label then stands by the order's first cell", () => {
+    const at43 = () => {
+      const st = newLabelState(measure);
+      expect(frame(st, SQUARE).cell).toBe(43);
+      return st;
+    };
+    // No longer raised: the new cluster's cell nearest its centroid, 54, at (350, 250) px.
+    expect(interferenceClusters([44, 53, 54, 64], grid)).toEqual([[54, 53, 44, 64]]);
+    expect(frame(at43(), [44, 53, 54, 64])).toMatchObject({ cell: 54, at: [356, 241] });
+    // Raised still, and on the stage, but alone: the largest cluster is elsewhere, its first cell 21, at (50, 550) px.
+    expect(interferenceClusters([43, 11, 12, 21, 22, 31], grid)).toEqual([[21, 22, 11, 12, 31], [43]]);
+    expect(frame(at43(), [43, 11, 12, 21, 22, 31])).toMatchObject({ cell: 21, at: [56, 541] });
+    // Off the visible stage (a panel over its left 300 px): 44, the cluster's first cell in sight; and the panel gone, the
+    // label keeps 44, which is still raised, in the cluster and on the stage.
+    const st = at43();
+    expect(frame(st, SQUARE, { inside: { ...stage, left: 300 } })).toMatchObject({ cell: 44, at: BY_44 });
+    expect(frame(st, SQUARE)).toMatchObject({ cell: 44, at: BY_44 });
+  });
+
+  test('forgets the cell where the layer forgets its scene: at a landing, while the region is not drawn, and while the label has no place', () => {
+    const walledAt44 = () => {
+      const st = newLabelState(measure);
+      expect(frame(st, SQUARE, { walls: ROUND_43 }).cell).toBe(44);
+      return st;
+    };
+    // A landing is a new scene: the order's first cell again.
+    expect(frame(walledAt44(), SQUARE, { landing: {} })).toMatchObject({ cell: 43, at: BY_43 });
+    // A frame with the region not drawn (Truth with Comms on), then drawn again.
+    const undrawn = walledAt44();
+    expect(frame(undrawn, SQUARE, { drawn: false })).toEqual({ cell: -1, at: null, cells: [] });
+    expect(frame(undrawn, SQUARE)).toMatchObject({ cell: 43, at: BY_43 });
+    // A visible stage too narrow for the label by any of its cells.
+    const crowded = walledAt44();
+    expect(frame(crowded, SQUARE, { inside: { left: 240, top: 240, right: 360, bottom: 360 } })).toMatchObject({ cell: -1, at: null });
+    expect(frame(crowded, SQUARE)).toMatchObject({ cell: 43, at: BY_43 });
+  });
 });
 
 describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
