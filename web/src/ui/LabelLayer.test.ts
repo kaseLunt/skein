@@ -6,6 +6,7 @@ import { newFocus, updateFocus } from '../scene/focus';
 import { newFrameCache } from '../scene/frameCache';
 import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
+import { interferenceClusters } from '../scene/radio';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
 import { GRID_LABEL_INSET_PX, type GridEdge, gridFigure, gridFigureAt, gridSamples } from '../scene/grid';
@@ -19,6 +20,7 @@ import {
   addAreaLabels,
   addBoundaryLabel,
   addGridLabels,
+  addInterferenceLabel,
   alertTarget,
   areaPriority,
   clickTarget,
@@ -2209,6 +2211,49 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     for (let k = 0; k < st.b.count; k++) if (k !== i) expect(st.b.priority[k], String(st.keys[k])).toBeGreaterThan(st.b.priority[i]);
     // Never dimmed itself: it is the map's structure, as an area's label is.
     expect(st.dim[i]).toBe(0);
+  });
+});
+
+describe('the measured region\'s label (M2 §6.5, §9): "Interference (measured)" on its main cluster', () => {
+  /** A map camera straight down over (500, 500), 1 m per px, on an 800 × 600 stage: (e, n) at (e − 100, 800 − n) px. */
+  function mapCamera(): THREE.OrthographicCamera {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 10_000);
+    camera.position.set(500, 5000, -500);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(500, 0, -500);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+  // 100 m cells, 10 × 10. A 2 × 2 cluster (46, 47, 56, 57; centres 650 to 750 m east, 450 to 550 m north) and cell 22
+  // alone (centre 250, 250), which the report lists first: the label once stood on `raised[0]`.
+  const grid = { cell_m: 100, cols: 10, rows: 10 };
+  const order = interferenceClusters([22, 46, 47, 56, 57], grid).flat();
+  const stage = { left: 0, top: 0, right: 800, bottom: 600 };
+  /** The label's anchor this frame on the visible stage `inside`, px, or null when it has none. */
+  const anchor = (inside: typeof stage) => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addInterferenceLabel(st, order, grid, () => 0, mapCamera(), 800, 600, inside);
+    const labels = labelsOf(st, 'interference');
+    if (labels.length === 0) return null;
+    expect(labels).toEqual([{ key: KEY.interference, text: { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area } }]);
+    const i = Array.from(st.keys.subarray(0, st.b.count)).indexOf(KEY.interference);
+    return [st.b.ax[i], st.b.ay[i]].map((v) => Math.round(v * 1e6) / 1e6);
+  };
+
+  test("stands on the largest cluster's cell nearest its centroid while it is on the stage, not on the cell the report lists first", () => {
+    expect(order).toEqual([46, 47, 56, 57, 22]);
+    // Cell 46's centre, (650, 450) m.
+    expect(anchor(stage)).toEqual([550, 350]);
+  });
+
+  test("moves to the cluster's next cell the visible stage shows, then to the next cluster, and is not drawn when no raised cell is on the stage", () => {
+    // A panel over the stage's left 600 px leaves 47 (750, 450) and 57 the cluster's only cells in sight: 47 comes first.
+    expect(anchor({ ...stage, left: 600 })).toEqual([650, 350]);
+    // The cluster off the visible stage (a panel over its right half): cell 22, the next cluster, at (250, 250) m.
+    expect(anchor({ ...stage, right: 400 })).toEqual([150, 550]);
+    // No raised cell in sight: no label, rather than one off the stage.
+    expect(anchor({ left: 0, top: 0, right: 100, bottom: 100 })).toBeNull();
   });
 });
 

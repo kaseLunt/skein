@@ -1,6 +1,7 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
 import { useOutlineState } from '../scene/GroupOutlines';
 import { imageryCaption } from '../scene/imagery';
+import type { HatchDiagonal } from '../scene/radio';
 import { type Basemap, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
@@ -14,10 +15,19 @@ export function showName(label: string): string {
 }
 
 /**
+ * A hatched swatch's cell and hatch, by the way its layer's hatch runs (`interferenceSegments`), north up: the frame, then
+ * parallel strokes south-west to north-east, or the same strokes mirrored, north-west to south-east.
+ */
+const HATCH_PATHS: Readonly<Record<HatchDiagonal, string>> = {
+  'sw-ne': 'M3 2H25V14H3Z M3 10L11 2 M7 14L19 2 M15 14L25 4 M23 14L25 12',
+  'nw-se': 'M3 2H25V14H3Z M25 10L17 2 M21 14L9 2 M13 14L3 4 M5 14L3 12',
+};
+
+/**
  * A swatch drawn by the map's own code: a symbol from the atlas's shapes in its ink (`SymbolGlyph`, a track's age in the
  * map's two age inks), a line in its layer's style, dashed as the map dashes it, a dash without its round caps as the map's
- * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash; a
- * group badge's words on a label's pill.
+ * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; a hatched cell, its hatch its
+ * layer's way; the context ground; the wash; a group badge's words on a label's pill.
  */
 export function SwatchView({ s }: { s: Swatch }) {
   if (s.kind === 'glyph') return <SymbolGlyph cell={s.cell} ink={typeof s.ink === 'number' ? trackInk(s.ink) : s.ink} />;
@@ -29,7 +39,7 @@ export function SwatchView({ s }: { s: Swatch }) {
     );
   if (s.kind === 'hatch') return (
     <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">
-      <path d="M3 2H25V14H3Z M3 10L11 2 M7 14L19 2 M15 14L25 4 M23 14L25 12" fill="none" stroke={s.color} strokeWidth={s.widthPx} strokeOpacity={s.opacity}/>
+      <path d={HATCH_PATHS[s.diagonal]} fill="none" stroke={s.color} strokeWidth={s.widthPx} strokeOpacity={s.opacity}/>
     </svg>
   );
   if (s.kind === 'line')
@@ -129,7 +139,9 @@ export function LayersPanel() {
   const hasGrid = useStore((s) => hasGridOf(s.session));
   // Where the out-of-contact outline is drawn now, by its layer's own gate: the group's row says so (Task 16).
   const outlines = useOutlineState();
-  const groups = layerGroups({ lens, viewDrone, outlines });
+  // The Comms layer: in Truth, while on, the measured region is not drawn, and its row says so.
+  const comms = useStore((s) => s.layers.comms);
+  const groups = layerGroups({ lens, viewDrone, outlines, comms });
   const head = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // The control in the panel that holds the focus, while it does.

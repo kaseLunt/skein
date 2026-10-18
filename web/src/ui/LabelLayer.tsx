@@ -10,15 +10,17 @@ import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { findFleet, frameCache } from '../scene/frameCache';
 import { groupRelated } from '../scene/groupOutlineGeometry';
+import { drawsMeasuredRegion } from '../scene/InterferenceLayer';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
+import { interferenceClusters } from '../scene/radio';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { type Frame, droneState } from '../transport/frame';
-import type { SessionInfo, TerrainHeader } from '../transport/types';
+import type { RadioPicture, SearchGrid, SessionInfo, TerrainHeader } from '../transport/types';
 import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFiguresFrom } from './areaFigures';
 import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
@@ -979,6 +981,30 @@ export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera:
   add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
 }
 
+/** The measured region's one label (M2 §6.5, §9), at the area's priority: placed with the map's structure, under the alerts. */
+const INTERFERENCE_LABEL: LabelText = { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area };
+
+/**
+ * Add the measured region's label at the centre of the first cell of `order` that `camera` shows inside the visible stage
+ * `inside`, `LIFT_M` over the ground (`ground`, m): `order` is the raised cells' clusters in turn, each nearest its centroid
+ * first (`interferenceClusters`), so the label stands on the largest cluster while any of its cells is on the stage, else
+ * on the next cluster with one, and none when no raised cell is. Allocates nothing.
+ */
+export function addInterferenceLabel(st: LabelState, order: readonly number[], grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  for (let k = 0; k < order.length; k++) {
+    const cell = order[k];
+    const e = ((cell % grid.cols) + 0.5) * grid.cell_m;
+    const n = (Math.floor(cell / grid.cols) + 0.5) * grid.cell_m;
+    const v = st.v.set(e, ground(e, n) + LIFT_M, -n).project(camera);
+    if (Math.abs(v.z) > 1) continue;
+    const x = ((v.x + 1) / 2) * width;
+    const y = ((1 - v.y) / 2) * height;
+    if (x < inside.left || x > inside.right || y < inside.top || y > inside.bottom) continue;
+    add(st, KEY.interference, INTERFERENCE_LABEL, INTERFERENCE_LABEL.priority, x, y, x, y, x, y, -1);
+    return;
+  }
+}
+
 /** One MGRS grid line as the label layer places its figure (`gridLabels`). */
 interface GridLabelLine {
   /** `KEY.grid` and the line's UTM easting, or its northing plus `GRID_NORTHING`: its remembered slot follows the line. */
@@ -1657,6 +1683,11 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let gridFine: GridLabels | null = null;
     const gridFor = (step: number, frame: UtmFrame): GridLabels =>
       step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
+    // The measured region's cells in the order its label tries them (`interferenceClusters`), made again only for a new
+    // radio picture; the ground its label stands over.
+    let interferenceFor: RadioPicture | null = null;
+    let interferenceOrder: number[] = [];
+    const ground = (e: number, n: number) => heightAt(header, heights, e, n);
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
@@ -1743,15 +1774,14 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
       if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);
-      const radio = useStore.getState().curr?.radio;
-      if (useStore.getState().layers.interference && frameCache.lens !== 'view' && radio && radio.raised.length > 0) {
-        const cell = radio.raised[0], e = (cell % radio.grid.cols + .5) * radio.grid.cell_m, n = (Math.floor(cell / radio.grid.cols) + .5) * radio.grid.cell_m;
-        const projected = st.v.set(e, heightAt(header, heights, e, n) + LIFT_M, -n).project(camera);
-        if (Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1 && Math.abs(projected.z) <= 1) {
-          const x = (projected.x + 1) / 2 * width, y = (1 - projected.y) / 2 * height;
-          const text: LabelText = { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area };
-          add(st, KEY.interference, text, text.priority, x, y, x, y, x, y, -1);
+      // The measured region's label while the region is drawn (`drawsMeasuredRegion`, its layer's gate), on its main cluster.
+      const radio = useStore.getState().curr?.radio ?? null;
+      if (radio && drawsMeasuredRegion(frameCache.lens, useStore.getState().layers)) {
+        if (radio !== interferenceFor) {
+          interferenceFor = radio;
+          interferenceOrder = interferenceClusters(radio.raised, radio.grid).flat();
         }
+        addInterferenceLabel(st, interferenceOrder, radio.grid, ground, camera, width, height, stageBounds);
       }
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);

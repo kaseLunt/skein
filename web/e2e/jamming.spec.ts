@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { useStore } from '../src/state/store';
 import type { useRadio } from '../src/state/radio';
-import { ciTimeout, framesSettled, labelsOutside, openGround } from './frame';
+import { ciTimeout, framesSettled, labelKeys, labelsOutside, openGround } from './frame';
 import type { sceneStats } from '../src/scene/sceneStats';
 import { MARK } from '../src/scene/marks';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
@@ -110,6 +110,36 @@ test('Picture and View as draw zero source geometry even with poisoned truth, in
         }
     }
     await expect.poll(() => labelsOutside(page)).toEqual([]);
+});
+
+test('the measured region and its label give way to the true links in Truth while Comms is on, and the legend says so; the region is drawn again with Comms off (ruling (c))', async ({ page }) => {
+    // Three local runs, one worker: 15.1, 15.2 and 14.5 s; the slowest taken.
+    test.setTimeout(onCi(ciTimeout(15_200)));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await page.evaluate(async () => { const s = (window as unknown as TestWindow).__skeinStore.getState(); s.pause(); await s.seek(4200); });
+    // The Layers legend, whose measured interference row says where the region is drawn.
+    await page.keyboard.press('l');
+    const caption = page.getByTestId('layers-panel').locator('[data-row="interference"] .layer-caption');
+    const measured = () => page.evaluate(() => (window as unknown as TestWindow).__skeinSceneStats.measuredRegionSegments);
+    // Positive control: at 7:00 the scripted source is on and the station's picture holds raised cells, drawn in Picture.
+    await expect.poll(measured).toBeGreaterThan(0);
+    await page.evaluate(() => {
+        const s = (window as unknown as TestWindow).__skeinStore.getState();
+        s.setLens('truth');
+        if (!s.layers.comms) s.toggleLayer('comms');
+    });
+    await framesSettled(page);
+    expect(await page.evaluate(() => { const s = (window as unknown as TestWindow).__skeinStore.getState(); return [s.curr?.tick, s.lens, s.layers.comms, s.layers.interference]; })).toEqual([4200, 'truth', true, true]);
+    expect(await measured()).toBe(0);
+    expect(await labelKeys(page, 'interference')).toEqual([]);
+    await expect(caption).toHaveText('Not drawn while Comms is on: its lines would read as true links');
+    await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().toggleLayer('comms'));
+    await expect.poll(measured).toBeGreaterThan(0);
+    await expect(caption).toHaveText('Raised receiver measurements; unsampled ground stays blank');
+    expect(errors).toEqual([]);
 });
 
 test('a jammed station produces silent cards that ignore a poisoned live drone record', async ({ page }) => {

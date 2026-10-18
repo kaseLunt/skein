@@ -25,8 +25,9 @@
  * not counted: the links a selection set aside (Task 16), and `commsCut`, the segments the latest frame left out past the
  * five sets' buffers (`MAX_COMMS_SEGMENTS`; the final review's F-8), 0 while every segment fits;
  * `outlineSegments`, the out-of-contact groups' outlines, what both their sets drew (`GroupOutlines`), 0 in Truth while the
- * Comms layer is on (the design-lead's ruling (c), M2a Task 11) and under View as. The trails' are `trailSegments` and
- * `drSegments`.
+ * Comms layer is on (the design-lead's ruling (c), M2a Task 11) and under View as; `measuredRegionSegments`, the measured
+ * interference region's (`InterferenceLayer`), 0 while its layer is off, under View as, and in Truth while the Comms layer
+ * is on, as the outlines (`measuredRegionState`). The trails' are `trailSegments` and `drSegments`.
  */
 export const sceneStats = {
   trailSegments: 0,
