@@ -98,6 +98,33 @@ The final baseline evidence amendment added an opt-in uncapped contested probe. 
 [run on `27efb11`](https://github.com/kaseLunt/skein/actions/runs/38939525395) also passed all
 twelve jobs. Review-fix checks are tracked on [PR #13](https://github.com/kaseLunt/skein/pull/13).
 
+## Readability
+
+The web review lane's readability run, on the integrated lane at commit 2ddce4c, by
+`READABILITY=1 npx playwright test e2e/readability.spec.ts --workers=1` on the production build
+(port 5294, the quality-of-service watcher running): 11 tests passed in 27.0 min, every gate unchanged.
+The reference scenes are 10 sets (the five Valley Watch ticks Cut Off in Picture and in Truth
+with Comms, Far Valleys before its mast, and Valley Watch Contested at T+07:00, tick 4,200, in Picture
+and in Truth with Comms) at five viewports and three camera setups, 150 scenes. The figures are the
+run's `summary` in `web/captures/readability/results.json` (git-ignored; the run regenerates it).
+
+| Figure | Reading | Gate |
+|---|---|---|
+| Scenes | 150 | 150 |
+| Label overlaps | 0 | 0 |
+| Labels outside the visible stage | 0 | 0 |
+| Labels under chrome | 0 | 0 |
+| Close pairs (closer than 2 px) | 0; least gap 2 px | 0; least gap at least 2 px |
+| Hidden high-priority labels | 0 | 0 |
+| Smallest label type | 12 px | at least 12 px |
+| Fewest friendly-colored pixels about a drone | 48 | at least 40 |
+
+The new Valley Watch Contested scenes (30 of the 150) read 0 overlaps, 0 close pairs, 0 hidden
+high-priority labels, a 2 px least gap, 12 px type and at least 58 friendly pixels. The slot-maps test
+finds ten sprites, the degraded drone's among them, each with pixels inside its slot and none outside.
+The pinned one-unheld scene (T1.13 at tick 760) reads 13 labels, 0 overlaps and 0 hidden. The jump,
+hidden-alert sweep (120 ticks in Truth, none hidden), figure-rate, banner and font, card-density, Imagery
+and MIL-STD-1472H tests also passed in this run.
 ## Snapshot-packing validation — M2B-PERF follow-up
 
 The worker now packs each retained checkpoint independently, with raw fallback when packing

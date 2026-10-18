@@ -264,12 +264,21 @@ The initial format-9 merge commit includes regenerated summaries, paired arms, g
 alert logs, web fixtures and the full alarm-count report. Follow-up fixes land as new commits.
 No merge or fresh headed acceptance is claimed here.
 
-The separate web review lane still owns custody-dependent amber rows and label priority,
-disarming placement when its panel disappears, the expanded 150-scene readability evidence,
-per-frame radio/region cost fixes, and the Exercise frame/tag and wording corrections. Passing
-the earlier 85 browser cases does not certify those pending fixes or the expanded readability
-suite. The owner retained the Exercise panel in the list slot and deferred View-as map Comms
-to M2c Heal; the existing own-radio card and neighbor table remain in M2b.
+The separate web review lane delivers these fixes: custody-dependent amber rows and label priority
+(`web/src/ui/labels.test.ts`, "M2b degraded labels keep uppercase amplifiers and reserve amber for custody
+dependence", and `web/src/ui/lists.test.ts`, "a degraded drone needs attention only as the sole heard
+custodian"); placement disarming when a card takes the Exercise panel's slot (`web/e2e/jamming.spec.ts`,
+"below 1500 px a card taking the slot from the exercise panel disarms Place"); the per-frame radio and
+region cost, bounded by rebuild counts, not by a timing (`web/e2e/jamming.spec.ts`, "about 3 simulated
+seconds of play in the jamming window rebuild the measured region and its label's clusters only for each new
+radio picture, never per frame"); and the Exercise panel's frame and lens-bar tag (`web/e2e/jamming.spec.ts`,
+"at 1600 px with the panel shown Place still schedules a source, and the lens bar ends with the EXERCISE
+tag", and the panel's scene in `web/e2e/a11y.spec.ts`). The expanded readability suite, 150 reference
+scenes, passed every gate at `2ddce4c`; its figures are the "Readability" section of
+[`docs/perf/m2b/measurements.md`](../perf/m2b/measurements.md#readability). Headed performance is still
+unmeasured here: those cost fixes are checked by counts, and the headed run is the post-merge follow-up
+M2B-PERF. The owner retained the Exercise panel in the list slot and deferred View-as map Comms to M2c Heal;
+the existing own-radio card and neighbor table remain in M2b.
 
 The Exercise panel's web-review fixes (Task 3): placement disarms when a card takes the list slot
 below 1500 px (`web/e2e/jamming.spec.ts`, "below 1500 px a card taking the slot from the exercise
