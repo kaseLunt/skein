@@ -62,4 +62,5 @@ describe('the lens-bar tag', () => {
     expect(exercisePanelShown('exercise', true, true)).toBe(false);
     expect(exercisePanelShown('tracks', false, false)).toBe(false);
     expect(exercisePanelShown(null, false, false)).toBe(false);
-  });});
+  });
+});
