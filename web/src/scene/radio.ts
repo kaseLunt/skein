@@ -92,14 +92,14 @@ export function interferenceClusters(cells: readonly number[], grid: SearchGrid)
             visit(c + grid.cols);
         }
         // Distances from the centroid scaled by the cluster's size, so whole numbers: a tie is exact, never float noise.
-        const k = cluster.length;
+        const size = cluster.length;
         let sx = 0, sy = 0, first = start;
         for (const c of cluster) {
             sx += c % grid.cols;
             sy += Math.floor(c / grid.cols);
             first = Math.min(first, c);
         }
-        const far = (c: number) => { const dx = (c % grid.cols) * k - sx, dy = Math.floor(c / grid.cols) * k - sy; return dx * dx + dy * dy; };
+        const far = (c: number) => { const dx = (c % grid.cols) * size - sx, dy = Math.floor(c / grid.cols) * size - sy; return dx * dx + dy * dy; };
         clusters.push({ cells: cluster.sort((a, b) => far(a) - far(b) || a - b), first });
     }
     return clusters.sort((a, b) => b.cells.length - a.cells.length || a.first - b.first).map((c) => c.cells);
