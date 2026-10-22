@@ -138,13 +138,17 @@ for (const [a, b, name] of [[mastUp, mastOff, 'Valley Watch (radio)'], [cutWith,
 if (up.channel.unreachable !== 0 || off.channel.unreachable !== 0) fail('Valley Watch (radio) splits the mesh');
 const hops = Math.max(up.channel.max_hops, off.channel.max_hops);
 const s3 = (x) => x.toFixed(3);
-const c6 = (x) => x.toFixed(6);
-// What the mast does to custody, from the two arms' figures: equal, or the measured difference.
-const custodyMove = (a, b) =>
-  a.custody === b.custody
-    ? `not at all (${c6(a.custody)} both ways)`
-    : `by ${c6(Math.abs(a.custody - b.custody))} (${c6(a.custody)} up, ${c6(b.custody)} off)`;
 const thousands = (n) => n.toLocaleString('en-US');
+// What the mast does to custody, from the two arms' runs: nothing when the fractions tie, else the measured
+// difference in vehicle-ticks held, of the total. No mechanism is claimed.
+const custodyMove = (ra, rb, a, b) => {
+  const total = ra.vehicles * ra.ticks;
+  const [held, heldOff] = [Math.round(a.custody * total), Math.round(b.custody * total)];
+  return a.custody === b.custody
+    ? 'moves neither custody nor mesh contact'
+    : `moves mesh contact not at all and custody by ${thousands(Math.abs(held - heldOff))} of ${thousands(total)} ` +
+        `vehicle-ticks (${thousands(held)} up, ${thousands(heldOff)} off)`;
+};
 
 const arms = {
   about:
@@ -168,11 +172,10 @@ const arms = {
     reading:
       `Raising the mast from 2 m to 90 m grows the station's direct reach from ${pct(reach(250, 2))} % to ` +
       `${pct(reach(250, 90))} % of the tile at 250 m AGL (${pct(reach(150, 2))} % to ${pct(reach(150, 90))} % at 150 m). ` +
-      `In these two scenarios it moves mesh contact not at all: on Valley Watch (radio) the mesh relays ` +
-      `every drone to the station in at most ${hops} hops with the mast up or off, and on Cut Off a scripted cut ` +
-      `downs every link crossing it whatever the antenna. It moves custody on Valley Watch (radio) ${custodyMove(mastUp, mastOff)} ` +
-      `and on Cut Off ${custodyMove(cutWith, cutWithout)}: the mast reshapes routes, so different receptions are lost to ` +
-      `packet error, and with coverage slices those losses now reach the search. On Valley Watch (radio) ` +
+      `On Valley Watch (radio) the mesh relays every drone to the station in at most ${hops} hops with the mast up ` +
+      `or off, and the mast ${custodyMove(up, off, mastUp, mastOff)}. On Cut Off a scripted cut downs every link ` +
+      `crossing it whatever the antenna, and the mast ${custodyMove(cutRun, cutMastOff, cutWith, cutWithout)}. ` +
+      `The mast only reshapes routes: on Valley Watch (radio) ` +
       `the heartbeat age's mean is ${s3(mastUp.picture_age.heartbeat.mean_s)} s up and ` +
       `${s3(mastOff.picture_age.heartbeat.mean_s)} s off, with ${thousands(up.channel.lost_to_error)} and ` +
       `${thousands(off.channel.lost_to_error)} receptions lost to packet error; on Cut Off its p95 is ` +
