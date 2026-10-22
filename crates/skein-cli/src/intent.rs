@@ -64,6 +64,11 @@ pub fn order_stat(xs: &[Option<f64>], k: usize) -> Option<f64> {
     v.get(k.max(1) - 1).copied()
 }
 
+/// The gate's statistic (D18): X(⌈0.9·n⌉) of the per-seed samples, X(31) of 34.
+pub fn p90(samples: &[Option<f64>]) -> Option<f64> {
+    order_stat(samples, (9 * samples.len()).div_ceil(10))
+}
+
 /// Slices per grid (M2 spec §4.3, R7): the autonomy crate's `search::SLICES`, which this crate may not depend on.
 const SLICES: u64 = 60;
 
@@ -251,7 +256,7 @@ pub fn check_intent(
         .collect::<Result<_, _>>()?;
     let samples: Vec<Option<f64>> = seeds.iter().map(|s| s.slowest_s).collect();
     let n = samples.len();
-    let p90_s = order_stat(&samples, (9 * n).div_ceil(10));
+    let p90_s = p90(&samples);
     let max_s = order_stat(&samples, n);
     let bound_s = max_p90.unwrap_or_else(|| max_s.map_or(f64::INFINITY, f64::ceil));
     let deliveries: Vec<&DroneDelivery> = seeds.iter().flat_map(|s| &s.cut_off).collect();
@@ -304,17 +309,18 @@ mod tests {
     }
 
     #[test]
-    fn the_gate_reads_x_31_of_34_apart_from_x_34() {
+    fn the_gates_p90_of_34_samples_is_x_31_not_x_34() {
         // Distinct values in a scrambled order: 0.0 .. 33.0.
         let xs: Vec<Option<f64>> = (0..34u32).map(|i| Some(f64::from((i * 13) % 34))).collect();
-        assert_eq!((9usize * 34).div_ceil(10), 31);
-        assert_eq!(order_stat(&xs, 31), Some(30.0));
+        // The helper `check_intent` calls.
+        assert_eq!(p90(&xs), Some(30.0));
+        assert_ne!(p90(&xs), order_stat(&xs, 34));
         assert_eq!(order_stat(&xs, 34), Some(33.0));
         assert_eq!(order_stat(&xs, 1), Some(0.0));
         let mut one_missing = xs.clone();
         one_missing[5] = None;
         assert_eq!(
-            order_stat(&one_missing, 31),
+            p90(&one_missing),
             None,
             "an undelivered seed leaves no statistic"
         );
