@@ -2437,9 +2437,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn two_orders_during_a_cut_complete_together_after_the_heal() {
-        let mut s = Sim::new(cut_world(), 3);
+    /// Review Focus 1's two orders, while drones 5 and 6 are cut off from tick 200: a watch area the station applies at
+    /// tick 301 (version 1), then a patrol area and a second watch area at tick 351 (version 2).
+    fn give_two_orders_during_the_cut(s: &mut Sim) {
         for _ in 0..300 {
             s.step();
         }
@@ -2462,6 +2462,12 @@ mod tests {
             ],
         }))
         .unwrap();
+    }
+
+    #[test]
+    fn two_orders_during_a_cut_complete_together_after_the_heal() {
+        let mut s = Sim::new(cut_world(), 3);
+        give_two_orders_during_the_cut(&mut s);
         while s.tick() < 499 {
             s.step();
             for id in [5, 6] {
@@ -2482,6 +2488,47 @@ mod tests {
                 "the newest, within the 12 s bound"
             );
         }
+        assert_eq!((s.receipt(1).received, s.receipt(2).received), (6, 6));
+    }
+
+    #[test]
+    fn a_healed_group_takes_the_newest_order_from_teammates_before_the_stations_next_rebroadcast() {
+        // The cut over ticks [200, 450) heals off the station's 10 s re-broadcast (ticks ≡ 0 mod 100): its next one, sent at
+        // 500, is heard at 501. So drones 5 and 6 can hold the newest order by tick 500 only through their teammates'
+        // copies, answering the stale heartbeats they send once the cut heals.
+        let world = Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 45.0)]));
+        let mut s = Sim::new(world, 3);
+        give_two_orders_during_the_cut(&mut s);
+        while s.tick() < 449 {
+            s.step();
+            for id in [5, 6] {
+                assert_eq!(
+                    s.drone(id).unwrap().brain.intent().version,
+                    0,
+                    "cut until tick 450"
+                );
+            }
+        }
+        let mut held = None;
+        while s.tick() < 500 {
+            s.step();
+            let both = [5, 6]
+                .iter()
+                .all(|&id| s.drone(id).unwrap().brain.intent().version == 2);
+            if both && held.is_none() {
+                held = Some(s.tick());
+            }
+        }
+        // The station authored nothing after the second order: no rename, no drop, and no re-broadcast they could hear.
+        let station = s.station_intent();
+        assert_eq!((station.version, station.refresh_tick), (2, 351));
+        // Drone 6's first heartbeat after the heal, sent at 454 (its phase, ticks ≡ 4 mod 10), is heard at 455; the
+        // holders' last copy is the station's re-broadcast at 400, so drone 4, at its phase at 456, sends one, heard at 457.
+        assert_eq!(
+            held,
+            Some(457),
+            "teammates' copies reach drones 5 and 6 before the station's re-broadcast at 500 is heard"
+        );
         assert_eq!((s.receipt(1).received, s.receipt(2).received), (6, 6));
     }
 

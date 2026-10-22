@@ -252,6 +252,70 @@ fn a_patrol_drone_holds_and_advertises_the_newest_intent() {
     assert_eq!(brain.intent(), &i);
 }
 
+/// Drone 1 (heartbeat phase at ticks ≡ 9 mod 10) takes version 1 from the station's copy sent at tick 0, and drone 2's
+/// heartbeats, sent at ticks ≡ 8 mod 10, advertise version 0. Steps drone 1 over ticks 1..=`ticks` and returns the ticks on
+/// which it sent a copy, each checked to be a broadcast of version 1 that goes out before its heartbeat.
+fn copies_for_a_stale_teammate(brain: &mut impl DroneAutonomy, w: &World, ticks: u64) -> Vec<u64> {
+    let v1 = MissionIntent {
+        version: 1,
+        ..MissionIntent::default()
+    };
+    let mut out = Intents::default();
+    let mut sent = Vec::new();
+    for tick in 1..=ticks {
+        let mut inbox = Vec::new();
+        if tick == 1 {
+            inbox.push(intent_from(GROUND_STATION, 0, v1.clone()));
+        }
+        if (tick + 1).is_multiple_of(10) {
+            inbox.push(beat(2, tick - 1, 0));
+        }
+        out.clear();
+        brain.decide(&drone_view(w, tick, 1, HERE, &inbox, &[]), &mut out);
+        let heartbeat = out
+            .outbox
+            .iter()
+            .position(|o| o.payload.heartbeat().is_some());
+        let copy = out
+            .outbox
+            .iter()
+            .position(|o| matches!(o.payload, Payload::Intent(_)));
+        if let Some(k) = copy {
+            assert_eq!(
+                out.outbox[k].payload,
+                Payload::Intent(v1.clone()),
+                "tick {tick}"
+            );
+            assert_eq!(out.outbox[k].to, Dest::Broadcast, "tick {tick}");
+            assert!(
+                heartbeat.is_some_and(|h| k < h),
+                "tick {tick}: the copy goes out at the heartbeat phase, before the heartbeat"
+            );
+            sent.push(tick);
+        }
+    }
+    sent
+}
+
+#[test]
+fn a_custody_drone_answers_a_stale_teammate_with_a_copy_before_its_heartbeat() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    // The station's copy sent at 0 suppresses copies until 50, so drone 2's stale heartbeats heard at 9 to 49 draw none.
+    // The one heard at 59 does; drone 1's own copy then suppresses until 109.
+    assert_eq!(copies_for_a_stale_teammate(&mut brain, &w, 99), vec![59]);
+    assert_eq!(brain.intent().version, 1);
+}
+
+#[test]
+fn a_patrol_drone_answers_a_stale_teammate_with_a_copy_before_its_heartbeat() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    // As a custody drone does: a patrol drone relays the intent (R6).
+    assert_eq!(copies_for_a_stale_teammate(&mut brain, &w, 99), vec![59]);
+    assert_eq!(brain.intent().version, 1);
+}
+
 #[test]
 fn an_operator_watch_area_draws_a_searcher() {
     let w = world();
