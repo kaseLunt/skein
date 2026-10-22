@@ -487,3 +487,78 @@ fn the_receipt_counts_the_whole_fleet_and_never_falls_when_a_holder_falls_silent
         "a silent holder's last heartbeat still counts"
     );
 }
+
+/// The first tick at which a lone report at tick 0 for (5, 0) is gone from the station's picture.
+fn drop_tick(w: &World) -> u64 {
+    let mut station = StationBrain::default();
+    station_step(
+        w,
+        &mut station,
+        1,
+        &[report(5, 0, id(5, 0), HERE, Vec2::ZERO)],
+        &[],
+    );
+    (2..=400)
+        .find(|&tick| {
+            station_step(w, &mut station, tick, &[], &[]);
+            station.picture().is_empty()
+        })
+        .expect("the picture drops the track")
+}
+
+#[test]
+fn an_input_with_no_net_effect_makes_no_new_version() {
+    let w = world();
+    let seen = [report(5, 0, id(5, 0), HERE, Vec2::ZERO)];
+    // (a) High priority on a track the picture drops in that very step: nothing to send.
+    let drop = drop_tick(&w);
+    let mut station = StationBrain::default();
+    station_step(&w, &mut station, 1, &seen, &[]);
+    for tick in 2..drop {
+        station_step(&w, &mut station, tick, &[], &[]);
+    }
+    assert_eq!(station.picture().len(), 1);
+    let sent = station_step(&w, &mut station, drop, &[], &[high(id(5, 0), true)]);
+    assert!(station.picture().is_empty());
+    assert!(sent.is_empty(), "sent {sent:?}");
+    assert_eq!(station.intent().version, 0);
+    assert!(station.intent().high.is_empty());
+    // (b) A repeated high on an already-high track: nothing to send.
+    let mut station = StationBrain::default();
+    station_step(&w, &mut station, 1, &seen, &[]);
+    let sent = station_step(&w, &mut station, 2, &[], &[high(id(5, 0), true)]);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].version, 1);
+    assert!(station_step(&w, &mut station, 3, &[], &[high(id(5, 0), true)]).is_empty());
+    assert_eq!(station.intent().version, 1);
+    // (c) A real order still raises the version, and so does clearing the track.
+    let sent = station_step(&w, &mut station, 4, &[], &[high(id(5, 0), false)]);
+    assert_eq!((sent.len(), sent[0].version), (1, 2));
+    let sent = station_step(&w, &mut station, 5, &[], &[high(id(5, 0), true)]);
+    assert_eq!((sent.len(), sent[0].version), (1, 3));
+}
+
+#[test]
+fn a_drone_follows_a_same_version_copy_with_a_newer_refresh_tick_only() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    let copy = |refresh_tick: u64, high: TrackId| MissionIntent {
+        version: 1,
+        areas: Vec::new(),
+        high: vec![high],
+        refresh_tick,
+    };
+    let mut hear = |brain: &mut CustodyBrain, tick: u64, intent: MissionIntent| {
+        out.clear();
+        let inbox = [intent_from(GROUND_STATION, tick - 1, intent)];
+        brain.decide(&drone_view(&w, tick, 1, HERE, &inbox, &[]), &mut out);
+        brain.intent().clone()
+    };
+    assert_eq!(hear(&mut brain, 1, copy(2, id(5, 0))), copy(2, id(5, 0)));
+    // A rename: the same version, a newer refresh tick.
+    assert_eq!(hear(&mut brain, 2, copy(3, id(3, 4))), copy(3, id(3, 4)));
+    // A late copy and a repeat of the held one change nothing.
+    assert_eq!(hear(&mut brain, 3, copy(2, id(5, 0))), copy(3, id(3, 4)));
+    assert_eq!(hear(&mut brain, 4, copy(3, id(9, 9))), copy(3, id(3, 4)));
+}

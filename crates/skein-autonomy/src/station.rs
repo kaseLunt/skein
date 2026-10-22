@@ -245,8 +245,15 @@ impl StationBrain {
                 }
             }
         }
-        let ordered = self.intent != before;
-        let dropped = self.follow_picture();
+        // D21, net effect: what the intent would be had no input arrived this step, with the picture
+        // followed. The inputs make a new version only by what they change against it; a drop of a
+        // high track in that baseline still does.
+        let mut baseline = before.clone();
+        let dropped = self.follow_picture(&mut baseline);
+        let mut intent = std::mem::take(&mut self.intent);
+        self.follow_picture(&mut intent);
+        self.intent = intent;
+        let ordered = self.intent.areas != baseline.areas || self.intent.high != baseline.high;
         let renamed = self.intent.high != before.high;
         if ordered || dropped || renamed {
             // D21: only an operator change, or high priority ending with a dropped track, makes a new version.
@@ -347,9 +354,10 @@ impl StationBrain {
     /// High priority follows a track through this step's renames in the operator picture, and
     /// ends when the picture drops the track. Inputs are applied first, so an input naming a track
     /// that this step renamed follows it too.
-    /// Returns whether it removed a track the picture dropped.
-    fn follow_picture(&mut self) -> bool {
-        let mut high = std::mem::take(&mut self.intent.high);
+    /// Returns whether it removed a track the picture dropped. It works on the `intent` it is
+    /// given, so the step can also follow the picture on the intent it held before any input.
+    fn follow_picture(&self, intent: &mut MissionIntent) -> bool {
+        let mut high = std::mem::take(&mut intent.high);
         for &(old, new) in self.picture.renames() {
             for id in &mut high {
                 if *id == old {
@@ -361,7 +369,7 @@ impl StationBrain {
         high.retain(|id| self.picture.track(*id).is_some());
         let dropped = high.len() < kept;
         for id in high {
-            self.intent.set_high(id, true);
+            intent.set_high(id, true);
         }
         dropped
     }
