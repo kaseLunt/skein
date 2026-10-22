@@ -58,12 +58,12 @@ fn far_valleys_quiet_summary_changes_only_by_ten_original_sender_one_way_attempt
     println!("quiet Far Valleys original-sender one-way attempts: {attempts:?}");
     assert_eq!(attempts.len(), 10);
     assert_eq!(attempts.iter().filter(|attempt| attempt.4).count(), 8);
-    assert_eq!(sim.metrics().messages_delivered, 166_366);
-    assert_eq!(sim.radio().unwrap().stats().lost_to_error, 22);
-    assert_eq!(sim.radio().unwrap().stats().unreachable, 17_248);
-    // The ten attempts explain the entire difference from main: 8 deliveries, 2 channel errors,
+    assert_eq!(sim.metrics().messages_delivered, 198_163);
+    assert_eq!(sim.radio().unwrap().stats().lost_to_error, 27);
+    assert_eq!(sim.radio().unwrap().stats().unreachable, 20_006);
+    // The ten attempts explain the entire difference from the run without them (the totals include M2c's coverage slices): 8 deliveries, 2 channel errors,
     // all ten removed from unreachable. No source was present, and the floor stayed exact.
-    assert_eq!(sim.metrics().messages_delivered - 8, 166_358);
-    assert_eq!(sim.radio().unwrap().stats().lost_to_error - 2, 20);
-    assert_eq!(sim.radio().unwrap().stats().unreachable + 10, 17_258);
+    assert_eq!(sim.metrics().messages_delivered - 8, 198_155);
+    assert_eq!(sim.radio().unwrap().stats().lost_to_error - 2, 25);
+    assert_eq!(sim.radio().unwrap().stats().unreachable + 10, 20_016);
 }

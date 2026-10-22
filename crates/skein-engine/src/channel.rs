@@ -113,7 +113,7 @@ impl DeliveryClasses {
             Payload::Allocation { .. } => &mut self.coordination,
             Payload::TrackReport(_) => &mut self.reports,
             Payload::Heartbeat(_) | Payload::RadioHeartbeat { .. } => &mut self.heartbeat,
-            Payload::Coverage { .. } => &mut self.coverage,
+            Payload::Coverage { .. } | Payload::CoverageSlice { .. } => &mut self.coverage,
         }
     }
 }

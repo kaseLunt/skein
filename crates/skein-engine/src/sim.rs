@@ -3857,6 +3857,36 @@ mod tests {
     fn cut_world() -> Arc<ScenarioBundle> {
         Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
     }
+
+    #[test]
+    fn after_a_cut_heals_both_sides_agree_on_every_cell_observed_before_it_within_60_s() {
+        let mut s = Sim::new(cut_world(), 2);
+        while s.tick() < 500 {
+            s.step();
+        }
+        let grid = s.mission().grid;
+        let seen = |s: &Sim, id: NodeId, c: u32| {
+            s.drone(id)
+                .unwrap()
+                .brain
+                .custody()
+                .unwrap()
+                .coverage()
+                .seen(c)
+        };
+        let target: Vec<(u32, u64)> = (0..grid.len() as u32)
+            .map(|c| (c, (1..=6).map(|id| seen(&s, id, c)).max().unwrap()))
+            .filter(|&(_, t)| t > 0)
+            .collect();
+        while s.tick() < 500 + 600 {
+            s.step();
+        }
+        for &(c, t) in &target {
+            for id in 1..=6 {
+                assert!(seen(&s, id, c) >= t, "D{id}, cell {c}");
+            }
+        }
+    }
     /// Radio Crossing with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step
     /// and a 2 dB cull margin), since Task 4b may retune the defaults, then `edit`.
     fn radio_world(edit: impl FnOnce(&mut ScenarioBundle)) -> Arc<ScenarioBundle> {

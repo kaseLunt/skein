@@ -118,6 +118,9 @@ pub enum Payload {
         heartbeat: Heartbeat,
         radio: RadioReport,
     },
+    /// Coverage anti-entropy at 1 Hz (M2 spec §4.3): slice `index` of the sender's grid, `slice_len` contiguous cells, each
+    /// cell's last-observed tick. Appended, so every earlier variant keeps its encoding.
+    CoverageSlice { index: u8, seen: Vec<u32> },
 }
 
 impl Payload {

@@ -14,7 +14,7 @@ use crate::intent::IntentSync;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::RadioState;
-use crate::search::{Coverage, best_cells, cell_of};
+use crate::search::{Coverage, best_cells, cell_of, slice_index};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
@@ -216,6 +216,9 @@ impl CustodyBrain {
         for msg in view.inbox {
             match &msg.payload {
                 Payload::Coverage { tick, cells } => self.coverage.merge(*tick, cells),
+                Payload::CoverageSlice { index, seen } => {
+                    self.coverage.merge_slice(u32::from(*index), seen);
+                }
                 Payload::Allocation { claims, search } => {
                     for c in claims {
                         self.claims.merge(*c);
@@ -796,6 +799,14 @@ impl DroneAutonomy for CustodyBrain {
                 payload: Payload::Coverage {
                     tick: view.tick,
                     cells,
+                },
+            });
+            let index = slice_index(view.tick, view.id, TrackingParams::ticks(1.0, view.dt));
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::CoverageSlice {
+                    index: index as u8,
+                    seen: self.coverage.slice(index),
                 },
             });
         }
