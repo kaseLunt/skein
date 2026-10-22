@@ -670,7 +670,7 @@ test('@capture m2a-lens-bar-narrow: Truth with Comms on and the list open, from 
   // Picture: the box keeps the longest words it can read, so it holds space after `true links in Truth only`.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('picture'));
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · true links in Truth only');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · station-known links');
   // The words' own extent (a Range over them: their span stretches to the grid cell its reserves size) against the cell.
   const reserve = await page.evaluate(() => {
     const box = document.querySelector('.comms-count')!.getBoundingClientRect();
