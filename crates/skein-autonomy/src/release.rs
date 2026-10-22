@@ -1,0 +1,336 @@
+//! The station's release of climbed drones (M2 spec §7.3, the climbers' part; relay tasks are M2e's). Every 5 s the station
+//! groups the cut-off drones, silent and deaf alike, by §9's single-linkage predicate over their last reports; a drone whose
+//! heartbeat first shows `climbed` becomes a helper serving the group it belonged to then (alone if never grouped), with its
+//! pre-climb altitude and level from its heartbeat before. Each 10 s turn releases at most one helper: lowest value first,
+//! ties to the lower id, a failure skipped. Only while every member it serves has been reconnected for 10 s, or no drone is
+//! cut off; only if every node of the station's two-way component stays in it without the helper and every helper already
+//! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
+//! ways to a component node that is no helper, its receiver NI the larger of its pre-climb and current levels. The release
+//! list goes out as a `RelayPlan` every 5 s while non-empty. A listed drone leaves it when its heartbeat shows it descended,
+//! or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a helper again.
+
+use crate::station::{Contact, FleetEntry};
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec3;
+use skein_model::msg::{Dest, GROUND_STATION, NodeId, Payload, RelayPlan};
+use skein_model::radio::{self, RadioParams};
+use skein_model::radio_observation::RadioReport;
+use skein_model::terrain::Terrain;
+use skein_model::view::{Outgoing, StationIntents};
+use std::collections::BTreeMap;
+
+pub const GROUPING_TICKS: u64 = 50;
+pub const RELEASE_TURN_TICKS: u64 = 100;
+pub const RECONNECT_HOLD_TICKS: u64 = 100;
+pub const PLAN_PERIOD_TICKS: u64 = 50;
+pub const DEAF_TICKS: u64 = 100;
+
+/// A climbed drone the station may release: the members it serves (ascending), and from its last heartbeat before the flag,
+/// its altitude above the ground and its level.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Helper {
+    pub served: Vec<NodeId>,
+    pub pre_climb_agl: f64,
+    pub pre_noise_dbm: Option<f64>,
+    pub since: u64,
+}
+
+/// What a release step reads: the station's own knowledge.
+pub struct Known<'a> {
+    pub now: u64,
+    pub fleet: &'a BTreeMap<NodeId, FleetEntry>,
+    pub reports: &'a BTreeMap<NodeId, RadioReport>,
+    pub own: Option<&'a RadioReport>,
+    pub fleet_count: u32,
+    pub contact_ticks: u64,
+    pub terrain: &'a Terrain,
+    pub radio: &'a RadioParams,
+    /// The station's antenna position: its ground position at its own antenna height (`StationView.antenna_m`).
+    pub station: Vec3,
+}
+
+/// Reconnected (§7.2): heard, with a `heard_station` within 10 s. The one reading the station's grouping, its trigger and
+/// the reconnect runner share.
+pub fn reconnected(e: &FleetEntry, now: u64, contact_ticks: u64) -> bool {
+    e.contact(now, contact_ticks) == Contact::Heard && !e.deaf(now, DEAF_TICKS)
+}
+
+impl Known<'_> {
+    fn heard(&self, id: NodeId) -> bool {
+        self.fleet
+            .get(&id)
+            .is_some_and(|e| e.contact(self.now, self.contact_ticks) == Contact::Heard)
+    }
+
+    pub fn reconnected(&self, id: NodeId) -> bool {
+        self.fleet
+            .get(&id)
+            .is_some_and(|e| reconnected(e, self.now, self.contact_ticks))
+    }
+
+    fn noise(&self, id: NodeId) -> f64 {
+        let r = if id == GROUND_STATION {
+            self.own
+        } else {
+            self.reports.get(&id)
+        };
+        r.and_then(|r| r.noise_dbm)
+            .unwrap_or(self.radio.noise_floor_dbm)
+    }
+
+    /// Whether `a`'s current neighbor table lists `b`: the station's own, or a heard drone's last report (never a silent
+    /// drone's stale list, §7.3).
+    fn lists(&self, a: NodeId, b: NodeId) -> bool {
+        let r = if a == GROUND_STATION {
+            self.own
+        } else if self.heard(a) {
+            self.reports.get(&a)
+        } else {
+            None
+        };
+        r.is_some_and(|r| r.neighbors.iter().any(|n| n.node == b))
+    }
+
+    /// The nodes the station reaches over station-known two-way links without `out`: BFS in ascending id, sorted.
+    fn component(&self, out: &[NodeId]) -> Vec<NodeId> {
+        let mut seen = vec![false; self.fleet_count as usize + 1];
+        let (mut queue, mut head) = (vec![GROUND_STATION], 0);
+        seen[0] = true;
+        while let Some(&u) = queue.get(head) {
+            head += 1;
+            for v in 0..=self.fleet_count {
+                if !seen[v as usize] && !out.contains(&v) && self.lists(u, v) && self.lists(v, u) {
+                    seen[v as usize] = true;
+                    queue.push(v);
+                }
+            }
+        }
+        queue.sort_unstable();
+        queue
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Releases {
+    groups: Vec<Vec<NodeId>>,
+    reconnected_since: BTreeMap<NodeId, u64>,
+    helpers: BTreeMap<NodeId, Helper>,
+    released: Vec<NodeId>,
+    plan_seq: u32,
+    last_plan: Option<u64>,
+}
+
+impl Releases {
+    pub fn helpers(&self) -> &BTreeMap<NodeId, Helper> {
+        &self.helpers
+    }
+
+    pub fn released(&self) -> &[NodeId] {
+        &self.released
+    }
+
+    pub fn groups(&self) -> &[Vec<NodeId>] {
+        &self.groups
+    }
+
+    /// Drone `id`'s heartbeat first shows `climbed`; `pre` is its entry from the heartbeat before (R18).
+    pub fn note_climb(
+        &mut self,
+        id: NodeId,
+        pre: &FleetEntry,
+        pre_noise_dbm: Option<f64>,
+        terrain: &Terrain,
+        now: u64,
+    ) {
+        let served = self
+            .groups
+            .iter()
+            .find(|g| g.contains(&id))
+            .cloned()
+            .unwrap_or_else(|| vec![id]);
+        let pre_climb_agl = pre.pos.u - terrain.height_at(pre.pos.horiz());
+        self.helpers.insert(
+            id,
+            Helper {
+                served,
+                pre_climb_agl,
+                pre_noise_dbm,
+                since: now,
+            },
+        );
+    }
+
+    /// Drone `id`'s heartbeat shows it descended: no longer a helper, nor listed. Returns whether the list changed.
+    pub fn note_descent(&mut self, id: NodeId) -> bool {
+        self.helpers.remove(&id);
+        let before = self.released.len();
+        self.released.retain(|&r| r != id);
+        before != self.released.len()
+    }
+
+    fn own_link(&self, k: &Known, id: NodeId, h: &Helper, comp: &[NodeId]) -> bool {
+        let Some(e) = k.fleet.get(&id) else {
+            return false;
+        };
+        let at = e.pos.horiz();
+        let a = at.with_up(k.terrain.height_at(at) + h.pre_climb_agl);
+        let ni = h
+            .pre_noise_dbm
+            .unwrap_or(k.radio.noise_floor_dbm)
+            .max(k.noise(id));
+        let up = k.radio.sinr_up_db();
+        comp.iter()
+            .filter(|&&c| c != id && !self.helpers.contains_key(&c))
+            .any(|&c| {
+                let b = if c == GROUND_STATION {
+                    k.station
+                } else {
+                    match k.fleet.get(&c) {
+                        Some(f) => f.pos,
+                        None => return false,
+                    }
+                };
+                let l = radio::link_loss_db(k.terrain, a, b, k.radio);
+                k.radio.received_dbm(id, c, l) - k.noise(c) >= up
+                    && k.radio.received_dbm(c, id, l) - ni >= up
+            })
+    }
+
+    /// One station step. `groups`, on a grouping tick, is this step's grouping of the cut-off drones (each group's members
+    /// ascending, groups by their lowest member), which the station computes by its single linkage (`cut_off_groups`).
+    pub fn step(
+        &mut self,
+        k: &Known,
+        descended: bool,
+        groups: Option<Vec<Vec<NodeId>>>,
+        out: &mut StationIntents,
+    ) {
+        for id in 1..=k.fleet_count {
+            if k.reconnected(id) {
+                self.reconnected_since.entry(id).or_insert(k.now);
+            } else {
+                self.reconnected_since.remove(&id);
+            }
+        }
+        if let Some(g) = groups {
+            self.groups = g;
+        }
+        // R15 as ruled: a listed drone the station no longer counts reconnected leaves the list. Heard again still climbed, it
+        // is a helper again and passes the checks below before any new release; on the drone, the stale release lapses
+        // `climb::PLAN_LIVE_TICKS` after the last plan that listed it.
+        let listed = self.released.len();
+        self.released.retain(|&id| k.reconnected(id));
+        let mut changed = descended || self.released.len() != listed;
+        if k.now.is_multiple_of(RELEASE_TURN_TICKS) && !self.helpers.is_empty() {
+            let cut_any = (1..=k.fleet_count).any(|d| !k.reconnected(d));
+            let held = |m: &NodeId| {
+                self.reconnected_since
+                    .get(m)
+                    .is_some_and(|&s| k.now >= s + RECONNECT_HOLD_TICKS)
+            };
+            let mut order: Vec<(f64, NodeId)> = self
+                .helpers
+                .iter()
+                .filter(|(id, h)| {
+                    !self.released.contains(id) && (!cut_any || h.served.iter().all(held))
+                })
+                .map(|(&id, _)| (k.fleet.get(&id).map_or(0.0, |e| e.value), id))
+                .collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let comp = k.component(&self.released);
+            for (_, id) in order {
+                let mut without = self.released.clone();
+                without.push(id);
+                let after = k.component(&without);
+                let keeps = comp
+                    .iter()
+                    .filter(|n| !without.contains(n))
+                    .all(|n| after.binary_search(n).is_ok());
+                if keeps && self.own_link(k, id, &self.helpers[&id], &comp) {
+                    self.released.push(id);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if changed {
+            self.plan_seq += 1;
+        }
+        if !self.released.is_empty()
+            && (changed
+                || self
+                    .last_plan
+                    .is_none_or(|t| k.now >= t + PLAN_PERIOD_TICKS))
+        {
+            self.last_plan = Some(k.now);
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::RelayPlan(RelayPlan {
+                    seq: self.plan_seq,
+                    release: self.released.clone(),
+                }),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skein_model::radio_observation::RadioNeighbor;
+    use skein_model::view::Activity;
+
+    /// The station-known graph (§7.3) holds two-way links from the station's own table and heard drones' last reports only.
+    #[test]
+    fn the_component_reads_the_lists_of_heard_drones_only() {
+        let terrain = Terrain::from_heights("flat", 2, 2, 1000.0, vec![0.0; 4]).unwrap();
+        let radio = RadioParams::default();
+        let entry = |reported_tick| FleetEntry {
+            pos: Vec3::new(0.0, 0.0, 250.0),
+            vel: Vec3::ZERO,
+            reported_tick,
+            activity: Activity::Search,
+            held: None,
+            heard_station: Some(reported_tick),
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
+        };
+        let lists = |nodes: &[NodeId]| RadioReport {
+            neighbors: nodes
+                .iter()
+                .map(|&node| RadioNeighbor {
+                    node,
+                    received_dbm: -60.0,
+                    heard_tick: 0,
+                })
+                .collect(),
+            ..RadioReport::default()
+        };
+        // The station lists 1; 1 lists the station and 2; 2's last report listed 1.
+        let reports = BTreeMap::from([(1, lists(&[0, 2])), (2, lists(&[1]))]);
+        let own = lists(&[1]);
+        let silent = BTreeMap::from([(1, entry(100)), (2, entry(10))]);
+        let k = Known {
+            now: 100,
+            fleet: &silent,
+            reports: &reports,
+            own: Some(&own),
+            fleet_count: 2,
+            contact_ticks: 50,
+            terrain: &terrain,
+            radio: &radio,
+            station: Vec3::ZERO,
+        };
+        assert_eq!(
+            k.component(&[]),
+            vec![0, 1],
+            "2, last heard at 10, is silent: its stale list links nothing"
+        );
+        let heard = BTreeMap::from([(1, entry(100)), (2, entry(90))]);
+        let k = Known { fleet: &heard, ..k };
+        assert_eq!(k.component(&[]), vec![0, 1, 2], "heard, its list links it");
+        assert_eq!(k.component(&[1]), vec![0], "only through 1");
+    }
+}

@@ -93,6 +93,7 @@ fn receive(sim: &mut Sim, tick: u64, messages: &[Message]) -> Vec<Event> {
         tracking: &bundle.scenario.tracking,
         radio: &bundle.scenario.radio,
         radio_observation: Some(&observation),
+        antenna_m: 2.0,
     };
     sim.state
         .station

@@ -55,6 +55,7 @@ fn station_step(
         tracking: &w.tracking,
         radio: &w.radio,
         radio_observation: None,
+        antenna_m: 2.0,
     };
     station.decide(&view, &mut out);
     out.outbox

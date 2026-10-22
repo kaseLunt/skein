@@ -1147,6 +1147,7 @@ impl Sim {
                 .channel
                 .radio()
                 .and_then(|c| c.jamming.observations.first()),
+            antenna_m: sc.antenna_m(t),
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -1661,7 +1662,9 @@ fn custody_takes<'a>(
 /// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
 /// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
 /// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count;
-/// each custody brain's stranded state (teammates heard, climb, the plan heard) and the appended relay plan payload).
+/// each custody brain's stranded state (teammates heard, climb, the plan heard) and the appended relay plan payload; the
+/// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets and pre-climb altitudes and
+/// levels, the release list, its turn and plan schedule).
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which

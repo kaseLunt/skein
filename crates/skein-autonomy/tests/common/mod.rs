@@ -101,6 +101,7 @@ pub fn station_view<'a>(w: &'a World, tick: u64, inbox: &'a [Message]) -> Statio
         tracking: &w.tracking,
         radio: &w.radio,
         radio_observation: None,
+        antenna_m: 2.0,
     }
 }
 

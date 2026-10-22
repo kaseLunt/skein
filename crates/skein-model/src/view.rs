@@ -257,6 +257,9 @@ pub struct StationView<'a> {
     /// engine's links, components or cuts.
     pub radio: &'a RadioParams,
     pub radio_observation: Option<&'a RadioObservation>,
+    /// The station's own antenna height above the ground, m, mast or not (M2 spec §10; M2a's R7 deferred it to its first
+    /// user, the climbers' own-link check, §7.3).
+    pub antenna_m: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
