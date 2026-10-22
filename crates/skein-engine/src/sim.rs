@@ -13,6 +13,7 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::climb::Climb;
 use skein_autonomy::custody::track_priority;
 /// A dropped track's last measurement, in its events: re-exported so the web fixtures (`skein-cli`) name it.
 pub use skein_autonomy::ledger::LastMeasured;
@@ -77,6 +78,14 @@ impl DroneBrain {
         match self {
             Self::Patrol(b) => b.intent(),
             Self::Custody(b) => b.intent(),
+        }
+    }
+
+    /// The drone's climb to relay (M2 spec §7.4), while it is climbed; `None` for a patrol brain, which never climbs.
+    pub fn climb(&self) -> Option<Climb> {
+        match self {
+            Self::Patrol(_) => None,
+            Self::Custody(b) => b.climb(),
         }
     }
 
@@ -1651,7 +1660,8 @@ fn custody_takes<'a>(
 /// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
 /// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
 /// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
-/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count).
+/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count;
+/// each custody brain's stranded state (teammates heard, climb, the plan heard) and the appended relay plan payload).
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -1933,7 +1943,7 @@ mod tests {
     use skein_model::geom::Vec2;
     use skein_model::mission::MissionArea;
     use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
-    use skein_model::params::TrackingParams;
+    use skein_model::params::{Helpers, TrackingParams};
     use skein_model::view::{Activity, Reason};
 
     fn sim(seed: u64) -> Sim {
@@ -3957,6 +3967,37 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn with_helpers_a_cut_pair_climbs_one_drone_and_never_on_the_ideal_channel() {
+        let helped = |mut b: ScenarioBundle| {
+            b.scenario.custody.helpers = Helpers::Climb;
+            Arc::new(b)
+        };
+        let mut cut = Sim::new(
+            helped(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 80.0)])),
+            2,
+        );
+        let mut ideal = Sim::new(helped(crate::testworld::crossing_bundle()), 2);
+        for _ in 0..700 {
+            cut.step();
+            ideal.step();
+            assert!(ideal.drones().iter().all(|d| d.brain.climb().is_none()));
+        }
+        let climbed: Vec<NodeId> = cut
+            .drones()
+            .iter()
+            .filter(|d| d.brain.climb().is_some())
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(
+            climbed.len(),
+            1,
+            "two cut drones hear each other: the cap is one"
+        );
+        assert!(climbed[0] == 5 || climbed[0] == 6);
+    }
+
     /// Radio Crossing with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step
     /// and a 2 dB cull margin), since Task 4b may retune the defaults, then `edit`.
     fn radio_world(edit: impl FnOnce(&mut ScenarioBundle)) -> Arc<ScenarioBundle> {

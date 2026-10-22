@@ -15,6 +15,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::vehicles;
 use skein_model::geom::Vec2;
+use skein_model::params::Helpers;
 use skein_model::terrain::TerrainHeader;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -353,6 +354,30 @@ fn contested_quiet_and_ideal_arms_remove_sources_and_keep_other_sections() {
         &Arc::new(contested),
     )
     .unwrap();
+}
+
+#[test]
+fn the_helpers_arm_sets_the_scenarios_helpers_and_is_named() {
+    let none = radio_crossing_bundle(vec![]);
+    assert_eq!(none.scenario.custody.helpers, Helpers::None);
+    let mut climb = none.clone();
+    climb.scenario.custody.helpers = Helpers::Climb;
+    for (helpers, name, from, to) in [
+        (Helpers::None, "helpers none", &climb, &none),
+        (Helpers::Climb, "helpers climb", &none, &climb),
+    ] {
+        let arm = Arm {
+            helpers: Some(helpers),
+            ..Arm::default()
+        };
+        assert_eq!(arm.name().as_deref(), Some(name));
+        assert_eq!(arm.apply(from).unwrap().scenario, to.scenario);
+    }
+    assert_eq!(
+        Arm::default().apply(&climb).unwrap().scenario,
+        climb.scenario,
+        "without the flag the scenario keeps its own"
+    );
 }
 
 #[test]

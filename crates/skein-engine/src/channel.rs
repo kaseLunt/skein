@@ -121,12 +121,18 @@ pub struct DeliveryClasses {
 
 impl DeliveryClasses {
     fn for_payload(&mut self, payload: &Payload) -> &mut ClassDelivery {
-        match PayloadKind::of(payload).class() {
-            "intent" => &mut self.intent,
-            "coordination" => &mut self.coordination,
-            "reports" => &mut self.reports,
-            "heartbeat" => &mut self.heartbeat,
-            _ => &mut self.coverage,
+        self.for_kind(PayloadKind::of(payload))
+    }
+
+    /// The counts of `kind`'s class, the field `PayloadKind::class` names. Every kind is listed, so a new one cannot
+    /// compile until it is given a class.
+    fn for_kind(&mut self, kind: PayloadKind) -> &mut ClassDelivery {
+        match kind {
+            PayloadKind::Intent | PayloadKind::PatrolArea => &mut self.intent,
+            PayloadKind::Allocation | PayloadKind::RelayPlan => &mut self.coordination,
+            PayloadKind::TrackReport => &mut self.reports,
+            PayloadKind::Heartbeat | PayloadKind::RadioHeartbeat => &mut self.heartbeat,
+            PayloadKind::Coverage | PayloadKind::CoverageSlice => &mut self.coverage,
         }
     }
 }
@@ -142,6 +148,7 @@ pub enum PayloadKind {
     CoverageSlice,
     Allocation,
     Intent,
+    RelayPlan,
 }
 
 impl PayloadKind {
@@ -155,6 +162,7 @@ impl PayloadKind {
             Payload::CoverageSlice { .. } => Self::CoverageSlice,
             Payload::Allocation { .. } => Self::Allocation,
             Payload::Intent(_) => Self::Intent,
+            Payload::RelayPlan(_) => Self::RelayPlan,
         }
     }
 
@@ -162,7 +170,7 @@ impl PayloadKind {
     pub fn class(self) -> &'static str {
         match self {
             Self::Intent | Self::PatrolArea => "intent",
-            Self::Allocation => "coordination",
+            Self::Allocation | Self::RelayPlan => "coordination",
             Self::TrackReport => "reports",
             Self::Heartbeat | Self::RadioHeartbeat => "heartbeat",
             Self::Coverage | Self::CoverageSlice => "coverage",
@@ -179,8 +187,8 @@ pub enum Outcome {
 }
 
 /// One receiver's outcome for one message in step 4 (the OD36 delivery log): observation only, never state, off unless a
-/// runner turns it on. `version` is a durable payload's own: an intent's version, a patrol area's sequence. `hops` is the
-/// route's length, 1 for a one-way reception, 0 when not delivered.
+/// runner turns it on. `version` is a durable payload's own: an intent's version, a patrol area's sequence, a relay plan's
+/// `seq`. `hops` is the route's length, 1 for a one-way reception, 0 when not delivered.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Delivery {
     pub from: NodeId,
@@ -208,11 +216,19 @@ impl Delivery {
     }
 }
 
+/// A durable payload's version: the newest supersedes every earlier one. Every variant is listed, so a new one cannot
+/// compile until it is placed.
 fn version_of(p: &Payload) -> Option<u64> {
     match p {
         Payload::Intent(i) => Some(u64::from(i.version)),
         Payload::PatrolArea { seq, .. } => Some(*seq),
-        _ => None,
+        Payload::RelayPlan(plan) => Some(u64::from(plan.seq)),
+        Payload::Heartbeat(_)
+        | Payload::RadioHeartbeat { .. }
+        | Payload::TrackReport(_)
+        | Payload::Coverage { .. }
+        | Payload::CoverageSlice { .. }
+        | Payload::Allocation { .. } => None,
     }
 }
 
@@ -1353,7 +1369,7 @@ mod tests {
     fn the_delivery_log_carries_the_version_of_durable_payloads_only() {
         use skein_model::geom::Vec2;
         use skein_model::mission::MissionIntent;
-        use skein_model::msg::PatrolArea;
+        use skein_model::msg::{PatrolArea, RelayPlan};
 
         let (pos, t, r) = (chain(), flat(), spec());
         let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
@@ -1369,6 +1385,10 @@ mod tests {
             Payload::Intent(intent),
             Payload::PatrolArea { area, seq: 42 },
             msg(1, Dest::Broadcast).payload,
+            Payload::RelayPlan(RelayPlan {
+                seq: 3,
+                release: vec![2],
+            }),
         ];
         for (seq, payload) in payloads.into_iter().enumerate() {
             c.send(Message {
@@ -1389,12 +1409,35 @@ mod tests {
             (PayloadKind::Intent, Some(7)),
             (PayloadKind::PatrolArea, Some(42)),
             (PayloadKind::Heartbeat, None),
+            (PayloadKind::RelayPlan, Some(3)),
         ] {
             let entries = of(kind);
             assert_eq!(entries.len(), 3, "{kind:?}: one per receiver");
             assert!(entries.iter().all(|d| d.version == version), "{kind:?}");
         }
     }
+
+    #[test]
+    fn every_payload_kind_counts_in_the_class_it_names() {
+        assert_eq!(PayloadKind::RelayPlan.class(), "coordination");
+        for kind in [
+            PayloadKind::Heartbeat,
+            PayloadKind::RadioHeartbeat,
+            PayloadKind::PatrolArea,
+            PayloadKind::TrackReport,
+            PayloadKind::Coverage,
+            PayloadKind::CoverageSlice,
+            PayloadKind::Allocation,
+            PayloadKind::Intent,
+            PayloadKind::RelayPlan,
+        ] {
+            let mut classes = DeliveryClasses::default();
+            classes.for_kind(kind).sent = 1;
+            let json = serde_json::to_value(&classes).unwrap();
+            assert_eq!(json[kind.class()]["sent"], 1, "{kind:?}");
+        }
+    }
+
     #[test]
     fn delivery_classes_conserve_routed_and_direct_reception_outcomes() {
         use skein_model::geom::Vec2;

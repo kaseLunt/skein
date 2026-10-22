@@ -7,6 +7,7 @@ use common::{DT, World, det, drone_view, id, report, world};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty};
 use skein_model::geom::Vec2;
 use skein_model::msg::{Claim, Dest, Message, Payload, SlotId, TrackId};
+use skein_model::params::Helpers;
 use skein_model::sensor::Detection;
 use skein_model::view::{Activity, Alternative, Intents, Reason};
 
@@ -116,6 +117,35 @@ fn a_searching_drone_claims_the_vehicle_it_finds_and_watches_it() {
     // As custodian it reports the track on its 2 Hz phase.
     r.watch(20, 24);
     assert_eq!(r.reports(), vec![id(1, 0)]);
+}
+
+#[test]
+fn a_deaf_custodian_climbs_at_10_s_and_keeps_its_slot() {
+    let mut r = Run::new();
+    r.w.custody.helpers = Helpers::Climb;
+    // Drone 1 claims the vehicle by tick 19 (as `a_searching_drone_claims…`). It never hears the station or a teammate: deaf.
+    r.tick(1, &[], &[]);
+    r.tick(9, &[], &[]);
+    r.watch(10, 110);
+    assert!(
+        r.brain
+            .climb()
+            .is_some_and(|c| (c.tick, c.rank, c.heard) == (100, 0, 1))
+    );
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { .. }),
+        "it carries on with its task"
+    );
+    let m = r.out.motion.unwrap();
+    assert_eq!(m.agl, r.w.params.max_agl, "at the top of the band");
+    // Its next heartbeat, on tick 119, reports the climb.
+    r.watch(111, 119);
+    assert!(
+        r.out
+            .outbox
+            .iter()
+            .any(|o| o.payload.heartbeat().is_some_and(|hb| hb.climbed))
+    );
 }
 
 #[test]

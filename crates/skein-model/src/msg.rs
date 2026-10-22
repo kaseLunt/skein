@@ -121,6 +121,16 @@ pub enum Payload {
     /// Coverage anti-entropy at 1 Hz (M2 spec §4.3): slice `index` of the sender's grid, `slice_len` contiguous cells, each
     /// cell's last-observed tick. Appended, so every earlier variant keeps its encoding.
     CoverageSlice { index: u8, seen: Vec<u32> },
+    /// The station's relay plan (M2 spec §7.2): in M2c its release list only, the climbed drones it has released. M2e
+    /// appends relay tasks and bridges. Appended, so every earlier variant keeps its encoding.
+    RelayPlan(RelayPlan),
+}
+
+/// A station-authored relay plan (§7.2, §7.3). `seq` rises whenever the release list changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelayPlan {
+    pub seq: u32,
+    pub release: Vec<NodeId>,
 }
 
 impl Payload {

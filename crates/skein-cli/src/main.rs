@@ -9,6 +9,7 @@ use skein_cli::{
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
+use skein_model::params::Helpers;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -36,10 +37,10 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 4] = ["channel", "mast", "cuts", "jammers"];
+const ARM_FLAGS: [&str; 5] = ["channel", "mast", "cuts", "jammers", "helpers"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -123,6 +124,16 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
         mast_off: off("mast")?,
         cuts_off: off("cuts")?,
         jammers_off: off("jammers")?,
+        helpers: match flags.get("helpers") {
+            None => None,
+            Some("none") => Some(Helpers::None),
+            Some("climb") => Some(Helpers::Climb),
+            Some(v) => {
+                return Err(CliError(format!(
+                    "--helpers takes none or climb, found {v}"
+                )));
+            }
+        },
     })
 }
 
@@ -569,6 +580,7 @@ mod tests {
                 mast_off: true,
                 cuts_off: true,
                 jammers_off: false,
+                helpers: None,
             }
         );
         assert_eq!(
@@ -587,6 +599,18 @@ mod tests {
         assert_eq!(err(&["--cuts", "up"]), "--cuts takes off, found up");
         assert_eq!(err(&["--jammers", "on"]), "--jammers takes off, found on");
         assert!(pick(&["--jammers", "off"]).unwrap().jammers_off);
+        assert_eq!(
+            pick(&["--helpers", "none"]).unwrap().helpers,
+            Some(Helpers::None)
+        );
+        assert_eq!(
+            pick(&["--helpers", "climb"]).unwrap().helpers,
+            Some(Helpers::Climb)
+        );
+        assert_eq!(
+            err(&["--helpers", "full"]),
+            "--helpers takes none or climb, found full"
+        );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
         assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");

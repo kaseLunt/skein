@@ -8,6 +8,7 @@
 
 use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
+use crate::climb::{Climb, Stranded, Teammate};
 use crate::contact::{Own, StationContact, heartbeat};
 use crate::forecast::forecast;
 use crate::intent::IntentSync;
@@ -89,6 +90,8 @@ pub struct CustodyBrain {
     radio: Option<RadioState>,
     /// Whether the terrain guard acted since this drone's last heartbeat: set every tick, cleared when one is sent.
     guard_latch: bool,
+    /// The stranded side's climb (§7.4): the teammates heard, this drone's climb and the newest relay plan heard.
+    stranded: Stranded,
 }
 
 impl CustodyBrain {
@@ -105,7 +108,18 @@ impl CustodyBrain {
             contact: StationContact::default(),
             radio: None,
             guard_latch: false,
+            stranded: Stranded::default(),
         }
+    }
+
+    /// This drone's climb (§7.4), while it is climbed.
+    pub fn climb(&self) -> Option<Climb> {
+        self.stranded.climb()
+    }
+
+    /// The teammates this drone heard within 5 s, as its climb ranks them (§7.4).
+    pub fn teammates(&self) -> &BTreeMap<NodeId, Teammate> {
+        self.stranded.teammates()
     }
 
     /// The operator's intent as this drone holds it: the newest station-authored copy it heard.
@@ -726,10 +740,11 @@ impl CustodyBrain {
         !claimed && settled
     }
 
+    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged (R14).
     fn motion(&mut self, view: &LocalView<'_>) -> MotionCommand {
         let here = view.nav.pos.horiz();
         let p = view.params;
-        match self.duty {
+        let mut cmd = match self.duty {
             Duty::Search { cell, .. } => {
                 let grid = &view.mission.grid;
                 self.record.activity = Activity::Search;
@@ -753,7 +768,11 @@ impl CustodyBrain {
                     speed: p.max_speed,
                 }
             }
+        };
+        if self.stranded.climb().is_some() {
+            cmd.agl = p.max_agl;
         }
+        cmd
     }
 }
 
@@ -776,6 +795,7 @@ impl DroneAutonomy for CustodyBrain {
         self.perception.step_drone(view);
         self.follow_renames();
         self.contact.hear(view.inbox);
+        self.stranded.hear(view.inbox, view.id);
         self.sync.hear(view.inbox);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
@@ -813,6 +833,14 @@ impl DroneAutonomy for CustodyBrain {
         if view.on_phase(TrackingParams::ticks(view.custody.round_period_s, view.dt)) {
             self.round(view, out);
         }
+        self.stranded.step(
+            view.tick,
+            view.id,
+            self.slot().is_some(),
+            value_of(&self.record),
+            self.contact.heard(),
+            view.custody.helpers,
+        );
         out.motion = Some(self.motion(view));
 
         if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
@@ -828,7 +856,7 @@ impl DroneAutonomy for CustodyBrain {
                     activity: self.record.activity,
                     held: self.held(),
                     intent_version: self.sync.intent().version,
-                    climbed: false,
+                    climbed: self.stranded.climb().is_some(),
                     value: value_of(&self.record),
                     guarded: self.guard_latch,
                 },

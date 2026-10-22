@@ -354,6 +354,21 @@ impl SearchParams {
     }
 }
 
+/// Which help the stranded side may give itself (M2 spec §7.4, §17 item 5): none, or the climb. M2e adds relay tasks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Helpers {
+    #[default]
+    None,
+    Climb,
+}
+
+impl Helpers {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
+
 /// Custody allocation (spec §6.5) and anticipatory handoff (§6.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -387,6 +402,9 @@ pub struct CustodyParams {
     /// Observation planning treats the sensor's minimum depression angle as this much larger,
     /// degrees, so a chosen point keeps a margin inside the field of regard.
     pub planning_margin_deg: f64,
+    /// Help the stranded side gives itself (§7.4): `none` by default, so a scenario opts in (this plan's R12).
+    #[serde(skip_serializing_if = "Helpers::is_none")]
+    pub helpers: Helpers,
 }
 
 impl Default for CustodyParams {
@@ -406,6 +424,7 @@ impl Default for CustodyParams {
             bid_radius_m: 3000.0,
             handover_timeout_s: 30.0,
             planning_margin_deg: 3.0,
+            helpers: Helpers::None,
         }
     }
 }
@@ -531,6 +550,18 @@ mod tests {
         let times: Vec<f64> = c.sample_times().collect();
         assert_eq!(times.len(), 11);
         assert_eq!((times[0], times[10]), (0.0, 20.0));
+    }
+
+    #[test]
+    fn custody_helpers_default_to_none_and_are_written_only_when_set() {
+        let c = CustodyParams::default();
+        assert_eq!(c.helpers, Helpers::None);
+        let json = serde_json::to_value(&c).unwrap();
+        assert!(json.get("helpers").is_none(), "{json}");
+        let climb: CustodyParams = serde_json::from_str(r#"{"helpers":"climb"}"#).unwrap();
+        assert_eq!(climb.helpers, Helpers::Climb);
+        assert_eq!(serde_json::to_value(&climb).unwrap()["helpers"], "climb");
+        assert!(serde_json::from_str::<CustodyParams>(r#"{"helpers":"full"}"#).is_err());
     }
 
     #[test]

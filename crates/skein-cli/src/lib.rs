@@ -31,7 +31,7 @@ use skein_engine::testworld::{
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, NodeId};
-use skein_model::params::TrackingParams;
+use skein_model::params::{Helpers, TrackingParams};
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -127,6 +127,7 @@ pub fn read_inputs(
 /// - `ideal` drops the radio, the mast, the cuts and the jammers.
 /// - `channel_radio` switches the radio on, keeping the scenario's own sections.
 /// - `mast_off` drops the mast, and `cuts_off` the scripted link cuts.
+/// - `helpers` sets the help the stranded side gives itself, `custody.helpers` (§7.4, §17 item 5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -134,6 +135,7 @@ pub struct Arm {
     pub mast_off: bool,
     pub cuts_off: bool,
     pub jammers_off: bool,
+    pub helpers: Option<Helpers>,
 }
 
 impl Arm {
@@ -158,6 +160,9 @@ impl Arm {
         if self.jammers_off {
             s.jammers.clear();
         }
+        if let Some(h) = self.helpers {
+            s.custody.helpers = h;
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -172,6 +177,8 @@ impl Arm {
             (self.mast_off, "mast off"),
             (self.cuts_off, "cuts off"),
             (self.jammers_off, "jammers off"),
+            (self.helpers == Some(Helpers::None), "helpers none"),
+            (self.helpers == Some(Helpers::Climb), "helpers climb"),
         ];
         let parts: Vec<&str> = on
             .into_iter()
