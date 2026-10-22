@@ -5,10 +5,19 @@
 //! ties to the lower id, a failure skipped. Only while every member it serves has been reconnected for 10 s, or no drone is
 //! cut off; only if every node of the station's two-way component stays in it without the helper and every helper already
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
-//! ways to a component node that is no helper, its receiver NI the larger of its pre-climb and current levels. The release
-//! list goes out as a `RelayPlan` every 5 s while non-empty. A listed drone leaves it when its heartbeat shows it descended,
-//! or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a helper again.
+//! ways to a component node that is no helper, its receiver NI the larger of its pre-climb and current levels.
+//!
+//! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
+//! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
+//! anyway.
+//!
+//! The release list goes out as a `RelayPlan` every 5 s while non-empty. A listed drone leaves it when its heartbeat shows
+//! it descended, or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a
+//! helper again. A change that empties the list goes out too, as the empty list under its new seq, every 5 s until
+//! `climb::PLAN_LIVE_TICKS` have passed since the last plan that listed anyone: a drone the station dropped then hears a
+//! newer plan before its stale release could bring it down without a fresh check.
 
+use crate::climb::PLAN_LIVE_TICKS;
 use crate::station::{Contact, FleetEntry};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
@@ -117,7 +126,9 @@ pub struct Releases {
     helpers: BTreeMap<NodeId, Helper>,
     released: Vec<NodeId>,
     plan_seq: u32,
+    /// When the latest plan went out, and the latest plan that listed anyone.
     last_plan: Option<u64>,
+    last_listing: Option<u64>,
 }
 
 impl Releases {
@@ -256,13 +267,22 @@ impl Releases {
         if changed {
             self.plan_seq += 1;
         }
-        if !self.released.is_empty()
+        // The list goes out while non-empty, and once emptied while a release in the last plan that listed anyone may still
+        // be live on a drone (the release-list ruling).
+        let live = !self.released.is_empty()
+            || self
+                .last_listing
+                .is_some_and(|t| k.now <= t + PLAN_LIVE_TICKS);
+        if live
             && (changed
                 || self
                     .last_plan
                     .is_none_or(|t| k.now >= t + PLAN_PERIOD_TICKS))
         {
             self.last_plan = Some(k.now);
+            if !self.released.is_empty() {
+                self.last_listing = Some(k.now);
+            }
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
                 payload: Payload::RelayPlan(RelayPlan {

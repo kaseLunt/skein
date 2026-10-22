@@ -4,8 +4,10 @@
 mod common;
 use common::{World, station_view, world};
 use skein_autonomy::StationBrain;
+use skein_autonomy::climb::Stranded;
 use skein_model::geom::Vec3;
-use skein_model::msg::{Dest, Heartbeat, Message, NodeId, Payload, RelayPlan};
+use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Message, NodeId, Payload, RelayPlan};
+use skein_model::params::Helpers;
 use skein_model::radio_observation::{
     RadioMeasurement, RadioNeighbor, RadioObservation, RadioReport,
 };
@@ -439,7 +441,7 @@ fn a_climbers_own_link_runs_from_its_pre_climb_altitude() {
 }
 
 #[test]
-fn a_descended_drone_leaves_the_release_list_and_a_new_seq_goes_out_only_while_it_is_non_empty() {
+fn a_descended_drone_leaves_the_release_list_under_a_new_seq() {
     let w = world();
     let mut s = StationBrain::default();
     parallel(&w, &mut s, 600, -102.0);
@@ -451,11 +453,94 @@ fn a_descended_drone_leaves_the_release_list_and_a_new_seq_goes_out_only_while_i
         &[beat(1, 609, 609, false, 0.1, &[0, 3], -102.0)],
         &[1, 2],
     );
-    assert!(
-        after.is_empty()
-            && s.releases().released().is_empty()
-            && !s.releases().helpers().contains_key(&1)
+    // The change empties the list, so its new seq goes out as the empty plan (the release-list ruling).
+    assert_eq!(
+        after,
+        vec![RelayPlan {
+            seq: 2,
+            release: vec![]
+        }]
     );
+    assert!(s.releases().released().is_empty() && !s.releases().helpers().contains_key(&1));
+}
+
+/// The release-list ruling's last part: a change that empties the list goes out as the empty plan under its new seq, every
+/// 5 s, until the last plan that listed anyone has lapsed on the drones (`climb::PLAN_LIVE_TICKS`, 15 s). Drone 1 alone: deaf
+/// from 210, it climbs at 309 and is heard climbed and reconnected from 320. Released at 400, it is listed through the plan
+/// of 550. The station hears it last at 549 and drops it at 600, while the drone still hears the station: past its 30 s
+/// minimum at 609, the stale release from 550 would bring it down without a fresh check. Heard again from 620 at −40 dBm, it
+/// fails its own link at the turn at 700, and the empty plans stop after 700, 15 s after 550.
+#[test]
+fn an_emptied_release_list_goes_out_until_the_last_listing_lapses_and_keeps_the_dropped_drone_up() {
+    let w = world();
+    let mut s = StationBrain::default();
+    let mut plans = Vec::new();
+    for t in (10..=900).step_by(10) {
+        let inbox = match t {
+            ..=200 => vec![beat(1, t - 1, t - 1, false, 0.1, &[0], -102.0)],
+            210..=310 => vec![beat(1, t - 1, 199, false, 0.1, &[], -102.0)],
+            320..=550 => vec![beat(1, t - 1, t - 1, true, 0.1, &[0], -102.0)],
+            560..=610 => vec![],
+            _ => vec![beat(1, t - 1, t - 1, true, 0.1, &[0], -40.0)],
+        };
+        let own: &[NodeId] = if inbox.is_empty() { &[] } else { &[1] };
+        plans.extend(step(&w, &mut s, t, &inbox, own).into_iter().map(|p| (t, p)));
+    }
+    let mut want = every_5_s(
+        400,
+        550,
+        &RelayPlan {
+            seq: 1,
+            release: vec![1],
+        },
+    );
+    want.extend(every_5_s(
+        600,
+        700,
+        &RelayPlan {
+            seq: 2,
+            release: vec![],
+        },
+    ));
+    assert_eq!(plans, want);
+    assert!(
+        s.fleet()[&1].climbed && s.releases().helpers().contains_key(&1),
+        "heard again climbed: a helper again"
+    );
+    // Drone 1's side: `kept` hears every plan, a tick after it is sent; `stale` misses the empty ones, as before this rule.
+    let (mut kept, mut stale) = (Stranded::default(), Stranded::default());
+    for t in 309..=900 {
+        let heard: Vec<Message> = plans
+            .iter()
+            .filter(|(sent, _)| sent + 1 == t)
+            .map(|(sent, p)| Message {
+                from: GROUND_STATION,
+                seq: 0,
+                to: Dest::Broadcast,
+                sent_tick: *sent,
+                payload: Payload::RelayPlan(p.clone()),
+            })
+            .collect();
+        kept.hear(&heard, 1);
+        stale.hear(
+            &heard
+                .iter()
+                .filter(|m| !matches!(&m.payload, Payload::RelayPlan(p) if p.release.is_empty()))
+                .cloned()
+                .collect::<Vec<_>>(),
+            1,
+        );
+        let station = Some(if t == 309 { 199 } else { t - 1 });
+        assert!(
+            kept.step(t, 1, false, 0.1, station, Helpers::Climb),
+            "kept up at {t}"
+        );
+        assert_eq!(
+            stale.step(t, 1, false, 0.1, station, Helpers::Climb),
+            t < 609,
+            "not vacuous: the stale release, at {t}"
+        );
+    }
 }
 
 #[test]
@@ -527,9 +612,22 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
                 s.releases().helpers().contains_key(&1),
                 "{case}: still a helper"
             );
+            if t >= cut && t < back + 100 {
+                // Seq 2 is the drop, which empties the list: it goes out at once and every 5 s until 15 s after the last
+                // plan that listed drone 1, the one 50 ticks before the drop.
+                let empty = (t - cut).is_multiple_of(50) && t <= cut + 100;
+                let want = if empty {
+                    vec![RelayPlan {
+                        seq: 2,
+                        release: vec![],
+                    }]
+                } else {
+                    vec![]
+                };
+                assert_eq!(plans, want, "{case}");
+            }
             if t == back + 100 {
-                // Seq 2 dropped drone 1 and sent nothing; seq 3 is the turn 10 s after it was heard again: drone 1 itself,
-                // or, its own link failing, drone 2.
+                // Seq 3 is the turn 10 s after it was heard again: drone 1 itself, or, its own link failing, drone 2.
                 let release = if relisted { vec![1] } else { vec![2] };
                 assert_eq!(plans, vec![RelayPlan { seq: 3, release }], "{case}");
             }
