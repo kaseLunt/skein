@@ -6,14 +6,17 @@ mod common;
 
 use common::{DT, World, drone_view, id, report, world};
 use skein_autonomy::custody::track_priority;
+use skein_autonomy::station::Receipt;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, StationBrain};
-use skein_model::geom::Vec2;
+use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{MissionArea, MissionIntent};
 use skein_model::msg::{
-    Claim, Dest, GROUND_STATION, Message, OperatorInput, Payload, SlotId, TrackId,
+    Claim, Dest, GROUND_STATION, Heartbeat, Message, OperatorInput, Payload, SlotId, TrackId,
 };
 use skein_model::params::CustodyParams;
-use skein_model::view::{Alternative, Intents, PublicMap, Reason, StationIntents, StationView};
+use skein_model::view::{
+    Activity, Alternative, Intents, PublicMap, Reason, StationIntents, StationView,
+};
 
 const HERE: Vec2 = Vec2::new(1500.0, 1500.0);
 
@@ -111,7 +114,10 @@ fn the_station_broadcasts_its_intent_whole_whenever_it_changes() {
         &[OperatorInput::AddWatchArea(area.clone())],
     );
     assert_eq!(sent.len(), 1);
-    assert_eq!((sent[0].version, sent[0].areas.len()), (1, 1));
+    assert_eq!(
+        (sent[0].version, sent[0].refresh_tick, sent[0].areas.len()),
+        (1, 1, 1)
+    );
     // Nothing changes, nothing is sent.
     let seen = [report(3, 1, id(3, 0), HERE, Vec2::ZERO)];
     assert!(station_step(&w, &mut station, 2, &seen, &[]).is_empty());
@@ -124,6 +130,7 @@ fn the_station_broadcasts_its_intent_whole_whenever_it_changes() {
             version: 2,
             areas: vec![area],
             high: vec![id(3, 0)],
+            refresh_tick: 3,
         }
     );
     assert_eq!(station.intent(), &sent[0]);
@@ -174,6 +181,7 @@ fn a_drone_keeps_the_newest_intent_from_the_ground_station_only() {
         version,
         areas: Vec::new(),
         high: vec![id(9, version)],
+        refresh_tick: 0,
     };
     let mut step = |brain: &mut CustodyBrain, tick: u64, inbox: &[Message]| {
         out.clear();
@@ -199,6 +207,7 @@ fn an_operator_watch_area_draws_a_searcher() {
         version: 1,
         areas: vec![area.clone()],
         high: Vec::new(),
+        refresh_tick: 0,
     };
     for tick in 1..=9 {
         let inbox = if tick == 5 {
@@ -239,6 +248,7 @@ fn a_high_priority_track_has_two_slots_until_the_operator_clears_it() {
         version,
         areas: Vec::new(),
         high: if on { vec![id(3, 0)] } else { Vec::new() },
+        refresh_tick: 0,
     };
     // Drone 1 knows the vehicle only from drone 3's reports; drone 2 holds its first slot.
     for tick in 1..=19 {
@@ -353,4 +363,127 @@ fn a_tracks_slots_come_from_its_area_or_the_operators_high_priority() {
     let mut drawn = MissionIntent::default();
     drawn.areas.push(square("Drawn", 2.0, far, 100.0));
     assert_eq!(track_priority(&drawn, &scenario, &c, t, far), (2.0, 2));
+}
+
+fn beat(from: u32, sent_tick: u64, intent_version: u32) -> Message {
+    Message {
+        from,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Heartbeat(Heartbeat {
+            pos: Vec3::new(1500.0, 1500.0, 750.0),
+            vel: Vec3::ZERO,
+            activity: Activity::Search,
+            held: None,
+            heard_station: Some(sent_tick),
+            intent_version,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
+        }),
+    }
+}
+
+#[test]
+fn a_station_rename_rides_under_the_same_version_with_a_newer_refresh_tick() {
+    let w = world();
+    let mut station = StationBrain::default();
+    station_step(
+        &w,
+        &mut station,
+        1,
+        &[report(5, 0, id(5, 0), HERE, Vec2::ZERO)],
+        &[],
+    );
+    let sent = station_step(&w, &mut station, 2, &[], &[high(id(5, 0), true)]);
+    assert_eq!((sent[0].version, sent[0].refresh_tick), (1, 2));
+    // A lower identity reported for the same vehicle renames the track: a copy under the same version.
+    let sent = station_step(
+        &w,
+        &mut station,
+        3,
+        &[report(3, 2, id(3, 4), HERE, Vec2::ZERO)],
+        &[],
+    );
+    assert_eq!(
+        sent,
+        vec![MissionIntent {
+            version: 1,
+            areas: Vec::new(),
+            high: vec![id(3, 4)],
+            refresh_tick: 3
+        }]
+    );
+}
+
+#[test]
+fn a_heartbeat_at_a_later_version_confirms_every_earlier_one() {
+    let w = world();
+    let mut station = StationBrain::default();
+    station_step(
+        &w,
+        &mut station,
+        1,
+        &[beat(1, 0, 2), beat(2, 0, 1), beat(3, 0, 3)],
+        &[],
+    );
+    assert_eq!(
+        station.receipt(1, 3),
+        Receipt {
+            version: 1,
+            received: 3,
+            fleet: 3,
+            missing: vec![]
+        }
+    );
+    assert_eq!(
+        station.receipt(2, 3),
+        Receipt {
+            version: 2,
+            received: 2,
+            fleet: 3,
+            missing: vec![2]
+        }
+    );
+    assert_eq!(
+        station.receipt(3, 3),
+        Receipt {
+            version: 3,
+            received: 1,
+            fleet: 3,
+            missing: vec![1, 2]
+        }
+    );
+}
+
+#[test]
+fn the_receipt_counts_the_whole_fleet_and_never_falls_when_a_holder_falls_silent() {
+    let w = world();
+    let mut station = StationBrain::default();
+    station_step(
+        &w,
+        &mut station,
+        1,
+        &[beat(1, 0, 1), beat(2, 0, 1), beat(3, 0, 0)],
+        &[],
+    );
+    // Drone 4 was never heard: it is missing, counted in the fleet.
+    assert_eq!(
+        station.receipt(1, 4),
+        Receipt {
+            version: 1,
+            received: 2,
+            fleet: 4,
+            missing: vec![3, 4]
+        }
+    );
+    for tick in 2..=200 {
+        station_step(&w, &mut station, tick, &[], &[]);
+    }
+    assert_eq!(
+        station.receipt(1, 4).received,
+        2,
+        "a silent holder's last heartbeat still counts"
+    );
 }

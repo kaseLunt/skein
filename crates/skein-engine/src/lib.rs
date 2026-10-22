@@ -23,6 +23,8 @@ pub use scenario::{Scenario, ScenarioBundle, ScenarioError};
 pub use sim::{Sim, SimError};
 /// The drones' heartbeat period, for tools without an autonomy dependency (`skein check-contact`).
 pub use skein_autonomy::HEARTBEAT_PERIOD_TICKS;
+/// Who holds an intent version, the station's receipt (`Sim::receipt`).
+pub use skein_autonomy::station::Receipt;
 
 /// Engine version reported to the UI and recorded with sessions.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");

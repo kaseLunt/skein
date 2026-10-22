@@ -278,6 +278,8 @@ export interface MissionIntent {
   areas: MissionArea[];
   /** Tracks the operator set to high priority, in identity order. */
   high: TrackId[];
+  /** The tick of the station's latest copy under this version (D21): a rename moves it, never the version. */
+  refresh_tick: number;
 }
 
 /** Mirrors `skein_engine::query::DroneView`: what one drone knows (spec §7.3). */

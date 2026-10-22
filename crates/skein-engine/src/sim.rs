@@ -17,10 +17,10 @@ use skein_autonomy::custody::track_priority;
 /// A dropped track's last measurement, in its events: re-exported so the web fixtures (`skein-cli`) name it.
 pub use skein_autonomy::ledger::LastMeasured;
 use skein_autonomy::ledger::{PictureLedger, TRAIL_PERIOD_TICKS};
-use skein_autonomy::station::Contact;
+use skein_autonomy::station::{Contact, Receipt};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::mission::{CellGrid, area_priority};
+use skein_model::mission::{CellGrid, MissionIntent, area_priority};
 use skein_model::msg::{
     GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, SlotId, TrackId,
 };
@@ -720,6 +720,16 @@ impl Sim {
             self.tick(),
             self.contact_ticks(),
         )
+    }
+    /// The station's receipt for `version` over the scenario's fleet (`StationBrain::receipt`): station knowledge.
+    pub fn receipt(&self, version: u32) -> Receipt {
+        self.state
+            .station
+            .receipt(version, self.bundle.scenario.fleet.count())
+    }
+    /// The operator's intent as the station last authored it.
+    pub fn station_intent(&self) -> &MissionIntent {
+        self.state.station.intent()
     }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending

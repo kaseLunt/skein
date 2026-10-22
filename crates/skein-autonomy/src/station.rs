@@ -245,9 +245,15 @@ impl StationBrain {
                 }
             }
         }
-        self.follow_picture();
-        if self.intent != before {
-            self.intent.version = before.version + 1;
+        let ordered = self.intent != before;
+        let dropped = self.follow_picture();
+        let renamed = self.intent.high != before.high;
+        if ordered || dropped || renamed {
+            // D21: only an operator change, or high priority ending with a dropped track, makes a new version.
+            if ordered || dropped {
+                self.intent.version = before.version + 1;
+            }
+            self.intent.refresh_tick = view.tick;
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
                 payload: Payload::Intent(self.intent.clone()),
@@ -341,7 +347,8 @@ impl StationBrain {
     /// High priority follows a track through this step's renames in the operator picture, and
     /// ends when the picture drops the track. Inputs are applied first, so an input naming a track
     /// that this step renamed follows it too.
-    fn follow_picture(&mut self) {
+    /// Returns whether it removed a track the picture dropped.
+    fn follow_picture(&mut self) -> bool {
         let mut high = std::mem::take(&mut self.intent.high);
         for &(old, new) in self.picture.renames() {
             for id in &mut high {
@@ -350,9 +357,41 @@ impl StationBrain {
                 }
             }
         }
+        let kept = high.len();
         high.retain(|id| self.picture.track(*id).is_some());
+        let dropped = high.len() < kept;
         for id in high {
             self.intent.set_high(id, true);
+        }
+        dropped
+    }
+}
+
+/// Who holds an intent version, as the station knows it from heartbeats (M2 spec §4.2, §9's pending orders): of the
+/// scenario's drones `1..=fleet`, those whose last heartbeat reported a version at or above `version`; `missing`, the
+/// rest in ascending id, a drone never heard among them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Receipt {
+    pub version: u32,
+    pub received: u32,
+    pub fleet: u32,
+    pub missing: Vec<NodeId>,
+}
+
+impl StationBrain {
+    pub fn receipt(&self, version: u32, fleet: u32) -> Receipt {
+        let missing: Vec<NodeId> = (1..=fleet)
+            .filter(|id| {
+                self.fleet
+                    .get(id)
+                    .is_none_or(|e| e.intent_version < version)
+            })
+            .collect();
+        Receipt {
+            version,
+            received: fleet - missing.len() as u32,
+            fleet,
+            missing,
         }
     }
 }

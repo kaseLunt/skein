@@ -358,6 +358,7 @@ fn drone_view() -> DroneView {
             version: 2,
             areas: vec![watch_area()],
             high: vec![T],
+            refresh_tick: 3300,
         },
         radio: None,
         deaf: false,

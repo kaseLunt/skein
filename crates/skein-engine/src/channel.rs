@@ -906,6 +906,7 @@ mod tests {
                 version: 1,
                 areas: vec![],
                 high: vec![],
+                refresh_tick: 0,
             }),
             ..msg(0, Dest::Broadcast)
         };

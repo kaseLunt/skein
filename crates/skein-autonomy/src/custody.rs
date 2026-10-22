@@ -229,8 +229,12 @@ impl CustodyBrain {
                     }
                 }
                 Payload::Intent(intent)
-                    if msg.from == GROUND_STATION && intent.version > self.intent.version =>
+                    if msg.from == GROUND_STATION
+                        && (intent.version > self.intent.version
+                            || (intent.version == self.intent.version
+                                && intent.refresh_tick > self.intent.refresh_tick)) =>
                 {
+                    // D21: a same-version copy with a newer refresh tick is a rename the drone follows.
                     self.intent = intent.clone();
                 }
                 _ => {}

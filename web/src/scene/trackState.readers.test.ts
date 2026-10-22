@@ -147,7 +147,7 @@ test("under View as the drone's own card and map follow the predicate too (I-2)"
   const own = (seq: number, ticks: number) => ({ id: { origin: 5, seq }, e: 100 * (seq - 2), n: 0, ve: 0, vn: 0, cee: 16, cen: 0, cnn: 16, age_s: ticks * 0.1, confirmed: true });
   const claim = (seq: number) => ({ holder: 2, slot: { track: { origin: 5, seq }, index: 0 }, bid: 1, tick: 3100 });
   const viewResult: DroneViewResult = {
-    view: { id: 2, tick: 3100, pos: { e: 0, n: -200, u: 300 }, vel: { e: 0, n: 0, u: 0 }, activity: 'Custody', tracks: [own(1, 100), own(2, 110), own(3, 120)], claims: [claim(1), claim(2), claim(3)], intent_version: 0, intent: { version: 0, areas: [], high: [] } },
+    view: { id: 2, tick: 3100, pos: { e: 0, n: -200, u: 300 }, vel: { e: 0, n: 0, u: 0 }, activity: 'Custody', tracks: [own(1, 100), own(2, 110), own(3, 120)], claims: [claim(1), claim(2), claim(3)], intent_version: 0, intent: { version: 0, areas: [], high: [], refresh_tick: 0 } },
     coverage: new Uint16Array(0),
   };
   const f = frameOf(3100, []);
