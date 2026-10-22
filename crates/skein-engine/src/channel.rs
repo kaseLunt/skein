@@ -1242,6 +1242,159 @@ mod tests {
         );
     }
 
+    /// The chain world's log at `seed`: every node broadcasts one heartbeat.
+    fn chain_log(seed: u64) -> (Vec<Delivery>, ChannelStats) {
+        let (pos, t, r) = (chain(), flat(), spec());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        for from in 0..pos.len() as u32 {
+            c.send(msg(from, Dest::Broadcast));
+        }
+        let (mut inboxes, mut sent, mut log) =
+            (vec![Vec::new(); pos.len()], Vec::new(), Vec::new());
+        c.deliver_observed(
+            &air(&pos, &t, &r, seed),
+            &mut inboxes,
+            &mut sent,
+            Some(&mut log),
+        );
+        (log, c.stats().clone())
+    }
+
+    #[test]
+    fn the_delivery_log_records_a_lost_reception_and_matches_the_stats_that_count_it() {
+        // Seed 6 loses two receptions on the chain world (seeds 1-50: 6, 7, 11, 13, 14, ... do).
+        let (log, s) = chain_log(6);
+        let lost = log
+            .iter()
+            .filter(|d| d.outcome == Outcome::LostToError)
+            .count() as u64;
+        assert!(
+            lost > 0 && s.lost_to_error > 0,
+            "the seed no longer loses one"
+        );
+        assert_eq!(lost, s.lost_to_error);
+        assert!(
+            log.iter()
+                .filter(|d| d.outcome != Outcome::Delivered)
+                .all(|d| d.hops == 0),
+            "an undelivered reception has no route"
+        );
+    }
+
+    #[test]
+    fn the_delivery_log_names_the_routes_hops_one_way_receptions_and_unicasts() {
+        // The chain world: node 1 reaches node 3 over two hops.
+        let (log, _) = chain_log(9);
+        assert!(
+            log.iter()
+                .any(|d| (d.from, d.to, d.outcome, d.hops) == (1, 3, Outcome::Delivered, 2)),
+            "{log:?}"
+        );
+        assert!(
+            log.iter()
+                .filter(|d| d.outcome == Outcome::Delivered)
+                .all(|d| d.hops >= 1)
+        );
+
+        // The three-node world of the class-conservation test: node 1 is heard by node 0 one way, node 2 is out of
+        // reach. Twenty broadcasts and twenty unicasts to node 0, at an edge error of one half.
+        let (t, r) = (
+            flat(),
+            RadioParams {
+                p_edge: 0.5,
+                ..spec()
+            },
+        );
+        let pos = [
+            Vec3::new(1000.0, 1000.0, 300.0),
+            Vec3::new(2000.0, 1000.0, 300.0),
+            Vec3::new(59000.0, 59000.0, 300.0),
+        ];
+        let loss = radio::link_loss_db(&t, pos[0], pos[1], &r);
+        let ni = [
+            r.received_dbm(1, 0, loss) - 13.0,
+            r.received_dbm(0, 1, loss) - 10.0,
+            r.noise_floor_dbm,
+        ];
+        let mut a = air(&pos, &t, &r, 1);
+        a.ni_dbm = &ni;
+        let mut c = RadioChannel::new(LinkCache::new_with_ni(&pos, &t, &r, &[], &ni));
+        for seq in 0..40 {
+            let to = if seq % 2 == 0 {
+                Dest::Broadcast
+            } else {
+                Dest::Node(0)
+            };
+            c.send(Message { seq, ..msg(1, to) });
+        }
+        let (mut inboxes, mut sent, mut log) = (vec![Vec::new(); 3], Vec::new(), Vec::new());
+        c.deliver_observed(&a, &mut inboxes, &mut sent, Some(&mut log));
+        assert_eq!(
+            log.len(),
+            20 * 2 + 20,
+            "a broadcast has two receivers, a unicast one"
+        );
+        let to = |n: NodeId| log.iter().filter(move |d| d.to == n);
+        assert_eq!(to(2).count(), 20);
+        assert!(to(2).all(|d| d.outcome == Outcome::Unreachable && d.hops == 0));
+        assert_eq!(to(0).count(), 40);
+        assert!(
+            to(0).any(|d| d.outcome == Outcome::Delivered && d.hops == 1),
+            "a one-way reception is one hop"
+        );
+        assert!(to(0).any(|d| d.outcome == Outcome::LostToError && d.hops == 0));
+        assert!(
+            log.iter().filter(|d| d.to == 0 && d.seq % 2 == 1).count() == 20,
+            "every unicast has its one entry"
+        );
+    }
+
+    #[test]
+    fn the_delivery_log_carries_the_version_of_durable_payloads_only() {
+        use skein_model::geom::Vec2;
+        use skein_model::mission::MissionIntent;
+        use skein_model::msg::PatrolArea;
+
+        let (pos, t, r) = (chain(), flat(), spec());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        let intent = MissionIntent {
+            version: 7,
+            ..MissionIntent::default()
+        };
+        let area = PatrolArea {
+            center: Vec2::ZERO,
+            radius: 1.0,
+        };
+        let payloads = [
+            Payload::Intent(intent),
+            Payload::PatrolArea { area, seq: 42 },
+            msg(1, Dest::Broadcast).payload,
+        ];
+        for (seq, payload) in payloads.into_iter().enumerate() {
+            c.send(Message {
+                seq: seq as u32,
+                payload,
+                ..msg(1, Dest::Broadcast)
+            });
+        }
+        let (mut inboxes, mut sent, mut log) = (vec![Vec::new(); 4], Vec::new(), Vec::new());
+        c.deliver_observed(
+            &air(&pos, &t, &r, 9),
+            &mut inboxes,
+            &mut sent,
+            Some(&mut log),
+        );
+        let of = |k: PayloadKind| log.iter().filter(move |d| d.kind == k).collect::<Vec<_>>();
+        for (kind, version) in [
+            (PayloadKind::Intent, Some(7)),
+            (PayloadKind::PatrolArea, Some(42)),
+            (PayloadKind::Heartbeat, None),
+        ] {
+            let entries = of(kind);
+            assert_eq!(entries.len(), 3, "{kind:?}: one per receiver");
+            assert!(entries.iter().all(|d| d.version == version), "{kind:?}");
+        }
+    }
     #[test]
     fn delivery_classes_conserve_routed_and_direct_reception_outcomes() {
         use skein_model::geom::Vec2;
