@@ -71,6 +71,15 @@ impl DroneBrain {
         }
     }
 
+    /// The operator's intent as this drone holds it: the newest station-authored copy it heard, from any sender. Every
+    /// policy holds one (R6); only the custody brain acts on it.
+    pub fn intent(&self) -> &MissionIntent {
+        match self {
+            Self::Patrol(b) => b.intent(),
+            Self::Custody(b) => b.intent(),
+        }
+    }
+
     pub fn custody(&self) -> Option<&CustodyBrain> {
         match self {
             Self::Patrol(_) => None,
@@ -1620,7 +1629,7 @@ fn custody_takes<'a>(
 /// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
 /// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
 /// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
-/// guard latch).
+/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers)).
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -1900,6 +1909,7 @@ mod tests {
     use skein_autonomy::station::Contact;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
+    use skein_model::mission::MissionArea;
     use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
     use skein_model::params::TrackingParams;
     use skein_model::view::{Activity, Reason};
@@ -2408,6 +2418,71 @@ mod tests {
             &events[0].kind,
             EventKind::OperatorInput(OperatorInput::AddWatchArea(a)) if a.name == "North arm"
         ));
+    }
+
+    #[test]
+    fn on_the_ideal_channel_every_drone_holds_the_order_the_tick_after_the_station() {
+        let mut s = custody_sim(1);
+        s.apply(watch_area()).unwrap();
+        for _ in 0..1200 {
+            s.step();
+            // The station applies the order at tick 1 and broadcasts it; every drone holds it from tick 2.
+            if s.tick() >= 2 {
+                assert!(
+                    s.drones().iter().all(|d| d.brain.intent().version == 1),
+                    "tick {}",
+                    s.tick()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn two_orders_during_a_cut_complete_together_after_the_heal() {
+        let mut s = Sim::new(cut_world(), 3);
+        for _ in 0..300 {
+            s.step();
+        }
+        s.apply(watch_area()).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        s.apply(OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::new(1500.0, 1500.0),
+            radius: 900.0,
+        }))
+        .unwrap();
+        s.apply(OperatorInput::AddWatchArea(MissionArea {
+            name: "North".into(),
+            priority: 1.0,
+            polygon: vec![
+                Vec2::new(1000.0, 2000.0),
+                Vec2::new(2000.0, 2000.0),
+                Vec2::new(2000.0, 2500.0),
+            ],
+        }))
+        .unwrap();
+        while s.tick() < 499 {
+            s.step();
+            for id in [5, 6] {
+                assert_eq!(
+                    s.drone(id).unwrap().brain.intent().version,
+                    0,
+                    "cut until tick 500"
+                );
+            }
+        }
+        while s.tick() < 500 + 120 {
+            s.step();
+        }
+        for id in [5, 6] {
+            assert_eq!(
+                s.drone(id).unwrap().brain.intent().version,
+                2,
+                "the newest, within the 12 s bound"
+            );
+        }
+        assert_eq!((s.receipt(1).received, s.receipt(2).received), (6, 6));
     }
 
     #[test]
@@ -3575,10 +3650,12 @@ mod tests {
         assert_ne!(all.digest(), no_high.digest());
         // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
         assert_eq!(high_ticks, 2500);
-        // One more intent broadcast for setting it, one for clearing it.
+        // Setting it is the first order: one broadcast at 1000, then the 10 s re-broadcasts at 1100 to 1900, before the
+        // watch area's order at 2000 starts them without it (R2). Clearing it at 3500 takes the place of a re-broadcast
+        // both runs send.
         assert_eq!(
             all.metrics().sent_by_node[0],
-            no_high.metrics().sent_by_node[0] + 2
+            no_high.metrics().sent_by_node[0] + 1 + 9
         );
         assert_eq!(
             (

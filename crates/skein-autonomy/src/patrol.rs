@@ -1,16 +1,21 @@
 //! M0 patrol: fly random waypoints inside the current patrol area and report position at 1 Hz.
-//! Since M1a the drone also tracks what its sensor sees and reports its tracks at 2 Hz.
+//! Since M1a the drone also tracks what its sensor sees and reports its tracks at 2 Hz. Since M2c it
+//! holds, advertises and relays the operator's intent (`IntentSync`) without acting on it.
 
 use crate::DroneAutonomy;
 use crate::contact::{Own, StationContact, heartbeat};
 use crate::custody::value_of;
+use crate::intent::IntentSync;
 use crate::radio::RadioState;
 use crate::track::{Perception, Role};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
-use skein_model::msg::{GROUND_STATION, PatrolArea, Payload};
-use skein_model::view::{Activity, DecisionRecord, Intents, LocalView, MotionCommand, Reason};
+use skein_model::mission::MissionIntent;
+use skein_model::msg::{Dest, GROUND_STATION, PatrolArea, Payload};
+use skein_model::view::{
+    Activity, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
+};
 
 pub const ARRIVAL_RADIUS_M: f64 = 40.0;
 pub const HEARTBEAT_PERIOD_TICKS: u64 = 10;
@@ -28,6 +33,9 @@ pub struct PatrolBrain {
     radio: Option<RadioState>,
     /// Whether the terrain guard acted since this drone's last heartbeat: set every tick, cleared when one is sent.
     guard_latch: bool,
+    /// The operator's intent and its anti-entropy state: a patrol drone holds, advertises and relays the newest
+    /// station-authored copy, and never acts on it (this plan's R6).
+    sync: IntentSync,
 }
 
 impl PatrolBrain {
@@ -41,7 +49,13 @@ impl PatrolBrain {
             contact: StationContact::default(),
             radio: None,
             guard_latch: false,
+            sync: IntentSync::default(),
         }
+    }
+
+    /// The operator's intent as this drone holds it, for its heartbeat and its re-sends only.
+    pub fn intent(&self) -> &MissionIntent {
+        self.sync.intent()
     }
 
     pub fn area(&self) -> PatrolArea {
@@ -75,6 +89,7 @@ impl DroneAutonomy for PatrolBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
         self.guard_latch |= view.guarded;
         self.contact.hear(view.inbox);
+        self.sync.hear(view.inbox);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
                 view.tick,
@@ -130,12 +145,18 @@ impl DroneAutonomy for PatrolBrain {
         });
 
         if (view.tick + u64::from(view.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
+            if let Some(i) = self.sync.resend(view.tick) {
+                out.outbox.push(Outgoing {
+                    to: Dest::Broadcast,
+                    payload: Payload::Intent(i),
+                });
+            }
             out.outbox.push(heartbeat(
                 view,
                 Own {
                     activity: self.record.activity,
                     held: None,
-                    intent_version: 0,
+                    intent_version: self.sync.intent().version,
                     climbed: false,
                     value: value_of(&self.record),
                     guarded: self.guard_latch,

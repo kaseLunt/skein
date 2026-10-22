@@ -1,13 +1,13 @@
 //! Operator intent (spec §7.5): priority watch areas and high-priority tracks pass through the
 //! ground station, which keeps one `MissionIntent` and broadcasts it whole whenever it changes.
-//! Drones act on the newest version they received from the station.
+//! Drones act on the newest station-authored version they hear, from any sender (M2 spec §4.2).
 
 mod common;
 
 use common::{DT, World, drone_view, id, report, world};
 use skein_autonomy::custody::track_priority;
 use skein_autonomy::station::Receipt;
-use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, StationBrain};
+use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, PatrolBrain, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{MissionArea, MissionIntent};
 use skein_model::msg::{
@@ -154,7 +154,8 @@ fn high_priority_follows_a_renamed_track_and_ends_when_the_picture_drops_it() {
     assert_eq!(station.picture()[0].id, id(3, 4));
     assert_eq!(sent.last().map(|i| i.high.clone()), Some(vec![id(3, 4)]));
     // Without a measurement for 30 s the picture drops the track, and its high priority ends in
-    // that same step.
+    // that same step. Until then every copy the station sends is version 1's 10 s re-broadcast,
+    // under the rename's refresh tick (R2); the drop makes version 2.
     let mut last = Vec::new();
     let mut dropped = None;
     for tick in 3..=310 {
@@ -166,14 +167,23 @@ fn high_priority_follows_a_renamed_track_and_ends_when_the_picture_drops_it() {
     }
     let dropped = dropped.expect("the picture drops the track within 31 s");
     assert!(station.picture().is_empty());
-    assert_eq!(last.len(), 1);
-    let (sent_tick, intent) = &last[0];
-    assert_eq!(*sent_tick, dropped);
-    assert_eq!((intent.version, intent.high.len()), (2, 0));
+    let sent: Vec<(u64, u32, u64, usize)> = last
+        .iter()
+        .map(|(t, i)| (*t, i.version, i.refresh_tick, i.high.len()))
+        .collect();
+    assert_eq!(
+        sent,
+        vec![
+            (100, 1, 2, 1),
+            (200, 1, 2, 1),
+            (300, 1, 2, 1),
+            (dropped, 2, dropped, 0)
+        ]
+    );
 }
 
 #[test]
-fn a_drone_keeps_the_newest_intent_from_the_ground_station_only() {
+fn a_drone_keeps_the_newest_station_authored_intent_from_any_sender() {
     let w = world();
     let mut brain = CustodyBrain::new(&w.mission.grid);
     let mut out = Intents::default();
@@ -189,10 +199,57 @@ fn a_drone_keeps_the_newest_intent_from_the_ground_station_only() {
     };
     step(&mut brain, 1, &[intent_from(GROUND_STATION, 0, v(2))]);
     assert_eq!(brain.intent().version, 2);
-    // An older version arriving late, and an intent from a drone, change nothing.
+    // An older version arriving late changes nothing.
     step(&mut brain, 2, &[intent_from(GROUND_STATION, 1, v(1))]);
-    step(&mut brain, 3, &[intent_from(4, 2, v(7))]);
     assert_eq!(brain.intent(), &v(2));
+    // A teammate's copy is the station's intent relayed (M2 spec §4.2): a newer version is taken from it.
+    step(&mut brain, 3, &[intent_from(4, 2, v(7))]);
+    assert_eq!(brain.intent().version, 7);
+    // A same-version copy with a newer refresh tick is a rename, taken from any sender; an older refresh is not.
+    let renamed = MissionIntent {
+        high: vec![id(8, 1)],
+        refresh_tick: 9,
+        ..v(7)
+    };
+    step(&mut brain, 4, &[intent_from(5, 3, renamed.clone())]);
+    assert_eq!(brain.intent(), &renamed);
+    let older = MissionIntent {
+        refresh_tick: 4,
+        ..v(7)
+    };
+    step(&mut brain, 5, &[intent_from(6, 4, older)]);
+    assert_eq!(brain.intent(), &renamed);
+}
+
+#[test]
+fn a_patrol_drone_holds_and_advertises_the_newest_intent() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    let mut out = Intents::default();
+    let i = MissionIntent {
+        version: 3,
+        refresh_tick: 8,
+        ..MissionIntent::default()
+    };
+    // Drone 1 heartbeats at ticks ≡ 9 mod 10.
+    brain.decide(
+        &drone_view(
+            &w,
+            9,
+            1,
+            HERE,
+            &[intent_from(GROUND_STATION, 8, i.clone())],
+            &[],
+        ),
+        &mut out,
+    );
+    let hb = out
+        .outbox
+        .iter()
+        .find_map(|o| o.payload.heartbeat())
+        .expect("a heartbeat at its phase");
+    assert_eq!(hb.intent_version, 3);
+    assert_eq!(brain.intent(), &i);
 }
 
 #[test]

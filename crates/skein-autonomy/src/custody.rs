@@ -10,6 +10,7 @@ use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
 use crate::contact::{Own, StationContact, heartbeat};
 use crate::forecast::forecast;
+use crate::intent::IntentSync;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::RadioState;
@@ -18,7 +19,7 @@ use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId};
+use skein_model::msg::{Claim, Dest, Held, NodeId, Payload, SlotId, TrackId};
 use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
@@ -81,8 +82,8 @@ pub struct CustodyBrain {
     record: DecisionRecord,
     /// Coverage updates made so far: selects which footprint subset the next one tests.
     updates: u64,
-    /// The operator's intent, as last received from the ground station.
-    intent: MissionIntent,
+    /// The operator's intent, the newest station-authored copy heard from any sender, and its anti-entropy state.
+    sync: IntentSync,
     /// What this drone has heard from the ground station, for its heartbeat.
     contact: StationContact,
     radio: Option<RadioState>,
@@ -100,16 +101,16 @@ impl CustodyBrain {
             duty: SEARCHING,
             record: DecisionRecord::default(),
             updates: 0,
-            intent: MissionIntent::default(),
+            sync: IntentSync::default(),
             contact: StationContact::default(),
             radio: None,
             guard_latch: false,
         }
     }
 
-    /// The operator's intent as this drone last received it.
+    /// The operator's intent as this drone holds it: the newest station-authored copy it heard.
     pub fn intent(&self) -> &MissionIntent {
-        &self.intent
+        self.sync.intent()
     }
 
     pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
@@ -228,15 +229,6 @@ impl CustodyBrain {
                         }
                     }
                 }
-                Payload::Intent(intent)
-                    if msg.from == GROUND_STATION
-                        && (intent.version > self.intent.version
-                            || (intent.version == self.intent.version
-                                && intent.refresh_tick > self.intent.refresh_tick)) =>
-                {
-                    // D21: a same-version copy with a newer refresh tick is a rename the drone follows.
-                    self.intent = intent.clone();
-                }
                 _ => {}
             }
         }
@@ -277,7 +269,7 @@ impl CustodyBrain {
     /// operator's intent and its own estimate of the track (`track_priority`).
     fn priority(&self, view: &LocalView<'_>, t: &Track) -> (f64, u8) {
         track_priority(
-            &self.intent,
+            self.sync.intent(),
             &view.mission.areas,
             view.custody,
             t.id,
@@ -674,10 +666,11 @@ impl CustodyBrain {
             .map(|(_, p)| *p)
             .collect();
         let m = view.mission;
-        if self.intent.areas.is_empty() {
+        let intent = self.sync.intent();
+        if intent.areas.is_empty() {
             best_cells(view, &m.search_cells, &self.coverage, &mates, goal)
         } else {
-            let cells = self.intent.search_cells(&m.grid, &m.search_cells);
+            let cells = intent.search_cells(&m.grid, &m.search_cells);
             best_cells(view, &cells, &self.coverage, &mates, goal)
         }
     }
@@ -780,6 +773,7 @@ impl DroneAutonomy for CustodyBrain {
         self.perception.step_drone(view);
         self.follow_renames();
         self.contact.hear(view.inbox);
+        self.sync.hear(view.inbox);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
                 view.tick,
@@ -811,12 +805,18 @@ impl DroneAutonomy for CustodyBrain {
         out.motion = Some(self.motion(view));
 
         if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
+            if let Some(i) = self.sync.resend(view.tick) {
+                out.outbox.push(Outgoing {
+                    to: Dest::Broadcast,
+                    payload: Payload::Intent(i),
+                });
+            }
             out.outbox.push(heartbeat(
                 view,
                 Own {
                     activity: self.record.activity,
                     held: self.held(),
-                    intent_version: self.intent.version,
+                    intent_version: self.sync.intent().version,
                     climbed: false,
                     value: value_of(&self.record),
                     guarded: self.guard_latch,

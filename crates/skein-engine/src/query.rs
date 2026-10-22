@@ -54,8 +54,7 @@ pub struct DroneView {
     /// The version of the operator's intent it last received.
     pub intent_version: u32,
     /// The drone's own copy of the operator's intent (watch areas and high-priority tracks): the
-    /// newest version it received from the ground station, never the station's. Empty for a drone
-    /// whose policy keeps none.
+    /// newest station-authored copy it heard, from any sender, never the station's.
     pub intent: MissionIntent,
     pub radio: Option<RadioReport>,
     pub deaf: bool,
@@ -187,11 +186,7 @@ impl Sim {
                 }
             })
             .collect();
-        let intent = d
-            .brain
-            .custody()
-            .map(|b| b.intent().clone())
-            .unwrap_or_default();
+        let intent = d.brain.intent().clone();
         Some(DroneView {
             id,
             tick: now,

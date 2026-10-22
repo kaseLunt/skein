@@ -1,11 +1,12 @@
 //! The ground station: builds the operator's picture of its own fleet from heartbeats, fuses the
 //! drones' track reports into the operator picture (M1a) and relays operator intent to the fleet:
 //! patrol areas (M0), and priority watch areas and high-priority tracks (M1c), which it keeps as
-//! one `MissionIntent` and broadcasts whole whenever it changes. Since M2a it heartbeats at 1 Hz,
-//! so each drone can tell how recently it heard the station; and it knows which drones IT hears
-//! (`Contact`), grouping the silent ones by the links the model predicts between their last
-//! reports (M2 spec §7.2, §9).
+//! one `MissionIntent` and broadcasts whole whenever it changes, and since M2c every 10 s once an
+//! order exists. Since M2a it heartbeats at 1 Hz, so each drone can tell how recently it heard the
+//! station; and it knows which drones IT hears (`Contact`), grouping the silent ones by the links
+//! the model predicts between their last reports (M2 spec §7.2, §9).
 
+use crate::intent::REBROADCAST_TICKS;
 use crate::ledger::PictureLedger;
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::{MeasuredRegion, REGION_CELL_M, RadioState};
@@ -261,6 +262,13 @@ impl StationBrain {
                 self.intent.version = before.version + 1;
             }
             self.intent.refresh_tick = view.tick;
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Intent(self.intent.clone()),
+            });
+        } else if self.intent.version >= 1 && view.tick.is_multiple_of(REBROADCAST_TICKS) {
+            // The 10 s re-broadcast, once an order exists (M2 spec §4.2, R2): the floor of the drones' anti-entropy. It
+            // neither counts as a burst nor backs off, and the station never re-sends on a stale heartbeat.
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
                 payload: Payload::Intent(self.intent.clone()),
