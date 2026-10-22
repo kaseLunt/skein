@@ -3,9 +3,9 @@ use skein_cli::jammer_probe::probe_jammers;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_interference, check_mast, coverage_map, custody_series, custody_svg, digest_stream,
-    export_run, handoff, load_bundle, read_inputs, ridge_world, run, write_test_world,
-    write_web_fixtures,
+    check_intent, check_interference, check_mast, coverage_map, custody_series, custody_svg,
+    digest_stream, export_run, handoff, load_bundle, read_inputs, ridge_world, run,
+    write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -27,6 +27,7 @@ commands:
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
+  check-intent  --scenario FILE --inputs FILE --seeds N [--max-p90 S]
   check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
@@ -312,6 +313,27 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 return Err(CliError(format!(
                     "before the raise fewer than {MAST_MIN_OUT} silent drones were in groups of two or more, a drone the station did not hear was still unheard {} s after it, or the station heard less than {MAST_MIN_GAIN} more of the fleet with the mast than without it",
                     c.bound_s
+                )));
+            }
+            Ok(())
+        }
+        "check-intent" => {
+            flags.accept(command, &["scenario", "inputs", "seeds", "max-p90"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let inputs = read_inputs(Some(Path::new(flags.required("inputs")?)), &bundle)?;
+            let max = flags
+                .get("max-p90")
+                .map(|v| {
+                    v.parse::<f64>()
+                        .map_err(|e| CliError(format!("--max-p90: {e}")))
+                })
+                .transpose()?;
+            let c = check_intent(&bundle, &inputs, flags.number("seeds", 34u64)?, max)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "intent delivery failed: p90 {:?} s against {} s, or an undelivered version or coverage",
+                    c.p90_s, c.bound_s
                 )));
             }
             Ok(())

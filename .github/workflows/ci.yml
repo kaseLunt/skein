@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [custody, contact, mast, interference-quiet, interference-contested]
+        gate: [custody, contact, mast, interference-quiet, interference-contested, intent]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -80,6 +80,12 @@ jobs:
       - name: Contested measured region, 20 seeds (M2b D24)
         if: matrix.gate == 'interference-contested'
         run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true
+      # M2c Task 6 (D18; owner-approved, M2c-Q6). The bound is the first baseline's X(34) rounded up, committed in
+      # docs/perf/m2c/check-intent.json and never regenerated. 34 seeds took 43 s on the desktop's 20 threads (the
+      # runner's time is the release build plus that, as check-mast's is mostly the build).
+      - name: Cut Off intent delivery, 34 seeds (M2c, D18)
+        if: matrix.gate == 'intent'
+        run: ./target/release/skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,

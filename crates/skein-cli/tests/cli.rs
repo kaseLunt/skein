@@ -651,6 +651,59 @@ fn check_custody_reports_churn_per_seed() {
     assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
 }
 
+fn watch_area_input() -> skein_model::msg::OperatorInput {
+    skein_model::msg::OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+        name: "Junction west".into(),
+        priority: 2.0,
+        polygon: vec![
+            Vec2::new(1300.0, 2000.0),
+            Vec2::new(1700.0, 2000.0),
+            Vec2::new(1700.0, 2700.0),
+            Vec2::new(1300.0, 2700.0),
+        ],
+    })
+}
+
+#[test]
+fn check_intent_delivers_an_order_given_during_a_cut_to_every_cut_drone() {
+    use skein_cli::check_intent;
+    use skein_cli::intent::DESIGN_BOUND_S;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let mut b = skein_engine::testworld::radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 20.0,
+        to_s: 50.0,
+    }]);
+    b.scenario.duration_s = 130.0;
+    let order = vec![InputEntry::Operator(ScheduledInput {
+        tick: 300,
+        input: watch_area_input(),
+    })];
+    let c = check_intent(&Arc::new(b), &order, 3, None).unwrap();
+    assert!(c.passed, "{c:?}");
+    for s in &c.seeds {
+        assert!(s.all_delivered && s.coverage_ok, "{s:?}");
+        assert_eq!(
+            s.cut_off.iter().map(|d| d.drone).collect::<Vec<_>>(),
+            vec![5, 6]
+        );
+        assert!(s.slowest_s.is_some_and(|x| x <= DESIGN_BOUND_S), "{s:?}");
+    }
+    assert_eq!(
+        c.bound_s,
+        c.seeds
+            .iter()
+            .filter_map(|s| s.slowest_s)
+            .fold(0.0, f64::max)
+            .ceil()
+    );
+    assert!(
+        check_intent(&Arc::new(crossing_bundle()), &[], 1, None).is_err(),
+        "it needs an order"
+    );
+}
+
 fn cut_world() -> skein_engine::ScenarioBundle {
     radio_crossing_bundle(vec![LinkCut {
         nodes: vec![5, 6],

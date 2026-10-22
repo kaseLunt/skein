@@ -3,10 +3,12 @@
 
 pub mod coverage;
 pub mod fixtures;
+pub mod intent;
 pub mod jammer_probe;
 pub mod mast;
 
 pub use coverage::coverage_map;
+pub use intent::check_intent;
 pub use mast::check_mast;
 
 use serde::Serialize;
@@ -179,7 +181,7 @@ impl Arm {
     }
 }
 
-fn scheduled_sim(
+pub(crate) fn scheduled_sim(
     bundle: Arc<ScenarioBundle>,
     seed: u64,
     inputs: &[InputEntry],

@@ -1,0 +1,3413 @@
+{
+  "scenario": "Cut Off — Valley of Fire, NV",
+  "inputs": 1,
+  "bound_s": 1.0,
+  "baseline": true,
+  "p90_s": 0.1,
+  "max_s": 0.1,
+  "within_design_share": 1.0,
+  "attempts_mean": 13.0,
+  "seeds": [
+    {
+      "seed": 1,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 2,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 45.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 3,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 4,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 5,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 6,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 7,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 8,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 40.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 9,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 44.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 10,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 40.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 11,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 42.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 12,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 13,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 14,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 15,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 16,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 17,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 18,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 19,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 45.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 20,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 44.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 21,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 22,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 44.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 23,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 24,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 25,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 26,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 39.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 27,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 38.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 28,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 44.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 29,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 30,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 31,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 41.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 32,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 33,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 47.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    },
+    {
+      "seed": 34,
+      "cut_off": [
+        {
+          "drone": 36,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 37,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 38,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 39,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 40,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 41,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 42,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 43,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 44,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 45,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 46,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 47,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 48,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 49,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        },
+        {
+          "drone": 50,
+          "version": 1,
+          "delay_s": 0.1,
+          "attempts": 13
+        }
+      ],
+      "all_delivered": true,
+      "slowest_s": 0.1,
+      "coverage_agreed_s": 46.0,
+      "coverage_lost": true,
+      "coverage_ok": true
+    }
+  ],
+  "passed": true
+}
