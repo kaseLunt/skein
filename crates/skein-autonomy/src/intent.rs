@@ -1,8 +1,8 @@
 //! Intent anti-entropy (M2 spec §4.2, D17). Every drone keeps the newest station-authored intent it hears from any sender,
 //! and re-sends it at its heartbeat phase when a teammate's heartbeat advertises an older version, unless a copy came
 //! within 5 s or it sent one within 5 s. Holders count the bursts they heard (the copies of one version sent in one tick,
-//! their own included) per stale advertiser, since its reported `heard_station`, and back off on them, so a deaf drone's
-//! stale heartbeats cannot draw a flood (this plan's R4).
+//! their own included) per stale advertiser, since its reported `heard_station`, in D17's cycles: two bursts, then one
+//! 30 s after the cycle's last, the wait doubling each cycle. So a deaf drone's stale heartbeats cannot draw a flood.
 
 use serde::{Deserialize, Serialize};
 use skein_model::mission::MissionIntent;
@@ -11,12 +11,21 @@ use skein_model::msg::{GROUND_STATION, Message, NodeId, Payload};
 /// A copy of the held version heard within this many ticks suppresses a re-send, and a holder sends a version at most
 /// this often (5 s).
 pub const SUPPRESS_TICKS: u64 = 50;
-/// Cycle 1's wait after cycle 0's last burst (30 s); each later cycle doubles the gap between the last two bursts.
+/// Cycle 1's wait after cycle 0's last burst (30 s), doubling with each later cycle. A burst less than this after the one
+/// before belongs to that one's cycle.
 pub const CYCLE_WAIT_TICKS: u64 = 300;
-/// Bursts kept per version: only the last two and whether there are at least three are read.
+/// Bursts kept per version, the newest. Past this many the oldest are forgotten and an advertiser's cycles are counted
+/// from a later burst. With two or more bursts kept since its `heard_station` its latest cycle is complete, so even then
+/// the next burst waits at least `CYCLE_WAIT_TICKS` after the last one heard.
 pub const BURST_MEMORY: usize = 32;
 /// The station re-broadcasts its intent every 10 s, once an order exists (§4.2; R2).
 pub const REBROADCAST_TICKS: u64 = 100;
+
+/// Cycle c's wait after its last burst, `CYCLE_WAIT_TICKS`·2^c, by shift and saturating.
+fn cycle_wait(c: u32) -> u64 {
+    1u64.checked_shl(c)
+        .map_or(u64::MAX, |m| CYCLE_WAIT_TICKS.saturating_mul(m))
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct IntentSync {
@@ -84,15 +93,30 @@ impl IntentSync {
         }
     }
 
-    /// D17's allowance for an advertiser that reported `heard_station` (R4).
+    /// D17's allowance for an advertiser that reported `heard_station`. The bursts heard since then fall into cycles, each
+    /// a maximal run of bursts less than `CYCLE_WAIT_TICKS` apart. Cycle 0 allows two bursts and every later cycle one;
+    /// once the latest cycle c is complete, the next burst is allowed from its last burst + `CYCLE_WAIT_TICKS`·2^c. A
+    /// holder that missed a burst sends its own at its next phase, within the cycle it missed, so the holders that heard
+    /// both count it in that cycle, the holder counts it as that cycle's burst, and they agree again: each miss adds at
+    /// most one burst.
     fn allows(&self, now: u64, heard_station: Option<u64>) -> bool {
         let after = heard_station.unwrap_or(0);
-        let since: Vec<u64> = self.bursts.iter().copied().filter(|&t| t > after).collect();
-        match since.len() {
-            0 | 1 => true,
-            2 => now >= since[1] + CYCLE_WAIT_TICKS,
-            n => now >= since[n - 1] + CYCLE_WAIT_TICKS.max(2 * (since[n - 1] - since[n - 2])),
+        let mut since = self.bursts.iter().copied().filter(|&t| t > after);
+        let Some(first) = since.next() else {
+            return true;
+        };
+        // The latest cycle: its index, its bursts and its last burst. `bursts` ascends, so `t > last`.
+        let (mut cycle, mut count, mut last) = (0u32, 1usize, first);
+        for t in since {
+            if t - last < CYCLE_WAIT_TICKS {
+                count += 1;
+            } else {
+                (cycle, count) = (cycle.saturating_add(1), 1);
+            }
+            last = t;
         }
+        let allowance = if cycle == 0 { 2 } else { 1 };
+        count < allowance || now >= last.saturating_add(cycle_wait(cycle))
     }
 
     /// At this drone's heartbeat phase: the intent to re-broadcast, if any stale advertiser is pending and D17 allows it.
@@ -113,5 +137,19 @@ impl IntentSync {
         (self.last_sent, self.last_copy) = (Some(now), Some(now));
         self.burst(now);
         Some(self.intent.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cycles_wait_doubles_from_30_s_and_saturates() {
+        let waits: Vec<u64> = (0..4).map(cycle_wait).collect();
+        assert_eq!(waits, vec![300, 600, 1200, 2400]);
+        assert_eq!(cycle_wait(62), u64::MAX, "300 · 2^62 overflows");
+        assert_eq!(cycle_wait(64), u64::MAX, "a shift past the width");
+        assert_eq!(cycle_wait(u32::MAX), u64::MAX);
     }
 }
