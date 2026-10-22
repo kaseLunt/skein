@@ -7503,7 +7503,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   // within one frame). The three read in one evaluate, so in one frame.
   await page.keyboard.press('2');
   await page.keyboard.press('c');
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script', FRAME_WAIT);
+  // M2c Task 12: 313 weak where M2a read 316, after the engine's healed coverage changed the run; the premise (a cut group, 533 cut links by script at T+06:00) holds, read at tick 3,600 by this assertion
+  // (docs/perf/m2c/repins.md).
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 313 weak · 533 cut by script', FRAME_WAIT);
   const drawn = () =>
     page.evaluate(() => {
       const st = window.__skeinSceneStats;
@@ -7533,7 +7535,7 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: false });
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 313 weak · 533 cut by script');
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   // Paused since the first seek, and still with every new layer on, the station card polling: nothing redraws beyond the
@@ -9092,7 +9094,7 @@ test("?at= opens its scene paused at that second: OD26's contested scene, Cut Of
   expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
 });
 
-test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#5 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T014 again at the head; at T+03:20, where D1·#13 is T006, Esc hands the focus to the Tracks rail button, never to T006's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
+test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#1 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T014 again at the head; at T+03:20, where D1·#13 is T006, Esc hands the focus to the Tracks rail button, never to T006's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
   // About 31 s here (31.4 s, one worker, beside the focus tests): Cut Off's load and its seek to T+09:15 with no look-ahead,
   // four seeks of the run already simulated, F's fly, a zoom and a move off the track, and Esc. 31.4 s × 5.5 × 1.6 = 277 s
   // (`ciTimeout`), doubled on CI.
@@ -9134,12 +9136,15 @@ test("after a seek the selected track's card names the selected track: Cut Off s
   expect(await map()).toEqual({ t006Lost: true, t014: false, d1n13: false });
   const selectedLabel = page.locator('.label.selected:not([hidden])');
   await expect(selectedLabel).toHaveCount(0);
-  // T+06:50, inside [3966, 4204): T014 is in the picture as D25·#5, and its card shows it.
+  // T+06:50, inside [3916, 4204): T014 is in the picture as D25·#1, and its card shows it. M2c Task 12 re-pinned the
+  // identity from D25·#5 and the interval from [3966, 4204) after the engine's healed coverage moved the confirmation: a scan
+  // of Cut Off seed 1's events for T014 (docs/perf/m2c/repins.md) reads TrackConfirmed D25·#1 at 3,916 and TrackRenamed to
+  // D1·#13 at 4,204, T006's drop at 3,299 unchanged; 4,100 stays inside the interval.
   await seekTo(page, 4100);
   await expect(title).toHaveText('T014', FRAME_WAIT);
-  await expect(origin).toHaveText('origin D25 · #5', FRAME_WAIT);
-  // Every reader of the selection reads T014's track here, D25·#5, never identity D1·#13, which no track holds at T+06:50:
-  // F flies to D25·#5's mark, the selected label is T014's, on D25·#5's key, and with the view moved a stage's width off it
+  await expect(origin).toHaveText('origin D25 · #1', FRAME_WAIT);
+  // Every reader of the selection reads T014's track here, D25·#1, never identity D1·#13, which no track holds at T+06:50:
+  // F flies to D25·#1's mark, the selected label is T014's, on D25·#1's key, and with the view moved a stage's width off it
   // the off-screen chevron points at it. (The custodian query, the HUD's next unheld and H are pinned by unit tests on the same
   // timeline.)
   const offCentre = () =>
@@ -9147,14 +9152,14 @@ test("after a seek the selected track's card names the selected track: Cut Off s
       ({ track, inset }) => {
         const [m, v] = [window.__skeinMarks, window.__skeinStage];
         const [x, y] = [(v.left + inset.left + v.right - inset.right) / 2, (v.top + inset.top + v.bottom - inset.bottom) / 2];
-        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 25 && m.b[i] === 5) return Math.hypot(m.x[i] - x, m.y[i] - y);
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 25 && m.b[i] === 1) return Math.hypot(m.x[i] - x, m.y[i] - y);
         return Infinity;
       },
       { track: MARK.track, inset: FIT_INSET },
     );
   await page.keyboard.press('f');
   await expect.poll(offCentre, FRAME_WAIT).toBeLessThan(2);
-  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 25 * TRACK_ORIGIN + 5), FRAME_WAIT);
+  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 25 * TRACK_ORIGIN + 1), FRAME_WAIT);
   await expect(selectedLabel.locator('.l1')).toHaveText('T014');
   const chevron = page.getByTestId('offscreen-chevron');
   await expect(chevron).toBeHidden();
@@ -9168,7 +9173,7 @@ test("after a seek the selected track's card names the selected track: Cut Off s
   await page.evaluate(() => {
     const t = window.__skeinStore.getState().curr!.tracks;
     let [e, n] = [Number.NaN, Number.NaN];
-    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 25 && t[o + 1] === 5) [e, n] = [t[o + 2], t[o + 3]];
+    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 25 && t[o + 1] === 1) [e, n] = [t[o + 2], t[o + 3]];
     // A point fly keeps the scale: a visible stage's width east or west of the track, toward the tile's middle.
     const [v, w] = [window.__skeinView, window.__skeinStage];
     const d = (w.right - w.left) * v.mpp;
@@ -9176,7 +9181,7 @@ test("after a seek the selected track's card names the selected track: Cut Off s
     window.__skeinRender.request();
   });
   await flown();
-  await expect(chevron, `D25·#5 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
+  await expect(chevron, `D25·#1 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
   // The head again: T014, as D1·#13.
   await seekTo(page, 5550);
   await expect(title).toHaveText('T014', FRAME_WAIT);
