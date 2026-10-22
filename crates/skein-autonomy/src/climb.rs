@@ -304,7 +304,7 @@ mod tests {
         s.hear(&[plan(150, 1, vec![1])], 1);
         assert!(
             s.step(399, 1, false, 0.1, Some(390), Helpers::Climb),
-            "29.9 s after climbing"
+            "29.9 s after climbing, on a plan 24.9 s old"
         );
         assert!(
             s.step(300 + 150, 1, false, 0.1, Some(440), Helpers::Climb),
@@ -317,6 +317,27 @@ mod tests {
         );
         s.hear(&[plan(470, 3, vec![2])], 1);
         assert!(!s.step(480, 1, false, 0.1, Some(470), Helpers::Climb));
+    }
+
+    #[test]
+    fn a_live_release_waits_for_30_s_after_the_climb() {
+        let mut s = Stranded::default();
+        assert!(s.step(100, 1, false, 0.1, Some(0), Helpers::Climb));
+        // A plan releasing drone 1, live from tick 390 to 540: only the 30 s minimum keeps it climbed until tick 400.
+        s.hear(&[plan(390, 1, vec![1])], 1);
+        assert!(
+            s.step(391, 1, false, 0.1, Some(390), Helpers::Climb),
+            "released and live, 29.1 s"
+        );
+        assert!(
+            s.step(399, 1, false, 0.1, Some(390), Helpers::Climb),
+            "released and live, 29.9 s"
+        );
+        assert!(
+            !s.step(400, 1, false, 0.1, Some(390), Helpers::Climb),
+            "30 s"
+        );
+        assert_eq!(s.climb(), None);
     }
 
     #[test]
