@@ -113,36 +113,87 @@ fn step_measuring(
 /// grouping with them, it keeps a drone cut off at every turn, so the trigger is the served members' 10 s. With no drone
 /// cut off, §7.3's "or while no drone is cut off" would pass the trigger at 400.
 fn parallel(w: &World, s: &mut StationBrain, until: u64, noise_1: f64) -> Vec<(u64, RelayPlan)> {
-    parallel_levels(w, s, until, |_| noise_1, None, -102.0)
+    parallel_with(
+        w,
+        s,
+        until,
+        &Parallel {
+            noise_1: (noise_1, noise_1),
+            ..Parallel::default()
+        },
+    )
 }
 
-/// `parallel`, with drone 1's level by the tick it is sent, the station's measured level and drone 3's level.
-fn parallel_levels(
+/// `parallel`'s world and its variants; the default is `parallel`'s at −102 dBm.
+struct Parallel {
+    /// Drone 1's level before its climb (sent before 249) and from it, dBm.
+    noise_1: (f64, f64),
+    /// The station's own measured level, if it measures one, and drone 3's.
+    noise_0: Option<f64>,
+    noise_3: f64,
+    value_2: f64,
+    /// When drone 3 hears the station again, and the nodes it lists.
+    back_3: u64,
+    lists_3: Vec<NodeId>,
+    /// The station's own neighbor table.
+    own: Vec<NodeId>,
+    drone_4: bool,
+    /// Drone 5, first heard from this tick already climbed, at the lowest value, listing the station.
+    climbed_5: Option<u64>,
+}
+
+impl Default for Parallel {
+    fn default() -> Self {
+        Self {
+            noise_1: (-102.0, -102.0),
+            noise_0: None,
+            noise_3: -102.0,
+            value_2: 0.2,
+            back_3: 400,
+            lists_3: vec![1, 2],
+            own: vec![1, 2],
+            drone_4: true,
+            climbed_5: None,
+        }
+    }
+}
+
+fn parallel_with(
     w: &World,
     s: &mut StationBrain,
     until: u64,
-    noise_1: impl Fn(u64) -> f64,
-    noise_0: Option<f64>,
-    noise_3: f64,
+    p: &Parallel,
 ) -> Vec<(u64, RelayPlan)> {
     let mut plans = Vec::new();
     for t in (10..=until).step_by(10) {
         let hs = |from: u64| if t < from { 0 } else { t - 1 };
+        let noise_1 = if t < 250 { p.noise_1.0 } else { p.noise_1.1 };
         let mut inbox = vec![
-            beat(1, t - 1, hs(300), t >= 250, 0.1, &[0, 3], noise_1(t - 1)),
-            beat(2, t - 1, hs(300), t >= 250, 0.2, &[0, 3], -102.0),
-            beat(3, t - 1, hs(400), false, 0.5, &[1, 2], noise_3),
+            beat(1, t - 1, hs(300), t >= 250, 0.1, &[0, 3], noise_1),
+            beat(2, t - 1, hs(300), t >= 250, p.value_2, &[0, 3], -102.0),
+            beat(3, t - 1, hs(p.back_3), false, 0.5, &p.lists_3, p.noise_3),
         ];
-        if t <= 250 {
+        if p.drone_4 && t <= 250 {
             inbox.push(beat(4, t - 1, t - 1, false, 0.9, &[], -102.0));
         }
+        if p.climbed_5.is_some_and(|from| t >= from) {
+            inbox.push(beat(5, t - 1, t - 1, true, 0.0, &[0], -102.0));
+        }
         plans.extend(
-            step_measuring(w, s, t, &inbox, &[1, 2], noise_0)
+            step_measuring(w, s, t, &inbox, &p.own, p.noise_0)
                 .into_iter()
                 .map(|p| (t, p)),
         );
     }
     plans
+}
+
+/// `plan`, sent every 5 s from `from` through `until`.
+fn every_5_s(from: u64, until: u64, plan: &RelayPlan) -> Vec<(u64, RelayPlan)> {
+    (from..=until)
+        .step_by(50)
+        .map(|t| (t, plan.clone()))
+        .collect()
 }
 
 #[test]
@@ -165,10 +216,87 @@ fn a_helper_is_released_after_its_members_are_reconnected_for_10_s_and_two_paral
     );
     // 1 and 2 are reconnected from 300 and 3 from 400. The turns at 300 and 400 wait for 3's 10 s. The turn at 500 releases
     // the lower value, 1: from its pre-climb altitude, 250 m, it closes 43.5 dB to the station 470 m off. At 600, releasing 2
-    // too would cut 3 off, so it is refused.
+    // too would cut 3 off, so it is refused, never both. The list goes out every 5 s while non-empty, under one seq.
+    let one = RelayPlan {
+        seq: 1,
+        release: vec![1],
+    };
+    assert_eq!(plans, every_5_s(500, 1600, &one));
+}
+
+/// §7.3's "or while no drone is cut off": the brief's own world, without drone 4. Drone 3 is reconnected at 400, not yet for
+/// 10 s, but no drone is cut off there, so the trigger passes at 400.
+#[test]
+fn with_no_drone_cut_off_the_trigger_passes_before_the_members_10_s() {
+    let w = world();
+    let plans = parallel_with(
+        &w,
+        &mut StationBrain::default(),
+        600,
+        &Parallel {
+            drone_4: false,
+            ..Parallel::default()
+        },
+    );
     assert_eq!(
-        plans.first().map(|(t, p)| (*t, p.clone())),
-        Some((
+        plans.first(),
+        Some(&(
+            400,
+            RelayPlan {
+                seq: 1,
+                release: vec![1]
+            }
+        ))
+    );
+}
+
+/// R19, one release per turn: drone 3 also links to the station itself, so both helpers pass every check at 500. 1, the
+/// lower value, goes at 500, and 2 only at the next turn.
+#[test]
+fn two_helpers_both_free_to_leave_are_released_one_turn_apart() {
+    let w = world();
+    let p = Parallel {
+        lists_3: vec![0, 1, 2],
+        own: vec![1, 2, 3],
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut StationBrain::default(), 700, &p);
+    let mut want = every_5_s(
+        500,
+        550,
+        &RelayPlan {
+            seq: 1,
+            release: vec![1],
+        },
+    );
+    want.extend(every_5_s(
+        600,
+        700,
+        &RelayPlan {
+            seq: 2,
+            release: vec![1, 2],
+        },
+    ));
+    assert_eq!(plans, want);
+}
+
+/// Turns run at ticks ≡ 0 mod 100 (R19): drone 3 hears the station again from 350, so every member is held from 450, but
+/// the release waits for the turn at 500.
+#[test]
+fn a_release_waits_for_the_turn_at_a_multiple_of_10_s() {
+    let w = world();
+    let plans = parallel_with(
+        &w,
+        &mut StationBrain::default(),
+        600,
+        &Parallel {
+            back_3: 350,
+            ..Parallel::default()
+        },
+    );
+    assert_eq!(
+        plans.first(),
+        Some(&(
             500,
             RelayPlan {
                 seq: 1,
@@ -176,13 +304,67 @@ fn a_helper_is_released_after_its_members_are_reconnected_for_10_s_and_two_paral
             }
         ))
     );
-    assert!(
-        plans.iter().all(|(_, p)| p.release == vec![1]),
-        "never both"
+}
+
+/// Equal values go to the lower id: drones 1 and 2 both at 0.1.
+#[test]
+fn equal_values_release_the_lower_id_first() {
+    let w = world();
+    let plans = parallel_with(
+        &w,
+        &mut StationBrain::default(),
+        600,
+        &Parallel {
+            value_2: 0.1,
+            ..Parallel::default()
+        },
+    );
+    assert_eq!(
+        plans.first(),
+        Some(&(
+            500,
+            RelayPlan {
+                seq: 1,
+                release: vec![1]
+            }
+        ))
+    );
+}
+
+/// R18: drone 5 is first heard already climbed, at the lowest value, a leaf on the station that every check would pass. It
+/// is no helper, and never released.
+#[test]
+fn a_drone_first_heard_already_climbed_is_never_a_helper() {
+    let w = world();
+    let mut s = StationBrain::default();
+    let plans = parallel_with(
+        &w,
+        &mut s,
+        800,
+        &Parallel {
+            own: vec![1, 2, 5],
+            climbed_5: Some(260),
+            ..Parallel::default()
+        },
+    );
+    assert!(s.fleet()[&5].climbed, "not vacuous: heard, climbed");
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![1, 2]
     );
     assert!(
-        plans.windows(2).all(|w| w[1].0 - w[0].0 <= 50),
-        "re-broadcast every 5 s while non-empty"
+        plans.iter().all(|(_, p)| !p.release.contains(&5)),
+        "{plans:?}"
+    );
+    assert_eq!(
+        plans.first(),
+        Some(&(
+            500,
+            RelayPlan {
+                seq: 1,
+                release: vec![1]
+            }
+        ))
     );
 }
 
@@ -201,14 +383,11 @@ fn a_climber_whose_own_link_would_not_clear_13_db_both_ways_is_kept() {
 fn a_climbers_own_link_counts_its_pre_climb_level_and_never_ends_at_another_helper() {
     let w = world();
     // Drone 1 measured −40 dBm before climbing and −102 after: the larger keeps it, so 2 is released instead.
-    let plans = parallel_levels(
-        &w,
-        &mut StationBrain::default(),
-        600,
-        |sent| if sent < 249 { -40.0 } else { -102.0 },
-        None,
-        -102.0,
-    );
+    let p = Parallel {
+        noise_1: (-40.0, -102.0),
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut StationBrain::default(), 600, &p);
     assert_eq!(
         plans.first().map(|(t, p)| (*t, p.release.clone())),
         Some((500, vec![2]))
@@ -216,7 +395,12 @@ fn a_climbers_own_link_counts_its_pre_climb_level_and_never_ends_at_another_help
     // The station and drone 3 at −40 dBm: each climber's only link clearing 13 dB both ways runs to the other climber, a
     // helper, so neither is released.
     let mut s = StationBrain::default();
-    let plans = parallel_levels(&w, &mut s, 1000, |_| -102.0, Some(-40.0), -40.0);
+    let p = Parallel {
+        noise_0: Some(-40.0),
+        noise_3: -40.0,
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut s, 1000, &p);
     assert_eq!(
         s.radio_report().and_then(|r| r.noise_dbm),
         Some(-40.0),
@@ -237,7 +421,12 @@ fn a_climbers_own_link_runs_from_its_pre_climb_altitude() {
     let mut s = StationBrain::default();
     // The station at −72 dBm and drone 3 at −40: drone 1's only candidate is its uplink to the station, 13.5 dB from 250 m
     // (470.6 m off) but 11.9 dB from 400 m (564.3 m off). From the pre-climb altitude it clears 13 dB, so 1 is released.
-    let plans = parallel_levels(&w, &mut s, 600, |_| -102.0, Some(-72.0), -40.0);
+    let p = Parallel {
+        noise_0: Some(-72.0),
+        noise_3: -40.0,
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut s, 600, &p);
     assert_eq!(
         s.radio_report().and_then(|r| r.noise_dbm),
         Some(-72.0),
