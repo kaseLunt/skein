@@ -704,6 +704,139 @@ fn check_intent_delivers_an_order_given_during_a_cut_to_every_cut_drone() {
     );
 }
 
+fn intent_world(from_s: f64, to_s: f64, duration_s: f64) -> Arc<skein_engine::ScenarioBundle> {
+    let mut b = radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s,
+        to_s,
+    }]);
+    b.scenario.duration_s = duration_s;
+    Arc::new(b)
+}
+
+fn order_at(tick: u64) -> Vec<skein_engine::jamming::InputEntry> {
+    vec![skein_engine::jamming::InputEntry::Operator(
+        skein_model::msg::ScheduledInput {
+            tick,
+            input: watch_area_input(),
+        },
+    )]
+}
+
+#[test]
+fn check_intent_fails_when_its_bound_is_below_the_slowest_delivery() {
+    use skein_cli::check_intent;
+    let b = intent_world(20.0, 50.0, 130.0);
+    let c = check_intent(&b, &order_at(300), 3, Some(0.05)).unwrap();
+    assert!(!c.baseline && c.bound_s == 0.05);
+    // Every seed is fine on its own; only the order statistic is over the bound.
+    assert!(
+        c.seeds
+            .iter()
+            .all(|s| s.measured && s.all_delivered && s.coverage_ok),
+        "{c:?}"
+    );
+    assert!(c.p90_s.is_some_and(|p| p > 0.05), "{c:?}");
+    assert!(!c.passed);
+    let ok = check_intent(&b, &order_at(300), 3, Some(c.p90_s.unwrap())).unwrap();
+    assert!(ok.passed, "a bound at the statistic passes");
+}
+
+#[test]
+fn check_intent_refuses_a_scenario_without_link_cuts_and_fails_a_seed_with_nothing_cut_off() {
+    use skein_cli::check_intent;
+    let mut none = radio_crossing_bundle(vec![]);
+    none.scenario.duration_s = 60.0;
+    let e = check_intent(&Arc::new(none), &order_at(300), 1, None).unwrap_err();
+    assert!(
+        e.to_string().contains("needs a scenario with link cuts"),
+        "{e}"
+    );
+    // The order at tick 100, before the cut at 20 s: nobody is cut off from that version.
+    let early = check_intent(&intent_world(20.0, 50.0, 130.0), &order_at(100), 2, None).unwrap();
+    assert!(
+        early
+            .seeds
+            .iter()
+            .all(|s| s.cut_off.is_empty() && !s.measured),
+        "{early:?}"
+    );
+    assert!(!early.passed, "nothing measured is no pass");
+}
+
+#[test]
+fn check_intent_fails_a_version_a_cut_drone_never_holds() {
+    use skein_cli::check_intent;
+    // The run ends at 40 s with 5 and 6 still cut off (the cut runs to 50 s).
+    let c = check_intent(&intent_world(20.0, 50.0, 40.0), &order_at(300), 2, None).unwrap();
+    for s in &c.seeds {
+        assert!(
+            s.measured && !s.all_delivered && s.slowest_s.is_none(),
+            "{s:?}"
+        );
+        assert!(s.cut_off.iter().all(|d| d.delay_s.is_none()));
+    }
+    assert!(c.p90_s.is_none() && !c.passed);
+}
+
+#[test]
+fn check_intent_fails_a_seed_whose_coverage_does_not_agree_in_time() {
+    use skein_cli::check_intent;
+    // The cut ends at 50 s and the run at 60 s: delivered, but only 10 s to agree on coverage.
+    let c = check_intent(&intent_world(20.0, 50.0, 60.0), &order_at(300), 2, None).unwrap();
+    for s in &c.seeds {
+        assert!(s.measured && s.all_delivered, "{s:?}");
+        assert!(!s.coverage_ok && s.coverage_agreed_s.is_none(), "{s:?}");
+    }
+    assert!(!c.passed);
+}
+
+#[test]
+fn check_intent_delivers_by_the_drones_re_sends_when_the_heal_is_off_a_re_broadcast() {
+    use skein_cli::check_intent;
+    use skein_cli::intent::DESIGN_BOUND_S;
+    use skein_engine::channel::{Outcome, PayloadKind};
+    // The cut ends at tick 537, 37 ticks after the station's re-broadcast at 500: R5 holds the teammates' re-sends for
+    // 50 ticks after that copy, so the first connected tick cannot deliver.
+    let b = intent_world(20.0, 53.7, 130.0);
+    let c = check_intent(&b, &order_at(300), 3, None).unwrap();
+    assert!(c.passed, "{c:?}");
+    for s in &c.seeds {
+        assert!(s.all_delivered && s.measured, "{s:?}");
+        assert!(
+            s.cut_off.iter().all(|d| d.delay_s.is_some_and(|x| x > 0.1)),
+            "more than one connected tick: {s:?}"
+        );
+        assert!(s.slowest_s.is_some_and(|x| x <= DESIGN_BOUND_S), "{s:?}");
+    }
+    // The copy that lands comes from a teammate, not the station: the station's next is the one at 600.
+    let mut sim = Sim::new(Arc::clone(&b), 1);
+    for e in order_at(300) {
+        sim.schedule_entry(e).unwrap();
+    }
+    sim.set_delivery_log(true);
+    let mut first_from_drone = None;
+    for _ in 0..599 {
+        sim.step();
+        if first_from_drone.is_none() {
+            first_from_drone = sim
+                .deliveries()
+                .iter()
+                .find(|d| {
+                    d.kind == PayloadKind::Intent
+                        && d.outcome == Outcome::Delivered
+                        && (d.to == 5 || d.to == 6)
+                        && d.from != 0
+                        && d.version.is_some_and(|v| v >= 1)
+                })
+                .map(|d| (d.from, sim.tick()));
+        }
+    }
+    let (_, tick) = first_from_drone
+        .expect("a drone re-sent the order to a cut drone before the station's copy at 600");
+    assert!((537..600).contains(&tick), "{tick}");
+}
+
 fn cut_world() -> skein_engine::ScenarioBundle {
     radio_crossing_bundle(vec![LinkCut {
         nodes: vec![5, 6],
