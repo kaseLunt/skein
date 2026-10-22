@@ -2,7 +2,7 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "40e229e48d3139084c3e25829d37dbba8ea3345e8e1c6776cd5e123cb91c72f3",
+  "final_digest": "30a83473b84c7a4afd0c22664b874e5713fa499bcbc25ec1bab70e9f666f6784",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
@@ -29,7 +29,8 @@
       895370,
       955173
     ],
-    "custody_transfers": 12
+    "custody_transfers": 12,
+    "station_received": 18126
   },
   "load": {
     "station": {

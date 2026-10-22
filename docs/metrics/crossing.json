@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "d4e4d87199b565a2d8d6e6682029aecc41d0ef08b9349ce153dfcdea5c88e1bc",
+  "final_digest": "748dd918044620d8548fe1d52b355ac95eef3e03073ff92b0e78ab517a477124",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
@@ -29,7 +29,8 @@
       393896,
       397038
     ],
-    "custody_transfers": 4
+    "custody_transfers": 4,
+    "station_received": 19242
   },
   "load": {
     "station": {

@@ -2068,6 +2068,7 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
                 every,
                 &Arm::default(),
                 &out,
+                false,
             )
             .unwrap();
             let seen = check_export(scenario, Arm::default(), 1, ticks, every, is_ridge, &out);
@@ -2106,7 +2107,7 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
     };
     let bundle = Arc::new(arm.apply(&load_bundle(&high).unwrap()).unwrap());
     let out = dir.join("arm.jsonl");
-    export_run(bundle, &high, 2, 100, 50, &arm, &out).unwrap();
+    export_run(bundle, &high, 2, 100, 50, &arm, &out, false).unwrap();
     let seen = check_export(&high, arm, 2, 100, 50, false, &out);
     assert!(seen.records == 2 && seen.two_slot_tracks > 0, "{seen:?}");
 }
@@ -2136,7 +2137,7 @@ fn an_export_carries_the_mast_and_the_fleet_groups_as_written_and_as_the_mast_of
         let bundle = Arc::new(arm.apply(&load_bundle(&path).unwrap()).unwrap());
         assert_eq!(bundle.scenario.mast.is_some(), !arm.mast_off);
         let out = dir.join("mast.jsonl");
-        export_run(bundle, &path, 1, 60, 1, &arm, &out).unwrap();
+        export_run(bundle, &path, 1, 60, 1, &arm, &out, false).unwrap();
         check_export(&path, arm, 1, 60, 1, false, &out);
     }
 }
@@ -2163,6 +2164,7 @@ fn an_export_leaves_the_runs_digest_as_it_was() {
             1,
             &Arm::default(),
             &out,
+            false,
         )
         .unwrap();
         let summary = run(Arc::clone(&bundle), 1, 300, &[]).unwrap();
@@ -2170,6 +2172,43 @@ fn an_export_leaves_the_runs_digest_as_it_was() {
         assert_eq!(before.last(), Some(&end.final_digest));
         assert_eq!(digest_stream(bundle, 1, 300, &[]).unwrap().digests, before);
     }
+}
+
+#[test]
+fn an_export_without_deliveries_is_unchanged_and_with_them_lists_each_outcome() {
+    let dir = world_copy("skein-cli-export-deliveries");
+    let cut = cut_world_file(&dir);
+    let bundle = Arc::new(load_bundle(&cut).unwrap());
+    let (plain, logged) = (dir.join("plain.jsonl"), dir.join("logged.jsonl"));
+    export_run(
+        Arc::clone(&bundle),
+        &cut,
+        1,
+        60,
+        10,
+        &Arm::default(),
+        &plain,
+        false,
+    )
+    .unwrap();
+    export_run(bundle, &cut, 1, 60, 10, &Arm::default(), &logged, true).unwrap();
+    // Without the flag the export is the format as the strict reader knows it.
+    check_export(&cut, Arm::default(), 1, 60, 10, false, &plain);
+    assert!(
+        !std::fs::read_to_string(&plain)
+            .unwrap()
+            .contains("deliveries")
+    );
+    let text = std::fs::read_to_string(&logged).unwrap();
+    let ticks: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains(r#""type":"tick""#))
+        .collect();
+    assert_eq!(ticks.len(), 6);
+    assert!(
+        ticks.iter().all(|l| l.contains(r#""deliveries":[{"#)),
+        "every record carries the outcomes since the one before"
+    );
 }
 
 #[test]
@@ -2181,7 +2220,7 @@ fn two_exports_of_one_run_are_byte_identical_wherever_they_run() {
         let scenario = cut_world_file(&dir);
         let out = dir.join("run.jsonl");
         let bundle = Arc::new(load_bundle(&scenario).unwrap());
-        export_run(bundle, &scenario, 1, 300, 1, &Arm::default(), &out).unwrap();
+        export_run(bundle, &scenario, 1, 300, 1, &Arm::default(), &out, false).unwrap();
         std::fs::read(&out).unwrap()
     };
     let (a, b) = (export("skein-cli-export-a"), export("skein-cli-export-b"));

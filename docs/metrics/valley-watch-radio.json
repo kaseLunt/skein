@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (radio) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "ff96e0e0a52a689077ade150269906ff40057bb3ffa4d76c78412c1c3627ce1c",
+  "final_digest": "ce08be286f23efc84040dc9ebe7794e6de8fb8793e849fced60888736ac13cb0",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -117,7 +117,8 @@
       1526528,
       1521256
     ],
-    "custody_transfers": 87
+    "custody_transfers": 87,
+    "station_received": 271209
   },
   "load": {
     "station": {

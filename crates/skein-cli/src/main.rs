@@ -30,7 +30,7 @@ commands:
   check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
-  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
+  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [--deliveries true] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -371,7 +371,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             flags.accept(
                 command,
                 &[
-                    &["scenario", "seed", "out", "every", "ticks"][..],
+                    &["scenario", "seed", "out", "every", "ticks", "deliveries"][..],
                     &ARM_FLAGS,
                 ]
                 .concat(),
@@ -387,7 +387,21 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let scenario = Path::new(flags.required("scenario")?);
-            let end = export_run(bundle, scenario, seed, ticks, every, &arm, Path::new(out))?;
+            let deliveries = match flags.get("deliveries") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--deliveries takes true, found {v}"))),
+            };
+            let end = export_run(
+                bundle,
+                scenario,
+                seed,
+                ticks,
+                every,
+                &arm,
+                Path::new(out),
+                deliveries,
+            )?;
             println!(
                 "wrote {out}: {} tick records to tick {}, final digest {}",
                 end.records, end.last_tick, end.final_digest

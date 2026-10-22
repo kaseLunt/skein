@@ -7,6 +7,7 @@
 //! only: nothing here changes the simulation, nothing is added to its state, and no metric is
 //! computed. The writing is the CLI's (`skein export-run`), so the engine stays free of I/O.
 
+use crate::channel::{Outcome, PayloadKind};
 use crate::handoff::not_a_ridge_world;
 use crate::scenario::ChannelKind;
 use crate::sim::Sim;
@@ -54,6 +55,9 @@ pub struct RunInfo {
     pub ticks: u64,
     /// The export cadence: records for the ticks divisible by it, at least 1.
     pub every: u64,
+    /// Whether the records list each receiver's outcome (the OD36 delivery log, `--deliveries true`); the caller turns the
+    /// sim's log on with it.
+    pub deliveries: bool,
 }
 
 /// The terrain tile's grid as its files hold it: the header's numbers and the raw height bytes,
@@ -274,6 +278,24 @@ pub struct TickRecord {
     pub renames: Vec<Rename>,
     pub links: Vec<Link>,
     pub fleet_updates: Vec<FleetUpdate>,
+    /// Each receiver's outcome for each message since the record before, in delivery order. Present only with
+    /// `--deliveries true`; without it the line is the format as the strict reader knows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deliveries: Option<Vec<DeliveryRecord>>,
+}
+
+/// One receiver's outcome for one message, at the tick of the step that delivered it (the OD36 delivery log).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DeliveryRecord {
+    pub tick: u64,
+    pub from: NodeId,
+    pub seq: u32,
+    pub sent_tick: u64,
+    pub kind: PayloadKind,
+    pub version: Option<u64>,
+    pub to: NodeId,
+    pub outcome: Outcome,
+    pub hops: u32,
 }
 
 /// The export's last line (format §5).
@@ -485,6 +507,8 @@ pub struct Exporter {
     fleet: BTreeMap<NodeId, FleetEntry>,
     renames: Vec<Rename>,
     updates: Vec<FleetUpdate>,
+    /// The delivery log's outcomes since the last record; `None` when the export carries none.
+    deliveries: Option<Vec<DeliveryRecord>>,
     records: u64,
     last_tick: u64,
 }
@@ -520,6 +544,7 @@ impl Exporter {
             fleet: BTreeMap::new(),
             renames: Vec::new(),
             updates: Vec::new(),
+            deliveries: run.deliveries.then(Vec::new),
             records: 0,
             last_tick: 0,
         })
@@ -552,6 +577,19 @@ impl Exporter {
             }),
         );
         self.observe_fleet(sim.station_fleet(), t)?;
+        if let Some(buffer) = self.deliveries.as_mut() {
+            buffer.extend(sim.deliveries().iter().map(|d| DeliveryRecord {
+                tick: t,
+                from: d.from,
+                seq: d.seq,
+                sent_tick: d.sent_tick,
+                kind: d.kind,
+                version: d.version,
+                to: d.to,
+                outcome: d.outcome,
+                hops: d.hops,
+            }));
+        }
         if !t.is_multiple_of(self.every) {
             return Ok(None);
         }
@@ -714,6 +752,7 @@ impl Exporter {
             renames: std::mem::take(&mut self.renames),
             links,
             fleet_updates: self.take_updates(),
+            deliveries: self.deliveries.as_mut().map(std::mem::take),
         })
     }
 
@@ -754,6 +793,7 @@ mod tests {
             arm: None,
             ticks,
             every,
+            deliveries: false,
         }
     }
 

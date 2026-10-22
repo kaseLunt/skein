@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "b8e6dc0c2bda71aac147479811fa686595bf6281678b01c7cd7e09a686697971",
+  "final_digest": "46c871e0bbb49f81a6883ccc1de02624ad5d7cd3562850a655053533d1de54a6",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -27,7 +27,8 @@
       100977,
       245725
     ],
-    "custody_transfers": 0
+    "custody_transfers": 0,
+    "station_received": 8799
   },
   "load": {
     "station": {

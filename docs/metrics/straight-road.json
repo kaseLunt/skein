@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "3b39549b7a93988c9da6511a61b0374e97bc6203335cb29dcc22a244ad34cb3a",
+  "final_digest": "6e64d5e0860559df691a935730a40d685e492249256b088536527e66da406bcb",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -23,7 +23,8 @@
       232471,
       165383
     ],
-    "custody_transfers": 0
+    "custody_transfers": 0,
+    "station_received": 4447
   },
   "load": {
     "station": {

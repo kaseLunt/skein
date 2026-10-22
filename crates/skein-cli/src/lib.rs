@@ -1337,7 +1337,11 @@ fn read_tile(scenario_path: &Path, terrain: &str) -> Result<TileFiles, CliError>
 /// for each tick divisible by `every`, and an end record, one JSON line each. The tile's raw
 /// heights are read again from its files. Nothing is computed beyond the records, and the run is
 /// only observed: its end record's digest is `skein run`'s. A failure once `out` is created removes
-/// it, so no export short of its end record is left.
+/// it, so no export short of its end record is left. With `deliveries`, each tick record also lists every receiver's
+/// outcome since the record before (the OD36 delivery log); without it the export is byte-identical to one that never
+/// had the option.
+// The brief fixes this signature: every caller passes the run's eight facts as they are.
+#[allow(clippy::too_many_arguments)]
 pub fn export_run(
     bundle: Arc<ScenarioBundle>,
     scenario_path: &Path,
@@ -1346,6 +1350,7 @@ pub fn export_run(
     every: u64,
     arm: &Arm,
     out: &Path,
+    deliveries: bool,
 ) -> Result<EndRecord, CliError> {
     use std::io::Write;
     let at = |e: &dyn std::fmt::Display| CliError(format!("{}: {e}", out.display()));
@@ -1366,9 +1371,11 @@ pub fn export_run(
         arm: arm.name(),
         ticks,
         every,
+        deliveries,
     };
     let mut exporter = Exporter::new(&info).map_err(|e| at(&e))?;
     let mut sim = Sim::new(bundle, seed);
+    sim.set_delivery_log(deliveries);
     let header = export::header(&sim, &info, terrain).map_err(|e| at(&e))?;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| CliError(format!("{}: {e}", dir.display())))?;

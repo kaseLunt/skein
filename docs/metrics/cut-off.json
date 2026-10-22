@@ -2,7 +2,7 @@
   "scenario": "Cut Off — Valley of Fire, NV",
   "seed": 1,
   "ticks": 7200,
-  "final_digest": "af55ae2ae5e4e8fd1c7e94dedd0a37d236ab2a904af915b4d0867f1371603c60",
+  "final_digest": "13441e1c62f3ff4014197216f1ebc5e015531ce4ffac134cdb4f22936cadff53",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -117,7 +117,8 @@
       836422,
       832499
     ],
-    "custody_transfers": 50
+    "custody_transfers": 50,
+    "station_received": 153219
   },
   "load": {
     "station": {

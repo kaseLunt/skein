@@ -1,6 +1,6 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
-use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
+use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
@@ -121,6 +121,8 @@ pub struct Metrics {
     pub bytes_by_node: Vec<u64>,
     /// Custody slots that changed hands: a drone won a slot another drone held (spec §6.6).
     pub custody_transfers: u64,
+    /// Messages delivered to the ground station (node 0), for the strip's rate of what the station receives (F-7).
+    pub station_received: u64,
 }
 
 impl Metrics {
@@ -486,6 +488,9 @@ pub struct Sim {
     ni_dbm: Vec<f64>,
     pub(crate) truth_interference: std::cell::RefCell<Option<crate::radio_view::InterferenceTruth>>,
     transmitted: Vec<bool>,
+    /// The OD36 delivery log: this tick's receiver outcomes, `None` unless a runner turns it on. Observation only, outside
+    /// the state, the digest and a snapshot; never on in the WASM build.
+    delivery_log: Option<Vec<Delivery>>,
     /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
     /// refilled every tick.
     heartbeat_ages: Vec<u64>,
@@ -606,6 +611,7 @@ impl Sim {
             ni_dbm: Vec::with_capacity(n + 1),
             truth_interference: std::cell::RefCell::new(None),
             transmitted: Vec::with_capacity(n + 1),
+            delivery_log: None,
             heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             #[cfg(test)]
@@ -715,6 +721,15 @@ impl Sim {
     }
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
+    }
+    /// Record each receiver's outcome in step 4 (the OD36 delivery log), from the next step on. Observation only: it changes
+    /// no state and no digest. The WASM build never turns it on.
+    pub fn set_delivery_log(&mut self, on: bool) {
+        self.delivery_log = on.then(Vec::new);
+    }
+    /// This tick's outcomes, in delivery order; empty while the log is off.
+    pub fn deliveries(&self) -> &[Delivery] {
+        self.delivery_log.as_deref().unwrap_or(&[])
     }
     /// The station's contact rule in ticks (M2 spec §7.2): it hears a drone while its latest
     /// heartbeat is at most this old.
@@ -1037,9 +1052,16 @@ impl Sim {
             cuts: &cuts,
             ni_dbm: &self.ni_dbm,
         };
-        st.metrics.messages_delivered +=
-            st.channel
-                .deliver_observed(&air, &mut self.inboxes, &mut self.transmitted);
+        if let Some(log) = self.delivery_log.as_mut() {
+            log.clear();
+        }
+        st.metrics.messages_delivered += st.channel.deliver_observed(
+            &air,
+            &mut self.inboxes,
+            &mut self.transmitted,
+            self.delivery_log.as_mut(),
+        );
+        st.metrics.station_received += self.inboxes[GROUND_STATION as usize].len() as u64;
         if let Some(c) = st.channel.radio_mut() {
             c.observe_radio(&air, &self.transmitted);
         }
@@ -1629,7 +1651,7 @@ fn custody_takes<'a>(
 /// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
 /// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
 /// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
-/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers)).
+/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count).
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -3856,6 +3878,54 @@ mod tests {
     }
     fn cut_world() -> Arc<ScenarioBundle> {
         Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
+    }
+
+    #[test]
+    fn the_delivery_log_is_off_by_default_moves_no_digest_and_counts_what_the_station_receives() {
+        use crate::channel::Outcome;
+        let (mut off, mut on) = (Sim::new(cut_world(), 4), Sim::new(cut_world(), 4));
+        on.set_delivery_log(true);
+        let mut to_station = 0u64;
+        for _ in 0..400 {
+            off.step();
+            on.step();
+            assert_eq!(off.digest(), on.digest());
+            assert!(off.deliveries().is_empty());
+            to_station += on
+                .deliveries()
+                .iter()
+                .filter(|d| d.to == GROUND_STATION && d.outcome == Outcome::Delivered)
+                .count() as u64;
+        }
+        assert!(to_station > 0, "the station hears something");
+        assert_eq!(on.metrics().station_received, to_station);
+    }
+
+    #[test]
+    fn on_the_ideal_channel_no_drone_ever_resends() {
+        use crate::channel::PayloadKind;
+        let mut s = custody_sim(1);
+        s.set_delivery_log(true);
+        s.apply(watch_area()).unwrap();
+        let (mut from_drones, mut from_station) = (0, 0);
+        for _ in 0..1200 {
+            s.step();
+            for d in s
+                .deliveries()
+                .iter()
+                .filter(|d| d.kind == PayloadKind::Intent && d.to == 1)
+            {
+                if d.from == GROUND_STATION {
+                    from_station += 1
+                } else {
+                    from_drones += 1
+                }
+            }
+        }
+        // Every drone held the order a tick after the station sent it, so no heartbeat was ever stale.
+        assert_eq!(from_drones, 0);
+        // The order at tick 1 and the re-broadcasts at 100, 200, …, 1100 (the copy sent at 1200 lands at 1201).
+        assert_eq!(from_station, 12);
     }
 
     #[test]
