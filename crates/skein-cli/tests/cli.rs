@@ -2500,3 +2500,43 @@ fn the_strict_reader_refuses_a_missing_an_extra_or_a_renamed_field() {
         assert!(err.contains(why), "{broken}: {err}");
     }
 }
+
+/// A scenario's station map at one altitude, 250 m, with no areas: the 10,400-cell station grid alone, so the debug
+/// build reads it quickly.
+fn station_map_at_250(name: &str, jammed: bool) -> skein_cli::coverage::CoverageMap {
+    let mut b = load_bundle(&repo().join("scenarios").join(name)).unwrap();
+    b.scenario.areas.clear();
+    b.scenario.drone.search_agl = 250.0;
+    b.scenario.drone.observation_agl = [250.0; 3];
+    let h = skein_cli::coverage::reach_margin_db(&b.scenario.radio);
+    skein_cli::coverage::coverage_map(&b, true, h, jammed)
+}
+
+#[test]
+fn the_jammed_map_of_valley_watch_contested_reaches_less_of_the_tile_than_the_quiet_one() {
+    let (quiet, jammed) = (
+        station_map_at_250("valley-watch-contested.json", false),
+        station_map_at_250("valley-watch-contested.json", true),
+    );
+    assert!(!quiet.jammed && jammed.jammed);
+    let (q, j) = (&quiet.layers[0], &jammed.layers[0]);
+    assert_eq!((q.agl_m, j.agl_m), (250.0, 250.0));
+    assert!(
+        j.base_share < q.base_share && j.mast_share < q.mast_share,
+        "jammed {j:?} against quiet {q:?}"
+    );
+}
+
+#[test]
+fn a_map_with_no_jammer_reads_the_same_jammed_or_quiet() {
+    let (quiet, jammed) = (
+        station_map_at_250("valley-watch-radio.json", false),
+        station_map_at_250("valley-watch-radio.json", true),
+    );
+    let strip = |m: &skein_cli::coverage::CoverageMap| {
+        let mut v = serde_json::to_value(m).unwrap();
+        v.as_object_mut().unwrap().remove("jammed");
+        v
+    };
+    assert_eq!(strip(&quiet), strip(&jammed), "every cell's margin too");
+}

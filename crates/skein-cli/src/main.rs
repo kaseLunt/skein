@@ -31,7 +31,7 @@ commands:
   check-intent  --scenario FILE --inputs FILE --seeds N [--max-p90 S]
   check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
-  coverage-map  --scenario FILE --out FILE [--cells true]
+  coverage-map  --scenario FILE --out FILE [--cells true] [--jammers on] [--margin DB]
   export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [--deliveries true] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
@@ -389,15 +389,32 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
         }
         "coverage-map" => {
-            flags.accept(command, &["scenario", "out", "cells"])?;
+            flags.accept(command, &["scenario", "out", "cells", "jammers", "margin"])?;
             let out = flags.required("out")?;
             let cells = match flags.get("cells") {
                 None => false,
                 Some("true") => true,
                 Some(v) => return Err(CliError(format!("--cells takes true, found {v}"))),
             };
+            let jammed = match flags.get("jammers") {
+                None => false,
+                Some("on") => true,
+                Some(v) => return Err(CliError(format!("--jammers takes on, found {v}"))),
+            };
+            let margin = flags.number::<f64>("margin", f64::NAN)?;
+            if flags.get("margin").is_some() && !margin.is_finite() {
+                return Err(CliError(format!(
+                    "--margin takes a finite number of dB, found {}",
+                    flags.get("margin").unwrap_or_default()
+                )));
+            }
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
-            let map = coverage_map(&bundle, cells, reach_margin_db(&bundle.scenario.radio));
+            let margin = if margin.is_finite() {
+                margin
+            } else {
+                reach_margin_db(&bundle.scenario.radio)
+            };
+            let map = coverage_map(&bundle, cells, margin, jammed);
             emit(to_json(&map), Some(out))
         }
         "export-run" => {
@@ -818,6 +835,18 @@ mod tests {
             err(&[&base[..], &["--cells", "yes"]].concat()),
             "--cells takes true, found yes"
         );
+        assert_eq!(
+            err(&[&base[..], &["--jammers", "off"]].concat()),
+            "--jammers takes on, found off"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--margin", "wide"]].concat()),
+            "--margin: not a number: wide"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--margin", "NaN"]].concat()),
+            "--margin takes a finite number of dB, found NaN"
+        );
         assert!(err(&base[..3]).starts_with("missing --out"));
         assert!(
             err(&base).starts_with("none.json: "),
@@ -880,9 +909,38 @@ mod tests {
         let written: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
         // The same map through the same JSON, so equal values mean equal figures.
-        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5);
+        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5, false);
         let expected: serde_json::Value = serde_json::from_str(&to_json(&map)).unwrap();
         assert_eq!(written["margin_db"], 3.5);
+        assert_eq!(
+            written["jammed"], false,
+            "no jammer flag, no jammed reading"
+        );
+        // `--margin` reads the same map at another margin, and `--jammers on` marks it jammed.
+        let run = |extra: &[&str]| -> serde_json::Value {
+            cli(&args(
+                &[
+                    &[
+                        "coverage-map",
+                        "--scenario",
+                        scenario.to_str().unwrap(),
+                        "--out",
+                        out.to_str().unwrap(),
+                    ][..],
+                    extra,
+                ]
+                .concat(),
+            ))
+            .unwrap();
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap()
+        };
+        let other = run(&["--margin", "-2", "--jammers", "on"]);
+        let want = coverage_map(&load_bundle(&scenario).unwrap(), false, -2.0, true);
+        let want: serde_json::Value = serde_json::from_str(&to_json(&want)).unwrap();
+        assert_eq!(other["margin_db"], -2.0);
+        assert_eq!(other["jammed"], true);
+        assert_eq!(other["layers"], want["layers"]);
+        assert_eq!(other["areas"], want["areas"]);
         assert_eq!(written["layers"], expected["layers"]);
         assert_eq!(written["areas"], expected["areas"]);
         let layers = written["layers"].as_array().unwrap();
