@@ -758,7 +758,7 @@ impl CustodyBrain {
 }
 
 /// A drone's heartbeat `value` (M2 spec §4.1, §7.4): the score of the option its decision record carries out, 0 with
-/// none. A custodian scores its slot with the continuity bonus, so custodians rank above searchers and climb last.
+/// none. A custodian's score carries its continuity bonus.
 pub fn value_of(record: &DecisionRecord) -> f64 {
     record
         .chosen
