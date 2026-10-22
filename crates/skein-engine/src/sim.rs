@@ -94,6 +94,8 @@ pub struct DroneSlot {
     /// The command decided last tick, flown this tick.
     pub command: Option<MotionCommand>,
     pub record: DecisionRecord,
+    /// Whether this drone's terrain guard acted in the latest flight (step 2), for its view.
+    pub guarded: bool,
     rng_key: AgentKey,
 }
 
@@ -525,6 +527,7 @@ impl Sim {
                     },
                     command: None,
                     record: DecisionRecord::default(),
+                    guarded: false,
                     rng_key: AgentKey::derive(seed, id),
                 }
             })
@@ -937,7 +940,8 @@ impl Sim {
             vehicles::step(v, roads, seed, i as u32, DT);
         }
         for d in &mut st.drones {
-            if kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT) {
+            d.guarded = kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT);
+            if d.guarded {
                 st.metrics.clearance_interventions += 1;
                 // Test only: every guard, before the filter below.
                 #[cfg(test)]
@@ -1035,6 +1039,7 @@ impl Sim {
                     pos: d.kin.pos,
                     vel: d.kin.vel,
                 },
+                guarded: d.guarded,
                 inbox: &self.inboxes[d.id as usize],
                 observations: &self.observations[i],
                 map,
@@ -1603,8 +1608,10 @@ fn custody_takes<'a>(
 /// ruling OD39; 9: merge that evaluator with M2b's source registry, exercise queue, source-path
 /// cache and radio sensor history, measurement-derived reports/classifier/region state,
 /// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
-/// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9).
-const SNAPSHOT_FORMAT: u32 = 9;
+/// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
+/// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
+/// guard latch).
+const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -4070,6 +4077,10 @@ mod tests {
             activity: Activity::Idle,
             held: None,
             heard_station: None,
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         };
         // At tick 100 with a 50-tick rule: drone 1 reported 50 ticks ago (heard, at the edge), drone
         // 2 51 ago (silent), drone 3 never (not heard, as old as the run), and drone 4 at tick 120,
@@ -6009,6 +6020,62 @@ mod tests {
                 );
                 assert_eq!(got, want, "{name}: the log after a restore at {t}");
             }
+        }
+    }
+    #[test]
+    fn heartbeats_report_the_intent_version_their_value_and_no_climb() {
+        let mut s = custody_sim(1);
+        s.apply(watch_area()).unwrap();
+        for _ in 0..300 {
+            s.step();
+        }
+        for (id, e) in s.station_fleet() {
+            assert_eq!((e.intent_version, e.climbed), (1, false), "D{id}");
+            assert!(e.value.is_finite() && e.value >= 0.0, "D{id}: {}", e.value);
+        }
+        assert!(
+            s.station_fleet().values().any(|e| e.value > 0.0),
+            "the chosen option's score"
+        );
+    }
+
+    #[test]
+    fn a_guard_is_reported_in_the_drones_next_heartbeat_and_only_there() {
+        // Launched 1 m above the ground and climbing at most 0.2 m/s, as the log's guard test is, so the guard acts.
+        let mut b = test_ridges_bundle();
+        b.scenario.drone.search_agl = 1.0;
+        b.scenario.drone.max_climb = 0.2;
+        let mut s = Sim::new(Arc::new(b), 7);
+        let (mut guards, mut beats) = (
+            Vec::<(NodeId, u64)>::new(),
+            Vec::<(NodeId, u64, bool)>::new(),
+        );
+        let mut last: BTreeMap<NodeId, u64> = BTreeMap::new();
+        for _ in 0..3000 {
+            s.step();
+            for e in s.drain_unfiltered_guards() {
+                if let EventKind::ClearanceGuard { drone } = e.kind {
+                    guards.push((drone, e.tick));
+                }
+            }
+            for (&id, e) in s.station_fleet() {
+                if last.insert(id, e.reported_tick) != Some(e.reported_tick) {
+                    beats.push((id, e.reported_tick, e.guarded));
+                }
+            }
+        }
+        assert!(
+            !guards.is_empty(),
+            "Test Ridges' drones meet the terrain guard"
+        );
+        assert!(beats.iter().any(|b| b.2), "some heartbeat reports a guard");
+        // A heartbeat sent at s reports a guard exactly when one acted on its drone after its previous heartbeat, at p:
+        // the guard of step 2 at tick t reaches the view of step 5 at t, so p < t <= s.
+        let mut prev: BTreeMap<NodeId, u64> = BTreeMap::new();
+        for &(id, sent, flag) in &beats {
+            let p = prev.insert(id, sent).unwrap_or(0);
+            let expected = guards.iter().any(|&(d, t)| d == id && p < t && t <= sent);
+            assert_eq!(flag, expected, "D{id}'s heartbeat at {sent}");
         }
     }
 }

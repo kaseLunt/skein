@@ -8,7 +8,7 @@
 
 use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
-use crate::contact::{StationContact, heartbeat};
+use crate::contact::{Own, StationContact, heartbeat};
 use crate::forecast::forecast;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
@@ -86,6 +86,8 @@ pub struct CustodyBrain {
     /// What this drone has heard from the ground station, for its heartbeat.
     contact: StationContact,
     radio: Option<RadioState>,
+    /// Whether the terrain guard acted since this drone's last heartbeat: set every tick, cleared when one is sent.
+    guard_latch: bool,
 }
 
 impl CustodyBrain {
@@ -101,6 +103,7 @@ impl CustodyBrain {
             intent: MissionIntent::default(),
             contact: StationContact::default(),
             radio: None,
+            guard_latch: false,
         }
     }
 
@@ -754,8 +757,18 @@ impl CustodyBrain {
     }
 }
 
+/// A drone's heartbeat `value` (M2 spec §4.1, §7.4): the score of the option its decision record carries out, 0 with
+/// none. A custodian scores its slot with the continuity bonus, so custodians rank above searchers and climb last.
+pub fn value_of(record: &DecisionRecord) -> f64 {
+    record
+        .chosen
+        .and_then(|i| record.alternatives.get(usize::from(i)))
+        .map_or(0.0, Alternative::score)
+}
+
 impl DroneAutonomy for CustodyBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        self.guard_latch |= view.guarded;
         // The first decision starts the record, whatever tick the drone's rounds fall on.
         if self.record.reason == Reason::None {
             self.change(view.tick, Reason::Started);
@@ -796,11 +809,18 @@ impl DroneAutonomy for CustodyBrain {
         if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
             out.outbox.push(heartbeat(
                 view,
-                self.record.activity,
-                self.held(),
+                Own {
+                    activity: self.record.activity,
+                    held: self.held(),
+                    intent_version: self.intent.version,
+                    climbed: false,
+                    value: value_of(&self.record),
+                    guarded: self.guard_latch,
+                },
                 self.contact,
                 self.radio_report(),
             ));
+            self.guard_latch = false;
         }
         let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
@@ -821,5 +841,36 @@ impl DroneAutonomy for CustodyBrain {
             .filter(|t| t.own_tick.is_some())
             .map(|t| t.nis);
         out.record = self.record.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_value_is_the_score_of_the_option_carried_out() {
+        let mut r = DecisionRecord::default();
+        assert_eq!(value_of(&r), 0.0);
+        r.alternatives = vec![
+            Alternative::Search {
+                cell: 1,
+                priority: 1.0,
+                staleness_s: None,
+                travel_cost: 2.0,
+                penalty: 1.0,
+                score: 0.5,
+            },
+            Alternative::Search {
+                cell: 2,
+                priority: 1.0,
+                staleness_s: None,
+                travel_cost: 4.0,
+                penalty: 1.0,
+                score: 0.25,
+            },
+        ];
+        r.chosen = Some(1);
+        assert_eq!(value_of(&r), 0.25);
     }
 }

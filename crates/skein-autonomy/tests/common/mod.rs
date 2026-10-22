@@ -68,6 +68,7 @@ pub fn drone_view<'a>(
             pos: pos.with_up(GROUND_M + 250.0),
             vel: Vec3::ZERO,
         },
+        guarded: false,
         inbox,
         observations,
         map: PublicMap {

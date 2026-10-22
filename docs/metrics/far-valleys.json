@@ -2,7 +2,7 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "8d2a1a3ba763e83bb3348b0abd705a6c392571b8a7cd98a1623ea351f3b35be5",
+  "final_digest": "ea84cfc95e1a0d311c5d818422ce1fa6abe21a3a799957dbd4dd2808cade42ca",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 30608,
     "messages_delivered": 166366,
     "inputs_applied": 0,
-    "bytes_sent": 4345812,
+    "bytes_sent": 4419732,
     "sent_by_node": [
       960,
       4796,
@@ -21,28 +21,28 @@
       5240
     ],
     "bytes_by_node": [
-      103920,
-      683928,
-      706791,
-      703530,
-      696889,
-      695472,
-      755282
+      114480,
+      694488,
+      717351,
+      714090,
+      707449,
+      706032,
+      765842
     ],
     "custody_transfers": 12
   },
   "load": {
     "station": {
       "messages_per_s": 1.0,
-      "bytes_per_s": 108.25
+      "bytes_per_s": 119.25
     },
     "drone_mean": {
       "messages_per_s": 5.147222222222222,
-      "bytes_per_s": 736.4395833333333
+      "bytes_per_s": 747.4395833333333
     },
     "drone_max": {
       "messages_per_s": 5.458333333333333,
-      "bytes_per_s": 786.7520833333333
+      "bytes_per_s": 797.7520833333333
     },
     "busiest_drone": 6
   },

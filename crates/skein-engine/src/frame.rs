@@ -1483,6 +1483,10 @@ mod tests {
                 handover: false,
             }),
             heard_station: None,
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         }
     }
 

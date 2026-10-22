@@ -31,6 +31,12 @@ pub struct FleetEntry {
     pub activity: Activity,
     pub held: Option<Held>,
     pub heard_station: Option<u64>,
+    /// As reported (§4.1, §7.4): the intent version the drone holds, whether it climbed to relay, the score of its task,
+    /// and whether its terrain guard acted since its previous heartbeat.
+    pub intent_version: u32,
+    pub climbed: bool,
+    pub value: f64,
+    pub guarded: bool,
 }
 
 /// Whether THE STATION hears a drone (M2 spec §7.2): heard while the latest heartbeat it received
@@ -206,6 +212,10 @@ impl StationBrain {
                     activity: hb.activity,
                     held: hb.held,
                     heard_station: hb.heard_station,
+                    intent_version: hb.intent_version,
+                    climbed: hb.climbed,
+                    value: hb.value,
+                    guarded: hb.guarded,
                 };
                 self.fleet.insert(msg.from, entry);
                 if let Some(report) = msg.payload.radio_report() {
@@ -254,6 +264,10 @@ impl StationBrain {
                 activity: Activity::Idle,
                 held: None,
                 heard_station: None,
+                intent_version: self.intent.version,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
             };
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
@@ -379,6 +393,10 @@ mod tests {
                 activity: Activity::Search,
                 held: None,
                 heard_station: None,
+                intent_version: 0,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
             }),
         };
         // One station step; the memo's pairs after it.

@@ -52,6 +52,10 @@ fn heartbeat(
                 },
                 held,
                 heard_station,
+                intent_version: 0,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
             },
             radio: RadioReport {
                 noise_dbm: raised.then_some(-90.0),

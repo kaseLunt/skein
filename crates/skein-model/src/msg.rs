@@ -84,6 +84,14 @@ pub struct Heartbeat {
     pub activity: Activity,
     pub held: Option<Held>,
     pub heard_station: Option<u64>,
+    /// M2c: the newest operator-intent version this node holds (M2 spec §4.1, §4.2); 0 before any.
+    pub intent_version: u32,
+    /// M2c: climbed to relay (§7.4).
+    pub climbed: bool,
+    /// M2c: the current task's score, the option its decision record carries out (§7.4's ranking).
+    pub value: f64,
+    /// M2c: its flight controller's terrain guard acted since its previous heartbeat (a guard flag, U10's carry).
+    pub guarded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -355,6 +363,10 @@ mod tests {
                     handover: true,
                 }),
                 heard_station: Some(40),
+                intent_version: 3,
+                climbed: true,
+                value: 0.75,
+                guarded: true,
             }),
         };
         let json = serde_json::to_string(&msg).unwrap();

@@ -62,6 +62,9 @@ pub struct LocalView<'a> {
     pub dt: f64,
     pub id: NodeId,
     pub nav: NavState,
+    /// Whether this drone's own flight controller's terrain guard acted during this tick's flight (step 2): own state,
+    /// as `nav` is, never world truth about anything else.
+    pub guarded: bool,
     /// Messages delivered to this drone this tick.
     pub inbox: &'a [Message],
     /// This drone's own detections this tick, in position order (spec §6.1).

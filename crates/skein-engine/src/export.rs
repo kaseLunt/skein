@@ -866,6 +866,10 @@ mod tests {
                 handover,
             }),
             heard_station: Some(reported_tick - 3),
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         }
     }
 

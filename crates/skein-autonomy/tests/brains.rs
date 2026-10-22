@@ -61,6 +61,7 @@ fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -
             pos: pos.with_up(750.0),
             vel: Vec3::ZERO,
         },
+        guarded: false,
         inbox,
         observations: &[],
         map: PublicMap {
@@ -198,6 +199,10 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
             activity: Activity::Patrol,
             held: None,
             heard_station: Some(sent_tick - 1),
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         }),
     };
     let mut station = StationBrain::default();
@@ -387,6 +392,10 @@ fn the_station_never_takes_its_own_heartbeat_for_a_drone() {
             activity: Activity::Idle,
             held: None,
             heard_station: None,
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         }),
     };
     let mut station = StationBrain::default();
