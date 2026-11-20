@@ -112,7 +112,7 @@ Every figure below comes from a file or a command in this repository.
 | Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 172,296 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2b/check-interference.json) |
 | Native and browser builds agree | identical state digests on every tick, 10 of 10 cases | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.0 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms | [M2b release note](docs/releases/m2b-jamming.md) |
-| It is tested | 610 Rust tests, 1,454 web unit tests and 96 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 610 Rust tests, 1,455 web unit tests and 96 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Limits
 

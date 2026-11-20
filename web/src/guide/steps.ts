@@ -112,7 +112,8 @@ export const STEPS: readonly Step[] = [
     captions: [
       { at: 290, text: 'The same valley, now with a radio model: a drone or the ground station knows only what reaches it over a radio link. At T+05:00 a source of interference switches on east of the ground station.' },
       // The lines are the station's, from reports: none before its first measured cell, 2.2 s after the switch-on at most.
-      { at: 302.2, text: 'The source is on. Each line is a radio link that needs attention, as the ground station knows from the drones’ reports: dotted where it is weak, an arrowhead where it works one way only, thick where part of the network hangs by that one link.' },
+      // The Comms layer's lines, said so: the short line from a drone to the vehicle it holds is custody's, not a radio's.
+      { at: 302.2, text: 'The source is on. The Comms layer’s lines are radio links that need attention, as the ground station knows from the drones’ reports: dotted where one is weak, an arrowhead where it works one way only, thick where part of the network hangs by that one link.' },
       // docs/perf/m2b/check-interference.json: the first raised cell 21 or 22 ticks after switch-on in each of 20 seeds.
       {
         at: 314,

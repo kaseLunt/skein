@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { LINK_STYLES } from '../scene/radioLinks';
 import { RATES } from '../state/store';
 import { outsideFace } from '../ui/glyphs';
 import { shortcutFor } from '../ui/keys';
@@ -171,6 +172,21 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     // A drone the cut-off step says returns is one of the 15 the script cuts off.
     const returning = RUN_FIGURES[3].find((f) => f.says.startsWith('a returning drone'))!;
     expect(c.nodes).toContain(Number(/D(\d+)$/.exec(returning.shows)![1]));
+  });
+
+  test('step 3’s Comms caption is true of every line that layer draws with nothing selected: an arrowhead’s one-way link, a thick bridge, or a weak link shown dotted', () => {
+    const styles = LINK_STYLES.map((r) => r.style);
+    // Drawn whatever is selected: the three bridge styles and the two one-way ones. Each carries an arrowhead or is a bridge.
+    const always = styles.filter((s) => s.draw !== 'none' && !s.selectedOnly);
+    expect(always.map((s) => `${s.kind}${s.bridge ? ' bridge' : ''}`)).toEqual(['twoWay bridge', 'oneWayAB bridge', 'oneWayBA bridge', 'oneWayAB', 'oneWayBA']);
+    expect(always.every((s) => s.chevron !== 0 || s.bridge === true)).toBe(true);
+    // The rest show only for a selected drone, which this step has none of, but for a weak one an end hangs by: dotted.
+    expect(styles.filter((s) => s.selectedOnly).map((s) => `${s.kind} ${s.weakShows}`)).toEqual(['cut false', 'twoWay true']);
+    expect([STEPS[2].select, ...STEPS[2].captions.map((c) => c.select)].every((sel) => sel === null || sel === undefined)).toBe(true);
+    const caption = STEPS[2].captions[1].text;
+    for (const words of ['The Comms layer’s lines are radio links that need attention', 'dotted where one is weak', 'an arrowhead where it works one way only', 'thick where part of the network hangs by that one link']) expect(caption, words).toContain(words);
+    // The layer is on for that caption and off for the next, which says so.
+    expect([viewAt(STEPS[2], 1).comms, viewAt(STEPS[2], 2).comms, STEPS[2].captions[2].text.startsWith('Links hidden')]).toEqual([true, false, true]);
   });
 
   test('a figure is read at its caption’s first tick and its last, or at the one end the caption names', () => {
