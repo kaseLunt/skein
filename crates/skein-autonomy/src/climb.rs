@@ -4,6 +4,13 @@
 //! carries on with its task. Every further 20 s without the station, the next-lowest climbs too, up to half the drones it
 //! hears. A drone that hears no teammate ranks lowest of its own count, custodian or not: §7.4's exception. It descends only
 //! when the station releases it, and never within 30 s of climbing. It reads its own inbox only.
+//!
+//! **Without the station** is wider here than §7.4's "has not heard the station". The station's transmit budget is 6 dB
+//! over a drone's (§6.3), so a drone can hear the station that cannot hear it: silent to the station, cut off (§7.2), and
+//! by §7.4's words still in contact. A team in that band never climbed, and one such drone at the lowest value kept the
+//! teammates that had lost the station waiting on it (the release-fix report: 219 s and 175 s). The station's heartbeat
+//! lists the transmitters the station hears. While it names neither this drone nor a teammate this drone hears, the
+//! station hears none of them, whatever this drone hears: it is without the station from the first such heartbeat.
 
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
@@ -48,6 +55,8 @@ pub struct Stranded {
     climb: Option<Climb>,
     /// The newest plan heard from the station: its seq, sent tick, and whether its release list names this drone.
     plan: Option<(u32, u64, bool)>,
+    /// While the station's heartbeats list neither this drone nor a teammate it hears: the sent tick of the first of them.
+    unheard_since: Option<u64>,
 }
 
 impl Stranded {
@@ -60,7 +69,14 @@ impl Stranded {
         &self.teammates
     }
 
-    /// Note the teammates' heartbeats and the station's newest relay plan in this drone's own inbox.
+    /// Since when the station's heartbeats have shown that it hears neither this drone nor a teammate this drone hears;
+    /// `None` while its newest heartbeat lists one of them, or carries no radio report.
+    pub fn unheard_since(&self) -> Option<u64> {
+        self.unheard_since
+    }
+
+    /// Note the teammates' heartbeats, the station's newest relay plan and whom the station's heartbeats list, in this
+    /// drone's own inbox.
     pub fn hear(&mut self, inbox: &[Message], me: NodeId) {
         for m in inbox {
             match &m.payload {
@@ -91,6 +107,23 @@ impl Stranded {
                 _ => {}
             }
         }
+        // After the teammates, the station's heartbeats in the order sent: each lists the transmitters the station hears. A
+        // heartbeat without a radio report (the ideal channel) is contact, as any message from the station was.
+        for m in inbox
+            .iter()
+            .filter(|m| m.from == GROUND_STATION && m.payload.heartbeat().is_some())
+        {
+            let hears_us = m.payload.radio_report().is_none_or(|r| {
+                r.neighbors
+                    .iter()
+                    .any(|n| n.node == me || self.teammates.contains_key(&n.node))
+            });
+            if hears_us {
+                self.unheard_since = None;
+            } else if self.unheard_since.is_none() {
+                self.unheard_since = Some(m.sent_tick);
+            }
+        }
     }
 
     /// Climb or descend at `now` (R13, with holders ranked after every drone holding no slot): `holding` is whether this
@@ -115,7 +148,9 @@ impl Stranded {
             }
             return self.climb.is_some();
         }
-        let quiet = now.saturating_sub(heard_station.unwrap_or(0));
+        // Without the station since it was last heard, or since its heartbeats began to list none of this drone's side.
+        let heard = heard_station.unwrap_or(0);
+        let quiet = now.saturating_sub(self.unheard_since.map_or(heard, |u| u.min(heard)));
         if helpers != Helpers::Climb || quiet < CLIMB_AFTER_TICKS {
             return false;
         }
@@ -151,6 +186,7 @@ mod tests {
     use super::*;
     use skein_model::geom::Vec2;
     use skein_model::msg::{Dest, Heartbeat, Held, RelayPlan, SlotId, TrackId};
+    use skein_model::radio_observation::{RadioNeighbor, RadioReport};
     use skein_model::view::Activity;
 
     fn beat(from: NodeId, sent_tick: u64, value: f64, climbed: bool) -> Message {
@@ -338,6 +374,112 @@ mod tests {
             "30 s"
         );
         assert_eq!(s.climb(), None);
+    }
+
+    /// The station's heartbeat sent at `sent_tick`, its radio listing `hears` as the transmitters it hears; with `None`, a
+    /// heartbeat without a radio report, as on the ideal channel.
+    fn station(sent_tick: u64, hears: Option<&[NodeId]>) -> Message {
+        let mut m = beat(GROUND_STATION, sent_tick, 0.0, false);
+        if let (Payload::Heartbeat(heartbeat), Some(hears)) = (m.payload.clone(), hears) {
+            m.payload = Payload::RadioHeartbeat {
+                heartbeat,
+                radio: RadioReport {
+                    neighbors: hears
+                        .iter()
+                        .map(|&node| RadioNeighbor {
+                            node,
+                            received_dbm: -80.0,
+                            heard_tick: sent_tick,
+                        })
+                        .collect(),
+                    ..RadioReport::default()
+                },
+            };
+        }
+        m
+    }
+
+    /// Drone 1, at the lowest value, hears teammates 2 and 3 every tick. It also hears every heartbeat of the station, sent at
+    /// ticks ≡ 0 mod 10 and heard a tick later, each listing `hears(sent_tick)`; `extra(now)` is whatever else it hears from
+    /// the station. It has heard the station as of each message. Returns the tick it climbs at, if by `until`.
+    fn hearing(
+        until: u64,
+        hears: impl Fn(u64) -> Option<Vec<NodeId>>,
+        extra: impl Fn(u64) -> Option<Message>,
+    ) -> Option<u64> {
+        let mut s = Stranded::default();
+        let mut heard = None;
+        for now in 1..=until {
+            let mut inbox = vec![beat(2, now - 1, 0.5, false), beat(3, now - 1, 0.6, false)];
+            if (now - 1).is_multiple_of(10) {
+                inbox.push(station(now - 1, hears(now - 1).as_deref()));
+            }
+            inbox.extend(extra(now));
+            if let Some(newest) = inbox
+                .iter()
+                .filter(|m| m.from == GROUND_STATION)
+                .map(|m| m.sent_tick)
+                .max()
+            {
+                heard = Some(newest);
+            }
+            s.hear(&inbox, 1);
+            if s.step(now, 1, false, 0.1, heard, Helpers::Climb) {
+                return Some(now);
+            }
+        }
+        None
+    }
+
+    /// The late climb on the stranded drafts (800 x 500 m, seed 99: 219 s; 800 x 600 m, seed 71: 175 s). The station's
+    /// transmit budget is 6 dB over a drone's, so a drone can hear the station that cannot hear it, and it kept counting
+    /// itself in contact. The station's heartbeat lists the transmitters the station hears: once it names neither the drone
+    /// nor a teammate the drone hears, the station hears none of them.
+    #[test]
+    fn a_drone_the_station_does_not_hear_is_without_it_10_s_on_though_it_hears_the_station() {
+        // The station lists teammate 2 through its heartbeat of tick 200, and nobody from 210.
+        let quiet_from_210 = |sent: u64| Some(if sent <= 200 { vec![2] } else { vec![] });
+        assert_eq!(hearing(309, quiet_from_210, |_| None), None, "9.9 s");
+        assert_eq!(hearing(310, quiet_from_210, |_| None), Some(310), "10 s");
+        // A drone it lists that this drone does not hear is no path either.
+        let a_stranger = |sent: u64| Some(if sent <= 200 { vec![2] } else { vec![7] });
+        assert_eq!(hearing(310, a_stranger, |_| None), Some(310));
+    }
+
+    #[test]
+    fn a_drone_is_in_contact_while_the_station_lists_it_or_a_teammate_it_hears() {
+        assert_eq!(hearing(2000, |_| Some(vec![1]), |_| None), None, "itself");
+        assert_eq!(
+            hearing(2000, |_| Some(vec![3, 7]), |_| None),
+            None,
+            "teammate 3, the relay"
+        );
+        // The ideal channel's heartbeat has no radio report: hearing the station is contact, as before.
+        assert_eq!(hearing(2000, |_| None, |_| None), None);
+    }
+
+    #[test]
+    fn one_heartbeat_listing_a_teammate_ends_the_count_and_the_next_without_starts_it_again() {
+        // Nobody listed from 210, teammate 3 at 250, nobody again from 260: 10 s after 260, not after 210.
+        let hears = |sent: u64| {
+            Some(if sent <= 200 || sent == 250 {
+                vec![3]
+            } else {
+                vec![]
+            })
+        };
+        assert_eq!(hearing(359, hears, |_| None), None);
+        assert_eq!(hearing(360, hears, |_| None), Some(360));
+    }
+
+    /// Only the station's heartbeat says whom it hears. Its other messages, here a relay plan every 5 s, neither count as
+    /// contact while its heartbeats list nobody, nor end the count.
+    #[test]
+    fn other_station_messages_do_not_stand_in_for_a_heartbeat_that_lists_the_drone() {
+        let nobody = |sent: u64| Some(if sent <= 200 { vec![2] } else { vec![] });
+        let plans = |now: u64| (now % 50 == 3).then(|| plan(now - 1, 1, vec![]));
+        assert_eq!(hearing(309, nobody, plans), None);
+        assert_eq!(hearing(310, nobody, plans), Some(310));
     }
 
     #[test]

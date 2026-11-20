@@ -3,11 +3,14 @@
 
 mod common;
 
-use common::{DT, World, det, drone_view, id, report, world};
+use common::{DT, GROUND_M, World, det, drone_view, id, report, world};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty};
-use skein_model::geom::Vec2;
-use skein_model::msg::{Claim, Dest, Message, Payload, SlotId, TrackId};
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::msg::{
+    Claim, Dest, GROUND_STATION, Heartbeat, Message, NodeId, Payload, SlotId, TrackId,
+};
 use skein_model::params::Helpers;
+use skein_model::radio_observation::{RadioNeighbor, RadioReport};
 use skein_model::sensor::Detection;
 use skein_model::view::{Activity, Alternative, Intents, Reason};
 
@@ -145,6 +148,70 @@ fn a_deaf_custodian_climbs_at_10_s_and_keeps_its_slot() {
             .outbox
             .iter()
             .any(|o| o.payload.heartbeat().is_some_and(|hb| hb.climbed))
+    );
+}
+
+/// The station's heartbeat sent at `sent_tick`, its radio listing `hears` as the transmitters it hears.
+fn station_heartbeat(sent_tick: u64, hears: &[NodeId]) -> Message {
+    Message {
+        from: GROUND_STATION,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::RadioHeartbeat {
+            heartbeat: Heartbeat {
+                pos: HERE.with_up(GROUND_M),
+                vel: Vec3::ZERO,
+                activity: Activity::Idle,
+                held: None,
+                heard_station: None,
+                intent_version: 0,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
+            },
+            radio: RadioReport {
+                neighbors: hears
+                    .iter()
+                    .map(|&node| RadioNeighbor {
+                        node,
+                        received_dbm: -80.0,
+                        heard_tick: sent_tick,
+                    })
+                    .collect(),
+                ..RadioReport::default()
+            },
+        },
+    }
+}
+
+/// A drone that hears the station while the station hears none of its side is as cut off as a deaf one (§7.2: silent),
+/// and climbs 10 s after the station's heartbeats stop listing it, through the brain.
+#[test]
+fn a_drone_the_station_stops_hearing_climbs_at_10_s_though_it_still_hears_the_station() {
+    let mut r = Run::new();
+    r.w.custody.helpers = Helpers::Climb;
+    // The station's heartbeat every second, heard a tick after it is sent: it lists drone 1 through tick 200, nobody from
+    // 210. Drone 1 hears no teammate.
+    for k in 1..=310u64 {
+        let sent = k - 1;
+        let hears: &[NodeId] = if sent <= 200 { &[1] } else { &[] };
+        let inbox: Vec<Message> = (sent.is_multiple_of(10))
+            .then(|| station_heartbeat(sent, hears))
+            .into_iter()
+            .collect();
+        r.tick(k, &inbox, &[]);
+        assert_eq!(r.brain.climb().is_some(), k == 310, "tick {k}");
+    }
+    assert_eq!(
+        r.brain.heard_station(),
+        Some(300),
+        "not vacuous: it heard the station 1 s ago"
+    );
+    assert!(
+        r.brain
+            .climb()
+            .is_some_and(|c| (c.tick, c.rank, c.heard) == (310, 0, 1))
     );
 }
 
