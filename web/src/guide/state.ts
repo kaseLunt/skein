@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { focusQuietly } from '../ui/focusFrom';
 import { rememberDismissed, wasDismissed } from './dismissal';
 import { STEPS } from './steps';
 import { bareVisit, tourStep, withoutTour } from './url';
@@ -40,11 +41,12 @@ const start = typeof window === 'undefined' ? { step: null, open: false } : open
 
 /**
  * A focus inside the card goes to the rail's Guide button as the card leaves, never to the page: the button that brings
- * the card back. Before the card unmounts, while it still holds the focus.
+ * the card back. Before the card unmounts, while it still holds the focus. Moved quietly (`focusQuietly`): Esc, then
+ * Space, pauses the run, and does not press the button and bring the card back.
  */
 function handFocusToRail(): void {
   if (typeof document === 'undefined' || !document.activeElement?.closest('[data-guide-card]')) return;
-  document.querySelector<HTMLElement>('.tool-rail [data-guide]')?.focus();
+  focusQuietly(document.querySelector<HTMLElement>('.tool-rail [data-guide]'));
 }
 
 export const useGuide = create<GuideState>()((set, get) => ({

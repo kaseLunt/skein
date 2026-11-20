@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useGuide } from '../guide/state';
 import { flyTo } from '../scene/CameraRig';
 import { type SkeinState, useStore } from '../state/store';
+import { focusFrom } from './focusFrom';
 import { cardInSlot } from './layout';
 import { isListPanel, noPosition } from './lists';
 import { stepEvent, stepRate, togglePlay } from './Timeline';
@@ -219,8 +220,6 @@ export function pointerWent(m: Modality, active: Pick<Element, 'contains'> | nul
 export function focusMoved(m: Modality): void {
   m.byKey = m.key;
 }
-
-const focusFrom: Modality = { key: false, byKey: false };
 
 /** Route key presses on the page to the operator view's shortcuts (`routeKey`), and guard Space's keyup (`keyupPrevented`). */
 export function useShortcuts(): void {
