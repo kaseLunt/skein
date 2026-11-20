@@ -276,7 +276,9 @@ describe('the WHY list: the choice first, options another drone holds set apart,
   // The third cold visitor's D39 at T+06:23 (Task 12e item 2): its own (27, 1) is the station's T012 vehicle, D11's (27, 1)
   // the T008 one. "held by D11" read as the station's fact; it is D39's knowledge of a claim, so the card says so.
   test("an option another drone claims names that drone as a claim the drone knows, never as who holds the track: `hold T012 · claimed by D11`, under the caption that says so (Task 12f)", () => {
-    expect([claimedByText(11), CLAIMED_CAPTION]).toEqual(['claimed by D11', 'Claimed by another drone, as it knows: taken only by outbidding it']);
+    expect([claimedByText(11), CLAIMED_CAPTION]).toEqual(['claimed by D11', 'Claimed by another drone, at the bid shown, as it knows: taken only by a bid a margin above it']);
+    // With the claim's bid, as the drone knows it: what a higher score left untaken needs said beside it.
+    expect([claimedByText(11, 1.14), claimedByText(20, 0.9), claimedByText(11, null)]).toEqual(['claimed by D11 at 1.14', 'claimed by D20 at 0.90', 'claimed by D11']);
     const r = record({
       activity: 'Custody',
       slot: t(39, 60),
@@ -288,7 +290,13 @@ describe('the WHY list: the choice first, options another drone holds set apart,
     expect(rows(r, 39, station)).toEqual({ options: ['▸ hold T008 0.90'], held: ['hold T012 · claimed by D11 1.02'] });
     // The card renders these words, and no other: no "held by" from the drone's claims, no caption of its own.
     const card = readFileSync(new URL('./DronePanel.tsx', import.meta.url), 'utf8');
-    expect([card.includes('claimedByText(row.heldBy)'), card.includes('{CLAIMED_CAPTION}'), /held by D|Held by another/.test(card)]).toEqual([true, true, false]);
+    expect([card.includes('claimedByText(row.heldBy, row.heldBid)'), card.includes('{CLAIMED_CAPTION}'), /held by D|Held by another/.test(card)]).toEqual([true, true, false]);
+    // Each such row carries the rival's bid from the claim the drone knows, and a row no other drone claims carries none.
+    const { options, held } = whyRows(r, 39, choiceOf(r, station), place, station);
+    expect([options.map((w) => [w.heldBy, w.heldBid]), held.map((w) => [w.heldBy, w.heldBid])]).toEqual([[[null, null]], [[11, 1]]]);
+    const dear = record({ activity: 'Custody', slot: t(39, 60), alternatives: [hold(t(39, 60), 0.62), hold(t(27, 1), 0.82)], chosen: 0, claims: [claim(39, t(39, 60)), { holder: 20, slot: t(27, 1), bid: 0.9, tick: 0 }] });
+    const row = whyRows(dear, 39, choiceOf(dear, station), place, station).held[0];
+    expect(`${row.what} · ${claimedByText(row.heldBy!, row.heldBid)} ${row.score.toFixed(2)}`).toBe('hold T012 · claimed by D20 at 0.90 0.82');
   });
 
   test('a place is its distance and compass point from the drone', () => {

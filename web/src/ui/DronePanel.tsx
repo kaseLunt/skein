@@ -147,7 +147,7 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
         {/* The mark in words, for assistive technology: the icon is hidden from it. */}
         {row.chosen && <span className="visually-hidden">{current ? 'Chosen: ' : 'Chosen that round: '}</span>}
         {row.what}
-        {row.heldBy !== null && <span className="muted"> · {claimedByText(row.heldBy)}</span>}
+        {row.heldBy !== null && <span className="muted"> · {claimedByText(row.heldBy, row.heldBid)}</span>}
       </span>
       <span className="score">{row.score.toFixed(2)}</span>
       <span className="bar" style={{ width: `${Math.max(2, Math.round((BAR_PX * row.score) / best))}px` }} />

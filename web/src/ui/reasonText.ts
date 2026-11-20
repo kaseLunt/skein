@@ -211,24 +211,31 @@ export function choiceOf(record: DecisionRecord, name: TrackNamer = ownName): Ch
  * claims itself or no drone it knows of claims.
  */
 export function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
+  return rivalClaim(alt, claims, me)?.holder ?? null;
+}
+
+/** The claim another drone holds on `alt`'s slot, as the drone knows it (`heldBy`): its holder and its bid. Null as `heldBy` is. */
+export function rivalClaim(alt: Alternative, claims: Claim[], me: number): Claim | null {
   if (!('Hold' in alt)) return null;
   const s = alt.Hold.slot;
   const c = claims.find((k) => k.slot !== null && sameSlot(k.slot, s));
-  return c && c.holder !== me ? c.holder : null;
+  return c && c.holder !== me ? c : null;
 }
 
 /**
  * The words beside an option another drone claims (`heldBy`): `claimed by D11`, a claim the drone knows of, matched by its
  * own slot identity, never the station's fact of who holds the track. Where the drone's picture disagrees with the
  * station's (D39 at T+06:23: its (27, 1) is the station's T012 vehicle, D11's (27, 1) the T008 one), "held by" read as the
- * station's custody (Task 12e item 2; Task 12f). Pure.
+ * station's custody (Task 12e item 2; Task 12f). With the claim's `bid`, the bid the rival holds the slot at, as the
+ * drone knows it: `claimed by D11 at 1.14`, beside the drone's own score for the slot. That is what a higher score left
+ * untaken needs said: the row's 0.82 did not beat the claim's bid by the auction's margin. Pure.
  */
-export function claimedByText(drone: number): string {
-  return `claimed by D${drone}`;
+export function claimedByText(drone: number, bid?: number | null): string {
+  return bid === undefined || bid === null ? `claimed by D${drone}` : `claimed by D${drone} at ${bid.toFixed(2)}`;
 }
 
-/** The caption over the options other drones claim (`whyRows`' `held`): claims as the drone knows them (Task 12f). */
-export const CLAIMED_CAPTION = 'Claimed by another drone, as it knows: taken only by outbidding it';
+/** The caption over the options other drones claim (`whyRows`' `held`): claims as the drone knows them (Task 12f), each at its bid. */
+export const CLAIMED_CAPTION = 'Claimed by another drone, at the bid shown, as it knows: taken only by a bid a margin above it';
 
 /** The compass points, clockwise from north. */
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -258,6 +265,8 @@ export interface WhyRow {
   chosen: boolean;
   /** Another drone claiming its slot, as the drone knows (`heldBy`), or null. */
   heldBy: number | null;
+  /** The bid that drone holds the slot at, as the drone knows (`rivalClaim`), or null with no such drone. */
+  heldBid: number | null;
 }
 
 /** How the panel names a search cell: its area, where it lies (ENU m), and where the drone is. */
@@ -284,7 +293,8 @@ export function whyRows(
 ): { options: WhyRow[]; held: WhyRow[] } {
   const all: WhyRow[] = record.alternatives.map((alt, index) => {
     const text = alternativeText(alt, place.where, name);
-    return { index, ...text, score: scoreOf(alt), chosen: index === choice.index, heldBy: heldBy(alt, record.claims, me) };
+    const rival = rivalClaim(alt, record.claims, me);
+    return { index, ...text, score: scoreOf(alt), chosen: index === choice.index, heldBy: rival?.holder ?? null, heldBid: rival?.bid ?? null };
   });
   const alike = all.filter((row) => all.filter((r) => r.what === row.what).length > 1);
   for (const row of alike) {
