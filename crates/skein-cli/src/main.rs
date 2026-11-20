@@ -1,11 +1,12 @@
 use skein_cli::coverage::reach_margin_db;
 use skein_cli::jammer_probe::probe_jammers;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
+use skein_cli::reconnect::ReconnectBounds;
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_intent, check_interference, check_mast, coverage_map, custody_series, custody_svg,
-    digest_stream, export_run, handoff, load_bundle, read_inputs, ridge_world, run,
-    write_test_world, write_web_fixtures,
+    check_intent, check_interference, check_mast, check_reconnect, coverage_map, custody_series,
+    custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs, ridge_world,
+    run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -29,10 +30,11 @@ commands:
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
   check-intent  --scenario FILE --inputs FILE --seeds N [--max-p90 S]
+  check-reconnect --scenario FILE --seeds N [--inputs FILE] [--max-median S --max-p90 S] [ARM]
   check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true] [--jammers on] [--margin DB]
-  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [--deliveries true] [ARM]
+  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [--deliveries true] [--inputs FILE] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -417,11 +419,57 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             let map = coverage_map(&bundle, cells, margin, jammed);
             emit(to_json(&map), Some(out))
         }
+        "check-reconnect" => {
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seeds", "inputs", "max-median", "max-p90"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
+            let bound = |flag: &str| {
+                flags
+                    .get(flag)
+                    .map(|v| {
+                        v.parse::<f64>()
+                            .map_err(|e| CliError(format!("--{flag}: {e}")))
+                    })
+                    .transpose()
+            };
+            let bounds = match (bound("max-median")?, bound("max-p90")?) {
+                (Some(median_s), Some(p90_s)) => Some(ReconnectBounds { median_s, p90_s }),
+                (None, None) => None,
+                _ => return Err(CliError("--max-median and --max-p90 go together".into())),
+            };
+            let mut c = check_reconnect(&bundle, &inputs, flags.number("seeds", 100u64)?, bounds)?;
+            c.arm = arm.name();
+            emit(to_json(&c), None)?;
+            // The first baseline measures; it gates only against bounds given.
+            if !c.passed && bounds.is_some() {
+                return Err(CliError(format!(
+                    "time to reconnect failed: median {:?} s, p90 {:?} s, {} without an episode, {} censored, {} with a later cut",
+                    c.median_s, c.p90_s, c.no_episode, c.censored, c.later_cut_seeds
+                )));
+            }
+            Ok(())
+        }
         "export-run" => {
             flags.accept(
                 command,
                 &[
-                    &["scenario", "seed", "out", "every", "ticks", "deliveries"][..],
+                    &[
+                        "scenario",
+                        "seed",
+                        "out",
+                        "every",
+                        "ticks",
+                        "deliveries",
+                        "inputs",
+                    ][..],
                     &ARM_FLAGS,
                 ]
                 .concat(),
@@ -442,7 +490,8 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 Some("true") => true,
                 Some(v) => return Err(CliError(format!("--deliveries takes true, found {v}"))),
             };
-            let end = export_run(
+            let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
+            let end = export_run_with(
                 bundle,
                 scenario,
                 seed,
@@ -451,6 +500,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 &arm,
                 Path::new(out),
                 deliveries,
+                &inputs,
             )?;
             println!(
                 "wrote {out}: {} tick records to tick {}, final digest {}",

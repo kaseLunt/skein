@@ -6,10 +6,12 @@ pub mod fixtures;
 pub mod intent;
 pub mod jammer_probe;
 pub mod mast;
+pub mod reconnect;
 
 pub use coverage::coverage_map;
 pub use intent::check_intent;
 pub use mast::check_mast;
+pub use reconnect::check_reconnect;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
@@ -1361,6 +1363,34 @@ pub fn export_run(
     out: &Path,
     deliveries: bool,
 ) -> Result<EndRecord, CliError> {
+    export_run_with(
+        bundle,
+        scenario_path,
+        seed,
+        ticks,
+        every,
+        arm,
+        out,
+        deliveries,
+        &[],
+    )
+}
+
+/// `export_run`, replaying the input log `inputs` (`skein export-run --inputs FILE`), scheduled as `skein digest` and
+/// the gates schedule theirs: the run is the one they measure, and its end record's digest is theirs. The export's
+/// format is unchanged, so its header does not name the log; the records show what the orders did.
+#[allow(clippy::too_many_arguments)]
+pub fn export_run_with(
+    bundle: Arc<ScenarioBundle>,
+    scenario_path: &Path,
+    seed: u64,
+    ticks: u64,
+    every: u64,
+    arm: &Arm,
+    out: &Path,
+    deliveries: bool,
+    inputs: &[InputEntry],
+) -> Result<EndRecord, CliError> {
     use std::io::Write;
     let at = |e: &dyn std::fmt::Display| CliError(format!("{}: {e}", out.display()));
     let tile = read_tile(scenario_path, &bundle.scenario.terrain)?;
@@ -1383,7 +1413,7 @@ pub fn export_run(
         deliveries,
     };
     let mut exporter = Exporter::new(&info).map_err(|e| at(&e))?;
-    let mut sim = Sim::new(bundle, seed);
+    let mut sim = scheduled_sim(bundle, seed, inputs)?;
     sim.set_delivery_log(deliveries);
     let header = export::header(&sim, &info, terrain).map_err(|e| at(&e))?;
     if let Some(dir) = out.parent() {

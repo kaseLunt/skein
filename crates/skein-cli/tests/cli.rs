@@ -2540,3 +2540,189 @@ fn a_map_with_no_jammer_reads_the_same_jammed_or_quiet() {
     };
     assert_eq!(strip(&quiet), strip(&jammed), "every cell's margin too");
 }
+
+/// Radio Crossing with `cuts` on drones 5 and 6, run for `duration_s`. With `split`, the fleet is two groups, drones 1 to 4
+/// and drones 5 and 6, so the cut drones are the members; without, it is one group.
+fn reconnect_world(cuts: &[[f64; 2]], duration_s: f64, split: bool) -> Arc<ScenarioBundle> {
+    let cuts = cuts
+        .iter()
+        .map(|&[from_s, to_s]| LinkCut {
+            nodes: vec![5, 6],
+            from_s,
+            to_s,
+        })
+        .collect();
+    let mut b = radio_crossing_bundle(cuts);
+    b.scenario.duration_s = duration_s;
+    if split {
+        let g = b.scenario.fleet.groups()[0].clone();
+        b.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: g.count - 2,
+                ..g.clone()
+            },
+            FleetSpec { count: 2, ..g },
+        ]);
+    }
+    b.validate().expect("a valid world");
+    Arc::new(b)
+}
+
+#[test]
+fn check_reconnect_finds_the_episode_and_censors_a_group_that_never_returns() {
+    use skein_cli::check_reconnect;
+    // Drones 5 and 6, the last fleet group, cut from 20 s for the rest of the run: an episode that never ends. No jammer and
+    // no second team is needed; the anchor is the first heartbeats after launch.
+    let c = check_reconnect(&reconnect_world(&[[20.0, 600.0]], 60.0, true), &[], 2, None).unwrap();
+    assert_eq!(c.members, vec![5, 6]);
+    for s in &c.seeds {
+        assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+        let e = s.episode_start_s.expect("the cut strands the group");
+        assert!(e > 20.0 && e <= 25.1 && s.reconnect_s.is_none(), "{s:?}");
+        assert_eq!((s.later_cuts, s.climbed), (0, 0), "{s:?}");
+    }
+    assert_eq!((c.no_episode, c.censored), (0, 2));
+    assert!(!c.passed, "a p90 with every run censored fails");
+    // The ideal channel cuts no drone off: refused.
+    assert!(check_reconnect(&Arc::new(crossing_bundle()), &[], 1, None).is_err());
+}
+
+#[test]
+fn check_reconnect_takes_every_drone_as_a_member_when_there_is_one_group() {
+    use skein_cli::check_reconnect;
+    let c = check_reconnect(
+        &reconnect_world(&[[20.0, 600.0]], 60.0, false),
+        &[],
+        2,
+        None,
+    )
+    .unwrap();
+    assert_eq!(c.members, vec![1, 2, 3, 4, 5, 6]);
+    // Drones 1 to 4 stay reconnected, so some member always is: no episode, and a seed without one fails the check.
+    assert!(c.seeds.iter().all(|s| s.episode_start_s.is_none()), "{c:?}");
+    assert_eq!(c.no_episode, 2);
+    assert!(!c.passed);
+}
+
+#[test]
+fn check_reconnect_fails_a_seed_that_is_cut_off_again_and_counts_a_short_cut_as_a_blip() {
+    use skein_cli::check_reconnect;
+    // One cut, 20 to 50 s: an episode that ends, and the first baseline passes on its own bounds.
+    let one =
+        check_reconnect(&reconnect_world(&[[20.0, 50.0]], 130.0, true), &[], 3, None).unwrap();
+    assert!(one.passed && one.baseline, "{one:?}");
+    for s in &one.seeds {
+        let r = s.reconnect_s.expect("heard again after the cut");
+        assert!(r > 25.0 && r < 32.0, "{s:?}");
+        assert_eq!((s.later_cuts, s.blips), (0, 0), "{s:?}");
+        assert!(s.all_reconnected_s.is_some_and(|a| a >= r) && s.all_heard_s.is_some());
+    }
+    assert_eq!(
+        one.bounds.p90_s,
+        one.seeds
+            .iter()
+            .filter_map(|s| s.reconnect_s)
+            .fold(0.0, f64::max)
+            .ceil(),
+        "X(3 of 3), rounded up"
+    );
+    // A second cut, 80 to 110 s: a later cut in every seed, and the check fails whatever the bounds.
+    let two = check_reconnect(
+        &reconnect_world(&[[20.0, 50.0], [80.0, 110.0]], 130.0, true),
+        &[],
+        3,
+        None,
+    )
+    .unwrap();
+    for s in &two.seeds {
+        assert_eq!(s.later_cuts, 1, "{s:?}");
+        assert!(
+            s.longest_later_cut_s > 25.0 && s.longest_later_cut_s < 32.0,
+            "{s:?}"
+        );
+    }
+    assert_eq!(two.later_cut_seeds, 3);
+    assert!(!two.passed, "a later cut fails the check");
+    // A cut of 8 s leaves no member reconnected for under 5 s (a heartbeat is fresh for 5 s): a blip, never an episode.
+    let blip =
+        check_reconnect(&reconnect_world(&[[20.0, 28.0]], 60.0, true), &[], 3, None).unwrap();
+    for s in &blip.seeds {
+        assert!(s.blips == 1 && s.episode_start_s.is_none(), "{s:?}");
+    }
+    assert_eq!((blip.blips, blip.no_episode), (3, 3));
+}
+
+#[test]
+fn check_reconnect_reports_an_order_given_inside_the_episode_from_the_heal() {
+    use skein_cli::check_reconnect;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let order = |tick| {
+        vec![InputEntry::Operator(ScheduledInput {
+            tick,
+            input: watch_area_input(),
+        })]
+    };
+    let world = reconnect_world(&[[20.0, 50.0]], 130.0, true);
+    // The order at 30 s falls inside the episode (about 25 to 51 s) and lands as the cut lifts. Reported from the heal: the
+    // time from the episode's end to every member holding it, 0 when they hold it by then (here the members hear the
+    // station a few ticks before the station counts one of them reconnected).
+    let c = check_reconnect(&world, &order(300), 3, None).unwrap();
+    for s in &c.seeds {
+        let (start, len) = (s.episode_start_s.unwrap(), s.reconnect_s.unwrap());
+        assert_eq!(s.order_s, Some(30.0), "{s:?}");
+        let after = s.order_after_heal_s.expect("an order inside the episode");
+        let landed = s.order_landed_s.expect("it lands");
+        assert!(landed > 19.0 && landed < 22.0, "{s:?}");
+        let from_heal = (30.0 + landed - (start + len)).max(0.0);
+        assert!((after - from_heal).abs() < 1e-9 && after <= 12.0, "{s:?}");
+    }
+    assert_eq!(c.orders_in_episode, 3);
+    assert!(c.order_after_heal_median_s.is_some());
+    assert!(c.order_after_heal_max_s >= c.order_after_heal_median_s);
+    // The same order at 5 s, before the cut: it lands at once, and nothing is reported from the heal.
+    let c = check_reconnect(&world, &order(50), 3, None).unwrap();
+    for s in &c.seeds {
+        assert!(s.order_landed_s.is_some_and(|l| l <= 2.0), "{s:?}");
+        assert_eq!(s.order_after_heal_s, None, "{s:?}");
+    }
+    assert_eq!(
+        (c.orders_in_episode, c.order_after_heal_median_s),
+        (0, None)
+    );
+}
+
+#[test]
+fn export_run_replays_an_input_log() {
+    use skein_cli::export_run_with;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let dir = world_copy("skein-cli-export-inputs");
+    let scenario = cut_world_file(&dir);
+    let bundle = Arc::new(load_bundle(&scenario).unwrap());
+    let order = vec![InputEntry::Operator(ScheduledInput {
+        tick: 100,
+        input: watch_area_input(),
+    })];
+    let export = |name: &str, inputs: &[InputEntry]| {
+        let out = dir.join(name);
+        export_run_with(
+            Arc::clone(&bundle),
+            &scenario,
+            1,
+            300,
+            100,
+            &Arm::default(),
+            &out,
+            false,
+            inputs,
+        )
+        .unwrap()
+        .final_digest
+    };
+    let with = export("with.jsonl", &order);
+    // The run exported is the one `skein digest --inputs` steps, and not the run without the order.
+    let stream = digest_stream(Arc::clone(&bundle), 1, 300, &order).unwrap();
+    assert_eq!(Some(&with), stream.digests.last());
+    assert_ne!(with, export("without.jsonl", &[]));
+}
