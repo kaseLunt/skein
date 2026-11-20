@@ -722,7 +722,8 @@ set, pre-climb altitude and level it had.
   count as cut off.
 - **One at a time.** Two parallel helpers are each non-articulation, so a per-node test alone would
   let both leave together. The station releases at most one helper per 10 s (*proposed*, D5), trying
-  helpers in order of lowest `value`, ties to the lower id. A helper that fails a check is skipped, and
+  helpers in order of lowest `value`, ties to the lower id (a relay that holds no slot has `value` 0,
+  §7.4, so relays are tried first). A helper that fails a check is skipped, and
   the next is tried in the same 10 s turn. The check: every node now in the station's two-way component
   stays in it, over predicted links, without that helper and without every helper already released.
 - **Climbers keep their own links.** A climbed drone is released only if, in addition, the planning
@@ -756,11 +757,11 @@ climbed drone (§13).
 Cut-off drones keep executing the last intent they received (main §2). A drone that has been without
 the station for 10 s ranks itself and the drones it heard in the last 5 s by their heartbeat `value`;
 if it ranks lowest (ties to the lower id), it climbs to 400 m AGL, sets its `climbed` flag and carries
-on with its task. Every further 20 s without the station, the next-lowest climbs too, up to half the
-drones it hears, so custodians climb last (timings *proposed*, D5). Altitude is the cheapest relay:
-line of sight among drones rises from 45.35 % at 60 m AGL to 98.80 % at 250 m (§3.2). A climbed
-drone descends only when the station releases it (§7.3), and never within 30 s of climbing
-(*proposed*, D5); one that is never reconnected stays climbed.
+on with its task until the station names it (the relay, below). Every further 20 s without the
+station, the next-lowest climbs too, up to half the drones it hears, so custodians climb last (timings
+*proposed*, D5). Altitude is the cheapest relay: line of sight among drones rises from 45.35 % at 60 m
+AGL to 98.80 % at 250 m (§3.2). A climbed drone descends only when the station releases it (§7.3), and
+never within 30 s of climbing (*proposed*, D5); one that is never reconnected stays climbed.
 
 **Without the station** (amended 2026-11-20, from "has not heard the station"). A drone is without
 the station while it has not heard it, and also while the station does not hear the drone's side:
@@ -773,6 +774,28 @@ heard in the last 5 s (*proposed*), until one that names one of them.
 - Only the station's heartbeat is read for this. Its other messages neither count as contact while
   its heartbeats name none of the drone's side, nor end the count.
 - A heartbeat without a radio report (the ideal channel) is contact.
+
+**The relay** (amended 2026-11-20). A climbed drone that hears a teammate, and that the station's
+heartbeat names, itself and not merely a teammate, is the team's relay. Its link is the team's only
+path to the operator, and relaying is its work: it no longer carries on with its task.
+- **It holds.** It hovers where it is, commanding its own position, and keeps climbing if it is still
+  on the way up. It keeps no search goal, so its gossip keeps no teammate off that ground.
+- **It takes no slot.** It makes no custody bid. A slot it holds it gives up: its claim stands at a
+  bid of zero, so any teammate's bid takes the slot by the make-before-break handover (main §6.6),
+  and until one does it watches from where it holds.
+- **Its `value`** is the score of the option it carries out, as any drone's: 0 once it holds no slot.
+- **How long.** Until it starts down on a release (§7.3), or until the station has not named it for
+  10 s (*proposed*: the time after which a drone counts itself without the station, and 20 s before
+  the next drone would climb). Through those 10 s it holds. Then it carries on with its task and bids
+  again.
+- **Before it is named** it carries on with its task. A drone that climbs with a teammate in hearing
+  makes no new bid in the first 30 s of its climb (*proposed*: the time it cannot descend in), so it
+  takes no slot that it would hand back seconds later.
+- A climbed drone that hears no teammate (the deaf drone below) has nobody to relay for, and carries
+  on with its task whatever the station names.
+
+Without this rule a lone climber followed its vehicle, or flew to its next search cell, out of the
+ground its link covers, and the team waited 30 s for the next climb.
 
 A deaf drone hears no teammates, so it ranks lowest among the drones it hears and climbs at 10 s,
 even as a custodian. That is the exception to "custodians climb last", and the climbers' own-link
@@ -908,7 +931,8 @@ M2a–M2c for leaks past `LocalView`.
     sequence counters, jammers and their schedules, component labels, and in-flight messages.
   - **Holders:** the re-send backoff state (burst ticks heard).
   - **Stranded side** (§7.4): each custody brain's teammates heard, its climb, the newest relay plan
-    heard, and the tick since which the station's heartbeats have named none of its side.
+    heard, the tick since which the station's heartbeats have named none of its side, and, while it
+    is climbed, the newest station heartbeat that named it.
   - **Station:** from M1.5, the ledger of track numbers, last measured positions and trails (M2b's
     identity changes keep the numbers: a merge keeps the older one, with its history); the
     interference grid, plus the relay-planning state:
