@@ -1,7 +1,7 @@
 # M2a Radio — study note
 
-A study note explains one milestone's mechanisms well enough to defend them in a technical
-interview: the idea, the key equations, the tuning, the measured results, and where each piece
+A study note explains one milestone's mechanisms well enough to explain and defend them: the
+idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one covers M2a's engine part, branch `m2a-engine` at `3b55ea7`; code links point at that
 commit's line numbers. The [release note](../releases/m2a-radio-engine.md) lists the evidence, and
 the [M2 spec](../specs/2026-09-28-m2-contested-design.md) §3 the design. §11 adds the UI part, branch
