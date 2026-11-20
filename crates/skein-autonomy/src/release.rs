@@ -7,13 +7,19 @@
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
 //! ways to a component node that is no helper, its receiver NI the larger of its pre-climb and current levels.
 //!
+//! **A released drone is released until it is back down**, a reading stricter than §7.3's text, whose reading cut a healed
+//! team off again (the release-fix report, 100 seeds on the stranded drafts). Its heartbeat says `climbed: false` the tick
+//! it starts down, about 150 m above where it will be. It stays a helper, counted with the helpers already released, until
+//! it reports within `DOWN_TOLERANCE_M` of its pre-climb altitude. Counted as an ordinary node from the flag, it held the
+//! component in the next turn's check, and the last climber was released against it.
+//!
 //! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
 //! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
 //! anyway.
 //!
 //! The release list goes out as a `RelayPlan` every 5 s while non-empty. A listed drone leaves it when its heartbeat shows
-//! it descended, or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a
-//! helper again. A change that empties the list goes out too, as the empty list under its new seq, every 5 s until
+//! it started down, or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a
+//! candidate again. A change that empties the list goes out too, as the empty list under its new seq, every 5 s until
 //! `climb::PLAN_LIVE_TICKS` have passed since the last plan that listed anyone: a drone the station dropped then hears a
 //! newer plan before its stale release could bring it down without a fresh check.
 
@@ -33,9 +39,12 @@ pub const RELEASE_TURN_TICKS: u64 = 100;
 pub const RECONNECT_HOLD_TICKS: u64 = 100;
 pub const PLAN_PERIOD_TICKS: u64 = 50;
 pub const DEAF_TICKS: u64 = 100;
+/// A released drone is back down once its heartbeat reports it within this many meters of its pre-climb altitude. Its
+/// altitude hold closes the last meters over seconds, and terrain following moves it a few meters either way.
+pub const DOWN_TOLERANCE_M: f64 = 10.0;
 
-/// A climbed drone the station may release: the members it serves (ascending), and from its last heartbeat before the flag,
-/// its altitude above the ground and its level.
+/// A climbed drone the station may release, or one it released that is not yet back down: the members it serves
+/// (ascending), and from its last heartbeat before the flag, its altitude above the ground and its level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Helper {
     pub served: Vec<NodeId>,
@@ -144,7 +153,8 @@ impl Releases {
         &self.groups
     }
 
-    /// Drone `id`'s heartbeat first shows `climbed`; `pre` is its entry from the heartbeat before (R18).
+    /// Drone `id`'s heartbeat first shows `climbed`; `pre` is its entry from the heartbeat before (R18). A drone that
+    /// climbs again on its way down is the helper it was: `pre` is then a point of its descent, not its pre-climb state.
     pub fn note_climb(
         &mut self,
         id: NodeId,
@@ -153,6 +163,9 @@ impl Releases {
         terrain: &Terrain,
         now: u64,
     ) {
+        if self.helpers.contains_key(&id) {
+            return;
+        }
         let served = self
             .groups
             .iter()
@@ -171,12 +184,17 @@ impl Releases {
         );
     }
 
-    /// Drone `id`'s heartbeat shows it descended: no longer a helper, nor listed. Returns whether the list changed.
+    /// Drone `id`'s heartbeat shows it started down: no longer listed. It stays a helper, on its way down, until `step`
+    /// hears it back at its pre-climb altitude. Returns whether the list changed.
     pub fn note_descent(&mut self, id: NodeId) -> bool {
-        self.helpers.remove(&id);
         let before = self.released.len();
         self.released.retain(|&r| r != id);
         before != self.released.len()
+    }
+
+    /// Whether helper `id` is on its way down: its latest heartbeat no longer shows `climbed`.
+    fn descending(k: &Known, id: NodeId) -> bool {
+        k.fleet.get(&id).is_some_and(|e| !e.climbed)
     }
 
     fn own_link(&self, k: &Known, id: NodeId, h: &Helper, comp: &[NodeId]) -> bool {
@@ -226,6 +244,13 @@ impl Releases {
         if let Some(g) = groups {
             self.groups = g;
         }
+        // A helper on its way down is one no longer, and an ordinary node, once it reports back at its pre-climb altitude.
+        self.helpers.retain(|id, h| {
+            k.fleet.get(id).is_none_or(|e| {
+                let agl = e.pos.u - k.terrain.height_at(e.pos.horiz());
+                e.climbed || agl > h.pre_climb_agl + DOWN_TOLERANCE_M
+            })
+        });
         // R15 as ruled: a listed drone the station no longer counts reconnected leaves the list. Heard again still climbed, it
         // is a helper again and passes the checks below before any new release; on the drone, the stale release lapses
         // `climb::PLAN_LIVE_TICKS` after the last plan that listed it.
@@ -239,18 +264,23 @@ impl Releases {
                     .get(m)
                     .is_some_and(|&s| k.now >= s + RECONNECT_HOLD_TICKS)
             };
+            // The helpers already released: those listed, and those that started down and are not yet back down.
+            let mut leaving = self.released.clone();
+            leaving.extend(
+                self.helpers
+                    .keys()
+                    .filter(|&&id| Self::descending(k, id) && !self.released.contains(&id)),
+            );
             let mut order: Vec<(f64, NodeId)> = self
                 .helpers
                 .iter()
-                .filter(|(id, h)| {
-                    !self.released.contains(id) && (!cut_any || h.served.iter().all(held))
-                })
+                .filter(|(id, h)| !leaving.contains(id) && (!cut_any || h.served.iter().all(held)))
                 .map(|(&id, _)| (k.fleet.get(&id).map_or(0.0, |e| e.value), id))
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let comp = k.component(&self.released);
+            let comp = k.component(&leaving);
             for (_, id) in order {
-                let mut without = self.released.clone();
+                let mut without = leaving.clone();
                 without.push(id);
                 let after = k.component(&without);
                 let keeps = comp

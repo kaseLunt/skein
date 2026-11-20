@@ -2,7 +2,7 @@
 //! free-space range. The station-known graph comes from the neighbor lists the heartbeats carry.
 
 mod common;
-use common::{World, station_view, world};
+use common::{GROUND_M, World, station_view, world};
 use skein_autonomy::StationBrain;
 use skein_autonomy::climb::Stranded;
 use skein_model::geom::Vec3;
@@ -24,11 +24,29 @@ fn beat(
     lists: &[NodeId],
     noise_dbm: f64,
 ) -> Message {
-    let at = Vec3::new(
-        1000.0 + 100.0 * f64::from(from),
-        1500.0,
-        500.0 + if climbed { 400.0 } else { 250.0 },
-    );
+    let agl = if climbed { 400.0 } else { 250.0 };
+    beat_at(
+        from,
+        sent_tick,
+        heard_station,
+        (climbed, agl),
+        value,
+        lists,
+        noise_dbm,
+    )
+}
+
+/// `beat`, with the drone `agl` meters above the ground whatever its `climbed` flag says: a released drone on its way down.
+fn beat_at(
+    from: NodeId,
+    sent_tick: u64,
+    heard_station: u64,
+    (climbed, agl): (bool, f64),
+    value: f64,
+    lists: &[NodeId],
+    noise_dbm: f64,
+) -> Message {
+    let at = Vec3::new(1000.0 + 100.0 * f64::from(from), 1500.0, GROUND_M + agl);
     Message {
         from,
         seq: 0,
@@ -633,4 +651,90 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
             }
         }
     }
+}
+
+/// `parallel` through 600, where drone 1 is released, then drone 1 on its way down: `climbed: false` from the heartbeat
+/// heard at 610, `agl_1(t)` meters above the ground, while 2 stays climbed and 3 hangs on both. Returns each turn's
+/// release list, and the station.
+fn descending(until: u64, agl_1: impl Fn(u64) -> f64) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
+    let w = world();
+    let mut s = StationBrain::default();
+    parallel(&w, &mut s, 600, -102.0);
+    assert_eq!(s.releases().released(), &[1], "released at 500");
+    let mut turns = Vec::new();
+    for t in (610..=until).step_by(10) {
+        let inbox = [
+            beat_at(1, t - 1, t - 1, (false, agl_1(t)), 0.1, &[0, 3], -102.0),
+            beat(2, t - 1, t - 1, true, 0.2, &[0, 3], -102.0),
+            beat(3, t - 1, t - 1, false, 0.5, &[1, 2], -102.0),
+        ];
+        step(&w, &mut s, t, &inbox, &[1, 2]);
+        if t.is_multiple_of(100) {
+            turns.push((t, s.releases().released().to_vec()));
+        }
+    }
+    (turns, s)
+}
+
+/// The cause of the re-cut on the stranded drafts: a released drone's heartbeat says `climbed: false` the tick it starts
+/// down, while it is still near the top and still holds its links. Dropped from the helpers there, it looked like an
+/// ordinary node holding the team, and the next turn released the last helper against it. It counts as a helper already
+/// released until it reports within 10 m of its pre-climb altitude.
+#[test]
+fn a_released_drone_on_its_way_down_counts_as_released_until_it_is_back_at_its_pre_climb_altitude()
+{
+    // Drone 1 sinks 4 m/s from 400 m at 610: 364 m at the turn at 700, 324 m at 800, 284 m at 900, and at its pre-climb
+    // 250 m from 985. Drone 3 reaches the station through 1 and 2 only, so 2 must stay until 1 is down.
+    let (turns, s) = descending(1000, |t| (400.0 - 0.4 * (t - 610) as f64).max(250.0));
+    assert_eq!(
+        turns,
+        vec![(700, vec![]), (800, vec![]), (900, vec![]), (1000, vec![2])],
+        "2 is released only at the first turn after 1 is down, when 1's links are a low drone's"
+    );
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![2]
+    );
+}
+
+/// Back down is within 10 m of the pre-climb altitude (`release::DOWN_TOLERANCE_M`), here 250 m.
+#[test]
+fn a_released_drone_is_back_down_within_10_m_of_its_pre_climb_altitude() {
+    let (turns, s) = descending(700, |_| 260.5);
+    assert_eq!(
+        turns,
+        vec![(700, vec![])],
+        "10.5 m above: still coming down"
+    );
+    assert!(s.releases().helpers().contains_key(&1));
+    let (turns, s) = descending(700, |_| 260.0);
+    assert_eq!(turns, vec![(700, vec![2])], "10 m above: down");
+    assert!(!s.releases().helpers().contains_key(&1));
+}
+
+/// A drone heard climbed again before it was back down is the helper it was: its pre-climb altitude is the one from
+/// before its first climb, not the height it had sunk to.
+#[test]
+fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
+    let w = world();
+    let mut s = StationBrain::default();
+    parallel(&w, &mut s, 600, -102.0);
+    let before = s.releases().helpers()[&1].clone();
+    assert_eq!(before.pre_climb_agl, 250.0);
+    for t in (610..=700).step_by(10) {
+        // Down to 330 m by 650, then climbed again.
+        let one = if t <= 650 {
+            beat_at(1, t - 1, t - 1, (false, 330.0), 0.1, &[0, 3], -102.0)
+        } else {
+            beat(1, t - 1, t - 1, true, 0.1, &[0, 3], -102.0)
+        };
+        let inbox = [
+            one,
+            beat(2, t - 1, t - 1, true, 0.2, &[0, 3], -102.0),
+            beat(3, t - 1, t - 1, false, 0.5, &[1, 2], -102.0),
+        ];
+        step(&w, &mut s, t, &inbox, &[1, 2]);
+    }
+    assert!(s.fleet()[&1].climbed, "not vacuous: heard climbed again");
+    assert_eq!(s.releases().helpers()[&1], before);
 }
