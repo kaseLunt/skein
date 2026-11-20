@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [custody, contact, mast, interference-quiet, interference-contested, intent]
+        gate: [custody, contact, mast, interference-quiet, interference-contested, intent, reconnect]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -86,6 +86,13 @@ jobs:
       - name: Cut Off intent delivery, 34 seeds (M2c, D18)
         if: matrix.gate == 'intent'
         run: ./target/release/skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1
+      # M2c Tasks 9b and 10 (D6, D13; lead-approved, 2026-11-20). The bounds are the first baseline's X(60) and X(96) of 100,
+      # rounded up, committed in docs/perf/m2c/check-reconnect.json: its median is 18.7 s and its p90 23.1 s. The gate also
+      # fails on a seed with no episode, on more than 4 censored, and on any seed cut off again for 5 s or more after its
+      # heal. 100 seeds took 11 s on the desktop's 20 threads, on a busy machine.
+      - name: Stranded time to reconnect, climb arm, 100 seeds (M2c, D6, D13)
+        if: matrix.gate == 'reconnect'
+        run: ./target/release/skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
