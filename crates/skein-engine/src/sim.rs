@@ -4583,6 +4583,42 @@ mod tests {
         }
     }
 
+    /// Whether a drone is the team's relay now (M2 spec §7.4).
+    fn has_relay(s: &Sim) -> bool {
+        let t = s.tick();
+        s.drones()
+            .iter()
+            .any(|d| d.brain.custody().is_some_and(|c| c.relay(t)))
+    }
+
+    /// Stranded, restored with a drone climbed and the team's relay (M2 spec §7.4): the snapshot carries the climb, the
+    /// station's helpers and the tick the station's heartbeat last named the relay. Left out of the snapshot, that tick
+    /// is forgotten on restore: the drone is no relay until the next heartbeat names it, flies on, and the digests part.
+    #[test]
+    fn stranded_resumes_identically_with_a_drone_climbed() {
+        let b = committed("stranded");
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while !has_relay(&direct) {
+            direct.step();
+            assert!(
+                direct.tick() < 3000,
+                "a drone climbs and the station names it"
+            );
+        }
+        // The station's heartbeat lands on ticks ending in 1. Saved on one ending in 3, the restored relay stands on the
+        // saved naming alone for the next 8 ticks.
+        while direct.tick() % 10 != 3 {
+            direct.step();
+        }
+        assert!(
+            has_relay(&direct),
+            "still the relay at tick {}",
+            direct.tick()
+        );
+        assert!(direct.drones().iter().any(|d| d.brain.climb().is_some()));
+        assert_resumes(&mut direct, &b, 1, 300);
+    }
+
     /// Radio Crossing with drones 5 and 6 cut off from 20 s to 80 s and the climb on (§7.4): one of the pair climbs, the
     /// cut ends, and the station hears the climber again.
     fn cut_pair_with_climb(seed: u64) -> Sim {

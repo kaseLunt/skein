@@ -2726,3 +2726,52 @@ fn export_run_replays_an_input_log() {
     assert_eq!(Some(&with), stream.digests.last());
     assert_ne!(with, export("without.jsonl", &[]));
 }
+
+/// Stranded as committed, seed 1, both arms: the team is cut off by terrain, a drone climbs, the station names it
+/// and the team is heard again; with no help it stays cut off to the end of the run. Loose bounds: the baselines in
+/// `docs/perf/m2c/` hold the figures.
+#[test]
+fn stranded_is_cut_off_and_heard_again_by_a_climb_and_never_without_one() {
+    use skein_cli::check_reconnect;
+    let bundle = Arc::new(load_bundle(&repo().join("scenarios/stranded.json")).unwrap());
+    let climb = check_reconnect(&bundle, &[], 1, None).unwrap();
+    assert_eq!(
+        climb.members,
+        vec![1, 2, 3, 4, 5, 6],
+        "one team: every drone"
+    );
+    for s in &climb.seeds {
+        let (start, len) = (s.episode_start_s.unwrap(), s.reconnect_s.unwrap());
+        assert!(start > 10.0 && (5.0..=120.0).contains(&len), "{s:?}");
+        assert_eq!(s.later_cuts, 0, "{s:?}");
+        // A drone climbs inside the episode and carries the heal. The station hears it, then names it in its next
+        // heartbeat: it is the relay within 2 s of the episode's end.
+        let first = &s.climbs[0];
+        assert!(
+            first.climbed_s > start && first.climbed_s < start + len,
+            "{s:?}"
+        );
+        assert!(
+            first.named_s.is_some_and(|n| n <= start + len + 2.0),
+            "{s:?}"
+        );
+        assert!(s.credited.contains(&first.drone), "{s:?}");
+        assert!(s.custody > 0.5, "{s:?}");
+    }
+    assert!(climb.passed && climb.custody_mean > 0.5);
+    let arm = Arm {
+        helpers: Some(Helpers::None),
+        ..Arm::default()
+    };
+    let none = check_reconnect(&Arc::new(arm.apply(&bundle).unwrap()), &[], 1, None).unwrap();
+    for s in &none.seeds {
+        assert!(
+            s.episode_start_s.is_some() && s.reconnect_s.is_none(),
+            "{s:?}"
+        );
+        assert_eq!((s.climbed, s.credited.len()), (0, 0), "{s:?}");
+        assert!(s.custody < 0.1, "{s:?}");
+    }
+    assert_eq!(none.censored, 1);
+    assert!(!none.passed);
+}

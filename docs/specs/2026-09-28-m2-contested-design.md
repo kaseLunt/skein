@@ -852,7 +852,8 @@ check (§7.3) keeps it from cycling.
 
 Climbing can also lift a drone masked in a canyon into a ground jammer's line of sight. Each climbed
 drone's level before and after the climb is reported, and Stranded is designed with `bench-links`'
-400 m jammer probe.
+400 m jammer probe. (Amended 2026-11-20: Stranded as built has no jammer, so the probe is no part of its
+design; `check-reconnect` still reports each climb's level before and at the top.)
 
 ## 8. Exercise control
 
@@ -1056,7 +1057,7 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 | Custody, ideal | The M1 custody rule (main §6.8) | Valley Watch, ideal, 1–20 | **Gate ≥ 0.80**, unchanged, at every sub-milestone | — |
 | Custody under contest | The custody rule in four arms: ideal / radio / radio + jammer / radio + jammer + help (climb and relay tasks) | Valley Watch (contested), 1–20 | **Gate** the full arm at its first baseline; report paired deltas | M2d |
 | Custody over time | Share of vehicles in custody per 10 s (main §6.8): bin b covers ticks 100b + 1 … 100(b + 1), and its value is the held vehicle-ticks over the vehicles times the bin's ticks run, so a final bin may be partial; ideal against the full arm, jammer window shaded (owner ruling OD39, 2026-10-03) | Valley Watch (contested), one committed seed | The evidence figure: data in `docs/metrics`, SVG in the release note | M2d |
-| Time to reconnect | Three arms: no help / climb only / climb + relay tasks (*proposed*, D13). The first episode after the jammer comes on in which no member of the stranded subteam is reconnected (§7.2), from its first tick to the first tick at which a member is reconnected again. A member that is heard but deaf does not end it. The evaluator attributes each reconnection to the helpers that are bridges on the path | Stranded, 1–100 | **Gate** the full arm's median and p90 (if more than 40 runs are censored, the median is undefined and its gate fails; if more than 4, the p90 gate fails). Report the other arms (censored at the run's end), "all members reconnected", "all members heard within 5 s", the attribution, `capped` planner runs, and each climbed drone's level before and after | M2d |
+| Time to reconnect | Three arms: no help / climb only / climb + relay tasks (*proposed*, D13). The first episode after the jammer comes on in which no member of the stranded subteam is reconnected (§7.2), from its first tick to the first tick at which a member is reconnected again. A member that is heard but deaf does not end it. The evaluator attributes each reconnection to the helpers that are bridges on the path. **Amended 2026-11-20, as built in M2c** (`check-reconnect`; Stranded has no jammer and one fleet group, §14): the members are the last fleet group, every drone when there is one; counting starts at the first tick a member is reconnected, or a scripted jammer's first switch-on if later; the episode is the first stretch of 5 s or more (*proposed*) with no member reconnected, and a shorter one is a blip, counted and never an episode; two arms are run, no help and climb, the third being M2e's | Stranded, 1–100 | **Gate** the full arm's median and p90 (if more than 40 runs are censored, the median is undefined and its gate fails; if more than 4, the p90 gate fails). **Amended 2026-11-20:** M2c gates the climb arm, and the gate also fails on a seed with no episode or with a later stretch of 5 s or more with no member reconnected, a team cut off again after its heal. Report the other arms (censored at the run's end), "all members reconnected", "all members heard within 5 s", the attribution, `capped` planner runs, and each climbed drone's level before and after | M2d |
 | Intent delivery | Per (drone, version): the connected time (ticks sharing a component with a holder) until the drone holds the version; attempts per delivery. One sample per seed: the slowest cut-off drone's delay, since drones sharing one heal are not independent | Cut Off, 1–34 | **Gate** (D18): every cut-off drone holds the version before the run ends, and the per-seed samples' p90 (the 31st of 34) is at or below the first baseline's 34th of 34. Report the share of drones within the 12 s design bound (§4.2), the maximum and the attempts; re-run at M2c with shedding, against M2b's baseline | M2b |
 | Identity | Duplicate-custody episodes over 30 s (defined below the table; M1b's `custody_quality` measure over every slot index, moved into the evaluator); identity changes (main §6.8); claim misresolutions | Valley Watch, ideal, 1–20, paired against the M1 release code (behaviorally M1b's) | **Gate a reduction:** the mean paired difference minus two standard errors > 0. Report identity changes, misresolutions, the link residual and the radio arm | M2b |
 | Heal convergence | After a heal, no vehicle is duplicated (defined below the table) | Property test, random static worlds with near-coincident vehicles | **Gate:** within 3 allocation rounds | M2b |
@@ -1105,10 +1106,11 @@ its own launch center, radius and policy.
 - **Compatibility.** The single-object `fleet` stays valid as one group, so existing scenarios parse
   under `skein-scenario-v1` (whose `FleetSpec` denies unknown fields) and their digests are unchanged.
 - **Ids and indices.** Drone ids run in group order. Launch draws stay keyed by drone id, as they are
-  today. The evaluator names groups by 0-based index; Stranded's subteam is group 1, the second group.
+  today. The evaluator names groups by 0-based index; Stranded's subteam is group 1, the second group
+  (amended 2026-11-20: Stranded as built has one group, and `check-reconnect` takes the last group as its members).
 - **Policy.** It may differ between groups, and each drone runs its own group's brain, as `DroneBrain`
   already selects per drone. A patrol group does not join the custody auction, as in M0. Stranded
-  uses custody for both groups.
+  uses custody for both groups (amended 2026-11-20: for its one group).
 
 | New scenario | Contents |
 |---|---|
@@ -1116,7 +1118,7 @@ its own launch center, radius and policy.
 | `far-valleys.json` | The mast demo: a sparse team with a group in the station's radio shadow (§17, item 1) |
 | `cut-off.json` | Radio; a link cut isolating a group for 120 s; a scripted order during the cut |
 | `valley-watch-contested.json` | A valley jammer on from 5:00 to 15:00 demonstrates jammed/deaf drones, changes to directed links and a measured region. It does not promise a group losing station contact: one-way reports can keep drones heard while the two-way routing graph splits. Its alarm rates are reported, not gated (owner, 2026-10-16); the quiet radio arm remains gated. A committed input log carries the demo's identity-free order (an `AddWatchArea`) |
-| `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe |
+| `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe. **Amended 2026-11-20, as built:** one custody team of six at 150 m AGL on the north-east road loop, with three vehicles, cut off by terrain from a station at (8500, 4300) and heard again by a climb to 400 m; no jammer, no second group. The scene as specified cannot be built on this tile: at 250 m its teams are in line of sight, a climb raises the jammer's noise with the signal, and two custody teams do not stay apart (`docs/perf/m2c/stranded-design.md`) |
 
 ### Slice order, demo-first (owner decisions OD7, OD14, 2026-09-29/30)
 
@@ -1489,7 +1491,7 @@ decisions (OD27, OD28, OD29), U15 a controller's ruling, the rest the plan's, ea
 | D10 | The tick gated per sub-milestone on its heaviest scenario, by the Node `wasm-tick.mjs` mean, with headed Chromium reported | Confirmed |
 | D11 | The capacity budget moves to M2d if the M2c plan exceeds 17 tasks, decided at the M2c plan | Confirmed |
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
-| D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
+| D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off). Amended 2026-11-20: M2c runs the first two and gates the climb arm; the third, with relay tasks, is M2e's | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
 | D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined; the hue stays friendly blue (OD22, §9); built as two tones and the badge (U3) |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
@@ -1529,7 +1531,8 @@ Each item has a default in this spec; the plan confirms or measures it.
    honest geometry does, the owner is asked before M2a's exit criterion is fixed; the M2a plan waits
    for it.
 2. **Jammer sites and powers** for Valley Watch (contested) and Stranded: a pocket, not the tile;
-   Stranded checked at 400 m AGL.
+   Stranded checked at 400 m AGL. (Amended 2026-11-20: Stranded as built has no jammer;
+   `docs/perf/m2c/stranded-design.md` records the three jammed layouts that were read and why none held.)
 3. **Tuning,** confirmed on first runs and reported: the D5 values, including the planner's per-tick
    and per-group budgets from `bench-links`.
 4. **Heartbeat, neighbor-list and slice sizes,** measured; if slices bind the jammed budget too early,

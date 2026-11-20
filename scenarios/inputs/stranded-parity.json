@@ -1,0 +1,6 @@
+[
+  { "tick": 280, "input": { "AddWatchArea": { "name": "Loop west", "priority": 2.0, "polygon": [
+    { "e": 9000.0, "n": 9400.0 }, { "e": 9400.0, "n": 9400.0 }, { "e": 9400.0, "n": 9750.0 }, { "e": 9000.0, "n": 9750.0 }
+  ] } } },
+  { "tick": 2000, "input": { "SetTrackPriority": { "track": { "origin": 1, "seq": 1 }, "high": true } } }
+]

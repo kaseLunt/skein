@@ -9,3 +9,4 @@ valley-watch-radio scenarios/valley-watch-radio.json 1 12000 scenarios/inputs/va
 cut-off scenarios/cut-off.json 1 7200 scenarios/inputs/cut-off-parity.json
 far-valleys scenarios/far-valleys.json 1 9600 scenarios/inputs/far-valleys-parity.json
 valley-watch-contested scenarios/valley-watch-contested.json 1 12000 scenarios/inputs/valley-watch-contested-parity.json
+stranded scenarios/stranded.json 1 9000 scenarios/inputs/stranded-parity.json

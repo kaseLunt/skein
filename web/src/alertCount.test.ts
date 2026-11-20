@@ -28,7 +28,8 @@ import { numberName } from './ui/trackNames';
  * patrol worlds are measured and reported apart, a known limit (the controller's ruling of 2 October, 22:40), and so are
  * the contested worlds, whose communication disruption is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
  * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted; Valley Watch contested
- * by the owner's of 16 October, for observed degradation and a measured region). On every tick
+ * by the owner's of 16 October, for observed degradation and a measured region; Stranded, M2c's team cut off by terrain,
+ * as Far Valleys is). On every tick
  * it checks that the transition events and the frame's layers agree, read as every view reads them (`trackState.ts`;
  * Review Focus 2). At T+05:10 of Valley Watch seed 1, the five-second test's scene, it records the queue as the operator
  * would find it, nothing acknowledged: the figure the North-star check and the release note quote (OD26; M22). It writes
@@ -60,7 +61,7 @@ const PATROL_WORLDS = ['valley-watch-m0', 'test-ridges', 'straight-road'] as con
  * The contested worlds (`fleet.policy` custody, built to disrupt communications): measured and reported apart, never gated, each
  * for its reason (`CONTESTED_REASONS`).
  */
-const CONTESTED_WORLDS = ['cut-off', 'far-valleys', 'valley-watch-contested'] as const;
+const CONTESTED_WORLDS = ['cut-off', 'far-valleys', 'valley-watch-contested', 'stranded'] as const;
 type World = (typeof CUSTODY_WORLDS)[number] | (typeof PATROL_WORLDS)[number] | (typeof CONTESTED_WORLDS)[number];
 /** A world's fleet policy, as its scenario states it: the custody and contested worlds take custody, the patrol worlds patrol. */
 const policyOf = (w: string): 'custody' | 'patrol' => ((PATROL_WORLDS as readonly string[]).includes(w) ? 'patrol' : 'custody');
@@ -91,6 +92,11 @@ const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], stri
     "Reported, not gated (the controller's ruling of 4 October, 22:00). Far Valleys' fleet takes custody, but its team " +
     "falls silent for about 460 s before the mast is raised: that silence is the scenario's design, not the steady-state " +
     "operation ISA-18.2's rate lines describe.",
+  stranded:
+    "Reported, not gated. Stranded's team is cut off from its station by terrain, by design (M2c): 21 to 76 s into the " +
+    'run it flies out of the reach of the station, which hears none of it until a drone climbs and the team is heard ' +
+    'through it, 8 to 31 s later over 100 seeds (docs/perf/m2c/check-reconnect.json). No jammer is involved. That ' +
+    "silence is the scenario, not the steady-state operation ISA-18.2's rate lines describe.",
 };
 
 /**
