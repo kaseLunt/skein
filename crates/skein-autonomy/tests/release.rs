@@ -906,4 +906,12 @@ fn the_component_check_counts_a_listed_link_only_if_the_model_predicts_it() {
         turns.iter().all(|(_, released)| released.is_empty()),
         "12.5 dB: 3 would hang on a link the model does not predict: {turns:?}"
     );
+    // A predicted link clears 13 dB both ways. Drone 3 at −40 dBm is heard as well as ever, but nothing into it clears
+    // 13 dB: it is not predicted to stay through either climber, and neither is released.
+    let p = Parallel {
+        noise_3: -40.0,
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&world(), &mut StationBrain::default(), 1000, &p);
+    assert!(plans.is_empty(), "{plans:?}");
 }
