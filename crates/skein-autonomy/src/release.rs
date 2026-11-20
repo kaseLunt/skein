@@ -324,30 +324,33 @@ impl Releases {
                 .map(|(&id, _)| (k.fleet.get(&id).map_or(0.0, |e| e.value), id))
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let comp = k.component(&leaving);
-            let mut memo = BTreeMap::new();
-            // The nodes that reach the station without a climbed drone: no helper, and no drone whose heartbeat shows
-            // `climbed` (one first heard climbed is no helper, R18, and is climbed all the same).
-            let mut climbed: Vec<NodeId> = self.helpers.keys().copied().collect();
-            climbed.extend(
-                k.fleet
-                    .iter()
-                    .filter(|(id, e)| e.climbed && !self.helpers.contains_key(id))
-                    .map(|(&id, _)| id),
-            );
-            let ground = k.solid(&climbed, &mut memo);
-            for (_, id) in order {
-                let mut without = leaving.clone();
-                without.push(id);
-                let after = k.solid(&without, &mut memo);
-                let keeps = comp
-                    .iter()
-                    .filter(|n| !without.contains(n))
-                    .all(|n| after.binary_search(n).is_ok());
-                if keeps && Self::own_link(k, id, &self.helpers[&id], &ground) {
-                    self.released.push(id);
-                    changed = true;
-                    break;
+            // The graphs are read only for a candidate: with none, a turn builds no graph and predicts no link.
+            if !order.is_empty() {
+                let comp = k.component(&leaving);
+                let mut memo = BTreeMap::new();
+                // The nodes that reach the station without a climbed drone: no helper, and no drone whose heartbeat
+                // shows `climbed` (one first heard climbed is no helper, R18, and is climbed all the same).
+                let mut climbed: Vec<NodeId> = self.helpers.keys().copied().collect();
+                climbed.extend(
+                    k.fleet
+                        .iter()
+                        .filter(|(id, e)| e.climbed && !self.helpers.contains_key(id))
+                        .map(|(&id, _)| id),
+                );
+                let ground = k.solid(&climbed, &mut memo);
+                for (_, id) in order {
+                    let mut without = leaving.clone();
+                    without.push(id);
+                    let after = k.solid(&without, &mut memo);
+                    let keeps = comp
+                        .iter()
+                        .filter(|n| !without.contains(n))
+                        .all(|n| after.binary_search(n).is_ok());
+                    if keeps && Self::own_link(k, id, &self.helpers[&id], &ground) {
+                        self.released.push(id);
+                        changed = true;
+                        break;
+                    }
                 }
             }
         }
