@@ -8,7 +8,8 @@ import { RATES, type Selection } from '../state/store';
  *
  * Captions say what is on screen at their second on their seed, so they are timed round what the run does:
  * - Step 1 starts at T+05:34, not T+05:00: Valley Watch seed 1 reads 11/12 held from tick 3330 to 3795 with no dip (two
- *   tracks merge at 3315 and the count reads 10/12 until 3329), and the twelfth vehicle is found at tick 3796.
+ *   tracks merge at 3315 and the count reads 10/12 until 3329), and the twelfth vehicle is found at tick 3796, where its
+ *   third caption starts.
  * - Step 2 is Crossing seed 6, the handover `sim::tests::a_custodian_about_to_lose_sight_hands_over_before_it_does` pins:
  *   D1 is outbid by D2 at tick 1229, predicting the loss 14 s ahead, and hands over at 1234. Half a second at 1×, so the
  *   run pauses there once (`hold`). The count reads 3/4 from tick 1209 to 1221, a merge where the vehicles cross, and
@@ -58,7 +59,7 @@ export const STEPS: readonly Step[] = [
     captions: [
       { at: 334, text: 'Fifty drones (blue) search five areas of desert for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
       { at: 352, text: 'The count at the top, 11/12 held, is how many vehicles a drone is watching right now, out of the 12 in this scenario. One has not been found yet: 1 untracked.' },
-      { at: 380, text: '12/12 held: a drone has just found the twelfth vehicle.' },
+      { at: 379.6, text: '12/12 held: a drone has just found the twelfth vehicle.' },
       { at: 396, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
     ],
   },
@@ -99,7 +100,7 @@ export const STEPS: readonly Step[] = [
       {
         at: 314,
         comms: false,
-        text: 'Links hidden, to see the rest. A drone labelled JAMMED or DEAF is reporting what its own radio measures. The hatched cells, Interference (measured), are where the station has such reports: within 2.2 s of switch-on in 20 test runs.',
+        text: 'Links hidden, to see the rest. A drone labelled JAMMED measures interference on its own radio; DEAF, it no longer hears the station. The hatched cells, Interference (measured), are where the station has such reports: within 2.2 s of switch-on in 20 test runs.',
       },
       {
         at: 332,
