@@ -14,9 +14,10 @@ to watch.
 1. **A welcome card** on a bare visit (no start parameters in the URL, not dismissed before). Not a modal: the
    simulation plays behind it. It says in one sentence what Skein is, names the three things on screen (blue
    frames are drones, yellow are tracked vehicles, the count at the top is vehicles held), and offers
-   **Take the tour (3 min)** and **Explore on my own**. A footer line: simulated data; sensing, tracking and
-   communications only. The scripted playback is just under two minutes; five page loads and the reading make
-   a visit about three.
+   **Take the tour (5 min)** and **Explore on my own**. A footer line: simulated data; sensing, tracking and
+   communications only. The length is computed from the steps (`tourSeconds`): about 200 s of playback at each
+   step's speed, 80 s to read each step's last caption and the one the run holds on, and five loads of about 7 s
+   (3 to 9 s each on the desktop it was built on).
 2. **A tour of five steps**, one per north-star moment as built today. Each step opens its scene, sets the lens,
    layer, selection and speed, plays, and shows a caption that changes as simulated time passes. Back, Next and
    Exit are always there. The last step ends on a closing card: explore, other scenarios, About, the source.
@@ -33,11 +34,19 @@ not faked.
 
 | # | Title | Scene | What the captions say |
 |---|---|---|---|
-| 1 | Held at a glance | Valley Watch, seed 1, from T+05:34, Picture. The count reads 11/12 from there with no dip, and the twelfth vehicle is found at T+06:19 | 50 drones search five areas and hold custody of moving vehicles. The count is vehicles held by a fresh track. Lists on the left, anything is clickable. |
-| 2 | Hand off before losing sight | Valley Watch, seed 9, from T+04:28 at 1×, D47 selected, the map framed on the two drones and the vehicle. D47 has held T018 for 45 s; D28, which had no claim on it, takes it at tick 2772; D47 is outbid at 2773, predicting the loss 12 s ahead, and watches until 2778, when D28 has reported; D28 holds it for 75 s more and the count stays 9/12. The run pauses on 2773, every time playback reaches it, so the half second can be read; then D28 is selected. Chosen by a search of every custody scenario over seeds 1 to 20 for a transfer ahead of a predicted loss of sight between a drone that had held the vehicle for 20 s and one that had not: Valley Watch has five in 20 seeds, Crossing and Ridge Handoff none. Crossing seed 6, used first, is a second drone's claim on a vehicle already held, not a transfer | A drone that predicts losing sight of its vehicle is outbid by another, says so on its card, and keeps watching until the newcomer reports. The row in the list names both for one tick, then the newcomer; the count never dips. Such transfers are rare on purpose: following the vehicle cut custody transfers from 3,921 to 1,193 over 20 seeds. |
-| 3 | Jammed | Valley Watch (contested), seed 1, from T+04:50, source on at T+05:00 | Links degrade; drones report what their own radios measure; the station draws the region it has evidence for. Then Truth: the source and its footprint, which the operator's picture never receives. |
-| 4 | Cut off, still working | Cut Off, seed 1, from T+04:45, the cut at T+05:00 to T+07:00 | Fifteen drones fall silent and are shown as last heard, grouped. They keep working on the intent they hold. Heard again within a second of the heal. |
-| 5 | Reach restored, and why | Far Valleys, seed 1, from T+07:50, the mast up at T+08:01, the map framed on the station and the far valley; then a drone is selected | A shadowed team is out until the station's mast goes up. Then: the selected drone's card says why it chose what it is doing, and 3 shows the world as that drone knows it. |
+| 1 | Held at a glance | Valley Watch, seed 1, from T+05:33 at 2×, Picture. The count reads 11/12 from there with no dip, and the twelfth vehicle is found at T+06:19 | 50 drones search five areas and hold custody of moving vehicles. The count is vehicles held by a fresh track. Lists on the left, anything is clickable. |
+| 2 | Hand off before losing sight | Valley Watch, seed 9, from T+04:22 at 1×, D47 selected, the map framed on the two drones and the vehicle. D47 has held T018 for 45 s; D28, which had no claim on it, takes it at tick 2772; D47 is outbid at 2773, predicting the loss 12 s ahead, and watches until 2778, when D28 has reported; D28 holds it for 75 s more and the count stays 9/12. The run pauses on 2773, every time playback reaches it, so the half second can be read; then D28 is selected. Chosen by a search of every custody scenario over seeds 1 to 20 for a transfer ahead of a predicted loss of sight between a drone that had held the vehicle for 20 s and one that had not: Valley Watch has five in 20 seeds, Crossing and Ridge Handoff none. Crossing seed 6, used first, is a second drone's claim on a vehicle already held, not a transfer | A drone that predicts losing sight of its vehicle is outbid by another, says so on its card, and keeps watching until the newcomer reports. The row in the list names both for one tick, then the newcomer; the count never dips. Such transfers are rare on purpose: following the vehicle cut custody transfers from 3,921 to 1,193 over 20 seeds. |
+| 3 | Jammed | Valley Watch (contested), seed 1, from T+04:48 at 1×, source on at T+05:00 | Links degrade; drones report what their own radios measure; the station draws the region it has evidence for. Then Truth: the source and its footprint, which the operator's picture never receives. |
+| 4 | Cut off, still working | Cut Off, seed 1, from T+04:15 at 4×, the cut at T+05:00 to T+07:00. The cut is two minutes of the run, so this step plays fastest and its captions between the cut and the heal are the shortest | Fifteen drones fall silent and are shown as last heard, grouped. They keep working on the intent they hold. Heard again within a second of the heal. |
+| 5 | Reach restored, and why | Far Valleys, seed 1, from T+07:46 at 1×, the mast up at T+08:01, the map framed on the station and the far valley; then D3 is selected and the map is framed on the valley alone, with the ground its camera sees clear of both cards | A shadowed team is out until the station's mast goes up. Then: the selected drone's card says why it chose what it is doing, and 3 shows the world as that drone knows it. |
+
+Pacing rule: every caption but a step's last stays on screen for at least its words at three a second plus two
+seconds, in real time at the step's speed; a caption the run holds on waits for the visitor. A step's speed and its
+caption times follow from that and from the run: a caption that names a moment starts on it. A unit test holds the
+rule over every caption. The card says what Space does (it pauses, and plays on).
+
+While a step's scene is simulated to its start, three to nine seconds, the card says so and shows no caption:
+the status strip reads a run that has barely begun, which a caption's figures would contradict.
 
 Wording rules: plain sentences, no jargon a newcomer would not know, every figure from a committed measurement.
 Nothing claims what is not built (the climb to relay and the order landing after a heal arrive with v0.2).
@@ -48,8 +57,8 @@ and "then select a drone". What the visitor changed is left alone unless a capti
 ## How it works
 
 - **Steps are data** (`web/src/guide/steps.ts`): scenario, seed, start second, lens, comms, speed, an optional
-  selection, an optional frame (the ground the map is fitted to, beside the card) and captions keyed by simulated
-  second. A unit test checks every step against the committed scenarios (file exists, start inside the run,
+  selection, an optional frame (the ground the map is fitted to, beside the card; a caption may name another) and
+  captions keyed by simulated second. A unit test checks every step against the committed scenarios (file exists, start inside the run,
   caption times in order), and every figure a caption gives against the file it comes from; a figure only the
   run can give (a count, a row, a clock time) is listed in `figures.ts` and read off the running app by the
   browser test at the caption's first tick and its last.

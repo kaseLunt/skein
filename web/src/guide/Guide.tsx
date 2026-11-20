@@ -5,6 +5,7 @@ import { droneCell, trackCell } from '../scene/symbolGeometry';
 import { sameSelection } from '../state/selection';
 import { type Selection, runEnded, timelineTick, useStore } from '../state/store';
 import { focusQuietly } from '../ui/focusFrom';
+import { formatClock } from '../ui/format';
 import { exerciseArea } from '../ui/gridRef';
 import { CloseIcon, DotIcon, PlayIcon } from '../ui/icons';
 import { stageBounds, useViewport } from '../ui/layout';
@@ -14,7 +15,7 @@ import { rememberDismissed } from './dismissal';
 import { SOURCE_URL } from './links';
 import { CARD_GAP_PX, areaEdges, cardSide, frameGoal, freeRect } from './place';
 import { lastStep, useGuide } from './state';
-import { STEPS, type Step, TOUR_MINUTES, captionIndex, holdTick, rateOf, viewChanges } from './steps';
+import { type Ground, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, viewChanges } from './steps';
 import { scenarioUrl, stepUrl } from './url';
 
 /*
@@ -29,18 +30,24 @@ import { scenarioUrl, stepUrl } from './url';
 
 /**
  * What happens once a page load, whatever mounts again (StrictMode, a card collapsed and shown): the step's start, its
- * framing, and `shown`, the caption whose view the page last took, so the card shown again changes nothing the visitor
- * set since (`viewChanges`).
+ * first framing, and `shown`, the caption whose view the page last took, so the card shown again changes nothing the
+ * visitor set since (`viewChanges`). `side` is the card's side of the stage once measured, which a frame is fitted beside.
  */
-const once = { started: false, framed: false, shown: null as number | null, reframe: null as (() => void) | null };
+const once = { started: false, framed: false, shown: null as number | null, side: null as 'left' | 'right' | null };
 
 /**
  * What the URL cannot carry, applied once the session has landed on the step's second (design: "after the session
  * starts"): the speed, then play. The lens and the Comms layer came with the URL (`startFlags`), where `at` leaves the
  * run paused; the selection goes with the captions (`useCaptionView`).
+ *
+ * Whether the step has begun: its scene simulated to its start, once. Until then the page shows the ticks on the way,
+ * the counts of a run that has barely started under the clock of where it is going, and the card says the scene is
+ * being prepared instead of a caption those counts would contradict (`StepCard`). A seek the visitor makes later is
+ * theirs, and the captions follow it as before.
  */
-function useTourStart(n: number | null): void {
+function useTourStart(n: number | null): boolean {
   const landed = useStore((s) => s.session !== null && s.seekTo === null && s.landed !== null);
+  const begun = useStore((s) => once.started || (s.session !== null && s.seekTo === null && s.landed !== null));
   useEffect(() => {
     if (n === null || !landed || once.started) return;
     once.started = true;
@@ -48,43 +55,50 @@ function useTourStart(n: number | null): void {
     s.setRate(rateOf(STEPS[n - 1].speed));
     s.play();
   }, [n, landed]);
+  return n !== null && begun;
 }
 
 /**
  * The view follows the captions while the card shows (`viewChanges`): the step's whole view at its first showing on the
- * page, then what each new caption changes, and nothing the visitor changed meanwhile. A caption marked `hold` pauses
- * the run as playback reaches it and stands it on the caption's own tick (`holdTick`): the pause reaches the worker a
- * frame or more after the tick drawn, and the moment held can be half a second long.
+ * page, once the step has begun, then what each new caption changes, and nothing the visitor changed meanwhile. The
+ * map's frame follows them too, where a caption names another ground (`frameAt`). A caption marked `hold` pauses the run
+ * as playback reaches it and stands it on the caption's own tick (`holdTick`): the pause reaches the worker a frame or
+ * more after the tick drawn, and the moment held can be half a second long.
  */
-function useCaptionView(step: Step, index: number): void {
+function useCaptionView(step: Step, index: number, begun: boolean): void {
   useEffect(() => {
+    if (!begun) return;
     const from = once.shown;
     once.shown = index;
     const s = useStore.getState();
     const to = viewChanges(step, from, index);
     if (to.lens !== undefined && s.lens !== to.lens) s.setLens(to.lens);
     if (to.comms !== undefined && s.layers.comms !== to.comms) s.toggleLayer('comms');
-    if (to.select !== undefined && to.select !== null && !sameSelection(to.select, s.selection)) select(to.select);
+    // The frame at this caption: flown to where it differs from the last one's, and again once a selection of the
+    // guide's own has opened its card, which changes the stage the frame is fitted to.
+    const frame = () => frameNow(step, index);
+    if (to.select !== undefined && to.select !== null && !sameSelection(to.select, s.selection)) select(to.select, frame);
+    else if (from !== null && frameAt(step, from) !== frameAt(step, index)) frame();
     // Playback that reached it, never a seek the visitor made past it.
     const hold = holdTick(step, from, index, s.playing && s.seekTo === null, s.session?.tickHz ?? 10);
     if (hold !== null) {
       s.pause();
       void s.seek(hold);
     }
-  }, [step, index]);
+  }, [step, index, begun]);
 }
 
 /**
- * Select what a caption names. The inspector's heading takes the focus for a selection at the laptop's size; this one
- * is the guide's, not the operator's, so a focus in the guide's card goes back to it. A framed step is framed again:
- * the card the selection opens changes the stage the frame was fitted to.
+ * Select what a caption names, then do `after`, once the selection's card has taken its place. The inspector's heading
+ * takes the focus for a selection at the laptop's size; this one is the guide's, not the operator's, so a focus in the
+ * guide's card goes back to it.
  */
-function select(selection: Selection): void {
+function select(selection: Selection, after: () => void): void {
   const at = document.activeElement?.closest('[data-guide-card]') ? document.activeElement : null;
   useStore.getState().select(selection);
   setTimeout(() => {
     if (at instanceof HTMLElement && at.isConnected) focusQuietly(at);
-    once.reframe?.();
+    after();
   });
 }
 
@@ -157,39 +171,41 @@ function usePlace(sticky: boolean): Place | null {
 }
 
 /**
- * Frame a step's ground (`Step.frame`) in the part of the stage the card leaves free (`freeRect`), by the camera's own
- * box fit (`flyTo`, as an area's row frames its area): the box asked for is the one whose fit puts the wanted ground
- * there (`frameGoal`). The stage and the instruments are read as they stand now, so a card that has just docked is
- * counted. On the map alone; 3D keeps its own view.
+ * Frame `ground` in the part of the stage the card leaves free (`freeRect`), by the camera's own box fit (`flyTo`, as
+ * an area's row frames its area): the box asked for is the one whose fit puts the wanted ground there (`frameGoal`).
+ * The stage and the instruments are read as they stand now, so a card that has just docked is counted. On the map
+ * alone; 3D keeps its own view.
  */
-function flyToFrame(step: Step, side: Place['side']): void {
+function flyToFrame(ground: Ground, side: Place['side']): void {
   const at = stageAndInstruments();
-  if (!step.frame || view.camera === null || view.mode !== 'map' || at === null) return;
+  if (view.camera === null || view.mode !== 'map' || at === null) return;
   const inset = insetRect(stageBounds);
   const [w, h] = [inset.right - inset.left, inset.bottom - inset.top];
   if (w <= 0 || h <= 0) return;
   // The fit's own scale for a box as many metres each way as its rectangle is px: read from its rule, never restated.
   const unit = flightScale({ kind: 'box', e0: 0, n0: 0, e1: w, n1: h }, { mpp: 1, drone: false, insetW: w, insetH: h, fitMpp: 1, minMpp: 0, maxMpp: Infinity });
   const free = freeRect(stageBounds, inset, { side, inset: side === 'right' ? rightInset(at) : 0 }, view.width);
-  flyTo({ kind: 'box', ...frameGoal(step.frame, inset, free, unit) });
+  flyTo({ kind: 'box', ...frameGoal(ground, inset, free, unit) });
+}
+
+/** Frame the map on the ground caption `index` of `step` names (`frameAt`), where it names one and the card's side is known. */
+function frameNow(step: Step, index: number): void {
+  const ground = frameAt(step, index);
+  if (ground && once.side !== null) flyToFrame(ground, once.side);
 }
 
 /**
- * A framed step's map: framed once the card's side is measured, from the whole-map fit the page opens on, and again
- * when the guide's own selection opens a card (`select`), never because the visitor moved the map or a panel.
+ * A framed step's map: framed once the card's side is measured, from the whole-map fit the page opens on; then as a
+ * caption names another ground, and when the guide's own selection opens a card (`useCaptionView`). Never because the
+ * visitor moved the map or a panel.
  */
 function useStepFrame(n: number | null, side: Place['side'] | null): void {
   useEffect(() => {
-    const step = n === null ? null : STEPS[n - 1];
-    if (!step?.frame || side === null) return;
-    once.reframe = () => flyToFrame(step, side);
-    if (!once.framed) {
-      once.framed = true;
-      flyToFrame(step, side);
-    }
-    return () => {
-      once.reframe = null;
-    };
+    if (n === null || side === null) return;
+    once.side = side;
+    if (once.framed) return;
+    once.framed = true;
+    frameNow(STEPS[n - 1], once.shown ?? 0);
   }, [n, side]);
 }
 
@@ -262,20 +278,24 @@ function Welcome() {
 }
 
 /**
- * A tour step: its caption at the simulated second shown, and Back, Next and Exit. While the run is paused the card
- * offers Play, and on a hold's own tick says why it stopped: words that show only while it stands there. Play takes
- * the focus as the run pauses with the focus in the card, so Enter plays on and never skips the step, and Next takes it
- * back as the run plays.
+ * A tour step: its caption at the simulated second shown, and Back, Next and Exit. Until the step has begun (`begun`,
+ * its scene simulated to its start) the card says the scene is being prepared, and shows no caption: the status strip
+ * reads a run that has barely started, which a caption's figures would contradict. Then one line under the caption says
+ * what Space does: it pauses the run, or, paused, plays on; on a hold's own tick the line says why the run stopped,
+ * words that show only while it stands there. While the run is paused the card offers Play, which takes the focus as
+ * the run pauses with the focus in the card, so Enter plays on and never skips the step; Next takes it back as it plays.
  */
-function StepCard({ n }: { n: number }) {
+function StepCard({ n, begun }: { n: number; begun: boolean }) {
   const step = STEPS[n - 1];
+  const hz = useStore((s) => s.session?.tickHz ?? 10);
+  const playing = useStore((s) => s.playing);
   // By the tick the timeline shows: where a seek is going while it settles, so no preview on the way shows another caption.
   const index = useStore((s) => captionIndex(step, timelineTick(s), s.session?.tickHz ?? 10));
   // Paused where it can play: at a caption's hold, or by the visitor. Not while the opening seek settles.
   const paused = useStore((s) => !s.playing && s.seekTo === null && s.landed !== null && !runEnded(s));
   // Stood on a hold's own tick: where the guide stopped the run, and nowhere a visitor paused it.
   const held = useStore((s) => step.captions[index].hold === true && timelineTick(s) === Math.round(step.captions[index].at * (s.session?.tickHz ?? 10)));
-  useCaptionView(step, index);
+  useCaptionView(step, index, begun);
   const play = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const onPlay = useRef(false);
@@ -294,12 +314,17 @@ function StepCard({ n }: { n: number }) {
   return (
     <Card mode="step" eyebrow={`Tour · ${n} of ${STEPS.length}`} title={step.title}>
       {/* A live region that stays on the page, so each new caption is read as it comes. */}
-      <p className="guide-caption" aria-live="polite" data-testid="guide-caption" data-caption={index}>
-        {step.captions[index].text}
+      <p className="guide-caption" aria-live="polite" data-testid="guide-caption" data-caption={begun ? index : 'preparing'}>
+        {begun ? step.captions[index].text : `Preparing this scene: simulating to ${formatClock(Math.round(step.start * hz), hz)}, where it starts. The counts at the top are not the scene’s until then.`}
       </p>
-      {paused && held && (
+      {begun && paused && held && (
         <p className="guide-held" data-testid="guide-held">
-          Paused here so this can be read. Play goes on.
+          Paused here so this can be read. Play or Space goes on.
+        </p>
+      )}
+      {begun && !(paused && held) && (paused || playing) && (
+        <p className="guide-held" data-testid="guide-hint">
+          {paused ? 'Paused. Play or Space goes on.' : 'Space pauses.'}
         </p>
       )}
       <div className="guide-actions">
@@ -339,6 +364,8 @@ function Closing() {
   return (
     <Card mode="closing" eyebrow="Tour · done" title="That was the tour">
       <p>This scene is yours now. Every drone and every tracked vehicle opens a card, from the map or from its row in a list, and ? lists the keys.</p>
+      {/* The order a visitor can give in two presses (`TrackPanel`): pending until the run plays, then two custody slots. */}
+      <p>To give an order, open a vehicle’s card and press Set high priority: it goes out through the ground station and asks for two drones on that vehicle.</p>
       <p className="guide-sub">Other scenes, each from its start:</p>
       <ul className="guide-scenes">
         {SCENES.map((s) => (
@@ -369,12 +396,12 @@ export function Guide() {
   const open = useGuide((g) => g.open);
   const closing = useGuide((g) => g.closing);
   const about = useGuide((g) => g.about);
-  const place = usePlace(step !== null && STEPS[step - 1].frame !== undefined);
-  useTourStart(step);
+  const place = usePlace(step !== null && (STEPS[step - 1].frame !== undefined || STEPS[step - 1].captions.some((c) => c.frame !== undefined)));
+  const begun = useTourStart(step);
   useStepFrame(step, place?.side ?? null);
   return (
     <>
-      <PlaceContext.Provider value={place}>{open && (step === null ? <Welcome /> : closing ? <Closing /> : <StepCard n={step} />)}</PlaceContext.Provider>
+      <PlaceContext.Provider value={place}>{open && (step === null ? <Welcome /> : closing ? <Closing /> : <StepCard n={step} begun={begun} />)}</PlaceContext.Provider>
       {/* In the entry chunk with the rest: fetched lazily, About moved React's JSX runtime into a chunk the entry loads at start (`bundleCheck.ts`). */}
       {about && <About />}
     </>

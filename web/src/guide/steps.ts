@@ -16,7 +16,13 @@ import { RATES, type Selection } from '../state/store';
  *   more, and the count reads 9/12 throughout. Found by searching every custody scenario over seeds 1 to 20 for such a
  *   transfer; Crossing seed 6, used before, is a second drone's claim on a vehicle already held, not a transfer. Half a
  *   second at 1×, so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`).
- * - Step 5 is framed on the station and the far valley, which the whole-map fit leaves in the top right corner.
+ * - Step 5 is framed on the station and the far valley, which the whole-map fit leaves in the top right corner, and on
+ *   the valley alone once D3 is selected, so its symbols and the ground its camera sees stand clear of both cards.
+ * - Pacing. Every caption but a step's last stays on screen long enough to read it (`readingSeconds`: its words at three
+ *   a second, and two seconds more) at the step's speed; a hold waits for the visitor. So a step's speed and its caption
+ *   times follow from its words and from the run: a caption that names a moment still starts on it, and the time before
+ *   it is the reading of the caption before. Step 4's cut lasts two minutes of the run, so it plays at 4× and its three
+ *   captions between the cut and the heal are short; the others play at 1× or 2×.
  */
 
 /** What the tour sets on the view beside the scene: the lens, the Comms layer and the selection. */
@@ -32,6 +38,8 @@ export interface Caption extends Partial<StepView> {
   text: string;
   /** Playback pauses as it reaches this caption, on its own tick, so a moment that lasts half a second can be read. */
   hold?: boolean;
+  /** The ground the map is framed on from this caption on, in place of the step's (`frameAt`). */
+  frame?: Ground;
 }
 
 /** A rectangle of ground, ENU m: what a step frames the map on. */
@@ -65,63 +73,64 @@ export const STEPS: readonly Step[] = [
     title: 'Held at a glance',
     scenario: '/valley-watch.json',
     seed: 1,
-    start: 334,
+    start: 333,
     lens: 'picture',
     comms: false,
     select: null,
-    speed: 4,
+    speed: 2,
     captions: [
-      { at: 334, text: 'Fifty drones (blue) search five areas of desert for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
-      { at: 352, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One has not been found yet: 1 untracked.' },
+      { at: 333, text: 'Fifty drones (blue) search five areas for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
+      { at: 353, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One is not found yet: 1 untracked.' },
       { at: 379.5, text: '12/12 held: a drone has just found the twelfth vehicle.' },
-      { at: 396, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
+      { at: 390.5, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
     ],
   },
   {
     title: 'Hand off before losing sight',
     scenario: '/valley-watch.json',
     seed: 9,
-    start: 268,
+    start: 262,
     lens: 'picture',
     comms: false,
     select: D47,
     speed: 1,
     frame: { e0: 900, n0: 3250, e1: 3300, n1: 4950 },
     captions: [
-      { at: 268, text: 'The same valley on another run, closer in and at real speed. D47, ringed, has held vehicle T018 since T+03:52: its row in the list reads held · D47. The thin outline is the ground its camera can see.' },
+      { at: 262, text: 'The same valley on another run, closer in and at real speed. D47, ringed, has held vehicle T018 since T+03:52: its row in the list reads held · D47. The thin outline is the ground its camera can see.' },
       {
         at: 277.3,
         hold: true,
         text: 'D47 predicts it will lose sight of T018 in 12 s, and D28, coming in from the north-east, has outbid it. D47’s card says it is handing over, and still watching until D28 reports. The row names both for a moment, held · D28 D47, then D28 alone.',
       },
       { at: 277.8, text: 'Handed over. D47 is back to searching and the row reads held · D28. T018 was held throughout, and the count stayed at 9/12 held.' },
-      { at: 283, select: D28, text: 'D28 is selected now. Its card says it took custody of T018 from D47, and how much of the next 20 s it expects to see it.' },
+      // D47's card says "Handed over to D28" until T+04:49, when it chooses its next search cell: D28's turn before that.
+      { at: 288.5, select: D28, text: 'D28 is selected now. Its card says it took custody of T018 from D47, and how much of the next 20 s it expects to see it.' },
       // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after.
-      { at: 290, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
+      { at: 299.5, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
     ],
   },
   {
     title: 'Jammed',
     scenario: '/valley-watch-contested.json',
     seed: 1,
-    start: 290,
+    start: 288,
     lens: 'picture',
     comms: true,
     select: null,
-    speed: 2,
+    speed: 1,
     captions: [
-      { at: 290, text: 'The same valley, now with a radio model: a drone or the ground station knows only what reaches it over a radio link. At T+05:00 a source of interference switches on east of the ground station.' },
+      { at: 288, text: 'The same valley, now with a radio model: a drone or the ground station knows only what reaches it over a radio link. At T+05:00 a source of interference switches on east of the ground station.' },
       // The lines are the station's, from reports: none before its first measured cell, 2.2 s after the switch-on at most.
       // The Comms layer's lines, said so: the short line from a drone to the vehicle it holds is custody's, not a radio's.
       { at: 302.2, text: 'The source is on. The Comms layer’s lines are radio links that need attention, as the ground station knows from the drones’ reports: dotted where one is weak, an arrowhead where it works one way only, thick where part of the network hangs by that one link.' },
       // docs/perf/m2b/check-interference.json: the first raised cell 21 or 22 ticks after switch-on in each of 20 seeds.
       {
-        at: 314,
+        at: 320,
         comms: false,
         text: 'Links hidden, to see the rest. A drone labelled JAMMED measures interference on its own radio; DEAF, it no longer hears the station. The hatched cells, Interference (measured), are where the station has such reports: within 2.2 s of switch-on in 20 test runs.',
       },
       {
-        at: 332,
+        at: 337,
         lens: 'truth',
         text: 'Truth: the simulator’s own view, which the operator’s picture never receives. The grey mark east of the ground station is the source, and the wide hatching its footprint. The measured cells show where radios suffer; they do not locate the source.',
       },
@@ -131,21 +140,17 @@ export const STEPS: readonly Step[] = [
     title: 'Cut off, still working',
     scenario: '/cut-off.json',
     seed: 1,
-    start: 285,
+    start: 255,
     lens: 'picture',
     comms: false,
     select: null,
     speed: 4,
     captions: [
-      { at: 285, text: 'Fifty drones, all in contact as the scene opens: Mesh 50/50 at the top. At T+05:00 a scripted break in the radio network cuts 15 of them off for two minutes.' },
+      { at: 255, text: 'Fifty drones, all in contact as the scene opens: Mesh 50/50 at the top. At T+05:00 a scripted break in the radio network cuts 15 of them off for two minutes.' },
       // docs/perf/m2a/check-contact.json: silent 4.9 s after the cut and heard again 0.9 s after the heal, on all 20 seeds.
-      { at: 304.9, text: 'Mesh 35/50 · 1 group out. After 5 s of silence the station rings each missing drone where it last heard it, and badges the group: 15 OUT, with the time since.' },
-      {
-        at: 335,
-        lens: 'truth',
-        text: 'Truth: the small grey outlines are where the silent drones really are. They have moved on from where they were last heard: each keeps searching and tracking on the instructions it last received.',
-      },
-      { at: 385, lens: 'picture', text: 'Back to the operator’s picture, which is poorer for now: it cannot show what the silent drones see. The break heals at T+07:00.' },
+      { at: 304.9, text: 'Mesh 35/50 · 1 group out. After 5 s of silence the station rings each missing drone where last heard, and badges the group: 15 OUT.' },
+      { at: 348, lens: 'truth', text: 'Truth: the grey outlines are where the silent drones really are. Each keeps searching and tracking on the instructions it last received.' },
+      { at: 386, lens: 'picture', text: 'Back to the operator’s picture: it cannot show what the silent drones see. The break heals at T+07:00.' },
       { at: 420.9, text: 'Heard again: Mesh 50/50. The count is up to 12/12 held: a returning drone reports a vehicle it held while cut off. In 20 test runs every cut-off drone was heard within 0.9 s of the heal.' },
     ],
   },
@@ -153,18 +158,19 @@ export const STEPS: readonly Step[] = [
     title: 'Reach restored, and why',
     scenario: '/far-valleys.json',
     seed: 1,
-    start: 470,
+    start: 466,
     lens: 'picture',
     comms: false,
     select: null,
-    speed: 2,
+    speed: 1,
     frame: { e0: 4700, n0: 4700, e1: 10240, n1: 10240 },
     captions: [
-      { at: 470, text: 'Six drones work a valley that the ground station’s radio cannot reach. As the scene opens: 6 OUT, last heard over seven minutes ago, 0/6 held. At T+08:01 the station raises its antenna mast from 2 m to 90 m.' },
+      { at: 466, text: 'Six drones work a valley that the ground station’s radio cannot reach. As the scene opens: 6 OUT, last heard over seven minutes ago, 0/6 held. At T+08:01 the station raises its antenna mast from 2 m to 90 m.' },
       // docs/perf/m2a-ui/check-mast.json: six out in one group before the raise, heard within 1.0 s of it, on all 20 seeds.
       { at: 482, text: 'Mast up: MAST 90 M at the station. All six drones are heard within a second, and the vehicles they had been watching appear at once: 6/6 held.' },
-      { at: 495, select: D3, text: 'D3 is now selected. Its card says what it is doing and why: holding T003 since T+04:26, more than three minutes before the station could hear it. Show factors opens the numbers behind the choice.' },
-      { at: 520, text: 'Your turn. Press 3 to see only what D3 itself knows; 1 returns to the operator’s picture and 2 shows Truth. Click any drone or vehicle to read its card.' },
+      // The far valley and the ground D3's camera sees, about 1.4 km round it: past the tile's edge, on the context ring.
+      { at: 493.5, select: D3, frame: { e0: 7900, n0: 8100, e1: 11100, n1: 11050 }, text: 'D3 is now selected. Its card says what it is doing and why: holding T003 since T+04:26, more than three minutes before the station could hear it. Show factors opens the numbers behind the choice.' },
+      { at: 507.5, text: 'Your turn. Press 3 to see only what D3 itself knows; 1 returns to the operator’s picture and 2 shows Truth. Click any drone or vehicle to read its card.' },
     ],
   },
 ];
@@ -185,6 +191,12 @@ export function viewAt(step: Step, index: number): StepView {
     if (c.select !== undefined) view.select = c.select;
   }
   return view;
+}
+
+/** The ground the map is framed on at caption `index`: the last caption's up to it that names one, else the step's. */
+export function frameAt(step: Step, index: number): Ground | undefined {
+  for (let i = Math.min(index, step.captions.length - 1); i >= 0; i--) if (step.captions[i].frame) return step.captions[i].frame;
+  return step.frame;
 }
 
 /**
@@ -222,12 +234,32 @@ export function rateOf(speed: Step['speed']): number {
 }
 
 /**
- * How long the welcome says the tour takes, min: the scripted playback, under two minutes, and on top of it five page
- * loads, the hold and the reading of each step's last caption.
+ * How long a caption takes to read, s of real time: its words at three a second, and two seconds to find it and look
+ * back at the map. Every caption but a step's last is on screen at least this long at the step's speed (`steps.test.ts`).
  */
-export const TOUR_MINUTES = 3;
+export function readingSeconds(text: string): number {
+  return text.trim().split(/\s+/).length / 3 + 2;
+}
 
 /** How long the tour's scripted playback runs, s: each step from its start to its last caption, at its speed. */
 export function scriptedSeconds(steps: readonly Step[] = STEPS): number {
   return steps.reduce((sum, s) => sum + (s.captions[s.captions.length - 1].at - s.start) / s.speed, 0);
 }
+
+/**
+ * How long a step's page takes to load and simulate its scene to the step's start, s: 7.4, 5.4, 9.2, 7.9 and 2.8 s for
+ * the five steps on the desktop they were written on, 6.5 s on average, and longer on a slower machine.
+ */
+export const LOAD_SECONDS = 7;
+
+/**
+ * How long the tour takes, s: each step's load, its playback to its last caption, the reading of that caption, and the
+ * reading of a caption the run holds on, which playback does not count.
+ */
+export function tourSeconds(steps: readonly Step[] = STEPS, load = LOAD_SECONDS): number {
+  const read = (s: Step) => s.captions.reduce((sum, c, i) => sum + (c.hold || i === s.captions.length - 1 ? readingSeconds(c.text) : 0), 0);
+  return scriptedSeconds(steps) + steps.reduce((sum, s) => sum + load + read(s), 0);
+}
+
+/** How long the welcome says the tour takes, min: `tourSeconds`, to the nearest minute. */
+export const TOUR_MINUTES = Math.round(tourSeconds() / 60);

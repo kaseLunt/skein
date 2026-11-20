@@ -83,10 +83,19 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     for (const s of said) expect(outsideFace(s, 'sans'), s).toEqual([]);
   });
 
-  test('the welcome and the closing card: three minutes, the count as what the station knows, a card for every drone and tracked vehicle, and keys that are bound', () => {
+  test('the welcome, the step card and the closing card: the tour’s computed minutes, the count as what the station knows, what Space does, the wait said as a wait, a card for every drone and tracked vehicle, one order, and keys that are bound', () => {
     const guide = readFileSync(join(HERE, 'Guide.tsx'), 'utf8');
     expect(guide).toContain('Take the tour ({TOUR_MINUTES} min)');
-    expect(TOUR_MINUTES).toBe(3);
+    expect(TOUR_MINUTES).toBeGreaterThanOrEqual(3);
+    // A step's card says what Space does, playing and paused, and at a hold why the run stopped.
+    for (const words of ['Space pauses.', 'Paused. Play or Space goes on.', 'Paused here so this can be read. Play or Space goes on.']) expect(guide, words).toContain(words);
+    expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
+    // While a step's scene is simulated to its start, the card says so, and shows no caption.
+    expect(guide).toContain('`Preparing this scene: simulating to ${formatClock(Math.round(step.start * hz), hz)}, where it starts. The counts at the top are not the scene’s until then.`');
+    // The order a visitor can give in two presses: the button's own words, and the key the card's title gives it.
+    expect(guide).toContain('To give an order, open a vehicle’s card and press Set high priority: it goes out through the ground station and asks for two drones on that vehicle.');
+    const [track, intent] = [readFileSync(join(HERE, '../ui/TrackPanel.tsx'), 'utf8'), readFileSync(join(HERE, '../ui/intent.ts'), 'utf8')];
+    expect([intent.includes("'Set high priority'"), track.includes("'Two custody slots while high: an operator input, sent through the ground station (H)'"), shortcutFor('h', false)?.label]).toEqual([true, true, 'Set or clear high priority on the selected track']);
     // True in all five steps: 0/6 held while six cut-off drones each hold a vehicle is what the station knows.
     expect(guide).toContain('The count at the top is vehicles held: those the ground station knows a drone is watching.');
     expect(STEPS[0].captions[1].text).toContain('is how many vehicles the ground station knows a drone is watching');

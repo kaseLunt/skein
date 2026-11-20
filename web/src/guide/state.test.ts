@@ -25,7 +25,7 @@ describe('the welcome and its dismissal (docs/specs/2026-11-20-guide-and-tour.md
     expect(opening('', true)).toEqual({ step: null, open: false });
     for (const scene of ['?scenario=/cut-off.json', '?seed=2', '?at=360', '?lens=truth', '?comms=1', '?inputs=[]', '?probe=1', '?tour=9']) expect(opening(scene, false), scene).toEqual({ step: null, open: false });
     // A tour step shows its card whatever was dismissed: the visitor asked for it.
-    expect([opening('?tour=2', false), opening('?scenario=/far-valleys.json&seed=1&at=470&tour=5', true)]).toEqual([{ step: 2, open: true }, { step: 5, open: true }]);
+    expect([opening('?tour=2', false), opening('?scenario=/far-valleys.json&seed=1&at=466&tour=5', true)]).toEqual([{ step: 2, open: true }, { step: 5, open: true }]);
   });
 
   test('a dismissal is remembered in storage and read back; storage that refuses, or none, leaves the app working and the welcome showing', () => {

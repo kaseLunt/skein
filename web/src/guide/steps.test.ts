@@ -7,7 +7,7 @@ import { RATES } from '../state/store';
 import { outsideFace } from '../ui/glyphs';
 import { shortcutFor } from '../ui/keys';
 import { RUN_FIGURES, figureTicks } from './figures';
-import { STEPS, type Step, TOUR_MINUTES, captionIndex, holdTick, rateOf, scriptedSeconds, viewAt, viewChanges } from './steps';
+import { LOAD_SECONDS, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, readingSeconds, scriptedSeconds, tourSeconds, viewAt, viewChanges } from './steps';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const SCENARIOS = join(ROOT, 'scenarios');
@@ -75,8 +75,46 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     // Step 2 is framed on its handover, step 5 on the station and the far valley; the others show the whole exercise area.
     expect(STEPS.map((s) => s.frame !== undefined)).toEqual([false, true, false, false, true]);
     // Step 5's frame holds the ground station, where the mast's label stands.
-    const [far, station] = [STEPS[4].frame!, scenarioOf(STEPS[4]).ground_station];
+    const [far, world] = [STEPS[4].frame!, scenarioOf(STEPS[4])];
+    const station = world.ground_station;
     expect([station.e > far.e0, station.e < far.e1, station.n > far.n0, station.n < far.n1]).toEqual([true, true, true, true]);
+    // One caption names a ground of its own: step 5's, where D3 is selected. From it on the map is framed on the far
+    // valley alone, with room round it for the ground D3's camera sees (1.4 km: 250 m up, no steeper than 10° down),
+    // which reaches past the tile's edge onto the context ring; before it, on the step's.
+    expect(STEPS.map((s) => s.captions.map((c) => c.frame !== undefined).indexOf(true))).toEqual([-1, -1, -1, -1, 2]);
+    const valley = STEPS[4].captions[2].frame!;
+    expect([frameAt(STEPS[4], 0), frameAt(STEPS[4], 1), frameAt(STEPS[4], 2), frameAt(STEPS[4], 3)]).toEqual([far, far, valley, valley]);
+    expect([frameAt(STEPS[1], 0), frameAt(STEPS[1], 4), frameAt(STEPS[0], 0)]).toEqual([STEPS[1].frame, STEPS[1].frame, undefined]);
+    const area = (world.areas[0] as { name: string; polygon: { e: number; n: number }[] });
+    const [es, ns] = [area.polygon.map((p) => p.e), area.polygon.map((p) => p.n)];
+    expect(area.name).toBe('Far valley');
+    expect([valley.e0 <= Math.min(...es) - 400, valley.e1 >= Math.max(...es) + 400, valley.n0 <= Math.min(...ns) - 200, valley.n1 >= Math.max(...ns) + 400]).toEqual([true, true, true, true]);
+    expect([valley.e1 - valley.e0 <= 4000, valley.n1 - valley.n0 <= 4000, valley.e1 <= tile.cols * tile.cell_m + 1000, valley.n1 <= tile.rows * tile.cell_m + 1000]).toEqual([true, true, true, true]);
+    // The station is outside it, 6 km away: that caption is about the drone's card, and the step's own frame showed the mast.
+    expect(station.e < valley.e0 && station.n < valley.n0).toBe(true);
+  });
+
+  test('every caption but a step’s last is on screen long enough to read: its words at three a second and two seconds more, at the step’s speed; a hold waits for the visitor', () => {
+    expect([readingSeconds('one two three'), readingSeconds('  one two three four five six  '), readingSeconds('a · b')]).toEqual([3, 4, 3]);
+    const short: string[] = [];
+    let captions = 0;
+    for (const step of STEPS) {
+      step.captions.slice(0, -1).forEach((c, i) => {
+        captions++;
+        if (c.hold) return;
+        const shown = (step.captions[i + 1].at - c.at) / step.speed;
+        // To a hundredth of a second: the times are tenths of simulated seconds.
+        if (shown + 0.005 < readingSeconds(c.text)) short.push(`${step.title}, caption ${i}: ${shown.toFixed(1)} s for ${c.text.trim().split(/\s+/).length} words, needs ${readingSeconds(c.text).toFixed(1)} s`);
+      });
+    }
+    expect(short).toEqual([]);
+    expect(captions).toBe(17);
+    // The rule bites: at the speeds and times the tour first shipped with, sixteen of these seventeen were short.
+    const was: Step = { ...STEPS[2], speed: 2, captions: [{ ...STEPS[2].captions[0], at: 290 }, { ...STEPS[2].captions[1], at: 302.2 }] };
+    expect((was.captions[1].at - was.captions[0].at) / was.speed).toBeLessThan(readingSeconds(was.captions[0].text));
+    // A hold is the only caption shorter than its reading, and the run stops on it.
+    const held = STEPS[1].captions[1];
+    expect([held.hold, (STEPS[1].captions[2].at - held.at) / STEPS[1].speed < readingSeconds(held.text)]).toEqual([true, true]);
   });
 
   test('a caption that names a moment starts on it: the station’s first lines after the switch-on, the 15 silent after 5 s, heard again after the heal, the six heard after the raise', () => {
@@ -96,7 +134,7 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     const [silent, heard] = [Math.max(...contact.seeds.map((s) => s.silent_after_s)), Math.max(...contact.seeds.map((s) => s.heard_again_s))];
     expect([c.nodes.length, c.from_s, c.to_s, contact.contact_s, contact.seeds.length, silent, heard]).toEqual([15, 300, 420, 5, 20, 4.9, 0.9]);
     expect(contact.seeds.find((s) => s.seed === cut.seed)).toMatchObject({ silent_after_s: silent, heard_again_s: heard });
-    expect(cut.captions.map((x) => x.at)).toEqual([cut.start, c.from_s + silent, 335, 385, c.to_s + heard]);
+    expect(cut.captions.map((x) => x.at)).toEqual([cut.start, c.from_s + silent, 348, 386, c.to_s + heard]);
     expect([cut.start < c.from_s, cut.captions[1].text.startsWith('Mesh 35/50'), cut.captions[3].at < c.to_s, cut.captions[4].text.startsWith('Heard again')]).toEqual([true, true, true, true]);
     // The mast: 90 m at T+08:01. Its caption comes when all six are heard, a second after the raise.
     const mast = scenarioOf(far).mast!;
@@ -200,11 +238,23 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(figureTicks(captions, { ...figure, caption: 3 }, 10)).toEqual([300]);
   });
 
-  test('the scripted playback, each step from its start to its last caption at its speed, runs under two minutes, and the welcome says three: the page loads, the hold and the last captions’ reading come on top', () => {
-    expect(scriptedSeconds()).toBeLessThanOrEqual(120);
-    expect(scriptedSeconds()).toBeGreaterThan(90);
-    expect(TOUR_MINUTES).toBe(3);
+  test('the tour’s length is computed from the steps: each one’s load, its playback at its speed, the reading of its last caption and of a caption it holds on; the welcome, the README and the design note say that many minutes', () => {
     expect(scriptedSeconds([{ ...STEPS[0], start: 100, speed: 4, captions: [{ at: 100, text: '' }, { at: 140, text: '' }] }])).toBe(10);
+    // One step by hand: 8 s to load, 40 simulated seconds at 4×, a held caption of six words and a last one of three.
+    const one: Step = { ...STEPS[0], start: 100, speed: 4, captions: [{ at: 100, text: 'a b c' }, { at: 120, text: 'one two three four five six', hold: true }, { at: 140, text: 'x y z' }] };
+    expect(tourSeconds([one], 8)).toBe(8 + 10 + 4 + 3);
+    expect(tourSeconds([one, one], 0)).toBe(2 * 17);
+    const playback = scriptedSeconds();
+    const reading = STEPS.reduce((sum, s) => sum + readingSeconds(s.captions[s.captions.length - 1].text), 0) + readingSeconds(STEPS[1].captions[1].text);
+    expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
+    expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
+    // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([198, 83, 35, 5]);
+    // Wherever the length is written, it is this one.
+    const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TOUR_MINUTES];
+    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`[Take the ${word}-minute tour]`);
+    expect(readFileSync(join(ROOT, 'docs/specs/2026-11-20-guide-and-tour.md'), 'utf8')).toContain(`**Take the tour (${TOUR_MINUTES} min)**`);
+    expect(readFileSync(join(ROOT, 'web/src/guide/Guide.tsx'), 'utf8')).toContain('Take the tour ({TOUR_MINUTES} min)');
   });
 
   test('the words: plain characters Plex Sans draws, no caption over the card’s length, and nothing outside sensing, tracking, comms, coordination and supervision, in the captions or anywhere in the guide’s source', () => {

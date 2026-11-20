@@ -6,7 +6,7 @@ browser, on a deterministic simulation over real terrain.
 
 ![The Skein console on the Cut Off scenario, seed 1, paused at T+06:00. A map of Valley of Fire with blue drone symbols and yellow vehicle symbols. The status strip reads 10/12 held, 2 untracked, and Mesh 35/50, 1 group out. A badge on the map reads 15 OUT, LAST 1:00, the silent drones are ringed where they were last heard, and track T006 is marked lost.](docs/media/hero-cut-off.png)
 
-**[Open the live demo](https://kaselunt.github.io/skein/)** · **[Take the three-minute tour](https://kaselunt.github.io/skein/?tour=1)**
+**[Open the live demo](https://kaselunt.github.io/skein/)** · **[Take the five-minute tour](https://kaselunt.github.io/skein/?tour=1)**
 
 Everything on screen is simulated. Skein models sensing, tracking, communications, coordination
 and human supervision. It has no weapons, targeting or damage models, and the vehicles it tracks

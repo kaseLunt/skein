@@ -7,7 +7,7 @@ const root = { pathname: '/', search: '' };
 
 describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   test('`tour=<n>` names a step, 1 to the last; anything else names none', () => {
-    expect(['?tour=1', '?scenario=/cut-off.json&seed=1&at=285&tour=4', `?tour=${STEPS.length}`].map(tourStep)).toEqual([1, 4, STEPS.length]);
+    expect(['?tour=1', '?scenario=/cut-off.json&seed=1&at=255&tour=4', `?tour=${STEPS.length}`].map(tourStep)).toEqual([1, 4, STEPS.length]);
     expect(['', '?tour=', '?tour=0', `?tour=${STEPS.length + 1}`, '?tour=-1', '?tour=2.5', '?tour=two', '?tour=1e0', '?tour=01x', '?seed=1'].map(tourStep)).toEqual(Array(10).fill(null));
   });
 
@@ -19,11 +19,11 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   });
 
   test('a step’s URL is its scene as the documented start parameters, then `tour=<n>`; the scenario’s leading slash as every scene link has it', () => {
-    expect(stepUrl(1, root)).toBe('/?scenario=/valley-watch.json&seed=1&at=334&tour=1');
-    expect(stepUrl(2, root)).toBe('/?scenario=/valley-watch.json&seed=9&at=268&tour=2');
-    expect(stepUrl(3, root)).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=290&comms=1&tour=3');
-    expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=285&tour=4');
-    expect(stepUrl(5, root)).toBe('/?scenario=/far-valleys.json&seed=1&at=470&tour=5');
+    expect(stepUrl(1, root)).toBe('/?scenario=/valley-watch.json&seed=1&at=333&tour=1');
+    expect(stepUrl(2, root)).toBe('/?scenario=/valley-watch.json&seed=9&at=262&tour=2');
+    expect(stepUrl(3, root)).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=288&comms=1&tour=3');
+    expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=255&tour=4');
+    expect(stepUrl(5, root)).toBe('/?scenario=/far-valleys.json&seed=1&at=466&tour=5');
   });
 
   test('the session a step’s URL starts is the step’s: the scenario, the seed, the second, the lens and the Comms layer, paused there until the tour plays', () => {
@@ -52,11 +52,11 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
       expect(new URLSearchParams(url.slice(url.indexOf('?'))).get('scenario')).toBe(STEPS[n - 1].scenario);
       expect(url).toContain(`scenario=${STEPS[n - 1].scenario}&`);
     }
-    expect(stepUrl(2, page)).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=268&lookahead=0&tour=2');
-    expect(stepUrl(2, { pathname: '/skein/index.html', search: '' })).toBe('/skein/index.html?scenario=/valley-watch.json&seed=9&at=268&tour=2');
+    expect(stepUrl(2, page)).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=262&lookahead=0&tour=2');
+    expect(stepUrl(2, { pathname: '/skein/index.html', search: '' })).toBe('/skein/index.html?scenario=/valley-watch.json&seed=9&at=262&tour=2');
     expect(scenarioUrl('/cut-off.json', page)).toBe('/skein/?scenario=/cut-off.json&seed=1&lookahead=0');
-    expect(withoutTour({ pathname: '/skein/', search: '?scenario=/valley-watch.json&seed=9&at=268&tour=2' })).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=268');
-    expect(settledUrl({ pathname: '/skein/', search: '?tour=4' })).toBe('/skein/?scenario=/cut-off.json&seed=1&at=285&tour=4');
+    expect(withoutTour({ pathname: '/skein/', search: '?scenario=/valley-watch.json&seed=9&at=262&tour=2' })).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=262');
+    expect(settledUrl({ pathname: '/skein/', search: '?tour=4' })).toBe('/skein/?scenario=/cut-off.json&seed=1&at=255&tour=4');
     // No URL the guide builds begins at the domain's root from a page that does not.
     const built = [stepUrl(1, page), stepUrl(1, page, false), scenarioUrl('/far-valleys.json', page), withoutTour(page), settledUrl({ pathname: '/skein/', search: '?tour=1' })!];
     expect(built.filter((u) => !u.startsWith('/skein/'))).toEqual([]);
@@ -73,28 +73,28 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
         expect(new URL(url, 'https://skein.example/').origin, url).toBe('https://skein.example');
       }
     }
-    expect(stepUrl(2, { pathname: '//evil.invalid/', search: '' })).toBe('/evil.invalid/?scenario=/valley-watch.json&seed=9&at=268&tour=2');
+    expect(stepUrl(2, { pathname: '//evil.invalid/', search: '' })).toBe('/evil.invalid/?scenario=/valley-watch.json&seed=9&at=262&tour=2');
     // A path with one slash is left as it is, inner doubles included: only the start can change the site.
     expect(stepUrl(5, { pathname: '/skein//x/', search: '' }).startsWith('/skein//x/?')).toBe(true);
   });
 
   test('a step’s URL keeps the page’s device flags and drops another scene’s parameters, a replay’s and the probe’s', () => {
     const page = { pathname: '/', search: '?scenario=/cut-off.json&seed=9&at=10&lens=truth&comms=1&inputs=%5B%5D&engine=abc&probe=1&coverWait=30&tour=4&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13:59:50Z' };
-    expect(stepUrl(1, page)).toBe('/?scenario=/valley-watch.json&seed=1&at=334&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13%3A59%3A50Z&tour=1');
+    expect(stepUrl(1, page)).toBe('/?scenario=/valley-watch.json&seed=1&at=333&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13%3A59%3A50Z&tour=1');
     expect(new URLSearchParams(stepUrl(1, page).slice(1)).get('epoch')).toBe('2026-09-30T13:59:50Z');
   });
 
   test('Exit leaves the URL at the scene: `tour` gone, the rest as it was', () => {
-    expect(withoutTour({ pathname: '/', search: '?scenario=/far-valleys.json&seed=1&at=470&tour=5&lookahead=0' })).toBe('/?scenario=/far-valleys.json&seed=1&at=470&lookahead=0');
+    expect(withoutTour({ pathname: '/', search: '?scenario=/far-valleys.json&seed=1&at=466&tour=5&lookahead=0' })).toBe('/?scenario=/far-valleys.json&seed=1&at=466&lookahead=0');
     expect(withoutTour({ pathname: '/', search: '?tour=5' })).toBe('/');
     expect(withoutTour(root)).toBe('/');
   });
 
   test('a tour page’s URL is set to its step’s scene when it gives the step alone or another scene; a step’s own URL and a page off the tour are left', () => {
     expect(settledUrl({ pathname: '/', search: '?tour=3' })).toBe(stepUrl(3, root));
-    expect(settledUrl({ pathname: '/', search: '?tour=3&lookahead=0' })).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=290&comms=1&lookahead=0&tour=3');
-    expect(settledUrl({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=285&tour=2' })).toBe(stepUrl(2, root));
-    expect(settledUrl({ pathname: '/', search: '?scenario=/valley-watch.json&seed=9&at=268&lens=truth&tour=2' })).toBe(stepUrl(2, root));
+    expect(settledUrl({ pathname: '/', search: '?tour=3&lookahead=0' })).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=288&comms=1&lookahead=0&tour=3');
+    expect(settledUrl({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=255&tour=2' })).toBe(stepUrl(2, root));
+    expect(settledUrl({ pathname: '/', search: '?scenario=/valley-watch.json&seed=9&at=262&lens=truth&tour=2' })).toBe(stepUrl(2, root));
     for (let n = 1; n <= STEPS.length; n++) expect(settledUrl({ pathname: '/', search: stepUrl(n, root).slice(1) })).toBeNull();
     expect([settledUrl(root), settledUrl({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=360' }), settledUrl({ pathname: '/', search: '?tour=9' })]).toEqual([null, null, null]);
   });
