@@ -10,7 +10,9 @@ This record covers the reconciliation of checkpoint `ba4ac32` onto main `e5c9df1
 The baseline table below describes the committed `27efb11` integration. Its final
 [hosted run](https://github.com/kaseLunt/skein/actions/runs/38939525395) passed all twelve jobs,
 and [PR #13](https://github.com/kaseLunt/skein/pull/13) is ready for review. The following paragraph
-records fresh engine/docs review-fix validation; the separate web fixes remain open. The owner
+records fresh engine/docs review-fix validation; the separate web review lane delivers the web fixes,
+with the tests its [release note](../../releases/m2b-jamming.md#reconciliation-acceptance) cites and
+the [Readability](#readability) run below. The owner
 assigned fresh headed performance acceptance to the named post-merge
 follow-up **M2B-PERF**. It is not a merge blocker and no headed budget is waived.
 
@@ -97,6 +99,37 @@ the original displacement and 3 px tolerance. Three loaded repetitions passed in
 The final baseline evidence amendment added an opt-in uncapped contested probe. Its
 [run on `27efb11`](https://github.com/kaseLunt/skein/actions/runs/38939525395) also passed all
 twelve jobs. Review-fix checks are tracked on [PR #13](https://github.com/kaseLunt/skein/pull/13).
+
+## Readability
+
+The web review lane's readability run, on the integrated lane at commit d716543 (after the measured
+region's label began keeping its cell), by
+`READABILITY=1 npx playwright test e2e/readability.spec.ts --workers=1` on the production build
+(port 5294, the quality-of-service watcher running): 11 tests passed in 27.2 min, the reference scenes
+12.2 min of it, every gate unchanged. Every figure below reads as it did in the lane's earlier run at
+2ddce4c (27.0 min).
+The reference scenes are 10 sets (the five Valley Watch ticks; Cut Off in Picture and in Truth
+with Comms; Far Valleys before its mast; and Valley Watch Contested at T+07:00, tick 4,200, in Picture
+and in Truth with Comms) at five viewports and three camera setups, 150 scenes. The figures are the
+run's `summary` in `web/captures/readability/results.json` (git-ignored; the run regenerates it).
+
+| Figure | Reading | Gate |
+|---|---|---|
+| Scenes | 150 | 150 |
+| Label overlaps | 0 | 0 |
+| Labels outside the visible stage | 0 | 0 |
+| Labels under chrome | 0 | 0 |
+| Close pairs (closer than 2 px) | 0; least gap 2 px | 0; least gap at least 2 px |
+| Hidden high-priority labels | 0 | 0 |
+| Smallest label type | 12 px | at least 12 px |
+| Fewest friendly-colored pixels about a drone | 48 | at least 40 |
+
+The new Valley Watch Contested scenes (30 of the 150) read 0 overlaps, 0 close pairs, 0 hidden
+high-priority labels, a 2 px least gap, 12 px type and at least 58 friendly pixels. The slot-maps test
+finds ten sprites, the degraded drone's among them, each with pixels inside its slot and none outside.
+The pinned one-unheld scene (T1.13 at tick 760) reads 13 labels, 0 overlaps and 0 hidden. The jump,
+hidden-alert sweep (120 ticks in Truth, none hidden), figure-rate, banner and font, card-density, Imagery
+and MIL-STD-1472H tests also passed in this run.
 
 ## Snapshot-packing validation — M2B-PERF follow-up
 
@@ -269,9 +302,10 @@ copies, are privately archived with the other rejected captures. The
 [archive index](#archived-rejected-captures) preserves their exact hashes and rejection reasons.
 There is no current canonical headed capture. The accepted pre-packing capture remains committed
 and is the only headed capture in the accepted list in [timing-status.json](timing-status.json).
-PR #13 is ready for review; engine/docs review-fix validation is recorded above, with the separate
-web fixes still open. Clean headed acceptance belongs
-to M2B-PERF after merge. The accepted historical source-on Node and native scale records remain.
+PR #13 is ready for review; engine/docs review-fix validation is recorded above, and the web review
+lane's fixes are validated by the [Readability](#readability) section and the release note's cited tests. Clean
+headed acceptance belongs to M2B-PERF after merge. The accepted historical source-on Node and native
+scale records remain.
 
 ## Prior checkpoint timing history
 
@@ -328,8 +362,11 @@ numbers. The paused Truth positive control also proves identical 2 Hz query resp
 new canvas frames. Pooled hidden DOM labels are excluded from visible-label assertions.
 
 The other added checks prove that placement and watch-area drawing cannot both own a map click.
-Escape and the explicit exercise-panel close control cancel placement; card-driven slot replacement
-remains pending in the web lane. An actual WASM live-input branch discards an obsolete queued lift
+Escape and the explicit exercise-panel close control cancel placement. A card that takes the panel's
+slot below 1500 px cancels it too: the web review lane's fix, pinned by its own case (`web/e2e/jamming.spec.ts`,
+"below 1500 px a card taking the slot from the exercise panel disarms Place: the tool returns to select
+and a map click places nothing"), timed quiet rather than in this loaded calibration. An actual WASM
+live-input branch discards an obsolete queued lift
 only after prospective validation succeeds. Refused branches leave the digest and mixed replay log
 unchanged.
 

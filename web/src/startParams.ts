@@ -15,7 +15,7 @@ export function startParams(search: string = window.location.search): { scenario
  * URL flags for tests, captures, devices and shared links (U14), applied once when a session starts: `?lens=truth`,
  * `?comms=1`, and `?at=<s>`, a simulated second to seek to. View as needs a drone, so `?lens=view` is ignored; a negative or
  * unreadable `at` is too. `play` is whether the session plays at its start: it does, as at any start, unless `at` opens a
- * scene, which stays paused at that second so it can be read, until Space or the Play control plays it. The Ã‚§8.2 probe
+ * scene, which stays paused at that second so it can be read, until Space or the Play control plays it. The §8.2 probe
  * (`?probe=1`, `?probe=light`) plays from `at`, as its measured playback starts there (`playbackTick`).
  */
 export function startFlags(search: string = window.location.search): { lens: 'picture' | 'truth'; comms: boolean; at: number | null; play: boolean } {

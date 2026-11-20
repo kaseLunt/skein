@@ -413,7 +413,6 @@ export interface WorkerResource {
 }
 
 export interface QueryResults {
-  radioPicture: RadioPicture;
   interferenceTruth: InterferenceTruth;
   inputLog: RecordedInput[];
   drone: DroneInfo | null;

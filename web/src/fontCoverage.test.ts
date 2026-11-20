@@ -305,6 +305,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
+      // A placed source's coordinates, `E … · N … m`, in the exercise panel's list (M2b).
+      'ui/ExercisePanel.tsx': 1,
       // The time chip's head, the clock and the Zulu date-time group beside it, and the bell's count (digits; M1.5c Task 7).
       'ui/Hud.tsx': 4,
       // A label's first line, and the probe that measures it; the station's label moved to `labels.ts` (`stationLabel`, M2a

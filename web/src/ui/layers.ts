@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
-import { MEASURED_STYLE, SOURCE_FOOTPRINT_STYLE } from '../scene/InterferenceLayer';
+import { MEASURED_DIAGONAL, MEASURED_STYLE, type MeasuredRegionState, SOURCE_FOOTPRINT_DIAGONAL, SOURCE_FOOTPRINT_STYLE, measuredRegionState } from '../scene/InterferenceLayer';
 import { COMMS_STYLE } from '../scene/Comms';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
 import { GRID_STYLE } from '../scene/grid';
@@ -10,6 +10,7 @@ import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
+import type { HatchDiagonal } from '../scene/radio';
 import { ROAD_STYLE } from '../scene/Roads';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { drawsStationAlerts } from '../scene/Symbols';
@@ -37,14 +38,15 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
 
 /**
  * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age; `friendly-silent`, a drone the
- * station does not hear, M2a), a line in its layer's style, the context ring's ground in the color its shader gives the lit
+ * station does not hear, M2a), a line in its layer's style, a hatched cell in its layer's style with its hatch running the
+ * layer's own way (`interferenceSegments`' diagonal), the context ring's ground in the color its shader gives the lit
  * ground, the View-as wash: the lit ground beside the same ground washed as its shader washes the freshest cell, or a group
  * badge: words on a label's pill, as the label layer draws them (`.swatch.badge` takes `.label`'s pill and type).
  */
 export type Swatch =
   | { kind: 'glyph'; cell: number; ink: 'friendly' | 'friendly-silent' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
-  | { kind: 'hatch'; color: string; widthPx: number; opacity: number }
+  | { kind: 'hatch'; color: string; widthPx: number; opacity: number; diagonal: HatchDiagonal }
   | { kind: 'ground'; color: string }
   | { kind: 'wash'; ground: string; washed: string }
   | { kind: 'badge'; text: string };
@@ -73,6 +75,8 @@ export interface LayersContext {
   viewDrone: number | null;
   /** Whether the out-of-contact outlines are drawn now, and if not, why (`outlineState`, their layer's own gate): drawn when left out. */
   outlines?: GroupOutlineState;
+  /** The store's Comms layer: in Truth, while on, the measured region is not drawn (`measuredRegionState`); off when left out. */
+  comms?: boolean;
 }
 
 /** The data's sources: design §4.11's line. */
@@ -90,6 +94,15 @@ export const GROUP_OUT_CAPTIONS: Readonly<Record<GroupOutlineState, string>> = {
   drawn: "Silent drones the station's model links, ringed and labeled N OUT; top-down map only",
   tilted: 'Not drawn in 3D or on a tilted map: the badges and N OUT mark the group',
   comms: 'Not drawn while Comms is on: the badges and N OUT mark the group',
+};
+/**
+ * The measured interference row's caption in each state of the region (`measuredRegionState`, its layer's own gate), as
+ * `GROUP_OUT_CAPTIONS` words the out-of-contact outline's: what it draws, and in Truth with Comms on, that it is not drawn
+ * and why (the design-lead's ruling (c)).
+ */
+export const MEASURED_CAPTIONS: Readonly<Record<MeasuredRegionState, string>> = {
+  drawn: 'Raised receiver measurements; unsampled ground stays blank',
+  comms: 'Not drawn while Comms is on: its lines would read as true links',
 };
 /** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
 export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
@@ -111,6 +124,8 @@ const EXAMPLE = { origin: 12, seq: 26 };
 
 /** A line swatch in layer style `s`, as the map draws it; a vertex-colored layer's in the ink `color` it takes. */
 const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on: number; gap: number } }, color = s.color): Swatch => ({ kind: 'line', color, widthPx: s.widthPx, opacity: s.opacity, dash: s.dash ?? null });
+/** A hatched cell in layer style `s`, its hatch running `diagonal`'s way, as `interferenceSegments` draws that layer's. */
+const hatch = (s: { color: string; widthPx: number; opacity: number }, diagonal: HatchDiagonal): Swatch => ({ kind: 'hatch', color: s.color, widthPx: s.widthPx, opacity: s.opacity, diagonal });
 
 /**
  * Whether a row's toggle does nothing in `lens`: the footprint's, where the lens draws no footprint (`drawsFootprint`, the
@@ -126,7 +141,8 @@ export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid
  * Each row describes what that lens draws (Task 13 review m-3): under View as a track is named by its own identity, the
  * lost square, a station alert mark, has no row (`drawsStationAlerts`), nor have M2a's silent drone, its group's outline
  * and the mast up, which a View-as frame does not draw (M2a Task 12 review m-1), and the footprint's row says why it is off.
- * The out-of-contact group's row says where its outline is drawn, or why it is not (`ctx.outlines`; Task 16).
+ * The out-of-contact group's row says where its outline is drawn, or why it is not (`ctx.outlines`; Task 16), and the
+ * measured interference's row the same of its region (`ctx.comms`, through `measuredRegionState`).
  */
 export function layerGroups(ctx: LayersContext): LayerGroup[] {
   const own = ctx.lens === 'view';
@@ -222,15 +238,16 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         // A drone the station does not hear, at its true position: no toggle, as the vehicles' ghosts have none (C13).
         { id: 'droneGhost', label: 'Drone ghost', caption: 'True position of a drone the station does not hear', swatch: { kind: 'glyph', cell: cellOf('drone-ghost'), ink: 'truth' }, toggle: null },
         { id: 'sources', label: 'Interference source', caption: 'Evaluator source and footprint at 250 m AGL', swatch: { kind: 'glyph', cell: cellOf('jammer-ghost'), ink: 'truth' }, toggle: 'sources' },
-        { id: 'sourceFootprint', label: 'True interference footprint', caption: 'At 250 m AGL; shown with the source', swatch: { kind: 'hatch', color: SOURCE_FOOTPRINT_STYLE.color, widthPx: SOURCE_FOOTPRINT_STYLE.widthPx, opacity: SOURCE_FOOTPRINT_STYLE.opacity }, toggle: null },
+        { id: 'sourceFootprint', label: 'True interference footprint', caption: 'At 250 m AGL; shown with the source', swatch: hatch(SOURCE_FOOTPRINT_STYLE, SOURCE_FOOTPRINT_DIAGONAL), toggle: null },
       ],
     });
   }
   if (ctx.lens !== 'view') groups.push({
     id: 'comms', title: 'Comms', rows: [
-      { id: 'comms', label: 'Comms (C)', caption: ctx.lens === 'truth' ? 'True radio links; while on, the out-of-contact outlines are not drawn' : 'Station-known radio links from received reports', swatch: line(COMMS_STYLE, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: 'comms' },
+      { id: 'comms', label: 'Comms (C)', caption: ctx.lens === 'truth' ? 'True radio links: one-way with a chevron, weak dotted where a drone has no healthy link, the rest only at the selected drone, cut by script broken; while on, the out-of-contact outlines and the measured interference are not drawn' : 'Station-known radio links from received reports', swatch: line(COMMS_STYLE, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: 'comms' },
       { id: 'commsCues', label: 'Weak, one-way and bridge links', caption: 'Weak dotted, one-way with a chevron, bridge 3 px; other links at the selected drone', swatch: line({ ...COMMS_STYLE, widthPx: LINE_PX.radioBridge }, ctx.lens === 'truth' ? COLORS.truth : COLORS.link), toggle: null },
-      { id: 'interference', label: 'Interference (measured)', caption: 'Raised receiver measurements; unsampled ground stays blank', swatch: { kind: 'hatch', color: MEASURED_STYLE.color, widthPx: MEASURED_STYLE.widthPx, opacity: MEASURED_STYLE.opacity }, toggle: 'interference' },
+      // Its caption says where the region is drawn now, by its layer's own gate, as the out-of-contact group's row does.
+      { id: 'interference', label: 'Interference (measured)', caption: MEASURED_CAPTIONS[measuredRegionState(ctx.lens, ctx.comms ?? false)], swatch: hatch(MEASURED_STYLE, MEASURED_DIAGONAL), toggle: 'interference' },
       { id: 'degraded', label: 'Drone radio degraded', caption: 'JAMMED or DEAF; amber only when custody depends on it', swatch: { kind: 'glyph', cell: droneCell('custody', false, 'plain'), ink: 'friendly' }, toggle: null },
     ],
   });

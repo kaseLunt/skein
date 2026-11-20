@@ -65,7 +65,9 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   });
 
   test("each mark's ink is its meaning: a loss alone in the red, a likely duplicate in the muted ink, orders in the operator's intent (design §4.3; Task 10 review R1, R2)", () => {
-    expect(MARK_INK).toEqual({ detection: COLORS.trackFresh, handoff: COLORS.friendly, drop: COLORS.alert, duplicate: COLORS.boundary, input: COLORS.intent, exercise: COLORS.truth });
+    expect(MARK_INK).toEqual({ detection: COLORS.trackFresh, handoff: COLORS.friendly, drop: COLORS.alert, duplicate: COLORS.boundary, input: COLORS.intent, exercise: COLORS.intent });
+    // The session's own exercise inputs are drawn as the operator's inputs are, never in Truth's ink (M2b).
+    expect(MARK_INK.exercise).not.toBe(COLORS.truth);
   });
 
   test('each mark has its lane: a loss is a drop, a likely duplicate its own mark; the strip folds to one lane on a short screen (F32; C10)', () => {

@@ -34,8 +34,17 @@ export function fleetAge(id: number, fleet: Float32Array): number {
             return fleet[o + FLEET.age];
     return 0;
 }
-/** Exact union boundary plus diagonal hatch inside sampled cells; unsampled cells remain blank. */
-export function interferenceSegments(cells: readonly number[], grid: SearchGrid, ground: (e: number, n: number) => number): Float32Array {
+/**
+ * Which way a hatch crosses each cell: south-west to north-east, or north-west to south-east. The measured region and
+ * Truth's footprint hatch opposite ways, so where they overlap they cross-hatch and neither hides the other.
+ */
+export type HatchDiagonal = 'sw-ne' | 'nw-se';
+
+/**
+ * Exact union boundary plus one diagonal per sampled cell, running `diagonal`'s way; unsampled cells remain blank. The
+ * boundary is the same whichever way the hatch runs.
+ */
+export function interferenceSegments(cells: readonly number[], grid: SearchGrid, ground: (e: number, n: number) => number, diagonal: HatchDiagonal): Float32Array {
     const set = new Set(cells);
     const out: number[] = [];
     const s = grid.cell_m;
@@ -50,7 +59,48 @@ export function interferenceSegments(cells: readonly number[], grid: SearchGrid,
             line(e, n, e + s, n);
         if (y === grid.rows - 1 || !set.has(c + grid.cols))
             line(e, n + s, e + s, n + s);
-        line(e, n, e + s, n + s);
+        if (diagonal === 'sw-ne') line(e, n, e + s, n + s);
+        else line(e, n + s, e + s, n);
     }
     return new Float32Array(out);
+}
+
+/**
+ * The raised cells (`cells`, indices into `grid`, row by row from the south-west) split into 4-connected clusters: cells
+ * that share an edge, never across a row's end. Largest first; a tie goes to the cluster whose first cell, its lowest index,
+ * is lowest. Within each cluster, the cells nearest its centroid first (cell centres, in cells), a tie by the lower index.
+ * The measured region's label stands on the first of these the stage shows (`addInterferenceLabel`). Pure; a repeated cell
+ * counts once.
+ */
+export function interferenceClusters(cells: readonly number[], grid: SearchGrid): number[][] {
+    const raised = new Set(cells), seen = new Set<number>(), total = grid.cols * grid.rows;
+    const clusters: { cells: number[]; first: number }[] = [];
+    for (const start of cells) {
+        if (seen.has(start)) continue;
+        seen.add(start);
+        const cluster = [start];
+        const visit = (d: number) => {
+            if (d < 0 || d >= total || !raised.has(d) || seen.has(d)) return;
+            seen.add(d);
+            cluster.push(d);
+        };
+        for (let k = 0; k < cluster.length; k++) {
+            const c = cluster[k], x = c % grid.cols;
+            if (x > 0) visit(c - 1);
+            if (x < grid.cols - 1) visit(c + 1);
+            visit(c - grid.cols);
+            visit(c + grid.cols);
+        }
+        // Distances from the centroid scaled by the cluster's size, so whole numbers: a tie is exact, never float noise.
+        const size = cluster.length;
+        let sx = 0, sy = 0, first = start;
+        for (const c of cluster) {
+            sx += c % grid.cols;
+            sy += Math.floor(c / grid.cols);
+            first = Math.min(first, c);
+        }
+        const far = (c: number) => { const dx = (c % grid.cols) * size - sx, dy = Math.floor(c / grid.cols) * size - sy; return dx * dx + dy * dy; };
+        clusters.push({ cells: cluster.sort((a, b) => far(a) - far(b) || a - b), first });
+    }
+    return clusters.sort((a, b) => b.cells.length - a.cells.length || a.first - b.first).map((c) => c.cells);
 }

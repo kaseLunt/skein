@@ -42,7 +42,8 @@ export const MARK_INK: Readonly<Record<Mark, string>> = {
   drop: COLORS.alert,
   duplicate: COLORS.boundary,
   input: COLORS.intent,
-  exercise: COLORS.truth,
+  // The session's own inputs, drawn as the operator's inputs are (M2 spec §8): Truth's ink is the evaluator's, not theirs.
+  exercise: COLORS.intent,
 };
 
 /**

@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { useStore } from '../src/state/store';
 import type { useRadio } from '../src/state/radio';
-import { ciTimeout, framesSettled, labelsOutside, openGround } from './frame';
+import { ciTimeout, framesSettled, labelKeys, labelsOutside, openGround } from './frame';
+import { KEY } from '../src/ui/labelKeys';
 import type { sceneStats } from '../src/scene/sceneStats';
 import { MARK } from '../src/scene/marks';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
@@ -19,7 +20,8 @@ type TestWindow = {
         kind: Uint8Array;
     };
 };
-// Loaded-run calibration is recorded in docs/perf/m2b/measurements.md.
+// Loaded-run calibration of the reconciliation's cases is recorded in docs/perf/m2b/measurements.md; the web review lane's
+// four cases were timed with the machine quiet, and their budget comments say so.
 const onCi = (ms: number) => process.env.CI ? 2 * ms : ms;
 
 test('white cell places and lifts sources; seek and replay links reproduce the same state', async ({ page }) => {
@@ -110,6 +112,105 @@ test('Picture and View as draw zero source geometry even with poisoned truth, in
         }
     }
     await expect.poll(() => labelsOutside(page)).toEqual([]);
+});
+
+test('the measured region and its label give way to the true links in Truth while Comms is on, and the legend says so; with Comms off the region and its label are drawn again (ruling (c))', async ({ page }) => {
+    // Three local runs, one worker, the machine quiet: 17.6, 17.4 and 17.3 s; the slowest taken. Timed quiet, not loaded:
+    // no loaded run of it is recorded in docs/perf/m2b/measurements.md.
+    test.setTimeout(onCi(ciTimeout(17_600)));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await page.evaluate(async () => { const s = (window as unknown as TestWindow).__skeinStore.getState(); s.pause(); await s.seek(4200); });
+    // The Layers legend, whose measured interference row says where the region is drawn.
+    await page.keyboard.press('l');
+    const caption = page.getByTestId('layers-panel').locator('[data-row="interference"] .layer-caption');
+    const measured = () => page.evaluate(() => (window as unknown as TestWindow).__skeinSceneStats.measuredRegionSegments);
+    // Positive control: at 7:00 the scripted source is on and the station's picture holds raised cells, drawn in Picture.
+    await expect.poll(measured).toBeGreaterThan(0);
+    await page.evaluate(() => {
+        const s = (window as unknown as TestWindow).__skeinStore.getState();
+        s.setLens('truth');
+        if (!s.layers.comms) s.toggleLayer('comms');
+    });
+    await framesSettled(page);
+    expect(await page.evaluate(() => { const s = (window as unknown as TestWindow).__skeinStore.getState(); return [s.curr?.tick, s.lens, s.layers.comms, s.layers.interference]; })).toEqual([4200, 'truth', true, true]);
+    expect(await measured()).toBe(0);
+    expect(await labelKeys(page, 'interference')).toEqual([]);
+    await expect(caption).toHaveText('Not drawn while Comms is on: its lines would read as true links');
+    await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().toggleLayer('comms'));
+    await expect.poll(measured).toBeGreaterThan(0);
+    await expect(caption).toHaveText('Raised receiver measurements; unsampled ground stays blank');
+    // Its label is back. Here the main cluster's cell nearest its centroid has no room among the drones the source degrades
+    // (with that cell its only anchor, no label stood), so the label stands by another of the cluster's cells, its other
+    // anchors (`addInterferenceLabel`).
+    await framesSettled(page);
+    expect(await labelKeys(page, 'interference')).toEqual([KEY.interference]);
+    expect(errors).toEqual([]);
+});
+
+test('about 3 simulated seconds of play in the jamming window rebuild the measured region and its label\'s clusters only for each new radio picture, never per frame', async ({ page }) => {
+    // Three local runs, one worker, the machine quiet, with its count held open through the pause: 20.2, 20.1 and 20.2 s;
+    // the slowest taken (20.0, 19.9 and 20.1 s before). Timed quiet, not loaded: no loaded run of it is recorded in
+    // docs/perf/m2b/measurements.md.
+    test.setTimeout(onCi(ciTimeout(20_200)));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    // 7:00, inside the scripted source's window (300–900 s), to be played at 1×: a frame a tick, a new picture a second.
+    await page.evaluate(async () => { const s = (window as unknown as TestWindow).__skeinStore.getState(); s.pause(); s.setRate(10); await s.seek(4200); });
+    // Positive control: the station's picture holds raised cells there, drawn in Picture.
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinSceneStats.measuredRegionSegments)).toBeGreaterThan(0);
+    await framesSettled(page);
+    const counts = () => page.evaluate(() => {
+        const w = window as unknown as TestWindow;
+        return { region: w.__skeinSceneStats.measuredRegionBuilds, clusters: w.__skeinSceneStats.measuredClusterBuilds, tick: w.__skeinStore.getState().curr!.tick };
+    });
+    const before = await counts();
+    // Play until 30 playback frames have reached the store, then pause. The count runs on through the pause until the
+    // frames settle, so it holds every frame that reached the store and every radio picture they brought other than the one
+    // the seek landed with, a frame in flight at the pause included.
+    type Tally = { frames: number; pictures: Set<unknown>; off: () => void };
+    await page.evaluate(async () => {
+        const w = window as unknown as TestWindow & { __rebuildTally: Tally };
+        const store = w.__skeinStore;
+        const landed = store.getState().curr!.radio;
+        await new Promise<void>((resolve) => {
+            const tally: Tally = { frames: 0, pictures: new Set(), off: () => {} };
+            tally.off = store.subscribe((s, p) => {
+                if (s.curr === p.curr || s.curr === null) return;
+                if (s.curr.radio !== landed) tally.pictures.add(s.curr.radio);
+                if (s.curr.stats.ticksStepped > 0 && ++tally.frames === 30) {
+                    store.getState().pause();
+                    resolve();
+                }
+            });
+            w.__rebuildTally = tally;
+            store.getState().play();
+        });
+    });
+    await framesSettled(page);
+    const tally = await page.evaluate(() => {
+        const t = (window as unknown as { __rebuildTally: Tally }).__rebuildTally;
+        t.off();
+        return { frames: t.frames, pictures: t.pictures.size };
+    });
+    const after = await counts();
+    const played = { ...tally, ticks: after.tick - before.tick, region: after.region - before.region, clusters: after.clusters - before.clusters };
+    // Bounds that hold however loaded the machine is: the frames share each picture object until the next is decoded, a
+    // new one at each new simulated second, so fewer pictures than frames; a frame sent with a picture of its own would
+    // make them equal.
+    expect(played.frames, JSON.stringify(played)).toBeGreaterThanOrEqual(30);
+    expect(played.pictures, JSON.stringify(played)).toBeLessThan(played.frames);
+    // Each new picture rebuilds the region and its clusters at most once, and the frames between rebuild nothing. 30 frames
+    // step 30 ticks or more, so a new second, and with it a new picture and a rebuild, comes.
+    expect(played.region, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
+    expect(played.region, JSON.stringify(played)).toBeLessThanOrEqual(played.pictures);
+    expect(played.clusters, JSON.stringify(played)).toBeGreaterThanOrEqual(1);
+    expect(played.clusters, JSON.stringify(played)).toBeLessThanOrEqual(played.pictures);
+    expect(errors).toEqual([]);
 });
 
 test('a jammed station produces silent cards that ignore a poisoned live drone record', async ({ page }) => {
@@ -255,6 +356,62 @@ test('placement and watch-area drawing have one map owner, and Escape cancels th
     await page.keyboard.press('x');
     await expect(page.getByTestId('exercise-panel')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
+});
+
+test('below 1500 px a card taking the slot from the exercise panel disarms Place: the tool returns to select and a map click places nothing', async ({page}) => {
+    // Three local runs, one worker, the machine quiet: 3.2, 3.1 and 2.9 s, inside the 8.5 s it was given when added. Timed
+    // quiet, not loaded: no loaded run of it is recorded in docs/perf/m2b/measurements.md.
+    test.setTimeout(onCi(ciTimeout(8_500)));
+    await page.setViewportSize({width: 1400, height: 900});
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().curr?.tick)).toBe(100);
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toHaveText('EXERCISE');
+    await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('place');
+    // A drone's card takes the slot at this width and unmounts the panel.
+    await page.evaluate(() => (window as unknown as TestWindow & {__skeinStore: {getState(): {select(s: {kind: 'drone'; id: number}): void}}}).__skeinStore.getState().select({kind: 'drone', id: 1}));
+    await expect(page.getByTestId('exercise-panel')).toHaveCount(0);
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
+    const box = await page.getByTestId('stage').boundingBox();
+    await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().transport!.query('inputLog', 0))).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().tool)).toBe('select');
+    await expect(page.getByTestId('toast')).toHaveCount(0);
+});
+
+test('at 1600 px with the panel shown in its hatched frame Place still schedules a source, and the lens bar ends with the EXERCISE tag, moving nothing', async ({page}) => {
+    // Three local runs, one worker, the machine quiet, the frame's check included: 3.3, 3.3 and 3.3 s, inside the 8.5 s it
+    // was given when added. Timed quiet, not loaded: no loaded run of it is recorded in docs/perf/m2b/measurements.md.
+    test.setTimeout(onCi(ciTimeout(8_500)));
+    await page.setViewportSize({width: 1600, height: 900});
+    await page.goto('/?scenario=/valley-watch-contested.json&seed=1&lookahead=0&at=10');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().curr?.tick)).toBe(100);
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
+    // Truth with the Comms words on: the tag ends the bar and moves none of the words before it.
+    await page.keyboard.press('c');
+    await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().setLens('truth'));
+    await expect(page.getByTestId('comms-count')).toBeVisible();
+    const words = ['lens-tag', 'comms-count', 'untracked-count'];
+    const boxes = () => Promise.all(words.map((id) => page.getByTestId(id).boundingBox()));
+    const before = await boxes();
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toBeVisible();
+    expect(await boxes()).toEqual(before);
+    const [last, tag] = await Promise.all(['untracked-count', 'exercise-tag'].map((id) => page.getByTestId(id).boundingBox()));
+    expect(tag!.x).toBeGreaterThanOrEqual(last!.x + last!.width);
+    // The panel's hatched frame (app.css): diagonal stripes drawn as the image of a border that has width.
+    expect(await page.getByTestId('exercise-panel').evaluate((el) => { const s = getComputedStyle(el); return { image: s.borderImageSource, width: parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderLeftWidth) > 0 }; })).toEqual({ image: expect.stringMatching(/^repeating-linear-gradient\(45deg, /), width: true });
+    await page.getByRole('button', {name: 'Place 1 W', exact: true}).click();
+    const box = await page.getByTestId('stage').boundingBox();
+    await page.mouse.click(box!.x + box!.width * .65, box!.y + box!.height * .4);
+    await expect(page.getByTestId('toast')).toContainText('Exercise input scheduled');
+    expect(await page.evaluate(() => (window as unknown as TestWindow).__skeinStore.getState().transport!.query('inputLog', 0))).toHaveLength(1);
+    await page.keyboard.press('x');
+    await expect(page.getByTestId('exercise-tag')).toHaveCount(0);
 });
 
 test('a live lift after seeking replaces an obsolete future lift and rejects invalid branches without changing replay', async ({page}) => {

@@ -1030,6 +1030,21 @@ test('poisoned source truth never writes a source sprite in Picture or View as, 
   }
 });
 
+test('a deaf drone that has never heard the station carries no clock; one that has counts from that tick', () => {
+  const c = newFrameCache(), w = new SymbolWriter(SYMBOL_CAPACITY, marks), scratch = newSymbolScratch();
+  c.tick = 200; c.fleetCount = 1; c.contactCount = 1;
+  c.fleet.set([1, 0, 0, 250, 0]);
+  c.contact.set([1, 0, 2, -1, -1, 0, 0]);
+  const clockFor = (heard: number | null) => {
+    c.radioNodes = [{ id: 1, noise_dbm: -80, jammed: false, deaf: true, heard_station: heard, measured_tick: 199, window_start_tick: 179, neighbors: [] }];
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, scratch, { x: 0, y: 0, z: 0, mastM: null }, newFocus());
+    return marks.num[Array.from(marks.kind.subarray(0, marks.count)).indexOf(MARK.drone)];
+  };
+  expect(clockFor(null)).toBeNaN();
+  expect(clockFor(100)).toBeCloseTo((200 - 100) / c.tickHz, 6);
+});
+
 test('all drone activities retain their frame with the degraded NE badge; only a sole heard custodian gets amber', () => {
   const c = newFrameCache(), w = new SymbolWriter(SYMBOL_CAPACITY, marks), scratch = newSymbolScratch();
   c.tick = 200; c.fleetCount = 1; c.contactCount = 1;
