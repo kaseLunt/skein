@@ -29,14 +29,23 @@
           "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 38.1
+          "named_s": 38.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 2.3,
-      "custody": 0.9185925925925926
+      "custody": 0.9185925925925926,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 2,
@@ -57,14 +66,23 @@
           "climbed_s": 45.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9518518518518518
+      "custody": 0.9518518518518518,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 3,
@@ -85,21 +103,32 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 5,
           "climbed_s": 35.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9421851851851851
+      "custody": 0.9421851851851851,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 4,
@@ -120,21 +149,32 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 5,
           "climbed_s": 35.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.5,
-      "custody": 0.9371481481481482
+      "custody": 0.9371481481481482,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 5,
@@ -155,14 +195,23 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9566666666666667
+      "custody": 0.9566666666666667,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 6,
@@ -183,14 +232,23 @@
           "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 38.1
+          "named_s": 38.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 2.4,
-      "custody": 0.9588148148148147
+      "custody": 0.9588148148148147,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 7,
@@ -211,14 +269,23 @@
           "climbed_s": 49.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.969074074074074
+      "custody": 0.969074074074074,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 8,
@@ -239,14 +306,23 @@
           "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 7.6,
-      "custody": 0.962074074074074
+      "custody": 0.962074074074074,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 9,
@@ -267,14 +343,23 @@
           "climbed_s": 52.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1
+          "named_s": 66.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9355925925925925
+      "custody": 0.9355925925925925,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 10,
@@ -295,14 +380,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9179629629629629
+      "custody": 0.9179629629629629,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 11,
@@ -323,14 +417,23 @@
           "climbed_s": 49.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 60.1
+          "named_s": 60.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9541111111111111
+      "custody": 0.9541111111111111,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 12,
@@ -351,14 +454,23 @@
           "climbed_s": 49.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9267777777777777
+      "custody": 0.9267777777777777,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 13,
@@ -379,14 +491,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.939962962962963
+      "custody": 0.939962962962963,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 14,
@@ -407,14 +528,23 @@
           "climbed_s": 47.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.8939259259259259
+      "custody": 0.8939259259259259,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 15,
@@ -435,14 +565,23 @@
           "climbed_s": 39.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9646296296296297
+      "custody": 0.9646296296296297,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 16,
@@ -463,21 +602,32 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 1,
           "climbed_s": 41.1,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.954037037037037
+      "custody": 0.954037037037037,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 72,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 17,
@@ -498,14 +648,23 @@
           "climbed_s": 51.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1
+          "named_s": 66.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9414814814814815
+      "custody": 0.9414814814814815,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 18,
@@ -526,14 +685,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 8.0,
       "order_after_heal_s": null,
-      "custody": 0.9504074074074075
+      "custody": 0.9504074074074075,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 19,
@@ -554,21 +722,32 @@
           "climbed_s": 32.4,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 3,
           "climbed_s": 49.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 58.1
+          "named_s": 58.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 7.6,
       "order_after_heal_s": 0.0,
-      "custody": 0.9421481481481481
+      "custody": 0.9421481481481481,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 20,
@@ -589,14 +768,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 1.5,
-      "custody": 0.9323333333333332
+      "custody": 0.9323333333333332,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 21,
@@ -617,14 +805,23 @@
           "climbed_s": 51.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 68.1
+          "named_s": 68.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.8,
       "order_after_heal_s": null,
-      "custody": 0.9304814814814814
+      "custody": 0.9304814814814814,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 22,
@@ -645,14 +842,23 @@
           "climbed_s": 27.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 17.5,
       "order_after_heal_s": 4.0,
-      "custody": 0.9597407407407408
+      "custody": 0.9597407407407408,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 23,
@@ -673,14 +879,23 @@
           "climbed_s": 36.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9325925925925925
+      "custody": 0.9325925925925925,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 24,
@@ -701,14 +916,23 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.970925925925926
+      "custody": 0.970925925925926,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 25,
@@ -729,14 +953,23 @@
           "climbed_s": 27.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1
+          "named_s": 40.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.1,
-      "custody": 0.9600370370370369
+      "custody": 0.9600370370370369,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 26,
@@ -757,14 +990,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.2,
-      "custody": 0.9378148148148148
+      "custody": 0.9378148148148148,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 27,
@@ -785,14 +1027,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.1,
-      "custody": 0.9575185185185185
+      "custody": 0.9575185185185185,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 28,
@@ -813,14 +1064,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9277037037037036
+      "custody": 0.9277037037037036,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 29,
@@ -841,14 +1101,23 @@
           "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9255555555555555
+      "custody": 0.9255555555555555,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 30,
@@ -869,14 +1138,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.5,
-      "custody": 0.9097407407407406
+      "custody": 0.9097407407407406,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 31,
@@ -897,14 +1175,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.5,
-      "custody": 0.9206296296296296
+      "custody": 0.9206296296296296,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 32,
@@ -925,14 +1212,23 @@
           "climbed_s": 45.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1
+          "named_s": 64.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9663333333333334
+      "custody": 0.9663333333333334,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 33,
@@ -953,14 +1249,23 @@
           "climbed_s": 49.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9494444444444444
+      "custody": 0.9494444444444444,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 34,
@@ -981,14 +1286,23 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9492962962962963
+      "custody": 0.9492962962962963,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 35,
@@ -1009,14 +1323,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 0.2,
-      "custody": 0.9501851851851852
+      "custody": 0.9501851851851852,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 36,
@@ -1037,21 +1360,32 @@
           "climbed_s": 45.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1
+          "named_s": 64.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 4,
           "climbed_s": 63.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 72.1
+          "named_s": 72.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9436296296296295
+      "custody": 0.9436296296296295,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 37,
@@ -1072,14 +1406,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9549629629629631
+      "custody": 0.9549629629629631,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 38,
@@ -1100,14 +1443,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.953074074074074
+      "custody": 0.953074074074074,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 39,
@@ -1128,14 +1480,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1
+          "named_s": 40.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.6,
-      "custody": 0.9461481481481481
+      "custody": 0.9461481481481481,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 40,
@@ -1156,14 +1517,23 @@
           "climbed_s": 32.6,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.4,
-      "custody": 0.9195185185185185
+      "custody": 0.9195185185185185,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 41,
@@ -1184,14 +1554,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.9438888888888889
+      "custody": 0.9438888888888889,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 42,
@@ -1212,14 +1591,23 @@
           "climbed_s": 53.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1
+          "named_s": 64.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9734444444444444
+      "custody": 0.9734444444444444,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 43,
@@ -1240,14 +1628,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.9,
       "order_after_heal_s": null,
-      "custody": 0.9347037037037037
+      "custody": 0.9347037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 44,
@@ -1268,14 +1665,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": null,
-      "custody": 0.9466296296296296
+      "custody": 0.9466296296296296,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 45,
@@ -1296,14 +1702,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9472592592592592
+      "custody": 0.9472592592592592,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 46,
@@ -1324,14 +1739,23 @@
           "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 58.1
+          "named_s": 58.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9522592592592591
+      "custody": 0.9522592592592591,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 47,
@@ -1352,21 +1776,32 @@
           "climbed_s": 36.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 60.1
+          "named_s": 60.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 1,
           "climbed_s": 53.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 82.1
+          "named_s": 82.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 32.1,
       "order_after_heal_s": null,
-      "custody": 0.9232592592592592
+      "custody": 0.9232592592592592,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 48,
@@ -1387,14 +1822,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9500000000000001
+      "custody": 0.9500000000000001,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 49,
@@ -1415,14 +1859,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 2.1,
-      "custody": 0.9533333333333333
+      "custody": 0.9533333333333333,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 50,
@@ -1443,14 +1896,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9248518518518519
+      "custody": 0.9248518518518519,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 51,
@@ -1471,14 +1933,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9467037037037037
+      "custody": 0.9467037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 52,
@@ -1499,14 +1970,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": 0.0,
-      "custody": 0.9678148148148148
+      "custody": 0.9678148148148148,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 53,
@@ -1527,14 +2007,23 @@
           "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 18.0,
       "order_after_heal_s": 4.0,
-      "custody": 0.9514814814814816
+      "custody": 0.9514814814814816,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 54,
@@ -1555,14 +2044,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9476666666666667
+      "custody": 0.9476666666666667,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 55,
@@ -1583,14 +2081,23 @@
           "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9555925925925927
+      "custody": 0.9555925925925927,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 56,
@@ -1611,14 +2118,23 @@
           "climbed_s": 27.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 17.6,
       "order_after_heal_s": 4.0,
-      "custody": 0.926148148148148
+      "custody": 0.926148148148148,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 57,
@@ -1639,14 +2155,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9342592592592593
+      "custody": 0.9342592592592593,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 58,
@@ -1667,14 +2192,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.9,
       "order_after_heal_s": null,
-      "custody": 0.9380000000000001
+      "custody": 0.9380000000000001,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 59,
@@ -1695,14 +2229,23 @@
           "climbed_s": 45.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9507037037037037
+      "custody": 0.9507037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 60,
@@ -1723,14 +2266,23 @@
           "climbed_s": 42.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9605185185185184
+      "custody": 0.9605185185185184,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 61,
@@ -1751,14 +2303,23 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 60.1
+          "named_s": 60.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9546666666666667
+      "custody": 0.9546666666666667,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 62,
@@ -1779,14 +2340,23 @@
           "climbed_s": 36.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9227037037037037
+      "custody": 0.9227037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 63,
@@ -1807,14 +2377,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.5,
       "order_after_heal_s": 0.0,
-      "custody": 0.9411481481481482
+      "custody": 0.9411481481481482,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 64,
@@ -1835,14 +2414,23 @@
           "climbed_s": 44.9,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1
+          "named_s": 64.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9440740740740742
+      "custody": 0.9440740740740742,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 65,
@@ -1863,14 +2451,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9242592592592592
+      "custody": 0.9242592592592592,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 66,
@@ -1891,14 +2488,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 0.6,
-      "custody": 0.9371851851851852
+      "custody": 0.9371851851851852,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 67,
@@ -1919,14 +2525,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 17.6,
       "order_after_heal_s": 4.0,
-      "custody": 0.9341111111111111
+      "custody": 0.9341111111111111,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 68,
@@ -1947,14 +2562,23 @@
           "climbed_s": 41.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.943925925925926
+      "custody": 0.943925925925926,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 69,
@@ -1975,14 +2599,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.7,
       "order_after_heal_s": 0.0,
-      "custody": 0.9436296296296297
+      "custody": 0.9436296296296297,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 70,
@@ -2003,21 +2636,32 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 6,
           "climbed_s": 35.4,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 5.8,
       "order_after_heal_s": null,
-      "custody": 0.9318518518518518
+      "custody": 0.9318518518518518,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 71,
@@ -2038,14 +2682,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": null,
-      "custody": 0.928074074074074
+      "custody": 0.928074074074074,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 72,
@@ -2066,14 +2719,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.7,
       "order_after_heal_s": null,
-      "custody": 0.9326666666666666
+      "custody": 0.9326666666666666,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 73,
@@ -2094,14 +2756,23 @@
           "climbed_s": 81.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 94.1
+          "named_s": 94.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9234444444444444
+      "custody": 0.9234444444444444,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 74,
@@ -2122,14 +2793,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9246666666666666
+      "custody": 0.9246666666666666,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 75,
@@ -2150,14 +2830,23 @@
           "climbed_s": 34.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9538148148148148
+      "custody": 0.9538148148148148,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 76,
@@ -2178,14 +2867,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 32.1,
       "order_after_heal_s": null,
-      "custody": 0.9534074074074074
+      "custody": 0.9534074074074074,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 77,
@@ -2206,14 +2904,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 17.5,
       "order_after_heal_s": null,
-      "custody": 0.920111111111111
+      "custody": 0.920111111111111,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 78,
@@ -2234,14 +2941,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.1,
-      "custody": 0.9145925925925926
+      "custody": 0.9145925925925926,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 79,
@@ -2262,21 +2978,32 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 2,
           "climbed_s": 37.2,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1
+          "named_s": 40.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 5.7,
       "order_after_heal_s": null,
-      "custody": 0.9834074074074075
+      "custody": 0.9834074074074075,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 80,
@@ -2297,14 +3024,23 @@
           "climbed_s": 49.8,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1
+          "named_s": 66.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9475925925925925
+      "custody": 0.9475925925925925,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 81,
@@ -2325,14 +3061,23 @@
           "climbed_s": 31.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1
+          "named_s": 40.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.5,
-      "custody": 0.9293333333333335
+      "custody": 0.9293333333333335,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 82,
@@ -2353,14 +3098,23 @@
           "climbed_s": 30.6,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 38.1
+          "named_s": 38.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 1.6,
-      "custody": 0.9372222222222222
+      "custody": 0.9372222222222222,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 83,
@@ -2381,14 +3135,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 18.0,
       "order_after_heal_s": 4.0,
-      "custody": 0.9358888888888889
+      "custody": 0.9358888888888889,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 84,
@@ -2409,14 +3172,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1
+          "named_s": 42.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 17.8,
       "order_after_heal_s": 4.0,
-      "custody": 0.9363703703703704
+      "custody": 0.9363703703703704,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 85,
@@ -2437,21 +3209,32 @@
           "climbed_s": 45.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1
+          "named_s": 66.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 5,
           "climbed_s": 65.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 80.1
+          "named_s": 80.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9309629629629629
+      "custody": 0.9309629629629629,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 86,
@@ -2472,14 +3255,23 @@
           "climbed_s": 45.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 58.1
+          "named_s": 58.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.951037037037037
+      "custody": 0.951037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 87,
@@ -2500,14 +3292,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.9371111111111111
+      "custody": 0.9371111111111111,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 88,
@@ -2528,14 +3329,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9545925925925927
+      "custody": 0.9545925925925927,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 89,
@@ -2556,14 +3366,23 @@
           "climbed_s": 43.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9235925925925926
+      "custody": 0.9235925925925926,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 90,
@@ -2584,14 +3403,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 0.0,
-      "custody": 0.9484444444444445
+      "custody": 0.9484444444444445,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 91,
@@ -2612,14 +3440,23 @@
           "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9417777777777777
+      "custody": 0.9417777777777777,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 92,
@@ -2640,21 +3477,32 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1
+          "named_s": 54.1,
+          "down_s": null,
+          "one_way": false
         },
         {
           "drone": 2,
           "climbed_s": 53.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 72.1
+          "named_s": 72.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 32.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.9427037037037037
+      "custody": 0.9427037037037037,
+      "exercised": {
+        "climbs": 2,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 93,
@@ -2675,14 +3523,23 @@
           "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1
+          "named_s": 44.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.7,
       "order_after_heal_s": null,
-      "custody": 0.9463333333333334
+      "custody": 0.9463333333333334,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 46,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 94,
@@ -2703,14 +3560,23 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1
+          "named_s": 40.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.1,
-      "custody": 0.9400740740740741
+      "custody": 0.9400740740740741,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 95,
@@ -2731,14 +3597,23 @@
           "climbed_s": 39.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9417407407407407
+      "custody": 0.9417407407407407,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 96,
@@ -2759,14 +3634,23 @@
           "climbed_s": 47.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 58.1
+          "named_s": 58.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9505925925925927
+      "custody": 0.9505925925925927,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 97,
@@ -2787,14 +3671,23 @@
           "climbed_s": 31.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1
+          "named_s": 46.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 3.6,
-      "custody": 0.9321851851851851
+      "custody": 0.9321851851851851,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 98,
@@ -2815,14 +3708,23 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1
+          "named_s": 52.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.943888888888889
+      "custody": 0.943888888888889,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 99,
@@ -2843,14 +3745,23 @@
           "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9506296296296296
+      "custody": 0.9506296296296296,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     },
     {
       "seed": 100,
@@ -2871,14 +3782,23 @@
           "climbed_s": 51.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1
+          "named_s": 66.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9351481481481482
+      "custody": 0.9351481481481482,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
     }
   ],
   "no_episode": 0,
@@ -2896,5 +3816,12 @@
   "order_after_heal_median_s": 3.6,
   "order_after_heal_max_s": 7.6,
   "custody_mean": 0.942125925925926,
+  "exercised": {
+    "climbs": 110,
+    "descents": 0,
+    "one_way_climbs": 0,
+    "relay_slot_ticks": 118,
+    "relay_lapses": 0
+  },
   "passed": true
 }

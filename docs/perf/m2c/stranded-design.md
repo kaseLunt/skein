@@ -135,27 +135,39 @@ Its custody is 0.919 with the order and 0.923 without, and with no help 0.003.
 
 ## What the 100 seeds exercise, and what rests on tests
 
-The 100 seeds show two things. A climber the station names hovers, and the link holds: no seed is cut off again. And the
-station releases nobody: every one of the 110 climbers is still up, and still the relay, when its run ends. That is all
-they show. Stranded reaches none of the rules below in any seed, and each rests on the tests named, not on this
-measurement.
+`check-reconnect` reports what its runs exercised of the release and the relay, per seed and summed (`exercised`).
+Over the 100 seeds:
+
+| `exercised` | With the order (C3, the committed baseline) | Without it (C5) |
+|---|---|---|
+| `climbs` | 110 | 110 |
+| `descents`: climbs that ended on a release | 0 | 0 |
+| `one_way_climbs`: by a drone that had heard the station in the 10 s before | 0 | 0 |
+| `relay_lapses`: a climbed drone no longer the relay | 0 | 0 |
+| `relay_slot_ticks`: drone-ticks a relay held a slot | 118, in seeds 16 (72) and 93 (46) | 0 |
+
+Every climb also has its `named_s`: each of the 110 climbers became the relay, none lapsed and none came down, so each
+ends its run as the relay.
+
+So the 100 seeds show two things. A climber the station names hovers, and the link holds: no seed is cut off again.
+And the station releases nobody. Of the rules below they reach one, in two seeds, for 11.8 drone-seconds in all. Each
+rests on the tests named, not on this measurement.
 
 | Rule (M2 spec) | In Stranded's 100 seeds | What it rests on |
 |---|---|---|
 | The relay hovers and takes no new slot (§7.4) | every seed | the gate (C3) |
-| The station releases no climber whose own link would not hold (§7.3) | every seed: no release | the gate's `later_cuts`; `crates/skein-autonomy/tests/release.rs` |
-| The relay gives up a slot it holds, at a zero bid (§7.4) | never: no relay held a slot | `crates/skein-autonomy/tests/custody.rs`; in flight, `a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight` |
-| The relay's 10 s lapse (§7.4) | never: no relay went 10 s unnamed | the unit tests in `crates/skein-autonomy/src/climb.rs`; in flight, `stranded_resumes_identically_inside_the_relays_10_s_lapse`, Stranded with its station cut off for 15 s |
-| The climb of a drone that hears the station while the station hears none of its side (§7.4, the one-way band) | never decides: every climber had also not heard the station for 10 s | the unit tests in `climb.rs`; the state itself is saved and restored in `stranded_resumes_identically_from_a_climb_the_station_does_not_yet_hear` |
-| A release, the descent and its end (§7.3) | never | `tests/release.rs`; in flight, `a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it` and `a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down` |
+| The station releases no climber whose own link would not hold (§7.3) | every seed: `descents` 0 | the gate's `later_cuts`; `crates/skein-autonomy/tests/release.rs` |
+| The relay gives up a slot it holds, at a zero bid (§7.4) | with the order, seeds 16 and 93: a climber that held a slot was named, held it as the relay for 7.2 s and 4.6 s, and then held none. Without the order, never | `crates/skein-autonomy/tests/custody.rs`; in flight, `a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight` |
+| The relay's 10 s lapse (§7.4) | never: `relay_lapses` 0 | the unit tests in `crates/skein-autonomy/src/climb.rs`; in flight, `stranded_resumes_identically_inside_the_relays_10_s_lapse`, Stranded with its station cut off for 15 s |
+| The climb of a drone that hears the station while the station hears none of its side (§7.4, the one-way band) | never decides: `one_way_climbs` 0 | the unit tests in `climb.rs`; the state itself is saved and restored in `stranded_resumes_identically_from_a_climb_the_station_does_not_yet_hear` |
+| A release, the descent and its end (§7.3) | never: `descents` 0 | `tests/release.rs`; in flight, `a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it` and `a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down` |
 
 The tests named "in flight" are engine tests in `crates/skein-engine/src/sim.rs`. Those of a release and of the slot run
 Radio Crossing with two drones cut off for 60 s, not Stranded.
 
-The first two rows are the gate's readings. The "never" of the other four, and that every climber ends its run as the
-relay, were read from a trace of the 100 runs without the order, with a tool that is not committed: no relay held a
-slot for a tick, none lapsed, the station listed no release, and no drone climbed that had heard the station in the
-10 s before. `check-reconnect` reports none of these.
+The gate does not report how a relay's slot ended, a teammate's bid or its own track dropped, nor a release the station
+listed that no drone acted on: `descents` counts the drones that started down. `one_way_climbs` has no test in which
+it is not 0.
 
 ## Limits
 
@@ -166,8 +178,9 @@ slot for a tick, none lapsed, the station listed no release, and no drone climbe
 - **A relay keeps a slot nobody bids for.** A relay gives up custody by letting any teammate's bid take its slot (§7.4).
   If none bids, it keeps the slot and watches from where it hovers.
 - **The relay hovers, so search is thinner.** One drone of six no longer searches. Where two climbed, two do not.
-- **The give-up path did not run in flight here.** Every climber climbs searching and is named within 30 s, the time
-  in which it may not bid, so no relay ever held a slot. See the table above for its tests.
+- **The give-up path barely ran in flight here.** Every climber is named 2.9 to 29.1 s after it climbs, inside the
+  30 s in which it may make no new bid. A relay held a slot in two seeds of the 100 with the order, for 11.8
+  drone-seconds in all, and in none without it. See the table above for its tests.
 - **A lapsed relay bids at once.** The 10 s without a naming are its only hold. Once its last teammate's heartbeat is
   5.1 s old it is no relay either, and may bid inside its first 30 s.
 - **The climb can be 10 s late by rule.** A drone counts itself without the station 10 s after it last heard it, or

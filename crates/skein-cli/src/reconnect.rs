@@ -7,18 +7,19 @@
 //! - **The episode** is the first stretch of 5 s or more, from its first tick to the first tick a member is reconnected
 //!   again, censored at the run's end. Every later stretch of 5 s or more is a **later cut**.
 //!
-//! The check passes when every seed has an episode, no seed has a later cut, the censored seeds leave the order
-//! statistics defined (§13: at most 40 % for the median, 4 % for the p90), and the median and the p90 are within their
-//! bounds. Reported beside it and not gated: when all members are reconnected and all heard, the climbed drones credited
-//! with the reconnection (truth: helpers whose removal cuts a reconnected member from the station in the true two-way
-//! graph), each climbed drone's true level before and at the top of its climb, and the order's landing. A runner (R10):
-//! it reads the simulation's public state each tick, and only it reads truth.
+//! The check passes when every seed has an episode, no seed has a later cut, at most 4 % of the seeds are censored, and
+//! the median and the p90 are within their bounds. §13 leaves the median undefined over 40 % censored and the p90 over
+//! 4 %; a pass needs both statistics, so the 4 % rule decides alone. Reported beside it and not gated: when all members
+//! are reconnected and all heard, the climbed drones credited with the reconnection (truth: helpers whose removal cuts a
+//! reconnected member from the station in the true two-way graph), each climbed drone's true level before and at the
+//! top of its climb, the order's landing, and what the runs exercised of the release and the relay (`Exercised`). A
+//! runner (R10): it reads the simulation's public state each tick, and only it reads truth.
 
 use crate::{CliError, per_seed, scheduled_sim};
 use serde::Serialize;
 use skein_engine::jamming::InputEntry;
 use skein_engine::scenario::tick_of;
-use skein_engine::{ScenarioBundle, Sim, TICK_HZ};
+use skein_engine::{CLIMB_AFTER_TICKS, ScenarioBundle, Sim, TICK_HZ};
 use skein_model::msg::NodeId;
 use std::sync::Arc;
 
@@ -100,6 +101,26 @@ pub struct ClimbLevel {
     pub after_dbm: Option<f64>,
     /// When it first was the team's relay on this climb (§7.4: climbed, and named by the station's heartbeat).
     pub named_s: Option<f64>,
+    /// When it started down on a release (§7.3); `None`: still up at the run's end.
+    pub down_s: Option<f64>,
+    /// Whether it had heard the station in the 10 s before it climbed: a climb under §7.4's other rule alone, the
+    /// station's heartbeats naming none of its side (the one-way band).
+    pub one_way: bool,
+}
+
+/// What a run exercised of the release (§7.3) and the relay (§7.4), beyond a climb and a hover. Reported so that a set of
+/// seeds says which of those rules it never reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Exercised {
+    pub climbs: usize,
+    /// Climbs that ended: the drone started down on a release.
+    pub descents: usize,
+    /// Climbs by a drone that had heard the station in the 10 s before (`ClimbLevel::one_way`).
+    pub one_way_climbs: usize,
+    /// Drone-ticks a relay held a slot: the time its claim stood at a zero bid for a teammate's bid to take.
+    pub relay_slot_ticks: u64,
+    /// Times a climbed drone ceased to be the relay while still climbed: 10 s unnamed, or no teammate in hearing.
+    pub relay_lapses: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -126,6 +147,7 @@ pub struct SeedReconnect {
     pub order_after_heal_s: Option<f64>,
     /// The run's custody fraction, by the evaluator (`skein run`'s figure): what the operator kept of the vehicles.
     pub custody: f64,
+    pub exercised: Exercised,
 }
 
 #[derive(Debug, Serialize)]
@@ -148,6 +170,8 @@ pub struct ReconnectCheck {
     pub order_after_heal_max_s: Option<f64>,
     /// The mean of the seeds' custody fractions.
     pub custody_mean: f64,
+    /// The seeds' `exercised`, summed.
+    pub exercised: Exercised,
     pub passed: bool,
 }
 
@@ -214,6 +238,8 @@ fn seed_run(
     let mut st = Stretches::default();
     let n = sc.fleet.count() as usize + 1;
     let (mut was_climbed, mut last_ni) = (vec![false; n], vec![sc.radio.noise_floor_dbm; n]);
+    let mut was_relay = vec![false; n];
+    let (mut relay_slot_ticks, mut relay_lapses) = (0u64, 0u32);
     let mut climbs: Vec<ClimbLevel> = Vec::new();
     let (mut credit, mut all_reconnected, mut all_heard) = (Vec::new(), None, None);
     // The station's first version: (version, the tick it was made, the tick every member held it).
@@ -223,21 +249,35 @@ fn seed_run(
         let t = sim.tick();
         for d in sim.drones() {
             let (i, up) = (d.id as usize, d.brain.climb().is_some());
+            let brain = d.brain.custody();
+            let relay = brain.is_some_and(|b| b.relay(t));
             if up && !was_climbed[i] {
+                let heard = brain.and_then(|b| b.heard_station());
                 climbs.push(ClimbLevel {
                     drone: d.id,
                     climbed_s: secs(t),
                     before_dbm: last_ni[i],
                     after_dbm: None,
                     named_s: None,
+                    down_s: None,
+                    one_way: heard.is_some_and(|h| t.saturating_sub(h) < CLIMB_AFTER_TICKS),
                 });
             }
+            if !up
+                && was_climbed[i]
+                && let Some(c) = climbs.iter_mut().rev().find(|c| c.drone == d.id)
+            {
+                c.down_s = Some(secs(t));
+            }
+            relay_slot_ticks += u64::from(relay && brain.is_some_and(|b| b.slot().is_some()));
+            relay_lapses += u32::from(up && was_relay[i] && !relay);
+            was_relay[i] = relay;
             let agl = d.kin.pos.u - b.terrain.height_at(d.kin.pos.horiz());
             if up && let Some(c) = climbs.iter_mut().rev().find(|c| c.drone == d.id) {
                 if c.after_dbm.is_none() && agl >= sc.drone.max_agl - 5.0 {
                     c.after_dbm = Some(sim.noise_dbm(d.id));
                 }
-                if c.named_s.is_none() && d.brain.custody().is_some_and(|b| b.relay(t)) {
+                if c.named_s.is_none() && relay {
                     c.named_s = Some(secs(t));
                 }
             }
@@ -291,6 +331,13 @@ fn seed_run(
         }
         _ => None,
     };
+    let exercised = Exercised {
+        climbs: climbs.len(),
+        descents: climbs.iter().filter(|c| c.down_s.is_some()).count(),
+        one_way_climbs: climbs.iter().filter(|c| c.one_way).count(),
+        relay_slot_ticks,
+        relay_lapses,
+    };
     Ok(SeedReconnect {
         seed,
         anchor_s: st.anchor.map(secs),
@@ -310,6 +357,7 @@ fn seed_run(
         order_landed_s: order.and_then(|(_, made, landed)| landed.map(|l| secs(l - made))),
         order_after_heal_s,
         custody: sim.evaluation().custody_fraction,
+        exercised,
     })
 }
 
@@ -320,7 +368,8 @@ fn order_stat(mut xs: Vec<f64>, k: usize) -> Option<f64> {
 }
 
 /// Whether the gate passes over `n` seeds (§13, as amended): every seed has an episode, none has a later cut, at most
-/// 40 % of them are censored (the median) and at most 4 % (the p90), and both statistics are within their bounds.
+/// 4 % of them are censored, and both statistics are within their bounds. §13's 40 % rule for the median is implied: a
+/// pass needs the p90 too.
 pub fn verdict(
     n: usize,
     no_episode: usize,
@@ -331,7 +380,6 @@ pub fn verdict(
 ) -> bool {
     no_episode == 0
         && later_cut_seeds == 0
-        && censored * 5 <= 2 * n
         && censored * 25 <= n
         && stats.0.is_some_and(|m| m <= bounds.median_s)
         && stats.1.is_some_and(|p| p <= bounds.p90_s)
@@ -386,6 +434,13 @@ pub fn check_reconnect(
         order_after_heal_median_s: order_stat(after.clone(), after.len().div_ceil(2)),
         order_after_heal_max_s: order_stat(after.clone(), after.len()),
         custody_mean: seeds.iter().map(|s| s.custody).sum::<f64>() / n.max(1) as f64,
+        exercised: seeds.iter().fold(Exercised::default(), |a, s| Exercised {
+            climbs: a.climbs + s.exercised.climbs,
+            descents: a.descents + s.exercised.descents,
+            one_way_climbs: a.one_way_climbs + s.exercised.one_way_climbs,
+            relay_slot_ticks: a.relay_slot_ticks + s.exercised.relay_slot_ticks,
+            relay_lapses: a.relay_lapses + s.exercised.relay_lapses,
+        }),
         passed: verdict(
             n,
             no_episode,
@@ -521,16 +576,8 @@ mod tests {
             "the p90 over its bound"
         );
         assert!(!verdict(100, 0, 0, 0, (Some(20.0), None), b), "no p90");
-        // The census rules scale: 40 % for the median, 4 % for the p90.
+        // The census scales with the seeds: 4 % of 25 is one.
         assert!(verdict(25, 0, 1, 0, ok, b) && !verdict(25, 0, 2, 0, ok, b));
-        let loose = ReconnectBounds {
-            median_s: f64::INFINITY,
-            p90_s: f64::INFINITY,
-        };
-        assert!(
-            !verdict(5, 0, 3, 0, ok, loose),
-            "3 of 5 censored: over 40 %"
-        );
     }
 
     #[test]

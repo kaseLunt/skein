@@ -2727,6 +2727,56 @@ fn export_run_replays_an_input_log() {
     assert_ne!(with, export("without.jsonl", &[]));
 }
 
+/// What a run exercised of the release and the relay (reported, not gated), on a world that reaches them: drones 5 and 6
+/// cut off from 20 to 80 s and again from 85 to 120 s, with the climb on. One of the pair climbs at 29 s. After the first
+/// cut the station names it, and on seed 1 it holds its slot for 1.7 s as the relay before a teammate's bid takes it. In
+/// the second cut it goes 10 s unnamed and lapses. After that cut the station releases it and it starts down, at 130.1 s.
+#[test]
+fn check_reconnect_reports_what_a_run_exercised_of_the_release_and_the_relay() {
+    use skein_cli::check_reconnect;
+    use skein_cli::reconnect::Exercised;
+    let world = reconnect_world(&[[20.0, 80.0], [85.0, 120.0]], 220.0, true);
+    let mut b = (*world).clone();
+    b.scenario.custody.helpers = Helpers::Climb;
+    let c = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    let seed_1 = Exercised {
+        climbs: 1,
+        descents: 1,
+        one_way_climbs: 0,
+        relay_slot_ticks: 17,
+        relay_lapses: 1,
+    };
+    let seed_2 = Exercised {
+        relay_slot_ticks: 0,
+        ..seed_1
+    };
+    assert_eq!(
+        c.seeds.iter().map(|s| s.exercised).collect::<Vec<_>>(),
+        vec![seed_1, seed_2]
+    );
+    assert_eq!(
+        c.exercised,
+        Exercised {
+            climbs: 2,
+            descents: 2,
+            one_way_climbs: 0,
+            relay_slot_ticks: 17,
+            relay_lapses: 2,
+        }
+    );
+    for s in &c.seeds {
+        let climb = &s.climbs[0];
+        assert_eq!(
+            (climb.climbed_s, climb.down_s, climb.one_way),
+            (29.0, Some(130.1), false),
+            "{s:?}"
+        );
+    }
+    // The same world without the climb reaches none of it.
+    let none = check_reconnect(&world, &[], 1, None).unwrap();
+    assert_eq!(none.exercised, Exercised::default());
+}
+
 /// Stranded as committed, seed 1, both arms: the team is cut off by terrain, a drone climbs, the station names it
 /// and the team is heard again; with no help it stays cut off to the end of the run. Loose bounds: the baselines in
 /// `docs/perf/m2c/` hold the figures.
@@ -2757,8 +2807,18 @@ fn stranded_is_cut_off_and_heard_again_by_a_climb_and_never_without_one() {
         );
         assert!(s.credited.contains(&first.drone), "{s:?}");
         assert!(s.custody > 0.5, "{s:?}");
+        // The climber is still up at the run's end, and had not heard the station for 10 s when it climbed.
+        assert_eq!((first.down_s, first.one_way), (None, false), "{s:?}");
     }
     assert!(climb.passed && climb.custody_mean > 0.5);
+    // Of the release and the relay, seed 1 reaches the hover alone: no descent, no slot held as the relay, no lapse.
+    assert_eq!(
+        climb.exercised,
+        skein_cli::reconnect::Exercised {
+            climbs: 1,
+            ..Default::default()
+        }
+    );
     let arm = Arm {
         helpers: Some(Helpers::None),
         ..Arm::default()
