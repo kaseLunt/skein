@@ -166,6 +166,9 @@ impl Stranded {
                 .radio_report()
                 .is_some_and(|r| r.neighbors.iter().any(|n| n.node == me));
             if names_me && self.climb.is_some() {
+                // The engine delivers an inbox in the order sent, so the heartbeat read last is the newest and the `max`
+                // changes nothing there: it holds the field to its meaning for an inbox in any order. No test tells the
+                // two apart (the review's mutant Y1, equivalent under that order).
                 self.named = Some(self.named.map_or(m.sent_tick, |t| t.max(m.sent_tick)));
             }
         }
@@ -636,6 +639,46 @@ mod tests {
         assert!(
             climbed(false).may_bid(100),
             "no teammate heard: nobody to relay for"
+        );
+    }
+
+    /// The 30 s without a new bid ask who is in hearing now, not who was at the climb (§7.4 as amended on 2026-11-20). A
+    /// drone that climbed alone and hears a teammate 5 s on has a team to relay for, and is barred. One that climbed
+    /// beside a teammate and last heard it 5.1 s ago has none, and may bid at once.
+    #[test]
+    fn the_30_s_without_a_new_bid_ask_who_is_in_hearing_now_not_at_the_climb() {
+        let mut s = climbed(false);
+        assert_eq!(s.climb().map(|c| c.heard), Some(1), "it climbed alone");
+        assert!(s.may_bid(149));
+        tick(&mut s, 150, true, &[]);
+        assert!(!s.may_bid(150), "a teammate in hearing since");
+        let mut s = climbed(true);
+        assert_eq!(s.climb().map(|c| c.heard), Some(2), "beside teammate 2");
+        // Teammate 2 was last heard at tick 99.
+        for now in 101..=99 + HEARD_TICKS {
+            tick(&mut s, now, false, &[]);
+            assert!(!s.may_bid(now), "tick {now}");
+        }
+        tick(&mut s, 100 + HEARD_TICKS, false, &[]);
+        assert!(
+            s.may_bid(100 + HEARD_TICKS),
+            "5.1 s since its last heartbeat"
+        );
+    }
+
+    /// A station heartbeat is judged against the teammates heard as of the same inbox, whatever its place in it: a
+    /// teammate first heard beside the heartbeat that lists it is one of this drone's side.
+    #[test]
+    fn a_teammate_first_heard_beside_the_stations_heartbeat_counts_for_that_heartbeat() {
+        let mut s = Stranded::default();
+        s.hear(&[station(100, Some(&[2])), beat(2, 100, 0.5, false)], 1);
+        assert_eq!(s.unheard_since(), None, "the station hears teammate 2");
+        let mut s = Stranded::default();
+        s.hear(&[station(100, Some(&[2]))], 1);
+        assert_eq!(
+            s.unheard_since(),
+            Some(100),
+            "not vacuous: with no teammate 2 in hearing, the station hears none of this drone's side"
         );
     }
 

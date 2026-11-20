@@ -131,6 +131,12 @@ impl CustodyBrain {
         self.stranded.relay(now)
     }
 
+    /// Since when the station's heartbeats have listed neither this drone nor a teammate it hears (§7.4,
+    /// `Stranded::unheard_since`).
+    pub fn unheard_since(&self) -> Option<u64> {
+        self.stranded.unheard_since()
+    }
+
     /// The operator's intent as this drone holds it: the newest station-authored copy it heard.
     pub fn intent(&self) -> &MissionIntent {
         self.sync.intent()

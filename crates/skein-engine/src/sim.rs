@@ -4619,6 +4619,74 @@ mod tests {
         assert_resumes(&mut direct, &b, 1, 300);
     }
 
+    /// Stranded, restored from the two states before the relay: the tick a drone climbs, and the stretch in which the
+    /// climbing drone hears the station's heartbeats while they list neither it nor a teammate it hears (§7.4's one-way
+    /// band: the snapshot carries since when). The station names it within the ticks compared.
+    #[test]
+    fn stranded_resumes_identically_from_a_climb_the_station_does_not_yet_hear() {
+        let b = committed("stranded");
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        let climber = |s: &Sim, unheard: bool| {
+            s.drones().iter().any(|d| {
+                d.brain.custody().is_some_and(|c| {
+                    c.climb().is_some() && (!unheard || c.unheard_since().is_some())
+                })
+            })
+        };
+        while !climber(&direct, false) {
+            direct.step();
+            assert!(direct.tick() < 3000, "a drone climbs");
+        }
+        assert!(!has_relay(&direct) && !climber(&direct, true));
+        assert_resumes(&mut direct, &b, 1, 50);
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while !climber(&direct, true) {
+            direct.step();
+            assert!(
+                direct.tick() < 3000,
+                "the climber hears the station before the station hears its side"
+            );
+        }
+        assert!(!has_relay(&direct));
+        assert_resumes(&mut direct, &b, 1, 300);
+        assert!(has_relay(&direct), "not vacuous: named within the 30 s");
+    }
+
+    /// Stranded with the station cut off from every drone from 60 s to 75 s, restored 5 s into the cut: the relay stands
+    /// on a naming 5 s old, lapses when it is 10 s old (§7.4), and is the relay again once the station names it after the
+    /// cut. The snapshot carries the naming's tick, so the restored relay lapses on the same tick.
+    #[test]
+    fn stranded_resumes_identically_inside_the_relays_10_s_lapse() {
+        let mut b = (*committed("stranded")).clone();
+        b.scenario.link_cuts = vec![cut(vec![GROUND_STATION], 60.0, 75.0)];
+        b.validate().unwrap();
+        let b = Arc::new(b);
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while direct.tick() < 650 {
+            direct.step();
+        }
+        assert!(has_relay(&direct), "the relay, named before the cut");
+        let mut resumed = Sim::new(Arc::clone(&b), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert!(resumed.state == direct.state);
+        let mut lapsed = None;
+        for _ in 0..300 {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+            if lapsed.is_none() && !has_relay(&direct) {
+                lapsed = Some(direct.tick());
+            }
+        }
+        // Named last by the station's heartbeat of tick 590, the last before the cut, it lapses 10.1 s after it.
+        assert_eq!(
+            lapsed,
+            Some(691),
+            "not vacuous: the relay lapses in the cut"
+        );
+        assert!(has_relay(&direct), "and is the relay again after it");
+    }
+
     /// Radio Crossing with drones 5 and 6 cut off from 20 s to 80 s and the climb on (§7.4): one of the pair climbs, the
     /// cut ends, and the station hears the climber again.
     fn cut_pair_with_climb(seed: u64) -> Sim {
@@ -4695,6 +4763,65 @@ mod tests {
             direct.state.station.releases().helpers().is_empty(),
             "not vacuous: it levels off within the ticks compared"
         );
+    }
+
+    /// The relay gives up a slot in flight (§7.4). Drone 5 holds a slot when it is cut off, and climbs holding it. The
+    /// team on the other side hands the slot on meanwhile, and when the cut ends drone 5's bid takes it back from drone
+    /// 3. A second later the station names drone 5: the relay's claim stands at a zero bid, drone 3's bid takes the slot,
+    /// and drone 5 holds none, still climbed and still the relay.
+    #[test]
+    fn a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight() {
+        let mut s = cut_pair_with_climb(1);
+        let slot_of = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.custody().unwrap().slot();
+        let climbed = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.climb().is_some();
+        let is_relay = |s: &Sim, id: NodeId| {
+            s.drone(id)
+                .unwrap()
+                .brain
+                .custody()
+                .unwrap()
+                .relay(s.tick())
+        };
+        let holders = |s: &Sim, slot| -> Vec<NodeId> {
+            s.drones()
+                .iter()
+                .filter(|d| d.brain.custody().is_some_and(|c| c.slot() == Some(slot)))
+                .map(|d| d.id)
+                .collect()
+        };
+        let (relay, slot) = loop {
+            s.step();
+            assert!(
+                s.tick() < 1000,
+                "a climbed drone that holds a slot is named"
+            );
+            let t = s.tick();
+            let found = s.drones().iter().find_map(|d| {
+                let c = d.brain.custody()?;
+                c.relay(t).then_some((d.id, c.slot()?))
+            });
+            if let Some(found) = found {
+                break found;
+            }
+        };
+        assert_eq!(
+            holders(&s, slot),
+            vec![relay],
+            "the slot is the relay's alone when the station names it"
+        );
+        let mut taker = None;
+        while slot_of(&s, relay).is_some() {
+            s.step();
+            assert!(
+                is_relay(&s, relay) && climbed(&s, relay),
+                "tick {}: the relay still holds the slot when it is released",
+                s.tick()
+            );
+            taker = taker.or(holders(&s, slot).into_iter().find(|&id| id != relay));
+        }
+        let taker = taker.expect("a teammate took the slot before the relay let go of it");
+        assert_eq!(holders(&s, slot), vec![taker]);
+        assert!(!climbed(&s, taker));
     }
 
     #[test]
