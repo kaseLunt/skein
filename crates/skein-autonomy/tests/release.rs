@@ -158,9 +158,8 @@ struct Parallel {
     /// The station's own neighbor table.
     own: Vec<NodeId>,
     drone_4: bool,
-    /// Drone 5, first heard from this tick already climbed, at the lowest value, and the nodes it lists.
+    /// Drone 5, first heard from this tick already climbed, at the lowest value, listing the station.
     climbed_5: Option<u64>,
-    lists_5: Vec<NodeId>,
 }
 
 impl Default for Parallel {
@@ -175,7 +174,6 @@ impl Default for Parallel {
             own: vec![1, 2],
             drone_4: true,
             climbed_5: None,
-            lists_5: vec![0],
         }
     }
 }
@@ -199,7 +197,7 @@ fn parallel_with(
             inbox.push(beat(4, t - 1, t - 1, false, 0.9, &[], -102.0));
         }
         if p.climbed_5.is_some_and(|from| t >= from) {
-            inbox.push(beat(5, t - 1, t - 1, true, 0.0, &p.lists_5, -102.0));
+            inbox.push(beat(5, t - 1, t - 1, true, 0.0, &[0], -102.0));
         }
         plans.extend(
             step_measuring(w, s, t, &inbox, &p.own, p.noise_0)
@@ -394,9 +392,16 @@ fn a_drone_first_heard_already_climbed_is_never_a_helper() {
 fn a_climber_whose_own_link_would_not_clear_13_db_both_ways_is_kept() {
     let w = world();
     let mut s = StationBrain::default();
-    // Drone 1 measured −40 dBm before and after climbing: no link into it clears 13 dB, so it stays; 2 is released instead.
-    let plans = parallel(&w, &mut s, 600, -40.0);
-    assert_eq!(plans.first().map(|(_, p)| p.release.clone()), Some(vec![2]));
+    // Drone 1 measured −40 dBm before and after climbing: no link into it clears 13 dB, so it stays. Drone 2 stays as well:
+    // without it drone 3 would hang on drone 1, and at that level the model predicts none of drone 1's links. (With drone 1
+    // quiet again after its climb, 2 is released in its place: the next test's first world.)
+    let plans = parallel(&w, &mut s, 1000, -40.0);
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![1, 2],
+        "not vacuous: both are helpers"
+    );
+    assert!(plans.is_empty(), "{plans:?}");
 }
 
 /// R18 and §7.3's own link: the climber's receiver NI is the larger of its pre-climb and current levels, and the link's far
@@ -441,17 +446,17 @@ fn a_climbers_own_link_counts_its_pre_climb_level_and_never_ends_at_another_help
 fn a_climbers_own_link_runs_from_its_pre_climb_altitude() {
     let w = world();
     let mut s = StationBrain::default();
-    // The station at −72 dBm and drone 3 at −40: drone 1's only candidate is its uplink to the station, 13.5 dB from 250 m
-    // (470.6 m off) but 11.9 dB from 400 m (564.3 m off). From the pre-climb altitude it clears 13 dB, so 1 is released.
+    // The station at −73 dBm. Drone 3 reaches it through the climbers only, so drone 1's own link can end only at the
+    // station: 14.5 dB from 250 m (470.6 m off) but 12.9 dB from 400 m (564.3 m off). From the pre-climb altitude it clears
+    // 13 dB, so 1 is released. (Drone 2's link at 400 m, 498.4 m off, is predicted at 14.0 dB: 3 stays through it.)
     let p = Parallel {
-        noise_0: Some(-72.0),
-        noise_3: -40.0,
+        noise_0: Some(-73.0),
         ..Parallel::default()
     };
     let plans = parallel_with(&w, &mut s, 600, &p);
     assert_eq!(
         s.radio_report().and_then(|r| r.noise_dbm),
-        Some(-72.0),
+        Some(-73.0),
         "not vacuous: the station's own level"
     );
     assert_eq!(
@@ -647,9 +652,17 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
                 assert_eq!(plans, want, "{case}");
             }
             if t == back + 100 {
-                // Seq 3 is the turn 10 s after it was heard again: drone 1 itself, or, its own link failing, drone 2.
-                let release = if relisted { vec![1] } else { vec![2] };
-                assert_eq!(plans, vec![RelayPlan { seq: 3, release }], "{case}");
+                // Seq 3 is the turn 10 s after it was heard again: drone 1 itself. At −40 dBm its own link fails, and the
+                // model predicts no link into it, so drone 2 stays as well: without it drone 3 would hang on drone 1.
+                let want = if relisted {
+                    vec![RelayPlan {
+                        seq: 3,
+                        release: vec![1],
+                    }]
+                } else {
+                    vec![]
+                };
+                assert_eq!(plans, want, "{case}");
             }
         }
     }
@@ -659,6 +672,15 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
 /// heard at 610, `agl_1(t)` meters above the ground, while 2 stays climbed and 3 hangs on both. Returns each turn's
 /// release list, and the station.
 fn descending(until: u64, agl_1: impl Fn(u64) -> f64) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
+    descending_measuring(until, agl_1, None)
+}
+
+/// `descending`, the station measuring `noise_0` from 610 (its own level, from the third such step).
+fn descending_measuring(
+    until: u64,
+    agl_1: impl Fn(u64) -> f64,
+    noise_0: Option<f64>,
+) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
     let w = world();
     let mut s = StationBrain::default();
     parallel(&w, &mut s, 600, -102.0);
@@ -670,7 +692,7 @@ fn descending(until: u64, agl_1: impl Fn(u64) -> f64) -> (Vec<(u64, Vec<NodeId>)
             beat(2, t - 1, t - 1, true, 0.2, &[0, 3], -102.0),
             beat(3, t - 1, t - 1, false, 0.5, &[1, 2], -102.0),
         ];
-        step(&w, &mut s, t, &inbox, &[1, 2]);
+        step_measuring(&w, &mut s, t, &inbox, &[1, 2], noise_0);
         if t.is_multiple_of(100) {
             turns.push((t, s.releases().released().to_vec()));
         }
@@ -741,49 +763,147 @@ fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
     assert_eq!(s.releases().helpers()[&1], before);
 }
 
-/// §7.3's own link, as amended: its far end reaches the station without any climbed drone. The station measures −40 dBm,
-/// so no drone's link into it is predicted; drone 3, at the floor, is 200 m from drone 1.
+/// A world for the own link's far end and the links it leans on, by the station's own level. Drone 10, the candidate at the
+/// lowest value, flies 500 m east of the station, drone 9 400 m east and drone 5 right above it. All three are deaf from 101;
+/// 10 and 5 report `climbed` from 250, and all hear the station again from 300, so the trigger passes at the turn at 400
+/// (the ids under 10 that were never heard count as cut off, so the served members' 10 s decide). 10 lists 5 and 9; 5 lists
+/// the station, 9 and 10. Links into the station, as the model predicts them:
+///
+/// | from | at −71 dBm | at −72 dBm |
+/// |---|---|---|
+/// | 5 at 400 m, 398.0 m off | 13.96 dB | 14.96 dB |
+/// | 9 at 250 m, 470.6 m off | 12.5 dB | 13.5 dB |
+/// | 10 at 250 m, its pre-climb altitude, 558.1 m off | 11.02 dB | 12.02 dB |
+///
+/// So the component always holds without 10, through 5, and 10's own link never closes to the station itself.
+struct Trio {
+    noise_0: f64,
+    /// Whether drone 9 and the station list each other.
+    nine_listed: bool,
+    /// Drone 5 first heard at 260, already climbed: no helper (R18).
+    five_late: bool,
+}
+
+fn trio(until: u64, p: &Trio) -> (Vec<(u64, RelayPlan)>, StationBrain) {
+    let w = world();
+    let mut s = StationBrain::default();
+    let mut plans = Vec::new();
+    for t in (10..=until).step_by(10) {
+        let hs = if t < 300 { 0 } else { t - 1 };
+        let lists_9: &[NodeId] = if p.nine_listed { &[0, 5, 10] } else { &[5, 10] };
+        let mut inbox = vec![
+            beat(9, t - 1, hs, false, 0.5, lists_9, -102.0),
+            beat(10, t - 1, hs, t >= 250, 0.1, &[5, 9], -102.0),
+        ];
+        if p.five_late && t >= 260 {
+            inbox.push(beat(5, t - 1, t - 1, true, 0.2, &[0, 9, 10], -102.0));
+        } else if !p.five_late {
+            inbox.push(beat(5, t - 1, hs, t >= 250, 0.2, &[0, 9, 10], -102.0));
+        }
+        let own: &[NodeId] = if p.nine_listed { &[5, 9] } else { &[5] };
+        plans.extend(
+            step_measuring(&w, &mut s, t, &inbox, own, Some(p.noise_0))
+                .into_iter()
+                .map(|p| (t, p)),
+        );
+    }
+    assert_eq!(
+        s.radio_report().and_then(|r| r.noise_dbm),
+        Some(p.noise_0),
+        "not vacuous: the station's own level"
+    );
+    (plans, s)
+}
+
+/// §7.3's own link, as amended: its far end reaches the station without any climbed drone.
 #[test]
 fn a_climbers_own_link_never_ends_at_a_node_that_reaches_the_station_only_through_a_climbed_drone()
 {
-    let w = world();
-    // Drone 3 reaches the station through the climbers 1 and 2 only. Releasing 1 keeps 3 in the component, through 2, and
-    // 1 at 250 m is predicted linked to 3: the old check passed on that link, whose path to the station is 2, climbed.
-    let mut s = StationBrain::default();
-    let p = Parallel {
-        noise_0: Some(-40.0),
-        ..Parallel::default()
-    };
-    let plans = parallel_with(&w, &mut s, 1000, &p);
+    // Drone 9 reaches the station through the climbers only. Releasing 10 keeps 9 in the component, through 5, and 10 at
+    // 250 m is predicted linked to 9, 100 m off: the old check passed on that link, whose path to the station is 5, climbed.
+    let (plans, s) = trio(
+        600,
+        &Trio {
+            noise_0: -71.0,
+            nine_listed: false,
+            five_late: false,
+        },
+    );
     assert_eq!(
         s.releases().helpers().keys().copied().collect::<Vec<_>>(),
-        vec![1, 2],
+        vec![5, 10],
         "not vacuous: both are helpers"
     );
-    assert!(plans.is_empty(), "through helper 2 only: {plans:?}");
-    // The same through drone 5, climbed and no helper (first heard climbed, R18): 3 also reaches the station through it.
-    let p = Parallel {
-        noise_0: Some(-40.0),
-        own: vec![1, 2, 5],
-        lists_3: vec![1, 2, 5],
-        climbed_5: Some(260),
-        lists_5: vec![0, 3],
-        ..Parallel::default()
-    };
-    let plans = parallel_with(&w, &mut StationBrain::default(), 1000, &p);
-    assert!(plans.is_empty(), "through climbed drone 5: {plans:?}");
-    // Drone 3 with its own two-way link to the station: 1's link to 3 now reaches the station without a climbed drone, and
-    // 1 is released on it.
-    let p = Parallel {
-        noise_0: Some(-40.0),
-        own: vec![1, 2, 3],
-        lists_3: vec![0, 1, 2],
-        ..Parallel::default()
-    };
-    let plans = parallel_with(&w, &mut StationBrain::default(), 600, &p);
+    assert!(plans.is_empty(), "through helper 5 only: {plans:?}");
+    // The same through a climbed drone that is no helper (first heard climbed, R18).
+    let (plans, s) = trio(
+        600,
+        &Trio {
+            noise_0: -71.0,
+            nine_listed: false,
+            five_late: true,
+        },
+    );
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![10],
+        "not vacuous: 5 is climbed and no helper"
+    );
+    assert!(plans.is_empty(), "through climbed drone 5 only: {plans:?}");
+    // Drone 9 with its own two-way link to the station, predicted at 13.5 dB: 10's link to 9 now reaches the station
+    // without a climbed drone, and 10 is released on it.
+    let (plans, _) = trio(
+        400,
+        &Trio {
+            noise_0: -72.0,
+            nine_listed: true,
+            five_late: false,
+        },
+    );
     assert_eq!(
         plans.first().map(|(t, p)| (*t, p.release.clone())),
-        Some((500, vec![1])),
+        Some((400, vec![10])),
         "not vacuous: a low drone with its own link is a far end"
+    );
+}
+
+/// The far end's own path to the station counts only over links the model predicts. Drone 9 and the station list each
+/// other, as a neighbor table still does for 5 s after a link was last heard, but at −71 dBm the model gives 9's link
+/// into the station 12.5 dB, under the 13 dB a link comes up at. Seed 96 of the 800 x 600 m stranded draft: the last
+/// climber was released on a drone that had sunk out of its link 0.5 s before the station's table dropped it.
+#[test]
+fn a_climbers_own_link_never_ends_at_a_node_whose_listed_link_the_model_does_not_predict() {
+    let (plans, _) = trio(
+        600,
+        &Trio {
+            noise_0: -71.0,
+            nine_listed: true,
+            five_late: false,
+        },
+    );
+    assert!(plans.is_empty(), "{plans:?}");
+}
+
+/// The same for the component check: what must stay in the component stays over links the model predicts. Drone 1,
+/// released and back down at 250 m, is still listed both ways with the station, 470.6 m off: 13.5 dB into the station at
+/// −72 dBm, 12.5 dB at −71. Drone 3 hangs on 1 and 2, and 2's own link from 250 m, 389.2 m off, clears 13 dB at both
+/// levels (15.15 and 14.15 dB), so only the component check can hold 2.
+#[test]
+fn the_component_check_counts_a_listed_link_only_if_the_model_predicts_it() {
+    let (turns, _) = descending_measuring(800, |_| 250.0, Some(-72.0));
+    assert_eq!(
+        turns,
+        vec![(700, vec![2]), (800, vec![2])],
+        "13.5 dB: 3 stays through 1"
+    );
+    let (turns, s) = descending_measuring(1000, |_| 250.0, Some(-71.0));
+    assert_eq!(
+        s.radio_report().and_then(|r| r.noise_dbm),
+        Some(-71.0),
+        "not vacuous: the station's own level"
+    );
+    assert!(
+        turns.iter().all(|(_, released)| released.is_empty()),
+        "12.5 dB: 3 would hang on a link the model does not predict: {turns:?}"
     );
 }

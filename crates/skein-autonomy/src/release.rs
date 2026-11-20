@@ -7,7 +7,7 @@
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
 //! ways, its receiver NI the larger of its pre-climb and current levels.
 //!
-//! Two readings of §7.3 here are stricter than its text, each because the text's reading cut a healed team off again (the
+//! Three readings of §7.3 here are stricter than its text, each because the text's reading cut a healed team off again (the
 //! release-fix report, 100 seeds on the stranded drafts):
 //! - **A released drone is released until it is back down.** Its heartbeat says `climbed: false` the tick it starts down,
 //!   about 150 m above where it will be. It stays a helper, counted with the helpers already released, until it reports
@@ -16,6 +16,11 @@
 //! - **The own link ends at a node that reaches the station without a climbed drone**: over the station-known graph without
 //!   every helper and every drone whose heartbeat shows `climbed`. §7.3's "a node in the station's two-way component that is
 //!   not a helper" also admits a teammate that is in the component only through a climber, where the check proves nothing.
+//! - **What is left after a release must be predicted, not only listed.** A neighbor table keeps a link for 5 s after it
+//!   was last heard, and a link once up holds 2 dB below the threshold it came up at. So the nodes that must stay in the
+//!   component, and the node an own link ends at, count only over station-known links that the planning model also
+//!   predicts two-way at the 13 dB up threshold, from the last reports and levels (`Known::predicted`): the own link's
+//!   measure, applied to every link the release leans on. Which nodes reach the station now is still read from the lists.
 //!
 //! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
 //! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
@@ -113,15 +118,42 @@ impl Known<'_> {
         r.is_some_and(|r| r.neighbors.iter().any(|n| n.node == b))
     }
 
-    /// The nodes the station reaches over station-known two-way links without `out`: BFS in ascending id, sorted.
-    fn component(&self, out: &[NodeId]) -> Vec<NodeId> {
+    /// Where the model takes node `id` to be: the station's antenna, or a drone's last report.
+    fn at(&self, id: NodeId) -> Option<Vec3> {
+        if id == GROUND_STATION {
+            Some(self.station)
+        } else {
+            self.fleet.get(&id).map(|e| e.pos)
+        }
+    }
+
+    /// Whether the planning model predicts a two-way link between `a`, taken to be at `at_a` with receiver level `ni_a`,
+    /// and `b` at its last report and level: both directions clear the up threshold, as §7.3's own link must.
+    fn predicted_from(&self, a: NodeId, at_a: Vec3, ni_a: f64, b: NodeId) -> bool {
+        let Some(at_b) = self.at(b) else {
+            return false;
+        };
+        let l = radio::link_loss_db(self.terrain, at_a, at_b, self.radio);
+        let up = self.radio.sinr_up_db();
+        self.radio.received_dbm(a, b, l) - self.noise(b) >= up
+            && self.radio.received_dbm(b, a, l) - ni_a >= up
+    }
+
+    /// `predicted_from`, both nodes at their last reports and levels.
+    fn predicted(&self, a: NodeId, b: NodeId) -> bool {
+        self.at(a)
+            .is_some_and(|at_a| self.predicted_from(a, at_a, self.noise(a), b))
+    }
+
+    /// The nodes the station reaches without `out` over the links `linked` accepts: BFS in ascending id, sorted.
+    fn reach(&self, out: &[NodeId], mut linked: impl FnMut(NodeId, NodeId) -> bool) -> Vec<NodeId> {
         let mut seen = vec![false; self.fleet_count as usize + 1];
         let (mut queue, mut head) = (vec![GROUND_STATION], 0);
         seen[0] = true;
         while let Some(&u) = queue.get(head) {
             head += 1;
             for v in 0..=self.fleet_count {
-                if !seen[v as usize] && !out.contains(&v) && self.lists(u, v) && self.lists(v, u) {
+                if !seen[v as usize] && !out.contains(&v) && linked(u, v) {
                     seen[v as usize] = true;
                     queue.push(v);
                 }
@@ -129,6 +161,23 @@ impl Known<'_> {
         }
         queue.sort_unstable();
         queue
+    }
+
+    /// The nodes the station reaches over station-known two-way links without `out`: who reaches it now.
+    fn component(&self, out: &[NodeId]) -> Vec<NodeId> {
+        self.reach(out, |u, v| self.lists(u, v) && self.lists(v, u))
+    }
+
+    /// `component` over the station-known links the model also predicts: who a release may count on. `memo` holds this
+    /// turn's predictions by (lower id, higher id), each a pure function of the reports.
+    fn solid(&self, out: &[NodeId], memo: &mut BTreeMap<(NodeId, NodeId), bool>) -> Vec<NodeId> {
+        self.reach(out, |u, v| {
+            self.lists(u, v)
+                && self.lists(v, u)
+                && *memo
+                    .entry((u.min(v), u.max(v)))
+                    .or_insert_with(|| self.predicted(u, v))
+        })
     }
 }
 
@@ -213,20 +262,9 @@ impl Releases {
             .pre_noise_dbm
             .unwrap_or(k.radio.noise_floor_dbm)
             .max(k.noise(id));
-        let up = k.radio.sinr_up_db();
-        ground.iter().filter(|&&c| c != id).any(|&c| {
-            let b = if c == GROUND_STATION {
-                k.station
-            } else {
-                match k.fleet.get(&c) {
-                    Some(f) => f.pos,
-                    None => return false,
-                }
-            };
-            let l = radio::link_loss_db(k.terrain, a, b, k.radio);
-            k.radio.received_dbm(id, c, l) - k.noise(c) >= up
-                && k.radio.received_dbm(c, id, l) - ni >= up
-        })
+        ground
+            .iter()
+            .any(|&c| c != id && k.predicted_from(id, a, ni, c))
     }
 
     /// One station step. `groups`, on a grouping tick, is this step's grouping of the cut-off drones (each group's members
@@ -283,6 +321,7 @@ impl Releases {
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let comp = k.component(&leaving);
+            let mut memo = BTreeMap::new();
             // The nodes that reach the station without a climbed drone: no helper, and no drone whose heartbeat shows
             // `climbed` (one first heard climbed is no helper, R18, and is climbed all the same).
             let mut climbed: Vec<NodeId> = self.helpers.keys().copied().collect();
@@ -292,11 +331,11 @@ impl Releases {
                     .filter(|(id, e)| e.climbed && !self.helpers.contains_key(id))
                     .map(|(&id, _)| id),
             );
-            let ground = k.component(&climbed);
+            let ground = k.solid(&climbed, &mut memo);
             for (_, id) in order {
                 let mut without = leaving.clone();
                 without.push(id);
-                let after = k.component(&without);
+                let after = k.solid(&without, &mut memo);
                 let keeps = comp
                     .iter()
                     .filter(|n| !without.contains(n))
