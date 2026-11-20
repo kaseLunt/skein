@@ -710,11 +710,25 @@ set: the one its relay task records (§7.2), or, for a climbed drone, the member
 belonged to at the last grouping before its `climbed` flag was heard. A climbed drone the station never
 grouped serves a one-member group of its own id.
 
-A released climbed drone stays a helper until its heartbeat reports it within 10 m of its pre-climb
-altitude (*proposed*; amended 2026-11-20). Its `climbed` flag clears when it starts down, about 150 m
-above where it will fly, and it holds its links most of the way. Until it is back down it counts as a
-helper already released, and as a climbed drone. One heard climbed again before that keeps the served
-set, pre-climb altitude and level it had.
+A released climbed drone stays a helper until it has levelled off (amended 2026-11-20). Its `climbed`
+flag clears when it starts down, about 150 m above where it will fly, and it holds its links most of
+the way. Until it has levelled off it counts as a helper already released, and as a climbed drone. One
+heard climbed again before that keeps the served set, pre-climb altitude and level it had.
+- **Levelled off** is the first heartbeat, after its first without the flag, that reports it sinking
+  slower than 1 m/s (*proposed*). The reading is its vertical speed, not its height above the ground:
+  over falling ground that height rises under a drone that is still coming down.
+- **A bound stands behind it**, for a drone that follows falling ground or is not heard: the time to
+  lose its climb, from its height in its last heartbeat with the flag to its pre-climb altitude, at
+  2 m/s, and 10 s more (*proposed*; the station is told none of the fleet's limits, and 2 m/s is half
+  the default descent rate, so a fleet set to sink slower is counted down early). After it the drone
+  counts as down whatever it reports.
+- **Level is not low.** A released custodian commonly keeps the height it has: the point it is at, at
+  its own height, is one of the observation points it chooses from. It counts as an ordinary node
+  there a second after its flag clears. If its task takes it lower later it moves as any node does,
+  and nothing then protects what was released against it.
+- The first amendment of this date read "until its heartbeat reports it within 10 m of its pre-climb
+  altitude". A released drone need never return there: its task may fly it 100 m higher, and it then
+  stayed "on its way down" for the rest of the run.
 - **Trigger.** A helper is considered for release only when every member of the set it serves has been
   reconnected (§7.2) for 10 s, or while no drone is cut off. An in-flight relay is therefore never
   released before the drones it serves are reconnected, unless a re-plan omits its task, its task is
@@ -724,8 +738,16 @@ set, pre-climb altitude and level it had.
   let both leave together. The station releases at most one helper per 10 s (*proposed*, D5), trying
   helpers in order of lowest `value`, ties to the lower id (a relay that holds no slot has `value` 0,
   §7.4, so relays are tried first). A helper that fails a check is skipped, and
-  the next is tried in the same 10 s turn. The check: every node now in the station's two-way component
-  stays in it, over predicted links, without that helper and without every helper already released.
+  the next is tried in the same 10 s turn. The check: every node that now reaches the station without
+  a listed helper stays in the component, over predicted links, without that helper and without every
+  helper already released (amended 2026-11-20, from "every node now in the station's two-way
+  component").
+  - *What a release in progress protects.* A helper on the release list is taken as gone, and with it
+    what reaches the station only through it: those nodes lose that helper anyway. A helper that has
+    started down is no longer listed, and what reaches the station only through it is protected: it
+    may level off still carrying those nodes, so no other helper is released from under them while it
+    comes down. The drone on its way down is itself not required (its own link was checked at its
+    release), and nothing is counted as staying through it.
 - **Climbers keep their own links.** A climbed drone is released only if, in addition, the planning
   model predicts a two-way link that clears the 13 dB up threshold both ways. The link runs from the
   drone's own position at its pre-climb altitude (from its last heartbeat before the `climbed` flag)
@@ -744,13 +766,13 @@ set, pre-climb altitude and level it had.
   may descend (§7.4).
 
 All of this is station state in `SimState` (§11), from the groups and plans through the bridges and
-the release queue to each helper's served set and pre-climb altitude.
+the release queue to each helper's served set, pre-climb altitude and descent.
 
 **Thrash.** Leases, the 10 % hysteresis, standing plans with inherited group ids, the release trigger,
-one-at-a-time release (a released drone counting as released until it is back down), the predicted
-links of the release check and the climbers' own-link check stop drones oscillating in task or
-climbed state. A property test checks it on worlds that include parallel relays and a relay beside a
-climbed drone (§13).
+one-at-a-time release (a released drone counting as released until it has levelled off), the
+predicted links of the release check and the climbers' own-link check stop drones oscillating in task
+or climbed state. A property test checks it on worlds that include parallel relays and a relay beside
+a climbed drone (§13).
 
 ### 7.4 The stranded side (mission command)
 
@@ -944,8 +966,10 @@ M2a–M2c for leaks past `LocalView`.
     - partial planner runs;
     - the bridges, the release queue (omitted, orphaned and failed-plan tasks awaiting the check), the
       release list and its schedule;
-    - each helper's served set, pre-climb altitude and pre-climb level. A released drone that is not
-      yet back down is still a helper here (§7.3); no state marks it beyond its last heartbeat.
+    - each helper's served set, pre-climb altitude and pre-climb level. A released drone that has not
+      yet levelled off is still a helper here (§7.3), with the tick of its first heartbeat without the
+      flag and the tick by which it counts as down (amended 2026-11-20, from "no state marks it beyond
+      its last heartbeat").
 
   The evaluator's new accumulators (the last three true NI values per drone, reconnect episodes and
   their attribution) are serialized with `SimState`. **M2b as built:** its true measurement history

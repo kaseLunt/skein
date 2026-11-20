@@ -5,6 +5,7 @@ mod common;
 use common::{GROUND_M, World, station_view, world};
 use skein_autonomy::StationBrain;
 use skein_autonomy::climb::Stranded;
+use skein_autonomy::release::Descent;
 use skein_model::geom::Vec3;
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Message, NodeId, Payload, RelayPlan};
 use skein_model::params::Helpers;
@@ -29,19 +30,20 @@ fn beat(
         from,
         sent_tick,
         heard_station,
-        (climbed, agl),
+        (climbed, agl, 0.0),
         value,
         lists,
         noise_dbm,
     )
 }
 
-/// `beat`, with the drone `agl` meters above the ground whatever its `climbed` flag says: a released drone on its way down.
+/// `beat`, with the drone `agl` meters above the ground whatever its `climbed` flag says, sinking at `sink` m/s: a released
+/// drone on its way down.
 fn beat_at(
     from: NodeId,
     sent_tick: u64,
     heard_station: u64,
-    (climbed, agl): (bool, f64),
+    (climbed, agl, sink): (bool, f64, f64),
     value: f64,
     lists: &[NodeId],
     noise_dbm: f64,
@@ -55,7 +57,7 @@ fn beat_at(
         payload: Payload::RadioHeartbeat {
             heartbeat: Heartbeat {
                 pos: at,
-                vel: Vec3::ZERO,
+                vel: Vec3::new(0.0, 0.0, -sink),
                 activity: Activity::Search,
                 held: None,
                 heard_station: Some(heard_station),
@@ -486,7 +488,24 @@ fn a_descended_drone_leaves_the_release_list_under_a_new_seq() {
             release: vec![]
         }]
     );
-    assert!(s.releases().released().is_empty() && !s.releases().helpers().contains_key(&1));
+    // It is on its way down from that heartbeat, with 150 m to lose from its last one with the flag: 75 s at 2 m/s and 10 s
+    // more. That heartbeat cannot show it level; the next one does.
+    assert!(s.releases().released().is_empty());
+    assert_eq!(
+        s.releases().helpers()[&1].down,
+        Some(Descent {
+            from: 609,
+            by: 1459
+        })
+    );
+    step(
+        &w,
+        &mut s,
+        620,
+        &[beat(1, 619, 619, false, 0.1, &[0, 3], -102.0)],
+        &[1, 2],
+    );
+    assert!(!s.releases().helpers().contains_key(&1));
 }
 
 /// The release-list ruling's last part: a change that empties the list goes out as the empty plan under its new seq, every
@@ -669,16 +688,19 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
 }
 
 /// `parallel` through 600, where drone 1 is released, then drone 1 on its way down: `climbed: false` from the heartbeat
-/// heard at 610, `agl_1(t)` meters above the ground, while 2 stays climbed and 3 hangs on both. Returns each turn's
-/// release list, and the station.
-fn descending(until: u64, agl_1: impl Fn(u64) -> f64) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
-    descending_measuring(until, agl_1, None)
+/// heard at 610, at `flight(t)`'s meters above the ground and sink rate, m/s, while 2 stays climbed and 3 hangs on both.
+/// Returns each turn's release list, and the station.
+fn descending(
+    until: u64,
+    flight: impl Fn(u64) -> (f64, f64),
+) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
+    descending_measuring(until, flight, None)
 }
 
 /// `descending`, the station measuring `noise_0` from 610 (its own level, from the third such step).
 fn descending_measuring(
     until: u64,
-    agl_1: impl Fn(u64) -> f64,
+    flight: impl Fn(u64) -> (f64, f64),
     noise_0: Option<f64>,
 ) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
     let w = world();
@@ -687,8 +709,9 @@ fn descending_measuring(
     assert_eq!(s.releases().released(), &[1], "released at 500");
     let mut turns = Vec::new();
     for t in (610..=until).step_by(10) {
+        let (agl, sink) = flight(t);
         let inbox = [
-            beat_at(1, t - 1, t - 1, (false, agl_1(t)), 0.1, &[0, 3], -102.0),
+            beat_at(1, t - 1, t - 1, (false, agl, sink), 0.1, &[0, 3], -102.0),
             beat(2, t - 1, t - 1, true, 0.2, &[0, 3], -102.0),
             beat(3, t - 1, t - 1, false, 0.5, &[1, 2], -102.0),
         ];
@@ -700,16 +723,24 @@ fn descending_measuring(
     (turns, s)
 }
 
+/// Drone 1 sinking 4 m/s from 400 m at 610 to `floor`. Its first heartbeat without the flag, heard at 610, still shows it
+/// level: it decided that tick and has yet to move.
+fn sinking_to(floor: f64) -> impl Fn(u64) -> (f64, f64) {
+    move |t| {
+        let agl = (400.0 - 0.4 * (t - 610) as f64).max(floor);
+        (agl, if t > 610 && agl > floor { 4.0 } else { 0.0 })
+    }
+}
+
 /// The cause of the re-cut on the stranded drafts: a released drone's heartbeat says `climbed: false` the tick it starts
 /// down, while it is still near the top and still holds its links. Dropped from the helpers there, it looked like an
 /// ordinary node holding the team, and the next turn released the last helper against it. It counts as a helper already
-/// released until it reports within 10 m of its pre-climb altitude.
+/// released until a later heartbeat shows it has levelled off.
 #[test]
-fn a_released_drone_on_its_way_down_counts_as_released_until_it_is_back_at_its_pre_climb_altitude()
-{
-    // Drone 1 sinks 4 m/s from 400 m at 610: 364 m at the turn at 700, 324 m at 800, 284 m at 900, and at its pre-climb
-    // 250 m from 985. Drone 3 reaches the station through 1 and 2 only, so 2 must stay until 1 is down.
-    let (turns, s) = descending(1000, |t| (400.0 - 0.4 * (t - 610) as f64).max(250.0));
+fn a_released_drone_on_its_way_down_counts_as_released_until_it_levels_off() {
+    // Drone 1 sinks from 400 m at 610: 364 m at the turn at 700, 324 m at 800, 284 m at 900, level at its pre-climb 250 m
+    // from 985. Drone 3 reaches the station through 1 and 2 only, so 2 must stay until 1 is down.
+    let (turns, s) = descending(1000, sinking_to(250.0));
     assert_eq!(
         turns,
         vec![(700, vec![]), (800, vec![]), (900, vec![]), (1000, vec![2])],
@@ -721,19 +752,103 @@ fn a_released_drone_on_its_way_down_counts_as_released_until_it_is_back_at_its_p
     );
 }
 
-/// Back down is within 10 m of the pre-climb altitude (`release::DOWN_TOLERANCE_M`), here 250 m.
+/// A released drone need not come back to its pre-climb height: its task may fly it higher (a 350 m observation point
+/// from a 250 m search). It is down when it levels off, wherever that is, and is ground from then. Read by height alone
+/// it stayed "on its way down" to the end of the run, and what hung on it went unprotected (the review's M1).
 #[test]
-fn a_released_drone_is_back_down_within_10_m_of_its_pre_climb_altitude() {
-    let (turns, s) = descending(700, |_| 260.5);
+fn a_released_drone_that_levels_off_above_its_pre_climb_height_counts_as_ground() {
+    // Level at 350 m from 735: at the turn at 700 it is still sinking (364 m); at 800 it is ground, and 3 stays through it.
+    let (turns, s) = descending(800, sinking_to(350.0));
+    assert_eq!(turns, vec![(700, vec![]), (800, vec![2])]);
     assert_eq!(
-        turns,
-        vec![(700, vec![])],
-        "10.5 m above: still coming down"
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![2],
+        "drone 1, level 100 m above its pre-climb height, is a helper no longer"
     );
+}
+
+/// Level is a heartbeat, after the first without the flag, that shows the drone sinking slower than 1 m/s
+/// (`release::LEVEL_MPS`).
+#[test]
+fn a_released_drone_has_levelled_off_when_it_sinks_slower_than_1_m_s() {
+    let at = |sink: f64| move |t: u64| (330.0, if t > 610 { sink } else { 0.0 });
+    let (turns, s) = descending(700, at(1.0));
+    assert_eq!(turns, vec![(700, vec![])], "1.0 m/s: still coming down");
     assert!(s.releases().helpers().contains_key(&1));
-    let (turns, s) = descending(700, |_| 260.0);
-    assert_eq!(turns, vec![(700, vec![2])], "10 m above: down");
+    let (turns, s) = descending(700, at(0.9));
+    assert_eq!(turns, vec![(700, vec![2])], "0.9 m/s: level");
     assert!(!s.releases().helpers().contains_key(&1));
+}
+
+/// Behind the reading stands a bound, for a drone that never reports level (terrain falling away under it): the height it
+/// has to lose, here 400 m to its pre-climb 250 m, at 2 m/s (`release::DOWN_RATE_MPS`), and 10 s more. From the heartbeat
+/// of tick 609 that is 85 s: tick 1459.
+#[test]
+fn a_released_drone_counts_as_down_once_the_time_to_lose_its_height_has_passed() {
+    let (turns, s) = descending(1500, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
+    let released: Vec<u64> = turns
+        .iter()
+        .filter(|(_, r)| r.contains(&2))
+        .map(|(t, _)| *t)
+        .collect();
+    assert_eq!(released, vec![1500], "{turns:?}");
+    assert!(!s.releases().helpers().contains_key(&1));
+    // To the tick: still on its way down at 1458, down at 1459.
+    let (_, mut s) = descending(1450, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
+    let w = world();
+    let mut helper_at = |t: u64| {
+        step(&w, &mut s, t, &[], &[1, 2]);
+        s.releases().helpers().contains_key(&1)
+    };
+    assert!(helper_at(1458));
+    assert!(!helper_at(1459));
+}
+
+/// The review's M1, its world: drone 1, released at 500, starts down at 610 and takes a point at 350 m. From then the
+/// station reaches drones 1 and 3 only through climbed drone 2: the station lists 2; 2 lists the station and 1; 1 lists 2
+/// and 3; 3 lists 1. All are heard and reconnected. `sinking_until`: drone 1 reports 4 m/s of sink through that tick.
+fn chain_behind_the_last_climber(sinking_until: u64) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
+    let w = world();
+    let mut s = StationBrain::default();
+    parallel(&w, &mut s, 600, -102.0);
+    assert_eq!(s.releases().released(), &[1], "released at 500");
+    let mut turns = Vec::new();
+    for t in (610..=1500).step_by(10) {
+        let sink = if t > 610 && t <= sinking_until {
+            4.0
+        } else {
+            0.0
+        };
+        let inbox = [
+            beat_at(1, t - 1, t - 1, (false, 350.0, sink), 0.6, &[2, 3], -102.0),
+            beat(2, t - 1, t - 1, true, 0.2, &[0, 1], -102.0),
+            beat(3, t - 1, t - 1, false, 0.5, &[1], -102.0),
+        ];
+        step(&w, &mut s, t, &inbox, &[2]);
+        if t.is_multiple_of(100) {
+            turns.push((t, s.releases().released().to_vec()));
+        }
+    }
+    (turns, s)
+}
+
+/// Drones 1 and 3 are heard, reconnected, and reach the station only through climbed drone 2: releasing 2 cuts both off.
+/// Whether drone 1 has levelled off (ground, protected as any node) or is still coming down (itself not required, but
+/// drone 3 hangs on it and is), drone 2 is never released.
+#[test]
+fn the_last_climber_is_never_released_from_under_two_reconnected_drones() {
+    for sinking_until in [610, 1000] {
+        let (turns, s) = chain_behind_the_last_climber(sinking_until);
+        assert!(
+            turns.iter().all(|(_, released)| !released.contains(&2)),
+            "sinking until {sinking_until}: drone 2 was released from under drones 1 and 3: {turns:?}"
+        );
+        assert_eq!(
+            s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+            vec![2],
+            "sinking until {sinking_until}: by 1500 drone 1 is down"
+        );
+    }
 }
 
 /// A drone heard climbed again before it was back down is the helper it was: its pre-climb altitude is the one from
@@ -748,7 +863,7 @@ fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
     for t in (610..=700).step_by(10) {
         // Down to 330 m by 650, then climbed again.
         let one = if t <= 650 {
-            beat_at(1, t - 1, t - 1, (false, 330.0), 0.1, &[0, 3], -102.0)
+            beat_at(1, t - 1, t - 1, (false, 330.0, 4.0), 0.1, &[0, 3], -102.0)
         } else {
             beat(1, t - 1, t - 1, true, 0.1, &[0, 3], -102.0)
         };
@@ -782,6 +897,10 @@ struct Trio {
     nine_listed: bool,
     /// Drone 5 first heard at 260, already climbed: no helper (R18).
     five_late: bool,
+    /// Drone 4 too, 100 m west of the station at the lowest value: it climbs with the others, is released first (the turn
+    /// at 400: from 250 m its own link reads 17.4 dB), and from 410 is on its way down, at 380 m and sinking, still listed
+    /// both ways with the station and by drones 9 and 10.
+    four_sinking: bool,
 }
 
 fn trio(until: u64, p: &Trio) -> (Vec<(u64, RelayPlan)>, StationBrain) {
@@ -790,7 +909,11 @@ fn trio(until: u64, p: &Trio) -> (Vec<(u64, RelayPlan)>, StationBrain) {
     let mut plans = Vec::new();
     for t in (10..=until).step_by(10) {
         let hs = if t < 300 { 0 } else { t - 1 };
-        let lists_9: &[NodeId] = if p.nine_listed { &[0, 5, 10] } else { &[5, 10] };
+        let lists_9: &[NodeId] = match (p.nine_listed, p.four_sinking) {
+            (true, _) => &[0, 5, 10],
+            (false, true) => &[4, 5, 10],
+            (false, false) => &[5, 10],
+        };
         let mut inbox = vec![
             beat(9, t - 1, hs, false, 0.5, lists_9, -102.0),
             beat(10, t - 1, hs, t >= 250, 0.1, &[5, 9], -102.0),
@@ -800,7 +923,17 @@ fn trio(until: u64, p: &Trio) -> (Vec<(u64, RelayPlan)>, StationBrain) {
         } else if !p.five_late {
             inbox.push(beat(5, t - 1, hs, t >= 250, 0.2, &[0, 9, 10], -102.0));
         }
-        let own: &[NodeId] = if p.nine_listed { &[5, 9] } else { &[5] };
+        if p.four_sinking && t <= 400 {
+            inbox.push(beat(4, t - 1, hs, t >= 250, 0.05, &[0, 9, 10], -102.0));
+        } else if p.four_sinking {
+            let flight = (false, 380.0, if t > 410 { 4.0 } else { 0.0 });
+            inbox.push(beat_at(4, t - 1, t - 1, flight, 0.05, &[0, 9, 10], -102.0));
+        }
+        let own: &[NodeId] = match (p.nine_listed, p.four_sinking) {
+            (true, _) => &[5, 9],
+            (false, true) => &[4, 5],
+            (false, false) => &[5],
+        };
         plans.extend(
             step_measuring(&w, &mut s, t, &inbox, own, Some(p.noise_0))
                 .into_iter()
@@ -827,6 +960,7 @@ fn a_climbers_own_link_never_ends_at_a_node_that_reaches_the_station_only_throug
             noise_0: -71.0,
             nine_listed: false,
             five_late: false,
+            four_sinking: false,
         },
     );
     assert_eq!(
@@ -842,6 +976,7 @@ fn a_climbers_own_link_never_ends_at_a_node_that_reaches_the_station_only_throug
             noise_0: -71.0,
             nine_listed: false,
             five_late: true,
+            four_sinking: false,
         },
     );
     assert_eq!(
@@ -858,6 +993,7 @@ fn a_climbers_own_link_never_ends_at_a_node_that_reaches_the_station_only_throug
             noise_0: -72.0,
             nine_listed: true,
             five_late: false,
+            four_sinking: false,
         },
     );
     assert_eq!(
@@ -879,6 +1015,7 @@ fn a_climbers_own_link_never_ends_at_a_node_whose_listed_link_the_model_does_not
             noise_0: -71.0,
             nine_listed: true,
             five_late: false,
+            four_sinking: false,
         },
     );
     assert!(plans.is_empty(), "{plans:?}");
@@ -890,13 +1027,13 @@ fn a_climbers_own_link_never_ends_at_a_node_whose_listed_link_the_model_does_not
 /// levels (15.15 and 14.15 dB), so only the component check can hold 2.
 #[test]
 fn the_component_check_counts_a_listed_link_only_if_the_model_predicts_it() {
-    let (turns, _) = descending_measuring(800, |_| 250.0, Some(-72.0));
+    let (turns, _) = descending_measuring(800, |_| (250.0, 0.0), Some(-72.0));
     assert_eq!(
         turns,
         vec![(700, vec![2]), (800, vec![2])],
         "13.5 dB: 3 stays through 1"
     );
-    let (turns, s) = descending_measuring(1000, |_| 250.0, Some(-71.0));
+    let (turns, s) = descending_measuring(1000, |_| (250.0, 0.0), Some(-71.0));
     assert_eq!(
         s.radio_report().and_then(|r| r.noise_dbm),
         Some(-71.0),
@@ -914,4 +1051,37 @@ fn the_component_check_counts_a_listed_link_only_if_the_model_predicts_it() {
     };
     let plans = parallel_with(&world(), &mut StationBrain::default(), 1000, &p);
     assert!(plans.is_empty(), "{plans:?}");
+}
+
+/// §7.3: until it is back down a released drone counts as a climbed drone, so no own link ends at it or passes through it.
+/// Drone 4 is on its way down at 380 m, listed both ways with the station (14.1 dB into it) and by drones 9 and 10. The
+/// component holds without drone 10, through 5. Drone 10's own link from 250 m does not reach the station (11.02 dB); it
+/// reaches drone 4 and, through 4, drone 9. Neither counts: 10 stays.
+#[test]
+fn a_climbers_own_link_never_ends_at_or_passes_a_drone_on_its_way_down() {
+    let (plans, s) = trio(
+        600,
+        &Trio {
+            noise_0: -71.0,
+            nine_listed: false,
+            five_late: false,
+            four_sinking: true,
+        },
+    );
+    assert_eq!(
+        plans.first().map(|(t, p)| (*t, p.release.clone())),
+        Some((400, vec![4])),
+        "not vacuous: drone 4 was released"
+    );
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![4, 5, 10],
+        "not vacuous: drone 4 is still on its way down"
+    );
+    assert!(
+        plans
+            .iter()
+            .all(|(_, p)| !p.release.contains(&10) && !p.release.contains(&5)),
+        "{plans:?}"
+    );
 }

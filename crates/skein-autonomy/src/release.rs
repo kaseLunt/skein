@@ -9,10 +9,12 @@
 //!
 //! Three of these rules are §7.3's since its amendment of 2026-11-20. Its first text was read more loosely, and each
 //! looser reading cut a healed team off again over 100 seeds of the stranded drafts:
-//! - **A released drone is released until it is back down.** Its heartbeat says `climbed: false` the tick it starts down,
-//!   about 150 m above where it will be. It stays a helper, counted with the helpers already released, until it reports
-//!   within `DOWN_TOLERANCE_M` of its pre-climb altitude. Counted as an ordinary node from the flag, it held the component
-//!   in the next turn's check, and the last climber was released against it.
+//! - **A released drone is released until it has levelled off.** Its heartbeat says `climbed: false` the tick it starts
+//!   down, about 150 m above where it will be. It stays a helper, counted with the helpers already released, until a later
+//!   heartbeat shows it sinking slower than `LEVEL_MPS`, or the time to lose its climb has passed (`Descent::by`). Counted
+//!   as an ordinary node from the flag, it held the component in the next turn's check, and the last climber was released
+//!   against it. The first reading here, "within 10 m of its pre-climb altitude", need never come true: a released drone
+//!   flies its task's height, which may be 100 m above where it searched, and stayed "on its way down" for the run.
 //! - **The own link ends at a node that reaches the station without a climbed drone**: over the station-known graph without
 //!   every helper and every drone whose heartbeat shows `climbed`. The first text's "a node in the station's two-way
 //!   component that is not a helper" also admits a teammate that is in the component only through a climber, where the
@@ -24,9 +26,12 @@
 //!   measure, applied to every link the release leans on. Which nodes reach the station now is still read from the lists.
 //!   A receiver's level in a prediction is its last report, and never under the nominal floor (`Known::noise`).
 //!
-//! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
-//! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
-//! anyway.
+//! The component the check protects is the one without the helpers on the release list (a controller ruling on §7.3): a
+//! node that reaches the station only through a listed helper is not protected, since it loses that helper anyway. A
+//! helper that has started down is not on the list, and what hangs on it is protected (a ruling of 2026-11-20): it may
+//! level off still carrying those nodes, so they are not lost anyway, and no other helper is released from under them
+//! while it comes down. The drone coming down is itself not required: its own link was checked at its release. Nor is
+//! it counted on: what must stay must stay without it.
 //!
 //! The release list goes out as a `RelayPlan` every 5 s while non-empty. A listed drone leaves it when its heartbeat shows
 //! it started down, or when the station no longer counts it reconnected (R15 as ruled); heard again still climbed, it is a
@@ -39,6 +44,7 @@ use crate::station::{Contact, FleetEntry};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::msg::{Dest, GROUND_STATION, NodeId, Payload, RelayPlan};
+use skein_model::params::TrackingParams;
 use skein_model::radio::{self, RadioParams};
 use skein_model::radio_observation::RadioReport;
 use skein_model::terrain::Terrain;
@@ -50,18 +56,38 @@ pub const RELEASE_TURN_TICKS: u64 = 100;
 pub const RECONNECT_HOLD_TICKS: u64 = 100;
 pub const PLAN_PERIOD_TICKS: u64 = 50;
 pub const DEAF_TICKS: u64 = 100;
-/// A released drone is back down once its heartbeat reports it within this many meters of its pre-climb altitude. Its
-/// altitude hold closes the last meters over seconds, and terrain following moves it a few meters either way.
-pub const DOWN_TOLERANCE_M: f64 = 10.0;
+/// A released drone has levelled off once a heartbeat after its first without the flag shows it sinking slower than
+/// this, m/s. The reading is its vertical speed, not its height above the ground: on a slope the ground falls away under
+/// a sinking drone faster than it sinks, and its height above the ground rises while it is still coming down. A drone
+/// sinks at its full rate until its altitude hold closes on the height it flies to, so a slow sink is a drone that has
+/// arrived, whatever that height is.
+pub const LEVEL_MPS: f64 = 1.0;
+/// Behind that reading, a bound for a drone that never shows level (it follows falling ground, or is not heard): the
+/// time to lose its climb, from its height in its last heartbeat with the flag to its pre-climb height, at this rate,
+/// m/s, and `DOWN_MARGIN_TICKS` more. The station is told none of the fleet's limits; this is half the default descent
+/// rate (`DroneParams::max_descent`, 4 m/s), so a fleet set to sink slower than 2 m/s is counted down early.
+pub const DOWN_RATE_MPS: f64 = 2.0;
+pub const DOWN_MARGIN_TICKS: u64 = 100;
 
-/// A climbed drone the station may release, or one it released that is not yet back down: the members it serves
-/// (ascending), and from its last heartbeat before the flag, its altitude above the ground and its level.
+/// A climbed drone the station may release, or one it released that has not yet levelled off: the members it serves
+/// (ascending), from its last heartbeat before the flag its altitude above the ground and its level, and its way down
+/// once it has started.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Helper {
     pub served: Vec<NodeId>,
     pub pre_climb_agl: f64,
     pub pre_noise_dbm: Option<f64>,
     pub since: u64,
+    pub down: Option<Descent>,
+}
+
+/// A released helper's way down: the tick of the first heartbeat the station heard without the flag (only a later one
+/// can show the drone level: that one was sent the tick it decided, before it moved), and the tick by which it counts as
+/// down whatever it reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Descent {
+    pub from: u64,
+    pub by: u64,
 }
 
 /// What a release step reads: the station's own knowledge.
@@ -221,7 +247,8 @@ impl Releases {
         terrain: &Terrain,
         now: u64,
     ) {
-        if self.helpers.contains_key(&id) {
+        if let Some(h) = self.helpers.get_mut(&id) {
+            h.down = None;
             return;
         }
         let served = self
@@ -238,21 +265,32 @@ impl Releases {
                 pre_climb_agl,
                 pre_noise_dbm,
                 since: now,
+                down: None,
             },
         );
     }
 
-    /// Drone `id`'s heartbeat shows it started down: no longer listed. It stays a helper, on its way down, until `step`
-    /// hears it back at its pre-climb altitude. Returns whether the list changed.
-    pub fn note_descent(&mut self, id: NodeId) -> bool {
+    /// Drone `id`'s heartbeat sent at `sent` no longer shows `climbed`, where `last`, the one before, did: it started down
+    /// and is no longer listed. It stays a helper, on its way down, until `step` hears it level or its time is up. Returns
+    /// whether the list changed.
+    pub fn note_descent(
+        &mut self,
+        id: NodeId,
+        last: &FleetEntry,
+        sent: u64,
+        terrain: &Terrain,
+        dt: f64,
+    ) -> bool {
+        if let Some(h) = self.helpers.get_mut(&id) {
+            let to_lose = last.pos.u - terrain.height_at(last.pos.horiz()) - h.pre_climb_agl;
+            h.down = Some(Descent {
+                from: sent,
+                by: sent + TrackingParams::ticks(to_lose / DOWN_RATE_MPS, dt) + DOWN_MARGIN_TICKS,
+            });
+        }
         let before = self.released.len();
         self.released.retain(|&r| r != id);
         before != self.released.len()
-    }
-
-    /// Whether helper `id` is on its way down: its latest heartbeat no longer shows `climbed`.
-    fn descending(k: &Known, id: NodeId) -> bool {
-        k.fleet.get(&id).is_some_and(|e| !e.climbed)
     }
 
     /// The climbers' own link (§7.3): from `id`'s position at its pre-climb altitude, a predicted two-way link clearing the
@@ -291,11 +329,15 @@ impl Releases {
         if let Some(g) = groups {
             self.groups = g;
         }
-        // A helper on its way down is one no longer, and an ordinary node, once it reports back at its pre-climb altitude.
+        // A helper on its way down is one no longer, and an ordinary node, once a heartbeat after its first without the flag
+        // shows it level, or its time is up.
         self.helpers.retain(|id, h| {
-            k.fleet.get(id).is_none_or(|e| {
-                let agl = e.pos.u - k.terrain.height_at(e.pos.horiz());
-                e.climbed || agl > h.pre_climb_agl + DOWN_TOLERANCE_M
+            h.down.is_none_or(|d| {
+                let level = k
+                    .fleet
+                    .get(id)
+                    .is_some_and(|e| e.reported_tick > d.from && e.vel.u > -LEVEL_MPS);
+                !level && k.now < d.by
             })
         });
         // R15 as ruled: a listed drone the station no longer counts reconnected leaves the list. Heard again still climbed, it
@@ -311,12 +353,13 @@ impl Releases {
                     .get(m)
                     .is_some_and(|&s| k.now >= s + RECONNECT_HOLD_TICKS)
             };
-            // The helpers already released: those listed, and those that started down and are not yet back down.
+            // The helpers already released: those listed, and those that started down and have not yet levelled off.
             let mut leaving = self.released.clone();
             leaving.extend(
                 self.helpers
-                    .keys()
-                    .filter(|&&id| Self::descending(k, id) && !self.released.contains(&id)),
+                    .iter()
+                    .filter(|(_, h)| h.down.is_some())
+                    .map(|(&id, _)| id),
             );
             let mut order: Vec<(f64, NodeId)> = self
                 .helpers
@@ -327,7 +370,10 @@ impl Releases {
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             // The graphs are read only for a candidate: with none, a turn builds no graph and predicts no link.
             if !order.is_empty() {
-                let comp = k.component(&leaving);
+                // What must stay: every node that reaches the station now without a listed helper. A helper on its way
+                // down still carries here, so what hangs on it is protected; below it is left out of what is left, and is
+                // itself not required.
+                let comp = k.component(&self.released);
                 let mut memo = BTreeMap::new();
                 // The nodes that reach the station without a climbed drone: no helper, and no drone whose heartbeat
                 // shows `climbed` (one first heard climbed is no helper, R18, and is climbed all the same).

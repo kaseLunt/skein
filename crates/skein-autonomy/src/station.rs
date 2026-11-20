@@ -246,7 +246,15 @@ impl StationBrain {
                         view.map.terrain,
                         view.tick,
                     ),
-                    (false, Some(true)) => descended |= self.releases.note_descent(msg.from),
+                    (false, Some(true)) => {
+                        descended |= self.releases.note_descent(
+                            msg.from,
+                            old.as_ref().expect("matched"),
+                            msg.sent_tick,
+                            view.map.terrain,
+                            view.dt,
+                        );
+                    }
                     _ => {}
                 }
             }

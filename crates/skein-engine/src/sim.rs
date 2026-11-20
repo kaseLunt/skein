@@ -1664,8 +1664,9 @@ fn custody_takes<'a>(
 /// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count;
 /// each custody brain's stranded state (teammates heard, climb, the plan heard, since when the station's heartbeats
 /// list none of its side, and while climbed the last one that named it) and the appended relay plan payload; the
-/// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets and pre-climb altitudes
-/// and levels, the release list and its plan schedule: the seq, the last plan sent and the last that listed anyone).
+/// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets, pre-climb altitudes
+/// and levels and, once they start down, their descents, the release list and its plan schedule: the seq, the last plan
+/// sent and the last that listed anyone).
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -4558,6 +4559,102 @@ mod tests {
         assert!(
             err.contains("corrupt state: the link cache does not fit the fleet"),
             "{err}"
+        );
+    }
+
+    /// `direct`, saved now and restored into a fresh run: the restored state is the saved one field for field (a field left
+    /// out of the snapshot is not, and the digest alone would not show it, being made of the same saved fields), and the
+    /// two runs keep one digest for `ticks` more.
+    fn assert_resumes(direct: &mut Sim, b: &Arc<ScenarioBundle>, seed: u64, ticks: u64) {
+        let mut resumed = Sim::new(Arc::clone(b), seed);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert!(
+            resumed.state == direct.state,
+            "the state restored at tick {} is not the one saved",
+            direct.tick()
+        );
+        for _ in 0..ticks {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+        }
+    }
+
+    /// Radio Crossing with drones 5 and 6 cut off from 20 s to 80 s and the climb on (§7.4): one of the pair climbs, the
+    /// cut ends, and the station hears the climber again.
+    fn cut_pair_with_climb(seed: u64) -> Sim {
+        let mut b = radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 80.0)]);
+        b.scenario.custody.helpers = Helpers::Climb;
+        Sim::new(Arc::new(b), seed)
+    }
+
+    /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended and its members are
+    /// back for 10 s, the drone starts down, and it is a helper, on its way down, until the station hears it level. On
+    /// seed 1 that is at its search height. On seed 2 it wins a slot 4 s into its descent and holds the height it had,
+    /// 132 m above the height it climbed from: read by height it would have been on its way down for the rest of the run.
+    #[test]
+    fn a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it()
+    {
+        for (seed, level_agl) in [(1, 250.0), (2, 382.4)] {
+            let mut s = cut_pair_with_climb(seed);
+            let releases = |s: &Sim| s.state.station.releases().clone();
+            while releases(&s).released().is_empty() {
+                s.step();
+                assert!(s.tick() < 1200, "seed {seed}: a climber is released");
+            }
+            let id = releases(&s).released()[0];
+            let pre_climb_agl = releases(&s).helpers()[&id].pre_climb_agl;
+            let down = loop {
+                s.step();
+                assert!(s.tick() < 1200, "seed {seed}: it starts down");
+                if let Some(d) = releases(&s).helpers().get(&id).and_then(|h| h.down) {
+                    break d;
+                }
+            };
+            let kin = |s: &Sim| s.drone(id).unwrap().kin;
+            let agl = |s: &Sim| kin(s).pos.u - s.bundle.terrain.height_at(kin(s).pos.horiz());
+            assert!(s.drone(id).unwrap().brain.climb().is_none(), "seed {seed}");
+            assert!(releases(&s).released().is_empty(), "seed {seed}");
+            assert!(agl(&s) > 390.0, "seed {seed}: still near the top");
+            while releases(&s).helpers().contains_key(&id) {
+                s.step();
+                assert!(
+                    s.tick() < down.by,
+                    "seed {seed}: heard level before its time was up"
+                );
+            }
+            let (agl, sink) = (agl(&s), -kin(&s).vel.u);
+            assert!(
+                sink < 1.0 && (agl - level_agl).abs() < 2.5,
+                "seed {seed}: level at {agl:.1} m, sinking {sink:.2} m/s"
+            );
+            assert!(
+                (agl > pre_climb_agl + 100.0) == (seed == 2),
+                "seed {seed}: {agl:.1} m against {pre_climb_agl:.1} m before the climb"
+            );
+            assert!(releases(&s).helpers().is_empty(), "seed {seed}");
+        }
+    }
+
+    /// The same release, restored at the tick the station hears the drone start down: the snapshot carries the helper's
+    /// descent, its first heartbeat without the flag and the tick by which it counts as down. Left out, the restored
+    /// station holds a helper with no descent, never counts it as down, and the states differ from the first tick.
+    #[test]
+    fn a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down() {
+        let mut direct = cut_pair_with_climb(1);
+        let coming_down = |s: &Sim| {
+            let helpers = s.state.station.releases().helpers();
+            helpers.values().any(|h| h.down.is_some())
+        };
+        while !coming_down(&direct) {
+            direct.step();
+            assert!(direct.tick() < 1200, "a released climber starts down");
+        }
+        let b = Arc::clone(&direct.bundle);
+        assert_resumes(&mut direct, &b, 1, 450);
+        assert!(
+            direct.state.station.releases().helpers().is_empty(),
+            "not vacuous: it levels off within the ticks compared"
         );
     }
 
