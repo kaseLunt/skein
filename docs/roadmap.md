@@ -9,7 +9,7 @@ demo is built around:
 | # | Moment | State |
 |---|---|---|
 | 1 | **Held at a glance.** A professional console on real terrain; a newcomer can say how many vehicles are held and where the team is working | Built |
-| 2 | **Hand off before losing sight.** Custody changes hands before a ridge hides the vehicle, with no gap | Built |
+| 2 | **Hand off before losing sight.** A custodian that predicts losing sight of its vehicle is outbid first and keeps watching until its successor reports, so the vehicle stays held. A custodian that can follow its vehicle keeps it, so such transfers are few | Built |
 | 3 | **Jammed and cut off, still working.** Links fail, drones fall silent and age, and the cut-off drones carry on with the intent they hold | Built |
 | 4 | **Relay and heal.** Reach is restored and a pending operator order lands | The station's mast: built. Drones climbing to relay: v0.2 |
 | 5 | **Why, and against what.** Any drone says why it chose what it did, and the team is measured against a central controller | "Why?": built. The comparison: v0.3 |

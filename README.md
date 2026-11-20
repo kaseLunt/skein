@@ -6,7 +6,7 @@ browser, on a deterministic simulation over real terrain.
 
 ![Cut Off at T+06:00: fifteen drones are out of contact and ten of twelve vehicles are still held](docs/media/hero-cut-off.png)
 
-**[Open the live demo](DEMO_URL)** · **[Take the two-minute tour](DEMO_URL/?tour=1)**
+**[Open the live demo](DEMO_URL)** · **[Take the three-minute tour](DEMO_URL/?tour=1)**
 
 Everything on screen is simulated. Skein models sensing, tracking, communications, coordination
 and human supervision. It has no weapons, targeting or damage models, and the vehicles it tracks
@@ -33,7 +33,7 @@ Each link opens the demo at that moment.
 | | Moment | What happens |
 |---|---|---|
 | 1 | [Held at a glance](DEMO_URL/?tour=1) | Fifty drones search five areas of Valley of Fire, Nevada, and hold custody of twelve moving vehicles. The count at the top is how many are held by a fresh track. |
-| 2 | [Hand off before losing sight](DEMO_URL/?tour=2) | A drone about to lose its view of a vehicle is outbid by one that will keep it. The old custodian keeps watching until the new one's report arrives, so there is no gap. |
+| 2 | [Hand off before losing sight](DEMO_URL/?tour=2) | A drone that has held a vehicle for 45 s predicts it will lose sight of it in 12 s, and is outbid by one that had no claim on it. The old custodian keeps watching until the new one's report arrives, and the count of vehicles held never dips. Such transfers are rare by design: a drone that can follow its vehicle keeps it. |
 | 3 | [Jammed](DEMO_URL/?tour=3) | A jammer switches on. Links degrade, drones report what their own radios measure, and the station draws the region it has evidence for. The Truth lens shows the source, which the operator's picture never receives. |
 | 4 | [Cut off, still working](DEMO_URL/?tour=4) | Fifteen drones lose the network for two minutes. The console shows them as last heard and groups them. They carry on with the intent they hold and are heard again within a second of the link returning. |
 | 5 | [Reach restored, and why](DEMO_URL/?tour=5) | A team working a shadowed valley is out of contact until the station raises a 90 m mast. Then select any drone to read why it is doing what it is doing. |
@@ -75,7 +75,8 @@ flowchart LR
   drone; reports are fused with Covariance Intersection, which needs no assumption about how
   correlated two drones' estimates are.
 - **Custody.** A decentralized auction. A bid forecasts the vehicle along the road graph and checks
-  terrain line of sight, so a drone beyond a ridge takes over before the ridge hides the vehicle.
+  terrain line of sight 20 s ahead. A custodian that can follow its vehicle keeps it; one that
+  predicts losing sight can be outbid first, and keeps watching until its successor reports.
 - **Radio.** Free-space loss plus one knife-edge diffraction over the terrain profile (ITU-R P.525
   and P.526), link hysteresis and per-packet errors. Jamming is added noise at each receiver.
 - **Console.** Screen-space symbols in MIL-STD-2525D frames, a label solver that never overlaps
@@ -94,7 +95,7 @@ Every figure below comes from a file or a command in this repository.
 | Claim | Result | Source |
 |---|---|---|
 | Vehicles stay held | 83.3 % mean custody on Valley Watch over 20 seeds, against a gate of 80 % | `skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` · [custody.json](docs/perf/m2b/custody.json) |
-| A vehicle crossing a ridge stays in view | 100 of 100 seeds | `skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` |
+| A vehicle crossing a ridge stays in view | on 100 of 100 seeds a custodian's sensor can see the vehicle at every tick from 300 m before the crest to 400 m past it; since the rule below, the same drone follows it over, with no change of custodian | `skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` · [keep-station.json](docs/perf/m2a/keep-station.json) |
 | Custody changes hands only when it must | following the vehicle cut custody transfers by 69.6 % (3,921 to 1,193 over 20 seeds) | [keep-station.json](docs/perf/m2a/keep-station.json) |
 | A cut-off group is noticed, and noticed back | marked out of contact 4.9 s after the cut and heard 0.9 s after it ends, on 20 of 20 seeds | `skein check-contact --scenario scenarios/cut-off.json --seeds 20` · [check-contact.json](docs/perf/m2a/check-contact.json) |
 | The mast restores a shadowed team | all six drones heard within 1.0 s of the raise, on 20 of 20 seeds | `skein check-mast --scenario scenarios/far-valleys.json --seeds 20` · [check-mast.json](docs/perf/m2a-ui/check-mast.json) |
