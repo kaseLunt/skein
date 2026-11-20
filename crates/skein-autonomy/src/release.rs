@@ -5,13 +5,17 @@
 //! ties to the lower id, a failure skipped. Only while every member it serves has been reconnected for 10 s, or no drone is
 //! cut off; only if every node of the station's two-way component stays in it without the helper and every helper already
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
-//! ways to a component node that is no helper, its receiver NI the larger of its pre-climb and current levels.
+//! ways, its receiver NI the larger of its pre-climb and current levels.
 //!
-//! **A released drone is released until it is back down**, a reading stricter than §7.3's text, whose reading cut a healed
-//! team off again (the release-fix report, 100 seeds on the stranded drafts). Its heartbeat says `climbed: false` the tick
-//! it starts down, about 150 m above where it will be. It stays a helper, counted with the helpers already released, until
-//! it reports within `DOWN_TOLERANCE_M` of its pre-climb altitude. Counted as an ordinary node from the flag, it held the
-//! component in the next turn's check, and the last climber was released against it.
+//! Two readings of §7.3 here are stricter than its text, each because the text's reading cut a healed team off again (the
+//! release-fix report, 100 seeds on the stranded drafts):
+//! - **A released drone is released until it is back down.** Its heartbeat says `climbed: false` the tick it starts down,
+//!   about 150 m above where it will be. It stays a helper, counted with the helpers already released, until it reports
+//!   within `DOWN_TOLERANCE_M` of its pre-climb altitude. Counted as an ordinary node from the flag, it held the component
+//!   in the next turn's check, and the last climber was released against it.
+//! - **The own link ends at a node that reaches the station without a climbed drone**: over the station-known graph without
+//!   every helper and every drone whose heartbeat shows `climbed`. §7.3's "a node in the station's two-way component that is
+//!   not a helper" also admits a teammate that is in the component only through a climber, where the check proves nothing.
 //!
 //! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
 //! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
@@ -197,7 +201,9 @@ impl Releases {
         k.fleet.get(&id).is_some_and(|e| !e.climbed)
     }
 
-    fn own_link(&self, k: &Known, id: NodeId, h: &Helper, comp: &[NodeId]) -> bool {
+    /// The climbers' own link (§7.3): from `id`'s position at its pre-climb altitude, a predicted two-way link clearing the
+    /// up threshold both ways to a node of `ground`, the nodes that reach the station without a climbed drone.
+    fn own_link(k: &Known, id: NodeId, h: &Helper, ground: &[NodeId]) -> bool {
         let Some(e) = k.fleet.get(&id) else {
             return false;
         };
@@ -208,21 +214,19 @@ impl Releases {
             .unwrap_or(k.radio.noise_floor_dbm)
             .max(k.noise(id));
         let up = k.radio.sinr_up_db();
-        comp.iter()
-            .filter(|&&c| c != id && !self.helpers.contains_key(&c))
-            .any(|&c| {
-                let b = if c == GROUND_STATION {
-                    k.station
-                } else {
-                    match k.fleet.get(&c) {
-                        Some(f) => f.pos,
-                        None => return false,
-                    }
-                };
-                let l = radio::link_loss_db(k.terrain, a, b, k.radio);
-                k.radio.received_dbm(id, c, l) - k.noise(c) >= up
-                    && k.radio.received_dbm(c, id, l) - ni >= up
-            })
+        ground.iter().filter(|&&c| c != id).any(|&c| {
+            let b = if c == GROUND_STATION {
+                k.station
+            } else {
+                match k.fleet.get(&c) {
+                    Some(f) => f.pos,
+                    None => return false,
+                }
+            };
+            let l = radio::link_loss_db(k.terrain, a, b, k.radio);
+            k.radio.received_dbm(id, c, l) - k.noise(c) >= up
+                && k.radio.received_dbm(c, id, l) - ni >= up
+        })
     }
 
     /// One station step. `groups`, on a grouping tick, is this step's grouping of the cut-off drones (each group's members
@@ -279,6 +283,16 @@ impl Releases {
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let comp = k.component(&leaving);
+            // The nodes that reach the station without a climbed drone: no helper, and no drone whose heartbeat shows
+            // `climbed` (one first heard climbed is no helper, R18, and is climbed all the same).
+            let mut climbed: Vec<NodeId> = self.helpers.keys().copied().collect();
+            climbed.extend(
+                k.fleet
+                    .iter()
+                    .filter(|(id, e)| e.climbed && !self.helpers.contains_key(id))
+                    .map(|(&id, _)| id),
+            );
+            let ground = k.component(&climbed);
             for (_, id) in order {
                 let mut without = leaving.clone();
                 without.push(id);
@@ -287,7 +301,7 @@ impl Releases {
                     .iter()
                     .filter(|n| !without.contains(n))
                     .all(|n| after.binary_search(n).is_ok());
-                if keeps && self.own_link(k, id, &self.helpers[&id], &comp) {
+                if keeps && Self::own_link(k, id, &self.helpers[&id], &ground) {
                     self.released.push(id);
                     changed = true;
                     break;

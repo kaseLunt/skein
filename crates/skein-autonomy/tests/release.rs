@@ -158,8 +158,9 @@ struct Parallel {
     /// The station's own neighbor table.
     own: Vec<NodeId>,
     drone_4: bool,
-    /// Drone 5, first heard from this tick already climbed, at the lowest value, listing the station.
+    /// Drone 5, first heard from this tick already climbed, at the lowest value, and the nodes it lists.
     climbed_5: Option<u64>,
+    lists_5: Vec<NodeId>,
 }
 
 impl Default for Parallel {
@@ -174,6 +175,7 @@ impl Default for Parallel {
             own: vec![1, 2],
             drone_4: true,
             climbed_5: None,
+            lists_5: vec![0],
         }
     }
 }
@@ -197,7 +199,7 @@ fn parallel_with(
             inbox.push(beat(4, t - 1, t - 1, false, 0.9, &[], -102.0));
         }
         if p.climbed_5.is_some_and(|from| t >= from) {
-            inbox.push(beat(5, t - 1, t - 1, true, 0.0, &[0], -102.0));
+            inbox.push(beat(5, t - 1, t - 1, true, 0.0, &p.lists_5, -102.0));
         }
         plans.extend(
             step_measuring(w, s, t, &inbox, &p.own, p.noise_0)
@@ -737,4 +739,51 @@ fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
     }
     assert!(s.fleet()[&1].climbed, "not vacuous: heard climbed again");
     assert_eq!(s.releases().helpers()[&1], before);
+}
+
+/// §7.3's own link, as amended: its far end reaches the station without any climbed drone. The station measures −40 dBm,
+/// so no drone's link into it is predicted; drone 3, at the floor, is 200 m from drone 1.
+#[test]
+fn a_climbers_own_link_never_ends_at_a_node_that_reaches_the_station_only_through_a_climbed_drone()
+{
+    let w = world();
+    // Drone 3 reaches the station through the climbers 1 and 2 only. Releasing 1 keeps 3 in the component, through 2, and
+    // 1 at 250 m is predicted linked to 3: the old check passed on that link, whose path to the station is 2, climbed.
+    let mut s = StationBrain::default();
+    let p = Parallel {
+        noise_0: Some(-40.0),
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut s, 1000, &p);
+    assert_eq!(
+        s.releases().helpers().keys().copied().collect::<Vec<_>>(),
+        vec![1, 2],
+        "not vacuous: both are helpers"
+    );
+    assert!(plans.is_empty(), "through helper 2 only: {plans:?}");
+    // The same through drone 5, climbed and no helper (first heard climbed, R18): 3 also reaches the station through it.
+    let p = Parallel {
+        noise_0: Some(-40.0),
+        own: vec![1, 2, 5],
+        lists_3: vec![1, 2, 5],
+        climbed_5: Some(260),
+        lists_5: vec![0, 3],
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut StationBrain::default(), 1000, &p);
+    assert!(plans.is_empty(), "through climbed drone 5: {plans:?}");
+    // Drone 3 with its own two-way link to the station: 1's link to 3 now reaches the station without a climbed drone, and
+    // 1 is released on it.
+    let p = Parallel {
+        noise_0: Some(-40.0),
+        own: vec![1, 2, 3],
+        lists_3: vec![0, 1, 2],
+        ..Parallel::default()
+    };
+    let plans = parallel_with(&w, &mut StationBrain::default(), 600, &p);
+    assert_eq!(
+        plans.first().map(|(t, p)| (*t, p.release.clone())),
+        Some((500, vec![1])),
+        "not vacuous: a low drone with its own link is a far end"
+    );
 }
