@@ -718,10 +718,12 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   slower than 1 m/s (*proposed*). The reading is its vertical speed, not its height above the ground:
   over falling ground that height rises under a drone that is still coming down.
 - **A bound stands behind it**, for a drone that follows falling ground or is not heard: the time to
-  lose its climb, from its height in its last heartbeat with the flag to its pre-climb altitude, at
-  2 m/s, and 10 s more (*proposed*; the station is told none of the fleet's limits, and 2 m/s is half
-  the default descent rate, so a fleet set to sink slower is counted down early). After it the drone
-  counts as down whatever it reports.
+  lose its whole height above the ground in its last heartbeat with the flag, at 2 m/s, and 10 s more:
+  210 s from 400 m (*proposed*; the station is told none of the fleet's limits, and 2 m/s is half the
+  default descent rate, so a fleet set to sink slower is counted down early). After it the drone
+  counts as down whatever it reports. The whole height, not the height it climbed (amended again
+  2026-11-20): the station knows no floor for a released drone, and a custodian that climbed from a
+  350 m point into a search at 150 m was counted down at 260 m, still sinking.
 - **Level is not low.** A released custodian commonly keeps the height it has: the point it is at, at
   its own height, is one of the observation points it chooses from. It counts as an ordinary node
   there a second after its flag clears. If its task takes it lower later it moves as any node does,

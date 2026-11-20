@@ -63,9 +63,11 @@ pub const DEAF_TICKS: u64 = 100;
 /// arrived, whatever that height is.
 pub const LEVEL_MPS: f64 = 1.0;
 /// Behind that reading, a bound for a drone that never shows level (it follows falling ground, or is not heard): the
-/// time to lose its climb, from its height in its last heartbeat with the flag to its pre-climb height, at this rate,
-/// m/s, and `DOWN_MARGIN_TICKS` more. The station is told none of the fleet's limits; this is half the default descent
-/// rate (`DroneParams::max_descent`, 4 m/s), so a fleet set to sink slower than 2 m/s is counted down early.
+/// time to lose its whole height above the ground in its last heartbeat with the flag, at this rate, m/s, and
+/// `DOWN_MARGIN_TICKS` more. The whole height, not the height it climbed: the station knows no floor for a released
+/// drone, whose task may fly it below where it climbed from. The station is told none of the fleet's limits; this is
+/// half the default descent rate (`DroneParams::max_descent`, 4 m/s), so a fleet set to sink slower than 2 m/s is
+/// counted down early.
 pub const DOWN_RATE_MPS: f64 = 2.0;
 pub const DOWN_MARGIN_TICKS: u64 = 100;
 
@@ -282,7 +284,7 @@ impl Releases {
         dt: f64,
     ) -> bool {
         if let Some(h) = self.helpers.get_mut(&id) {
-            let to_lose = last.pos.u - terrain.height_at(last.pos.horiz()) - h.pre_climb_agl;
+            let to_lose = last.pos.u - terrain.height_at(last.pos.horiz());
             h.down = Some(Descent {
                 from: sent,
                 by: sent + TrackingParams::ticks(to_lose / DOWN_RATE_MPS, dt) + DOWN_MARGIN_TICKS,

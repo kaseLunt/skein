@@ -488,14 +488,14 @@ fn a_descended_drone_leaves_the_release_list_under_a_new_seq() {
             release: vec![]
         }]
     );
-    // It is on its way down from that heartbeat, with 150 m to lose from its last one with the flag: 75 s at 2 m/s and 10 s
-    // more. That heartbeat cannot show it level; the next one does.
+    // It is on its way down from that heartbeat, 400 m above the ground in its last one with the flag: 200 s at 2 m/s and
+    // 10 s more. That heartbeat cannot show it level; the next one does.
     assert!(s.releases().released().is_empty());
     assert_eq!(
         s.releases().helpers()[&1].down,
         Some(Descent {
             from: 609,
-            by: 1459
+            by: 2709
         })
     );
     step(
@@ -778,30 +778,73 @@ fn a_released_drone_has_levelled_off_when_it_sinks_slower_than_1_m_s() {
     let (turns, s) = descending(700, at(0.9));
     assert_eq!(turns, vec![(700, vec![2])], "0.9 m/s: level");
     assert!(!s.releases().helpers().contains_key(&1));
+    // A drone that rises is not coming down: its task took it up, or the ground rises under it.
+    let (turns, s) = descending(700, at(-2.0));
+    assert_eq!(turns, vec![(700, vec![2])], "rising 2 m/s: level");
+    assert!(!s.releases().helpers().contains_key(&1));
 }
 
-/// Behind the reading stands a bound, for a drone that never reports level (terrain falling away under it): the height it
-/// has to lose, here 400 m to its pre-climb 250 m, at 2 m/s (`release::DOWN_RATE_MPS`), and 10 s more. From the heartbeat
-/// of tick 609 that is 85 s: tick 1459.
+/// Behind the reading stands a bound, for a drone that never reports level (terrain falling away under it): its whole
+/// height above the ground in its last heartbeat with the flag, here 400 m, at 2 m/s (`release::DOWN_RATE_MPS`), and 10 s
+/// more. From the heartbeat of tick 609 that is 210 s: tick 2709.
 #[test]
 fn a_released_drone_counts_as_down_once_the_time_to_lose_its_height_has_passed() {
-    let (turns, s) = descending(1500, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
+    let (turns, s) = descending(2800, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
     let released: Vec<u64> = turns
         .iter()
         .filter(|(_, r)| r.contains(&2))
         .map(|(t, _)| *t)
         .collect();
-    assert_eq!(released, vec![1500], "{turns:?}");
+    assert_eq!(released, vec![2800], "{turns:?}");
     assert!(!s.releases().helpers().contains_key(&1));
-    // To the tick: still on its way down at 1458, down at 1459.
-    let (_, mut s) = descending(1450, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
+    // To the tick: still on its way down at 2708, down at 2709.
+    let (_, mut s) = descending(2700, |t| (330.0, if t > 610 { 4.0 } else { 0.0 }));
     let w = world();
     let mut helper_at = |t: u64| {
         step(&w, &mut s, t, &[], &[1, 2]);
         s.releases().helpers().contains_key(&1)
     };
-    assert!(helper_at(1458));
-    assert!(!helper_at(1459));
+    assert!(helper_at(2708));
+    assert!(!helper_at(2709));
+}
+
+/// The bound is not the height the drone climbed (the review's m1). Drone 1 climbed from a point at 350 m and is released
+/// into a search at 150 m: 250 m to lose, 62.5 s at 4 m/s. Counted from its pre-climb height the bound gave it 50 m at
+/// 2 m/s and 10 s, and called it down at 260 m, still sinking at its full rate; drone 2 was released against it there.
+/// Drone 3 reaches the station through 1 and 2 only, so 2 must stay until 1 has levelled off.
+#[test]
+fn the_bound_does_not_count_a_drone_down_while_it_still_sinks_to_below_where_it_climbed_from() {
+    let w = world();
+    let mut s = StationBrain::default();
+    let mut second = None;
+    for t in (10..=1500u64).step_by(10) {
+        let hs = |from: u64| if t < from { 0 } else { t - 1 };
+        let agl = (400.0 - 0.4 * t.saturating_sub(610) as f64).max(150.0);
+        let one = if t < 250 {
+            (false, 350.0, 0.0)
+        } else if t < 610 {
+            (true, 400.0, 0.0)
+        } else {
+            (false, agl, if t > 610 && agl > 150.0 { 4.0 } else { 0.0 })
+        };
+        let mut inbox = vec![
+            beat_at(1, t - 1, hs(300), one, 0.1, &[0, 3], -102.0),
+            beat(2, t - 1, hs(300), t >= 250, 0.2, &[0, 3], -102.0),
+            beat(3, t - 1, hs(400), false, 0.5, &[1, 2], -102.0),
+        ];
+        if t <= 250 {
+            inbox.push(beat(4, t - 1, t - 1, false, 0.9, &[], -102.0));
+        }
+        step(&w, &mut s, t, &inbox, &[1, 2]);
+        if t == 600 {
+            assert_eq!(s.releases().released(), &[1], "drone 1 is released at 500");
+        }
+        if second.is_none() && s.releases().released().contains(&2) {
+            second = Some((t, one));
+        }
+    }
+    // Level at 150 m from the heartbeat heard at 1240: drone 2 goes at the next turn.
+    assert_eq!(second, Some((1300, (false, 150.0, 0.0))));
 }
 
 /// The review's M1, its world: drone 1, released at 500, starts down at 610 and takes a point at 350 m. From then the
