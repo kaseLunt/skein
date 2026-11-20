@@ -7,15 +7,16 @@
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
 //! ways, its receiver NI the larger of its pre-climb and current levels.
 //!
-//! Three readings of §7.3 here are stricter than its text, each because the text's reading cut a healed team off again (the
-//! release-fix report, 100 seeds on the stranded drafts):
+//! Three of these rules are §7.3's since its amendment of 2026-11-20. Its first text was read more loosely, and each
+//! looser reading cut a healed team off again over 100 seeds of the stranded drafts:
 //! - **A released drone is released until it is back down.** Its heartbeat says `climbed: false` the tick it starts down,
 //!   about 150 m above where it will be. It stays a helper, counted with the helpers already released, until it reports
 //!   within `DOWN_TOLERANCE_M` of its pre-climb altitude. Counted as an ordinary node from the flag, it held the component
 //!   in the next turn's check, and the last climber was released against it.
 //! - **The own link ends at a node that reaches the station without a climbed drone**: over the station-known graph without
-//!   every helper and every drone whose heartbeat shows `climbed`. §7.3's "a node in the station's two-way component that is
-//!   not a helper" also admits a teammate that is in the component only through a climber, where the check proves nothing.
+//!   every helper and every drone whose heartbeat shows `climbed`. The first text's "a node in the station's two-way
+//!   component that is not a helper" also admits a teammate that is in the component only through a climber, where the
+//!   check proves nothing. So on a team behind terrain every climber stays up (§7.3's known limit).
 //! - **What is left after a release must be predicted, not only listed.** A neighbor table keeps a link for 5 s after it
 //!   was last heard, and a link once up holds 2 dB below the threshold it came up at. So the nodes that must stay in the
 //!   component, and the node an own link ends at, count only over station-known links that the planning model also

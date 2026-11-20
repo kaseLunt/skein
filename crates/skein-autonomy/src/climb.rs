@@ -5,12 +5,13 @@
 //! hears. A drone that hears no teammate ranks lowest of its own count, custodian or not: §7.4's exception. It descends only
 //! when the station releases it, and never within 30 s of climbing. It reads its own inbox only.
 //!
-//! **Without the station** is wider here than §7.4's "has not heard the station". The station's transmit budget is 6 dB
-//! over a drone's (§6.3), so a drone can hear the station that cannot hear it: silent to the station, cut off (§7.2), and
-//! by §7.4's words still in contact. A team in that band never climbed, and one such drone at the lowest value kept the
-//! teammates that had lost the station waiting on it (the release-fix report: 219 s and 175 s). The station's heartbeat
-//! lists the transmitters the station hears. While it names neither this drone nor a teammate this drone hears, the
-//! station hears none of them, whatever this drone hears: it is without the station from the first such heartbeat.
+//! **Without the station** (§7.4 as amended 2026-11-20) is wider than "has not heard the station", its first text. The
+//! station's transmit budget is 6 dB over a drone's (§6.3), so a drone can hear the station that cannot hear it: silent to
+//! the station, cut off (§7.2), and by its own inbox still in contact. A team in that band never climbed, and one such
+//! drone at the lowest value kept the teammates that had lost the station waiting on it (219 s and 175 s on the stranded
+//! drafts). The station's heartbeat lists the transmitters the station hears. While it names neither this drone nor a
+//! teammate this drone hears, the station hears none of them, whatever this drone hears: it is without the station from
+//! the first such heartbeat.
 
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
