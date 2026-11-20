@@ -4,7 +4,8 @@ import { STEPS, type Step } from './steps';
  * The guide's URLs. A tour step is one page load: the step's scene as the documented start parameters, with `tour=<n>`
  * added, so the same URL without `tour` is the scene with no card, a share link. Every URL built here is a query on the
  * page's own path (`pagePath`), never on the domain's root, so the app works under a sub-path (`https://host/skein/`). A
- * `scenario` value keeps its leading slash (`/cut-off.json`), as every scene link has it.
+ * `scenario` value keeps its leading slash (`/cut-off.json`), as every scene link has it: it names a file under the app's
+ * base (`scenarioFileUrl` in `startParams.ts`).
  */
 
 /** The parameters that choose or start a scene: with any of them the visit is not a bare one, and no welcome shows. */

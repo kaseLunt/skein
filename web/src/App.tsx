@@ -3,7 +3,7 @@ import { Guide } from './guide/Guide';
 import { settleTourUrl } from './guide/url';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
-import { replayInputs, startFlags, startParams } from './startParams';
+import { replayInputs, scenarioFileUrl, startFlags, startParams } from './startParams';
 import { setTruth } from './state/radio';
 import { ExerciseQueries } from './ui/ExercisePanel';
 import { applyBranch, useStore } from './state/store';
@@ -67,8 +67,10 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibility);
     try {
       const { scenario, seed } = startParams();
+      // The file the `scenario` value names, under the app's base on this site; a value that names another place is
+      // refused here, before anything is fetched, and shown as any failed load is.
       transport
-        .start(scenario, seed, (st) => {
+        .start(scenarioFileUrl(scenario), seed, (st) => {
           if (active) setStage(st);
         }, replayInputs())
         .then((s) => {

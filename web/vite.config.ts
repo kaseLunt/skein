@@ -2,6 +2,7 @@
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { type Plugin, defineConfig } from 'vite';
+import { basePath } from './src/basePath.ts';
 import { catalogueKept, startChunkImports } from './src/bundleCheck.ts';
 
 /**
@@ -43,6 +44,9 @@ const noWholeThree: Plugin = {
 };
 
 export default defineConfig({
+  // Where the site is served: `/`, or a sub-path such as `/skein/` for a project site (`SKEIN_BASE`). Every file the page
+  // loads is under it: the scripts, the worker, the WASM, the fonts, and the scenarios (`scenarioFileUrl`).
+  base: basePath(process.env.SKEIN_BASE),
   plugins: [react(), oneStartChunk, noWholeThree],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   // Scenario and tile files are served straight from the repository's scenarios/ directory.
