@@ -724,10 +724,13 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   counts as down whatever it reports. The whole height, not the height it climbed (amended again
   2026-11-20): the station knows no floor for a released drone, and a custodian that climbed from a
   350 m point into a search at 150 m was counted down at 260 m, still sinking.
-- **Level is not low.** A released custodian commonly keeps the height it has: the point it is at, at
-  its own height, is one of the observation points it chooses from. It counts as an ordinary node
-  there a second after its flag clears. If its task takes it lower later it moves as any node does,
-  and nothing then protects what was released against it.
+- **Level is not low.** A released custodian keeps the height it has: the point it is at, at its own
+  height, is one of the observation points it chooses from. It counts as an ordinary node there a
+  second after its flag clears. If its task takes it lower later it moves as any node does, and
+  nothing then protects what was released against it. In Far Valleys with the climb on, over 20
+  seeds, all 61 released drones were counted down at 382 to 401 m, 36 of them then sank 50 to 192 m
+  as ordinary nodes, and no drone was cut off for 5 s after a release (a trace of the runs; with one
+  passing turn the review read 48 sinking 50 to 206 m).
 - The first amendment of this date read "until its heartbeat reports it within 10 m of its pre-climb
   altitude". A released drone need never return there: its task may fly it 100 m higher, and it then
   stayed "on its way down" for the rest of the run.
@@ -783,6 +786,10 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   may descend (§7.4).
 
 *Limits of the release as built* (known and deferred, 2026-11-20):
+- The checks read the station's lists and its model, not the future. A link that holds for the six
+  turns and then goes still brings a climber down: 31 of 100 seeds of Stranded at the default
+  altitudes are cut off again without the order (40 with it), where one turn gave 89 and twelve gave
+  5. A floor, "the last climber of a group is not released", was not built.
 - A heard node whose listed link the model does not predict holds every helper up. It is in the
   component by its list and in no predicted remainder, whoever the candidate is. The error is toward
   keeping climbers up.
@@ -795,8 +802,14 @@ the release queue to each helper's served set, pre-climb altitude and descent.
 
 **Thrash.** Leases, the 10 % hysteresis, standing plans with inherited group ids, the release trigger,
 one-at-a-time release (a released drone counting as released until it has levelled off), the
-predicted links of the release check and the climbers' own-link check stop drones oscillating in task
-or climbed state. A property test is to check it on worlds that include parallel relays and a relay
+predicted links of the release check, the climbers' own-link check and the six turns the checks must
+hold are there to stop drones oscillating in task or climbed state. They do not stop it everywhere
+(amended 2026-11-20, from "stop drones oscillating"). On Stranded at 150 m no climber is released and
+no seed of 100 is cut off again. At the fleet's default altitudes the station still releases
+climbers on a low drone's link that lasts its 50 s: 50 descents over 100 seeds with the operator's
+order, and the team is cut off again for 5 s or more in 40 of them, 51 times in all
+(`docs/perf/m2c/check-reconnect-default-altitudes.json`; 31 seeds without the order). A property
+test is to check it on worlds that include parallel relays and a relay
 beside a climbed drone (§13). It does not exist yet: it is due with the relay tasks, M2e (amended
 2026-11-20, from "A property test checks it").
 

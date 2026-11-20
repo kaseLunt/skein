@@ -2729,6 +2729,42 @@ fn export_run_replays_an_input_log() {
     assert_ne!(with, export("without.jsonl", &[]));
 }
 
+/// The default-altitudes arm flies a scenario at the fleet's default search and observation altitudes and changes
+/// nothing else: Stranded, written for 150 m, flies at 250 m and at 150, 250 and 350 m, and a scenario that sets no
+/// altitude is the scenario as written.
+#[test]
+fn the_default_altitudes_arm_resets_a_scenarios_altitudes_and_nothing_else() {
+    use skein_model::params::DroneParams;
+    let arm = Arm {
+        default_altitudes: true,
+        ..Arm::default()
+    };
+    assert_eq!(arm.name().as_deref(), Some("default altitudes"));
+    let stranded = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    assert_eq!(
+        (
+            stranded.scenario.drone.search_agl,
+            stranded.scenario.drone.observation_agl
+        ),
+        (150.0, [150.0; 3]),
+        "not vacuous: Stranded sets its own"
+    );
+    let at_defaults = arm.apply(&stranded).unwrap();
+    let d = DroneParams::default();
+    assert_eq!(
+        (
+            at_defaults.scenario.drone.search_agl,
+            at_defaults.scenario.drone.observation_agl
+        ),
+        (d.search_agl, d.observation_agl)
+    );
+    let mut back = at_defaults.scenario.clone();
+    back.drone = stranded.scenario.drone.clone();
+    assert_eq!(back, stranded.scenario, "nothing else moved");
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    assert_eq!(arm.apply(&cut_off).unwrap().scenario, cut_off.scenario);
+}
+
 /// §13: "A member that is heard but deaf does not end it." Radio Crossing with a station that transmits 100 dB down: it
 /// hears every drone, and no drone hears it. A drone that has never heard the station is deaf from 10 s on (§7.2), so the
 /// members count as reconnected from their first heartbeats to 10.0 s and none does after, to the end of the run, though

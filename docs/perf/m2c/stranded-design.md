@@ -18,6 +18,8 @@ Every figure below names the command it comes from. Build first with `cargo buil
 | C5 | C3 without `--inputs` | The climb arm without the order |
 | C6 | `bash tools/metrics/summaries.sh` | `docs/metrics/stranded.json`: seed 1, no inputs |
 | C7 | `./target/release/skein coverage-map --scenario FILE --jammers on --out FILE` on a layout written as its row below describes it | A layout that was not taken; its file is not committed |
+| C8 | C3 with `--altitudes default > docs/perf/m2c/check-reconnect-default-altitudes.json` | The climb arm at the fleet's default altitudes, with the order: reported, not gated |
+| C9 | C8 without `--inputs` | The same without the order |
 
 "Reconnected", "episode", "blip" and "later cut" are `check-reconnect`'s terms (`crates/skein-cli/src/reconnect.rs`): a
 member is reconnected when the station hears it and it has heard the station within 10 s; the episode is the first
@@ -70,7 +72,7 @@ The layout taken is the only one in which a climb decides contact and the team h
 | Choice | Default | What it costs |
 |---|---|---|
 | The station at (8500, 4300) | (5115, 5115) in every other Valley of Fire scenario | Stranded is its own world: nothing measured here says anything about Valley Watch's station |
-| Search and all three observation altitudes at 150 m | 250 m; 150, 250 and 350 m | The cut depends on it. A custodian never rises to see better, so custody here is custody from 150 m. A fleet at the default altitudes was not shown to be cut off on this ground |
+| Search and all three observation altitudes at 150 m | 250 m; 150, 250 and 350 m | The scene's clean heal depends on it. A custodian never rises to see better, so custody here is custody from 150 m. At the default altitudes (C8) the team is still cut off in every seed, later (72.9 to 440.5 s into the run), and a climb has it heard again sooner (median 13.8 s). But there the station releases climbers, and the team is cut off again in 40 of 100 seeds: see "Off 150 m" |
 | One team, one fleet group | The spec's two | No main team is reached: the climb reaches the station itself. `check-reconnect` takes the last fleet group as its members, here every drone |
 | `custody.helpers: "climb"` | `none` | The only committed scenario in which a drone climbs |
 
@@ -111,6 +113,10 @@ The gate's bounds are this baseline's X(60) and X(96), rounded up: 20 s on the m
 99 seeds lose contact once. Seed 21 loses it twice: first for a stretch under 5 s, its blip, and then for its episode,
 20.7 s from 46.8 s into the run.
 
+These are the station's readings, as §13 defines the measure. The station counts a drone heard for 5 s after its last
+heartbeat, so an episode begins about 5 s after the team's last two-way link has gone and ends the tick a heartbeat
+arrives: the team is out of contact about 5 s longer than each figure of "Heard again" says.
+
 **The order.** `scenarios/inputs/stranded-order.json` adds a watch area, "Loop west", (9000, 9400) to (9400, 9750) on the
 road loop, at priority 2, at tick 280. That is seed 1's episode start, 24.9 s, plus 3 s, rounded up to a whole second.
 - It falls inside the episode in 34 of the 100 seeds. In those, every drone holds it 3.6 s after the heal at the median
@@ -132,6 +138,45 @@ road loop, at priority 2, at tick 280. That is seed 1's episode start, 24.9 s, p
 | 40.1 s | Every drone holds the order, 12.1 s after it was made and 2.3 s after the heal |
 
 Its custody is 0.919 with the order and 0.923 without, and with no help 0.003.
+
+## Off 150 m
+
+"No seed is cut off again" is a reading at 150 m. There no cell of the area reaches the station, so the station never
+has a node that reaches it without a climbed drone, no climber's own link ends anywhere, and nobody is released. Higher
+up a low drone links to the station now and then as it flies, the release checks pass on that link, and the climbers
+come down under a team that then loses it.
+
+The climb arm at the fleet's default altitudes (250 m search; 150, 250 and 350 m observation), 100 seeds:
+
+| | With the order (C8, committed) | Without it (C9) |
+|---|---|---|
+| Seeds cut off, and heard again by a climb | 100; median 13.8 s, p90 20.9 s | 100; median 14.8 s, p90 19.0 s |
+| **Seeds cut off again for 5 s or more** | **40**, 51 times in all | **31**, 34 times in all |
+| Climbs; climbs that ended on a release | 160; 50 | 144; 36 |
+| Custody, mean | 0.9406 | 0.9472 |
+
+The gate does not pass there, and is not run there: C8 is a reported reading, for the next change to the release rule
+to move.
+
+The station lists a climber only when its checks have passed on six release turns in a row, 50 s (§7.3). That number
+was chosen on this row. Before the rule was built, a scratch build with the number of turns as a setting gave, over 100
+seeds without the order, the seeds cut off again:
+
+| Search / observation altitudes, m | One turn | Three | **Six (built)** | Twelve |
+|---|---|---|---|---|
+| 150 / 150, 150, 150 (Stranded) | 0 | 0 | **0** | 0 |
+| 200 / 200, 200, 200 | 9 | 6 | **1** | 1 |
+| 150 / 150, 250, 350 | 10 | 4 | **2** | 1 |
+| 150 / 150, 150, 350 | 11 | 7 | **4** | 2 |
+| 250 / 150, 150, 150 | 87 | 80 | **33** | 6 |
+| 250 / 150, 250, 350 (the defaults) | 89 | 78 | **31** | 5 |
+
+Six is the least that halves the defaults' row, the rule set for adopting one. Only the built column can be run from
+this tree (C9 is its last row); the others are that scratch build's. Stranded as committed came out byte for byte the
+same at every setting. What each turn costs is 10 s more of every climber's hover after a heal: over 20 seeds of Far
+Valleys and of Cut Off with the climb on, the first release came 59 s and 60 s after the mast and the heal with six
+turns, where it came after 9 s and 10 s with one, and custody was 0.4870 for 0.4883 and 0.7229 for 0.7235. No drone was
+cut off for 5 s after a release in either, at any setting.
 
 ## What the 100 seeds exercise, and what rests on tests
 
@@ -160,6 +205,7 @@ rests on the tests named, not on this measurement.
 | The relay gives up a slot it holds, at a zero bid (§7.4) | with the order, seeds 16 and 93: a climber that held a slot was named, held it as the relay for 7.2 s and 4.6 s, and then held none. Without the order, never | `crates/skein-autonomy/tests/custody.rs`; in flight, `a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight` |
 | The relay's 10 s lapse (§7.4) | never: `relay_lapses` 0 | the unit tests in `crates/skein-autonomy/src/climb.rs`; in flight, `stranded_resumes_identically_inside_the_relays_10_s_lapse`, Stranded with its station cut off for 15 s |
 | The climb of a drone that hears the station while the station hears none of its side (§7.4, the one-way band) | never decides: `one_way_climbs` 0 | the unit tests in `climb.rs`; the state itself is saved and restored in `stranded_resumes_identically_from_a_climb_the_station_does_not_yet_hear` |
+| A climber is listed only after six passing turns in a row (§7.3) | never: no climber's checks pass here | `tests/release.rs`; in flight, the release test below, which lists at its sixth turn, and `a_cut_pair_resumes_identically_while_a_helpers_passing_turns_are_counted` |
 | A release, the descent and its end (§7.3) | never: `descents` 0 | `tests/release.rs`; in flight, `a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it` and `a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down` |
 
 The tests named "in flight" are engine tests in `crates/skein-engine/src/sim.rs`. Those of a release and of the slot run
@@ -171,8 +217,12 @@ it is not 0.
 
 ## Limits
 
-- **Every climber stays up for the run.** The station releases a climbed drone only if the drone would keep a link of its
-  own from its old altitude (§7.3), and on a team behind terrain none would.
+- **Every climber stays up for the run** (`descents` 0 in both arms of the order, C3 and C5). The station releases a
+  climbed drone only if the drone would keep a link of its own from its old altitude (§7.3), and on a team behind
+  terrain at 150 m none would.
+- **Off 150 m the station releases climbers against links that pass.** At the default altitudes the team is cut off
+  again in 40 of 100 seeds with the order and 31 without (C8, C9). Before the six turns' hold it was 89 without the
+  order. See "Off 150 m".
 - **Every climber the station names is a relay, and nothing sheds the second.** Ten seeds fly with two drones hovering
   at 400 m (C3). Without the order it is two in eight seeds and three of the six in one (C5).
 - **A relay keeps a slot nobody bids for.** A relay gives up custody by letting any teammate's bid take its slot (§7.4).

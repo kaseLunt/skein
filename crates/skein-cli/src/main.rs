@@ -42,7 +42,7 @@ commands:
 ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 5] = ["channel", "mast", "cuts", "jammers", "helpers"];
+const ARM_FLAGS: [&str; 6] = ["channel", "mast", "cuts", "jammers", "helpers", "altitudes"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -134,6 +134,13 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
                 return Err(CliError(format!(
                     "--helpers takes none or climb, found {v}"
                 )));
+            }
+        },
+        default_altitudes: match flags.get("altitudes") {
+            None => false,
+            Some("default") => true,
+            Some(v) => {
+                return Err(CliError(format!("--altitudes takes default, found {v}")));
             }
         },
     })
@@ -651,6 +658,7 @@ mod tests {
                 cuts_off: true,
                 jammers_off: false,
                 helpers: None,
+                default_altitudes: false,
             }
         );
         assert_eq!(
@@ -680,6 +688,11 @@ mod tests {
         assert_eq!(
             err(&["--helpers", "full"]),
             "--helpers takes none or climb, found full"
+        );
+        assert!(pick(&["--altitudes", "default"]).unwrap().default_altitudes);
+        assert_eq!(
+            err(&["--altitudes", "250"]),
+            "--altitudes takes default, found 250"
         );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
