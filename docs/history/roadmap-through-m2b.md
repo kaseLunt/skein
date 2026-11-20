@@ -2,7 +2,7 @@
 
 ## North star
 
-> **Skein is a Lattice-class C2 over a decentralized drone team that keeps working while the mesh
+> **Skein is a professional-grade C2 over a decentralized drone team that keeps working while the mesh
 > is jammed and partitioned, and explains every decision.**
 
 That is the sentence an evaluator should repeat after the M7 demo. The demo must show five moments:
@@ -94,8 +94,8 @@ when the previous one is nearly done; this table keeps all of them in view until
 | M4 | Attrition | A realistic unarmed fleet — quadcopters, nano multirotors, hand-launched and catapult-launched fixed-wing, VTOL hybrids and small helicopters (spec §5.3) — with drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — (narrowing to 2–3 airframe classes: decided at M4 planning) | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric; `DroneBrain` enum for per-type policies. M1c: symbol frames built by affiliation; the drone query reports the navigation solution |
 | M5 | Evidence | Monte Carlo, fair baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration | — | M0: counter-based randomness for matched worlds, headless CLI summaries, state digests, brain enum for swappable policies. M2: the central-with-fallback comparison arm |
 | M6 | Voice | Plain-language tasking produces a typed task the operator confirms | — (placement, possibly after M7: decided at M4 planning) | M0: operator inputs as a JSON contract across the engine boundary. M1c: generated contract fixtures and strict decoders |
-| M7 | Polish and release | The Lattice-class polish pass: imagery tuning, motion, per-entity history, 3D. **Application-ready release**: public URL, README, "About the model" panel, spec §1 reworded. No trailer (OD8; TR7) | — | M0: renderer isolated in `web/src/scene`; display-rate interpolation. M1c: one display frame per render, screen-space sprites, pure camera poses, palette tokens. M1.5: the frame and its design language |
-| M8 | Optional | Wildfire scenario; multi-operator server mode; Lattice-style export | — | M0: `SimTransport` seam; versioned scenario format |
+| M7 | Polish and release | The reference-class polish pass: imagery tuning, motion, per-entity history, 3D. **Application-ready release**: public URL, README, "About the model" panel, spec §1 reworded. No trailer (OD8; TR7) | — | M0: renderer isolated in `web/src/scene`; display-rate interpolation. M1c: one display frame per render, screen-space sprites, pure camera poses, palette tokens. M1.5: the frame and its design language |
+| M8 | Optional | Wildfire scenario; multi-operator server mode; standard C2 export | — | M0: `SimTransport` seam; versioned scenario format |
 | M9 | Cinematic (optional) | Lighting, atmosphere, an airframe model per platform class, effects. Only at the very end, and never at the main line's expense (OD8) | — | M1c: the renderer's 3D camera and palette tokens |
 
 ## Owner decisions
@@ -265,7 +265,7 @@ Decided in M1d (details in the [M1 release note](releases/m1.md) and the M1d pla
   - OD5: laptop and phone skipped for M1;
   - OD6: no showing before M7, with the north star above;
   - OD7: M2 is demo-first;
-  - OD8: a Lattice-level professional C2 is the main objective, and cinematic work is optional, at
+  - OD8: a reference-level professional C2 is the main objective, and cinematic work is optional, at
     the very end;
   - OD9 and OD13: M1.5 C2 Frame comes before M2, and its design is approved;
   - OD10: the banner reads `UNCLASSIFIED // EXERCISE — SIMULATED DATA`;

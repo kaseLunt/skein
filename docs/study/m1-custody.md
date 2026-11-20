@@ -393,7 +393,7 @@ exists because the opposite happened, or nearly did.
 - **Custody churn.** T15.0 changed hands five times in 51 s in the M1 visit. The autonomy-reviewer
   investigates with a churn metric before M2's evidence plan.
 - **The screen.** The M1 visit found the first screen hard to read for trouble (§10, Q14), and the
-  map not full-bleed. M1.5 builds the C2 frame, and M7 is the Lattice-class polish and the public
+  map not full-bleed. M1.5 builds the C2 frame, and M7 is the reference-class polish and the public
   release (the roadmap).
 - **The laptop and the phone** were not measured for M1 (OD5). The probe is ready, and the M2 plan
   asks again.

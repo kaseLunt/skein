@@ -3960,8 +3960,8 @@ Expected: five hits, the texts Steps 2 and 3 replace: three in the main spec (§
 
 - [ ] **Step 2: Amend the main spec** (`docs/specs/2026-09-24-skein-design.md`)
 
-**§2, principle 6.** After `…it does not copy Lattice's appearance, branding or names.`, append
-` A professional C2 presentation at Lattice's bar is the main goal (OD8).` (and rewrap).
+**§2, principle 6.** After `…it does not copy the reference console's appearance, branding or names.`, append
+` A professional C2 presentation at the reference console's bar is the main goal (OD8).` (and rewrap).
 
 **§5.6.** After the `- Terrain queries: …` bullet, add:
 ```
@@ -4313,7 +4313,7 @@ Open all eight captures in `web/captures/m1-5/`, and score each trait against it
 | L13 The map is instrumented: compass, scale, zoom, coordinates, off-screen cues | Partial: compass, scale, the cursor readout. Zoom and the chevrons are M1.5b's, measure is M3's, Follow is M7's | `a-cursor-2x`, `a-five-seconds-1600` |
 | L14 Dense, calm, dark chrome, hue only for status, and a classification marking | Met | `a-five-seconds-1600`, `a-truth-3d`, `a-boundary-truth` |
 
-Check design §4.13 against the captures: nothing is Lattice's, whether palette, icons or microcopy. A
+Check design §4.13 against the captures: nothing is the reference console's, whether palette, icons or microcopy. A
 capture that shows a trait short of its claim is a finding for the report, never a reason to edit the
 claim.
 

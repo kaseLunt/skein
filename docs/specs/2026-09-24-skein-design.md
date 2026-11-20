@@ -19,18 +19,17 @@ this one.
 
 **Goal.** A flagship portfolio project that makes hiring staff at defense-tech and autonomy
 companies want to interview the author. Its main objective is a professional defense C2
-presentation, look, feel and UX at Lattice's bar: M1.5 builds the C2 frame, and M7 is the
-Lattice-class polish pass and the application-ready release. Cinematic work (lighting, atmosphere,
+presentation, look, feel and UX at the reference console's bar: M1.5 builds the C2 frame, and M7 is the
+reference-class polish pass and the application-ready release. Cinematic work (lighting, atmosphere,
 airframe models) is an optional extra, only at the very end, and there is no trailer (owner
 decisions, 2026-09-28 and 2026-09-29).
 
 **Primary audience.** Engineers and hiring managers for mission-autonomy, C2, multi-agent
-planning, and autonomy integration/test roles. The closest published role is Anduril's
-Full-Stack Software Engineer, Mission Autonomy (Rust/Go/C++ backend, React/TypeScript
-operator UI, "real-time backend data flows seamlessly into an operator's UI", multi-agent
-autonomy, GenAI agents that let operators direct autonomous assets). Shield AI's Hivemind and
-discrete-planning roles emphasize GPS-denied and contested operation, multi-agent task
-allocation, attrition handling and simulation-based testing.
+planning, and autonomy integration/test roles. The project is aimed at full-stack
+mission-autonomy software roles in defense technology: a Rust/Go/C++ backend, a
+React/TypeScript operator UI fed in real time by that backend, multi-agent autonomy, and
+operators directing autonomous assets. Related roles emphasize GPS-denied and contested
+operation, multi-agent task allocation, attrition handling and simulation-based testing.
 
 **How it is judged.**
 
@@ -64,9 +63,9 @@ honest. In an interview the author can go deep on every mechanism, including whe
 5. **Honest, not hedged.** Claims in the README are backed by a test or benchmark in the
    repository. Model simplifications live in one "About the model" panel, not as caveats on
    every label. Losses and weaknesses are retained and shown.
-6. **Readable at Lattice's bar.** Clarity is a requirement, not polish (§9). Skein meets that
-   bar with its own identity; it does not copy Lattice's appearance, branding or names. A
-   professional C2 presentation at Lattice's bar is the main goal (owner decision OD8,
+6. **Readable at the reference console's bar.** Clarity is a requirement, not polish (§9). Skein meets that
+   bar with its own identity; it does not copy the reference console's appearance, branding or names. A
+   professional C2 presentation at the reference console's bar is the main goal (owner decision OD8,
    2026-09-28; M1.5 design §9).
 
 ### Content boundary
@@ -98,8 +97,8 @@ C2 frame in M1.5 (owner decision, 2026-09-29).
 | M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
 | M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Polish and release | The Lattice-class polish pass (imagery tuning, motion, per-entity history, 3D) and the application-ready release (public URL, README, "About the model" panel, §1 reworded). No trailer (owner decision, 2026-09-28; controller ruling, 2026-09-29) |
-| M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
+| M7 | Polish and release | The reference-class polish pass (imagery tuning, motion, per-entity history, 3D) and the application-ready release (public URL, README, "About the model" panel, §1 reworded). No trailer (owner decision, 2026-09-28; controller ruling, 2026-09-29) |
+| M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; standard entity/task export |
 | M9 | Cinematic (optional) | Lighting, atmosphere, an airframe model per platform class, effects. Only at the very end, and never at the main objective's expense (owner decision, 2026-09-28) |
 
 M0 and M1 are specified below. The rest are intent; each gets its own spec. M1.5's and M2's are
@@ -695,16 +694,14 @@ behavior.
 
 ### 8.2 Performance budgets
 
-Lattice publishes no interface performance budgets. Its public claims are sub-second latency from
+The reference C2 vendor publishes no interface performance budgets. Its public claims are sub-second latency from
 sensor data to command and control, operator views on desktops and mobile phones, and edge
 hardware at the tactical edge. Skein's budgets follow those claims and the standard web
 responsiveness thresholds (RAIL: respond within 100 ms, 16.7 ms frames; Core Web Vitals "good":
 interaction to next paint ≤ 200 ms, largest contentful paint ≤ 2.5 s, layout shift ≤ 0.1).
-Sources: [Anduril C2](https://www.anduril.com/command-and-control/),
-[Lattice SDK](https://www.anduril.com/lattice/lattice-sdk),
-[Lattice for public safety](https://www.anduril.com/news/anduril-s-lattice-a-trusted-dual-use-commercial-and-military-platform-for-public-safety-security),
-[Voyager Gateway 1](https://www.anduril.com/news/anduril-introduces-voyager-gateway-1-rugged-edge-compute-for-the-dismounted-operator),
-[Menace edge software](https://defensescoop.com/2025/05/07/anduril-palantir-partnership-menace-edge-software/),
+Sources: a C2 vendor's published product pages and SDK documentation, its public-safety
+announcement, its rugged edge-compute announcement, and trade-press coverage of an edge-software
+partnership between two defense-technology companies;
 [RAIL](https://web.dev/articles/rail), [Core Web Vitals](https://web.dev/articles/vitals).
 
 Reference hardware: the owner's desktop; a mid-to-high-end 2026 laptop, the machine a hiring manager
@@ -717,7 +714,7 @@ reported, never gated (OD5; M1.5 design §7).
 | Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core). From M2, measured on Valley Watch (contested) with the jammer on (M2 spec §12) |
 | Render frame time, p95, desktop and laptop | ≤ 16.7 ms |
 | Interaction response (select, lens switch, scrub, command), desktop and laptop | Visible response ≤ 100 ms; interaction to next paint ≤ 200 ms |
-| Engine state to screen, 1× playback | First visible change ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network). The frame is shown whole one tick later by design, because the view interpolates between the two latest frames (§4.3); that figure is reported (owner decision, 2026-09-28) |
+| Engine state to screen, 1× playback | First visible change ≤ 100 ms (the reference vendor's "sub-second" end to end, with room for the simulated network). The frame is shown whole one tick later by design, because the view interpolates between the two latest frames (§4.3); that figure is reported (owner decision, 2026-09-28) |
 | Time to interactive, desktop and laptop | ≤ 3 s |
 | Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
 | Phone | Best-effort: the picture renders and the guided opening plays. Measured and reported, never gated. No design choice is made for the phone's sake: it gets reduced fidelity through device-sized settings (resolution, look-ahead window), never a smaller system (owner decision, 2026-09-27). Full operator interaction targets desktop and laptop |
@@ -845,17 +842,17 @@ owner's own repositories.
 
 | Source | Informs |
 |---|---|
-| `anduril/v2/engine/src/estimator.rs` | Constant-velocity Kalman filter, NIS/NEES handling |
-| `anduril/v2/engine/src/geometry.rs`, `motion.rs` | Line-of-sight queries; determinism doctrine (IEEE-exact core, vendored transcendentals) |
-| `anduril/v2/engine/src/channel.rs` | Counter-based per-message draws and drop-reason codes (M2). Its attenuation model of jamming is not reused, since jamming adds interference at the receiver |
+| Earlier private prototype, `v2/engine/src/estimator.rs` | Constant-velocity Kalman filter, NIS/NEES handling |
+| Earlier private prototype, `v2/engine/src/geometry.rs`, `motion.rs` | Line-of-sight queries; determinism doctrine (IEEE-exact core, vendored transcendentals) |
+| Earlier private prototype, `v2/engine/src/channel.rs` | Counter-based per-message draws and drop-reason codes (M2). Its attenuation model of jamming is not reused, since jamming adds interference at the receiver |
 | Legacy V1 `autonomy/src/coordination/engagement_cbba.rs` | CBBA structure, re-targeted from engagement to sensing custody |
 | `swarm-observatory/src/ui/Scene.tsx` | Instanced rendering, zero-allocation frame loop, frame-rate-independent camera easing |
 | Observatory tamper demonstration | M5 tamper moment |
 | Certus civilian campaign design | Counter-based randomness keyed to world coordinates; retaining losses; fair baselines |
 
-`certus-civilian`, `swarm-observatory` and `anduril` remain unchanged as references. The legacy V1
+`certus-civilian`, `swarm-observatory` and the earlier private prototype remain unchanged as references. The legacy V1
 `autonomy/src/coordination/gossip.rs` this table once listed for M2's gossip patterns is not on
-disk. It was searched for in `anduril`, `anduril-v9`, `anduril-observatory`, `certus-civilian`,
+disk. It was searched for in the earlier private prototypes, `certus-civilian`,
 `swarm-observatory` and their histories, and M2 does not need it.
 
 ## 13. M0 and M1 scope and exit criteria
@@ -924,7 +921,7 @@ Exit criteria:
 
 Out of M1: the C2 frame (M1.5); RF and jamming (M2); full command layer (M3); attrition, GPS
 denial, energy and multiple drone types (M4); baselines and Monte Carlo (M5); plain-language
-tasking (M6); the Lattice-class polish pass and the application-ready release (M7); cinematic
+tasking (M6); the reference-class polish pass and the application-ready release (M7); cinematic
 presentation, optional and last (M9) (owner decisions, 2026-09-28 and 2026-09-29).
 
 ## 14. Risks
