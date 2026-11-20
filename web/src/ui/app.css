@@ -687,6 +687,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .guide-card h2 { margin: 0 0 8px; font-size: 15px; line-height: 20px; font-weight: 600; }
 .guide-card p { margin: 0 0 8px; }
 .guide-card .guide-caption { margin-bottom: 12px; }
+/* Why the run stopped at a caption's hold, shown only while it is stopped: a quiet line under the caption. */
+.guide-card .guide-held { margin: -4px 0 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
 .guide-card .guide-sub, .guide-card .guide-foot { font-size: 12px; line-height: 16px; color: var(--muted); }
 .guide-card .guide-foot { margin: 12px 0 0; }
 .guide-legend { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }

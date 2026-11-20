@@ -1,0 +1,108 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import { outsideFace } from '../ui/glyphs';
+import { shortcutFor } from '../ui/keys';
+import { tabStop } from './About';
+import { COVERS, CREDITS, INTRO, LIMITS, SIMULATED } from './aboutText';
+import { STEPS, TOUR_MINUTES } from './steps';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const ROOT = join(HERE, '../../..');
+const text = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+const json = (path: string) => JSON.parse(text(path));
+const count = (n: number) => n.toLocaleString('en-US');
+
+describe('About’s figures against the files they come from (docs/specs/2026-11-20-guide-and-tour.md)', () => {
+  const said = [INTRO, ...SIMULATED.map(([, words]) => words), ...LIMITS, COVERS, ...CREDITS];
+  const says = (words: string) => said.some((s) => s.includes(words));
+
+  test('every figure About gives is built here from its file, and no numeral is left over', () => {
+    const tile = json('scenarios/tiles/valley-of-fire/tile.json') as { name: string; cols: number; rows: number; cell_m: number; provenance: { elevation: string; roads: string } };
+    const imagery = json('scenarios/tiles/valley-of-fire/imagery.json') as { provenance: { imagery: string; acquired: string[] } };
+    // The model's defaults, as the two scenarios that write every parameter out have them.
+    const written = ['scenarios/ridge-handoff.json', 'scenarios/crossing.json'].map((f) => json(f) as { sensor: { max_range_m: number }; tracking: { report_period_s: number }; custody: { round_period_s: number; horizon_s: number } });
+    const [params] = written;
+    expect(written[1]).toMatchObject({ sensor: { max_range_m: params.sensor.max_range_m }, tracking: { report_period_s: params.tracking.report_period_s }, custody: { round_period_s: params.custody.round_period_s, horizon_s: params.custody.horizon_s } });
+    // Parity: one case a line, native and WebAssembly digests equal on each.
+    const cases = text('tools/parity/cases.txt').split('\n').filter((l) => l.trim() !== '' && !l.startsWith('#'));
+    // The scale probe: a native build's tick at 200 drones, reported and not gated.
+    const scale = json('docs/perf/m2b/scale-200.json') as { command: string; reported_not_gated: boolean; measurement: { drones: number; mean_tick_us: number } };
+    expect([scale.command.startsWith('target/release/skein.exe bench'), scale.reported_not_gated]).toEqual([true, true]);
+    // The tick's budget: the design's performance table.
+    const budget = /^\| Engine tick, Valley Watch \(50 drones, 12 vehicles\), WASM \| ≤ (\d+) ms /m.exec(text('docs/specs/2026-09-24-skein-design.md'));
+    expect(budget).not.toBeNull();
+    // The scenes the guide offers: the tour's and the closing card's. None flies more than fifty.
+    const scenes = new Set([...STEPS.map((s) => s.scenario), ...(readFileSync(join(HERE, 'Guide.tsx'), 'utf8').match(/scenario: '\/[a-z0-9-]+\.json'/g) ?? []).map((m) => m.slice("scenario: '".length, -1))]);
+    expect(scenes.size).toBe(6);
+    const fleets = [...scenes].map((s) => (json(`scenarios${s}`) as { fleet: { count: number } }).fleet.count);
+    const license = text('web/src/fonts/OFL.txt');
+    const fonts = readdirSync(join(ROOT, 'web/src/fonts'));
+    const sourced = [
+      // 1,024 cells of 10 m each way: 10.24 km.
+      `about ${Math.round((tile.cols * tile.cell_m) / 1000)} by ${Math.round((tile.rows * tile.cell_m) / 1000)} km of desert`,
+      `within ${count(params.sensor.max_range_m)} m`,
+      `looking ${params.custody.horizon_s} s ahead`,
+      `on ${cases.length} of ${cases.length} test cases`,
+      `fly ${Math.max(...fleets)} drones or fewer`,
+      `At ${scale.measurement.drones}, one step of the simulation takes ${(scale.measurement.mean_tick_us / 1000).toFixed(1)} ms in a native build, against a budget of ${budget![1]} ms`,
+      'USGS 3DEP elevation, 1/3 arc-second, public domain',
+      'USDA NAIP, 2022, public domain',
+      'SIL Open Font License 1.1',
+      'MIL-STD-2525D',
+    ];
+    let left = said.join('\n');
+    for (const words of sourced) {
+      expect(says(words), words).toBe(true);
+      left = left.split(words).join(' ');
+    }
+    expect(left.match(/\S*\d\S*/g) ?? []).toEqual([]);
+    // The figures written as words, and the credits, each against its file.
+    expect([says('shares that twice a second'), 1 / params.tracking.report_period_s]).toEqual([true, 2]);
+    expect([says('Once a second the drones bid for each vehicle'), params.custody.round_period_s]).toEqual([true, 1]);
+    expect([tile.name, says('The place is Valley of Fire, Nevada.')]).toEqual(['Valley of Fire, NV', true]);
+    expect([tile.provenance.elevation.startsWith('USGS 3DEP 1/3 arc-second'), tile.provenance.elevation.includes('public domain')]).toEqual([true, true]);
+    expect([tile.provenance.roads.startsWith('US Census TIGER/Line'), tile.provenance.roads.includes('public domain'), says('Roads: US Census TIGER/Line, public domain.')]).toEqual([true, true, true]);
+    // "Shown in gray": the drape is the imagery's luma alone.
+    expect([imagery.provenance.imagery.startsWith('USDA NAIP 2022'), imagery.provenance.imagery.includes('public domain'), imagery.provenance.acquired.every((d) => d.startsWith('2022-')), imagery.provenance.imagery.includes('luma'), says('shown in gray')]).toEqual([true, true, true, true, true]);
+    expect([license.includes('IBM Corp.'), license.includes('SIL Open Font License, Version 1.1'), fonts.some((f) => f.startsWith('IBMPlexSans-')), fonts.some((f) => f.startsWith('IBMPlexMono-')), says('Type: IBM Plex Sans and IBM Plex Mono, © IBM Corp.')]).toEqual([true, true, true, true, true]);
+    expect(text('docs/specs/2026-09-24-skein-design.md')).toContain('Symbols are drawn to MIL-STD-2525D');
+    // The key About names is the one that shows the imagery.
+    expect([says('Imagery (the B key)'), shortcutFor('b', false)?.label]).toEqual([true, 'Relief or Imagery']);
+  });
+
+  test('the words: the scale figure is a native build’s, the two unbuilt things are named as unbuilt, the vehicles are of unknown affiliation, and every character is one Plex Sans draws', () => {
+    expect(says('18.9 ms in a native build')).toBe(true);
+    expect(says('Not built yet: a drone climbing to relay for others, and sending the operator’s instructions again after a break heals.')).toBe(true);
+    expect(says('It has not been compared with real radios or field data.')).toBe(true);
+    expect(COVERS).toContain('sensing, tracking, communications, coordination and human supervision, and nothing else');
+    expect(COVERS).toContain('unknown affiliation');
+    expect(INTRO).toContain('The drones and the vehicles are simulated');
+    expect(SIMULATED.map(([term]) => term)).toEqual(['Sensing', 'Tracking', 'Coordination', 'Communications', 'Supervision']);
+    for (const s of said) expect(outsideFace(s, 'sans'), s).toEqual([]);
+  });
+
+  test('the welcome and the closing card: three minutes, the count as what the station knows, a card for every drone and tracked vehicle, and keys that are bound', () => {
+    const guide = readFileSync(join(HERE, 'Guide.tsx'), 'utf8');
+    expect(guide).toContain('Take the tour ({TOUR_MINUTES} min)');
+    expect(TOUR_MINUTES).toBe(3);
+    // True in all five steps: 0/6 held while six cut-off drones each hold a vehicle is what the station knows.
+    expect(guide).toContain('The count at the top is vehicles held: those the ground station knows a drone is watching.');
+    expect(STEPS[0].captions[1].text).toContain('is how many vehicles the ground station knows a drone is watching');
+    // A selection is a drone or a track: an area's row and a vehicle Truth alone shows open no card.
+    expect(guide).toContain('Every drone and every tracked vehicle opens a card, from the map or from its row in a list, and ? lists the keys.');
+    expect(guide).not.toMatch(/list row opens a card|watched by a drone right now|\(2 min\)/);
+    expect([shortcutFor('?', false)?.label, shortcutFor('g', false)?.label]).toEqual(['This list of keys', 'The guide: the welcome or the tour']);
+  });
+});
+
+describe('Tab inside About', () => {
+  test('Tab and Shift+Tab go round the dialog’s own controls; from the dialog itself Tab goes to the first and Shift+Tab to the last (review finding 8)', () => {
+    // Three controls: Close, Source code, Take the tour. The dialog itself is no stop: −1.
+    expect([tabStop(-1, 3, false), tabStop(-1, 3, true)]).toEqual([0, 2]);
+    expect([0, 1, 2].map((at) => tabStop(at, 3, false))).toEqual([1, 2, 0]);
+    expect([0, 1, 2].map((at) => tabStop(at, 3, true))).toEqual([2, 0, 1]);
+    expect([tabStop(0, 1, false), tabStop(0, 1, true), tabStop(-1, 1, true)]).toEqual([0, 0, 0]);
+  });
+});

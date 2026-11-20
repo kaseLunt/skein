@@ -20,7 +20,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
 
   test('a step’s URL is its scene as the documented start parameters, then `tour=<n>`; the scenario’s leading slash as every scene link has it', () => {
     expect(stepUrl(1, root)).toBe('/?scenario=/valley-watch.json&seed=1&at=334&tour=1');
-    expect(stepUrl(2, root)).toBe('/?scenario=/crossing.json&seed=6&at=112&tour=2');
+    expect(stepUrl(2, root)).toBe('/?scenario=/valley-watch.json&seed=9&at=268&tour=2');
     expect(stepUrl(3, root)).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=290&comms=1&tour=3');
     expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=285&tour=4');
     expect(stepUrl(5, root)).toBe('/?scenario=/far-valleys.json&seed=1&at=470&tour=5');
@@ -52,10 +52,10 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
       expect(new URLSearchParams(url.slice(url.indexOf('?'))).get('scenario')).toBe(STEPS[n - 1].scenario);
       expect(url).toContain(`scenario=${STEPS[n - 1].scenario}&`);
     }
-    expect(stepUrl(2, page)).toBe('/skein/?scenario=/crossing.json&seed=6&at=112&lookahead=0&tour=2');
-    expect(stepUrl(2, { pathname: '/skein/index.html', search: '' })).toBe('/skein/index.html?scenario=/crossing.json&seed=6&at=112&tour=2');
+    expect(stepUrl(2, page)).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=268&lookahead=0&tour=2');
+    expect(stepUrl(2, { pathname: '/skein/index.html', search: '' })).toBe('/skein/index.html?scenario=/valley-watch.json&seed=9&at=268&tour=2');
     expect(scenarioUrl('/cut-off.json', page)).toBe('/skein/?scenario=/cut-off.json&seed=1&lookahead=0');
-    expect(withoutTour({ pathname: '/skein/', search: '?scenario=/crossing.json&seed=6&at=112&tour=2' })).toBe('/skein/?scenario=/crossing.json&seed=6&at=112');
+    expect(withoutTour({ pathname: '/skein/', search: '?scenario=/valley-watch.json&seed=9&at=268&tour=2' })).toBe('/skein/?scenario=/valley-watch.json&seed=9&at=268');
     expect(settledUrl({ pathname: '/skein/', search: '?tour=4' })).toBe('/skein/?scenario=/cut-off.json&seed=1&at=285&tour=4');
     // No URL the guide builds begins at the domain's root from a page that does not.
     const built = [stepUrl(1, page), stepUrl(1, page, false), scenarioUrl('/far-valleys.json', page), withoutTour(page), settledUrl({ pathname: '/skein/', search: '?tour=1' })!];
@@ -73,7 +73,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
         expect(new URL(url, 'https://skein.example/').origin, url).toBe('https://skein.example');
       }
     }
-    expect(stepUrl(2, { pathname: '//evil.invalid/', search: '' })).toBe('/evil.invalid/?scenario=/crossing.json&seed=6&at=112&tour=2');
+    expect(stepUrl(2, { pathname: '//evil.invalid/', search: '' })).toBe('/evil.invalid/?scenario=/valley-watch.json&seed=9&at=268&tour=2');
     // A path with one slash is left as it is, inner doubles included: only the start can change the site.
     expect(stepUrl(5, { pathname: '/skein//x/', search: '' }).startsWith('/skein//x/?')).toBe(true);
   });
@@ -94,7 +94,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
     expect(settledUrl({ pathname: '/', search: '?tour=3' })).toBe(stepUrl(3, root));
     expect(settledUrl({ pathname: '/', search: '?tour=3&lookahead=0' })).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=290&comms=1&lookahead=0&tour=3');
     expect(settledUrl({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=285&tour=2' })).toBe(stepUrl(2, root));
-    expect(settledUrl({ pathname: '/', search: '?scenario=/crossing.json&seed=6&at=112&lens=truth&tour=2' })).toBe(stepUrl(2, root));
+    expect(settledUrl({ pathname: '/', search: '?scenario=/valley-watch.json&seed=9&at=268&lens=truth&tour=2' })).toBe(stepUrl(2, root));
     for (let n = 1; n <= STEPS.length; n++) expect(settledUrl({ pathname: '/', search: stepUrl(n, root).slice(1) })).toBeNull();
     expect([settledUrl(root), settledUrl({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=360' }), settledUrl({ pathname: '/', search: '?tour=9' })]).toEqual([null, null, null]);
   });
