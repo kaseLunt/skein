@@ -1,6 +1,6 @@
 # M1 Custody — study note
 
-A study note explains a milestone well enough to defend it in a technical interview: the idea, the
+A study note explains a milestone well enough to explain and defend it: the idea, the
 key equations, the tuning, the measured results, and where each piece breaks. This one ties M1
 together. The [M1a](m1a-sense-and-track.md), [M1b](m1b-search-and-custody.md) and
 [M1c](m1c-operator-view.md) notes go deep on sensing and tracking, search and custody, and the
@@ -325,7 +325,7 @@ state, and the token tests and the auditor's pixel measurements cover it.
 
 ## 7. The rules M1 reports by
 
-These are the rules the release notes follow. Each is worth stating in an interview, because each
+These are the rules the release notes follow. Each is worth stating out loud, because each
 exists because the opposite happened, or nearly did.
 - **Every claim cites a test or a measurement in the repository** (`CLAUDE.md`). The C4 numbers came
   first from a script that restated the engine's score. They were rewritten from the engine's own
@@ -393,7 +393,7 @@ exists because the opposite happened, or nearly did.
 - **Custody churn.** T15.0 changed hands five times in 51 s in the M1 visit. The autonomy-reviewer
   investigates with a churn metric before M2's evidence plan.
 - **The screen.** The M1 visit found the first screen hard to read for trouble (§10, Q14), and the
-  map not full-bleed. M1.5 builds the C2 frame, and M7 is the Lattice-class polish and the public
+  map not full-bleed. M1.5 builds the C2 frame, and M7 is the reference-class polish and the public
   release (the roadmap).
 - **The laptop and the phone** were not measured for M1 (OD5). The probe is ready, and the M2 plan
   asks again.

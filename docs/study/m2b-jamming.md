@@ -185,7 +185,7 @@ conditions. A footprint mismatch is reported, not treated as false evidence auto
 M2b does not add intent repair, a climbing response, relay planning, channel capacity or a jammer
 effector. Sources are environmental exercise state; drones continue sensing and tracking.
 
-## Interview questions
+## Questions to be able to answer
 
 **Why one level per receiver instead of one per link?** All incoming links share that receiver's
 noise at a tick. Computing it once avoids repeating the source calculation for every pair and

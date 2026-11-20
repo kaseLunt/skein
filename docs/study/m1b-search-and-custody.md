@@ -1,7 +1,7 @@
 # M1b Search and Custody — study note
 
-A study note explains one milestone's mechanisms well enough to defend them in a technical
-interview: the idea, the key equations, the tuning, the measured results, and where each piece
+A study note explains one milestone's mechanisms well enough to explain and defend them: the
+idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1b branch at `36840c7`; code links point at that commit's line
 numbers. Every number comes from the committed metrics ([`docs/metrics/`](../metrics/)), a test's or
 check's printed output, the [M1b release note](../releases/m1b.md) or its two attribution records

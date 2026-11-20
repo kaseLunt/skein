@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /*
- * The card's parts (design §4.7; Lattice trait L6, from summary to detail, ending on an action): a header, a summary, a
+ * The card's parts (design §4.7; console trait L6, from summary to detail, ending on an action): a header, a summary, a
  * facts grid, sections and an action bar, which the drone card and the track card share. Its words come from `cardText.ts`.
  */
 
