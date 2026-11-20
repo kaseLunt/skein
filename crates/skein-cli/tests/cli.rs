@@ -2619,11 +2619,13 @@ fn check_reconnect_fails_a_seed_that_is_cut_off_again_and_counts_a_short_cut_as_
     }
     assert_eq!(
         one.bounds.p90_s,
-        one.seeds
-            .iter()
-            .filter_map(|s| s.reconnect_s)
-            .fold(0.0, f64::max)
-            .ceil(),
+        Some(
+            one.seeds
+                .iter()
+                .filter_map(|s| s.reconnect_s)
+                .fold(0.0, f64::max)
+                .ceil()
+        ),
         "X(3 of 3), rounded up"
     );
     // A second cut, 80 to 110 s: a later cut in every seed, and the check fails whatever the bounds.
@@ -2725,6 +2727,67 @@ fn export_run_replays_an_input_log() {
     let stream = digest_stream(Arc::clone(&bundle), 1, 300, &order).unwrap();
     assert_eq!(Some(&with), stream.digests.last());
     assert_ne!(with, export("without.jsonl", &[]));
+}
+
+/// §13: "A member that is heard but deaf does not end it." Radio Crossing with a station that transmits 100 dB down: it
+/// hears every drone, and no drone hears it. A drone that has never heard the station is deaf from 10 s on (§7.2), so the
+/// members count as reconnected from their first heartbeats to 10.0 s and none does after, to the end of the run, though
+/// the station hears them all.
+#[test]
+fn check_reconnect_counts_a_member_the_station_hears_as_cut_off_while_it_is_deaf() {
+    use skein_cli::check_reconnect;
+    let mut b = (*reconnect_world(&[], 60.0, false)).clone();
+    b.scenario.radio.station_tx_dbm -= 100.0;
+    let b = Arc::new(b);
+    let c = check_reconnect(&b, &[], 1, None).unwrap();
+    let s = &c.seeds[0];
+    assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+    assert_eq!(
+        (s.episode_start_s, s.reconnect_s),
+        (Some(10.1), None),
+        "{s:?}"
+    );
+    assert_eq!((c.no_episode, c.censored), (0, 1));
+    let mut sim = Sim::new(Arc::clone(&b), 1);
+    for _ in 0..b.duration_ticks() {
+        sim.step();
+    }
+    assert!(
+        sim.station_contact().all(|c| c.heard),
+        "not vacuous: the station hears every drone at the run's end"
+    );
+}
+
+/// With a scripted jammer the count starts at its first switch-on, not at the launch (§13's anchor). Radio Crossing, its
+/// members cut off over [5, 20) s and again over [35, 55) s. Without a jammer the first cut is the episode and the second
+/// a later cut. With a source that switches on at 25 s, at a power that raises no level, the first cut is before the
+/// anchor and is not counted: the second is the episode.
+#[test]
+fn check_reconnect_starts_its_count_at_a_scripted_jammers_first_switch_on() {
+    use skein_cli::check_reconnect;
+    let world = reconnect_world(&[[5.0, 20.0], [35.0, 55.0]], 80.0, true);
+    let plain = check_reconnect(&world, &[], 2, None).unwrap();
+    for s in &plain.seeds {
+        assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+        assert!(s.episode_start_s.is_some_and(|e| e < 20.0), "{s:?}");
+        assert_eq!(s.later_cuts, 1, "{s:?}");
+    }
+    let mut b = (*world).clone();
+    b.scenario.jammers = vec![
+        serde_json::from_value(serde_json::json!({
+            "site": { "e": 1500.0, "n": 1500.0 },
+            "power_w": 1e-12,
+            "on": [[25.0, 80.0]]
+        }))
+        .unwrap(),
+    ];
+    b.validate().expect("a valid world");
+    let jammed = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    for s in &jammed.seeds {
+        assert_eq!(s.anchor_s, Some(25.0), "{s:?}");
+        assert!(s.episode_start_s.is_some_and(|e| e > 35.0), "{s:?}");
+        assert_eq!((s.later_cuts, s.blips), (0, 0), "{s:?}");
+    }
 }
 
 /// What a run exercised of the release and the relay (reported, not gated), on a world that reaches them: drones 5 and 6

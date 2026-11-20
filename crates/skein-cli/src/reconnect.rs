@@ -7,13 +7,12 @@
 //! - **The episode** is the first stretch of 5 s or more, from its first tick to the first tick a member is reconnected
 //!   again, censored at the run's end. Every later stretch of 5 s or more is a **later cut**.
 //!
-//! The check passes when every seed has an episode, no seed has a later cut, at most 4 % of the seeds are censored, and
-//! the median and the p90 are within their bounds. §13 leaves the median undefined over 40 % censored and the p90 over
-//! 4 %; a pass needs both statistics, so the 4 % rule decides alone. Reported beside it and not gated: when all members
-//! are reconnected and all heard, the climbed drones credited with the reconnection (truth: helpers whose removal cuts a
-//! reconnected member from the station in the true two-way graph), each climbed drone's true level before and at the
-//! top of its climb, the order's landing, and what the runs exercised of the release and the relay (`Exercised`). A
-//! runner (R10): it reads the simulation's public state each tick, and only it reads truth.
+//! The check passes when every seed has an episode, no seed has a later cut, at most 4 % of the seeds are censored (over
+//! that the p90 is undefined, §13), and the median and the p90 are within their bounds. Reported beside it and not gated:
+//! when all members are reconnected and all heard, the climbed drones credited with the reconnection (truth: helpers
+//! whose removal cuts a reconnected member from the station in the true two-way graph), each climbed drone's true level
+//! before and at the top of its climb, the order's landing, and what the runs exercised of the release and the relay
+//! (`Exercised`). A runner (R10): it reads the simulation's public state each tick, and only it reads truth.
 
 use crate::{CliError, per_seed, scheduled_sim};
 use serde::Serialize;
@@ -26,10 +25,23 @@ use std::sync::Arc;
 /// A stretch with no member reconnected is a cut from this many ticks (5 s); a shorter one is a blip.
 pub const CUT_TICKS: u64 = 50;
 
+/// The gate's bounds on the median and the p90, s. A first baseline has no bound on a statistic it could not take.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct ReconnectBounds {
-    pub median_s: f64,
-    pub p90_s: f64,
+    pub median_s: Option<f64>,
+    pub p90_s: Option<f64>,
+}
+
+/// The order statistics of `n` runs of which `times` reconnected, a censored run sorting last: the median X(⌈n/2⌉) and
+/// the p90 X(⌈0.9·n⌉), each `None` when its rank falls among the censored (§13), and the first baseline's bounds,
+/// X(⌈0.6·n⌉) and X(⌈0.96·n⌉) rounded up to whole seconds.
+pub fn statistics(times: &[f64], n: usize) -> (Option<f64>, Option<f64>, ReconnectBounds) {
+    let rank = |k: usize| order_stat(times.to_vec(), k);
+    let baseline = ReconnectBounds {
+        median_s: rank((6 * n).div_ceil(10)).map(f64::ceil),
+        p90_s: rank((24 * n).div_ceil(25)).map(f64::ceil),
+    };
+    (rank(n.div_ceil(2)), rank((9 * n).div_ceil(10)), baseline)
 }
 
 /// One run's stretches with no member reconnected, fed a tick at a time in tick order.
@@ -368,8 +380,7 @@ fn order_stat(mut xs: Vec<f64>, k: usize) -> Option<f64> {
 }
 
 /// Whether the gate passes over `n` seeds (§13, as amended): every seed has an episode, none has a later cut, at most
-/// 4 % of them are censored, and both statistics are within their bounds. §13's 40 % rule for the median is implied: a
-/// pass needs the p90 too.
+/// 4 % of them are censored, and both statistics are within their bounds.
 pub fn verdict(
     n: usize,
     no_episode: usize,
@@ -381,8 +392,8 @@ pub fn verdict(
     no_episode == 0
         && later_cut_seeds == 0
         && censored * 25 <= n
-        && stats.0.is_some_and(|m| m <= bounds.median_s)
-        && stats.1.is_some_and(|p| p <= bounds.p90_s)
+        && matches!((stats.0, bounds.median_s), (Some(m), Some(b)) if m <= b)
+        && matches!((stats.1, bounds.p90_s), (Some(p), Some(b)) if p <= b)
 }
 
 /// `skein check-reconnect` over seeds `1..=seeds`. Without `bounds` the run is the first baseline: its bounds are its own
@@ -408,14 +419,9 @@ pub fn check_reconnect(
     let times: Vec<f64> = seeds.iter().filter_map(|s| s.reconnect_s).collect();
     let no_episode = seeds.iter().filter(|s| s.episode_start_s.is_none()).count();
     let censored = n - no_episode - times.len();
-    let median_s = order_stat(times.clone(), n.div_ceil(2));
-    let p90_s = order_stat(times.clone(), (9 * n).div_ceil(10));
+    let (median_s, p90_s, own) = statistics(&times, n);
     let baseline = bounds.is_none();
-    let whole = |k: usize| order_stat(times.clone(), k).map_or(f64::INFINITY, f64::ceil);
-    let bounds = bounds.unwrap_or(ReconnectBounds {
-        median_s: whole((6 * n).div_ceil(10)),
-        p90_s: whole((24 * n).div_ceil(25)),
-    });
+    let bounds = bounds.unwrap_or(own);
     let later_cut_seeds = seeds.iter().filter(|s| s.later_cuts > 0).count();
     let after: Vec<f64> = seeds.iter().filter_map(|s| s.order_after_heal_s).collect();
     Ok(ReconnectCheck {
@@ -556,8 +562,8 @@ mod tests {
     #[test]
     fn the_gate_needs_an_episode_in_every_seed_no_later_cut_and_few_enough_censored() {
         let b = ReconnectBounds {
-            median_s: 20.0,
-            p90_s: 40.0,
+            median_s: Some(20.0),
+            p90_s: Some(40.0),
         };
         let ok = (Some(20.0), Some(40.0));
         assert!(
@@ -578,6 +584,48 @@ mod tests {
         assert!(!verdict(100, 0, 0, 0, (Some(20.0), None), b), "no p90");
         // The census scales with the seeds: 4 % of 25 is one.
         assert!(verdict(25, 0, 1, 0, ok, b) && !verdict(25, 0, 2, 0, ok, b));
+        // A statistic with no bound to meet fails, as a missing statistic does.
+        let no_p90 = ReconnectBounds { p90_s: None, ..b };
+        assert!(!verdict(100, 0, 0, 0, ok, no_p90));
+    }
+
+    /// A censored run sorts last, so the statistics are ranks among all `n` runs, not among those that reconnected.
+    #[test]
+    fn the_statistics_rank_the_censored_runs_last_and_the_baselines_bounds_are_x60_and_x96() {
+        // 100 runs: 96 reconnect after 1.5, 2.5, ... 96.5 s and 4 never do.
+        let times: Vec<f64> = (1..=96).rev().map(|i| f64::from(i) + 0.5).collect();
+        let (median, p90, bounds) = statistics(&times, 100);
+        assert_eq!(
+            (median, p90),
+            (Some(50.5), Some(90.5)),
+            "X(50) and X(90) of 100"
+        );
+        assert_eq!(
+            bounds,
+            ReconnectBounds {
+                median_s: Some(61.0),
+                p90_s: Some(97.0)
+            },
+            "X(60) and X(96), rounded up"
+        );
+        // 95 reconnect: X(96) is a censored run, and the baseline has no bound on the p90.
+        let (median, p90, bounds) = statistics(&times[1..], 100);
+        assert_eq!((median, p90), (Some(50.5), Some(90.5)));
+        assert_eq!((bounds.median_s, bounds.p90_s), (Some(61.0), None));
+        // 89 reconnect: no p90. 49: no median either.
+        assert_eq!(statistics(&times[7..], 100).1, None);
+        assert_eq!(statistics(&times[47..], 100).0, None);
+        assert_eq!(
+            statistics(&[], 3),
+            (
+                None,
+                None,
+                ReconnectBounds {
+                    median_s: None,
+                    p90_s: None
+                }
+            )
+        );
     }
 
     #[test]

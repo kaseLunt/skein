@@ -441,7 +441,10 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                     .transpose()
             };
             let bounds = match (bound("max-median")?, bound("max-p90")?) {
-                (Some(median_s), Some(p90_s)) => Some(ReconnectBounds { median_s, p90_s }),
+                (Some(_), Some(_)) => Some(ReconnectBounds {
+                    median_s: bound("max-median")?,
+                    p90_s: bound("max-p90")?,
+                }),
                 (None, None) => None,
                 _ => return Err(CliError("--max-median and --max-p90 go together".into())),
             };
@@ -810,6 +813,41 @@ mod tests {
             err.0.starts_with("unknown flag --min for check-contact"),
             "{err}"
         );
+    }
+
+    /// CI's reconnect step relies on the command's exit code: it fails against bounds it is given, and only then.
+    #[test]
+    fn check_reconnect_fails_the_command_when_a_bound_is_not_met_and_never_without_bounds() {
+        let dir = World::new("skein-cli-reconnect");
+        // Crossing, 60 s long, on the radio, the station cut off from every drone over [20, 40) s: each seed's team is
+        // cut off 5 s into the cut and heard again when it ends, about 16 s later.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 60.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [0], "from_s": 20.0, "to_s": 40.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = |bounds: &[&str]| {
+            let mut a = args(&["check-reconnect", "--scenario", path, "--seeds", "2"]);
+            a.extend(args(bounds));
+            cli(&a)
+        };
+        assert!(
+            check(&[]).is_ok(),
+            "the first baseline measures and gates nothing"
+        );
+        assert!(check(&["--max-median", "20", "--max-p90", "20"]).is_ok());
+        let err = check(&["--max-median", "10", "--max-p90", "20"]).unwrap_err();
+        assert!(
+            err.0.starts_with("time to reconnect failed: median Some(1"),
+            "{err}"
+        );
+        let err = check(&["--max-median", "20", "--max-p90", "10"]).unwrap_err();
+        assert!(err.0.starts_with("time to reconnect failed"), "{err}");
+        let err = check(&["--max-median", "20"]).unwrap_err();
+        assert_eq!(err.0, "--max-median and --max-p90 go together");
     }
 
     #[test]
