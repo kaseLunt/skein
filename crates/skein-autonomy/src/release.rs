@@ -21,6 +21,7 @@
 //!   component, and the node an own link ends at, count only over station-known links that the planning model also
 //!   predicts two-way at the 13 dB up threshold, from the last reports and levels (`Known::predicted`): the own link's
 //!   measure, applied to every link the release leans on. Which nodes reach the station now is still read from the lists.
+//!   A receiver's level in a prediction is its last report, and never under the nominal floor (`Known::noise`).
 //!
 //! The component the check protects is the one without the helpers already released (a controller ruling on §7.3): a node
 //! that reaches the station only through a released helper still airborne is not protected, since it loses that helper
@@ -95,14 +96,17 @@ impl Known<'_> {
             .is_some_and(|e| reconnected(e, self.now, self.contact_ticks))
     }
 
+    /// Node `id`'s receiver level for a prediction: its last reported level, and never under the radio's nominal floor. A
+    /// report is the lowest of three noisy measurements (§6.4), so in the quiet it reads under the floor more often than
+    /// not, and a link predicted at that level is one the floor does not close.
     fn noise(&self, id: NodeId) -> f64 {
         let r = if id == GROUND_STATION {
             self.own
         } else {
             self.reports.get(&id)
         };
-        r.and_then(|r| r.noise_dbm)
-            .unwrap_or(self.radio.noise_floor_dbm)
+        let floor = self.radio.noise_floor_dbm;
+        r.and_then(|r| r.noise_dbm).map_or(floor, |n| n.max(floor))
     }
 
     /// Whether `a`'s current neighbor table lists `b`: the station's own, or a heard drone's last report (never a silent
@@ -435,5 +439,56 @@ mod tests {
         let k = Known { fleet: &heard, ..k };
         assert_eq!(k.component(&[]), vec![0, 1, 2], "heard, its list links it");
         assert_eq!(k.component(&[1]), vec![0], "only through 1");
+    }
+
+    /// A level reported under the radio's nominal floor reads as the floor. A report is the lowest of three measurements,
+    /// each with 2 dB of noise, so it sits about 1.7 dB under the true level, and nothing lowers a receiver's floor. Read
+    /// as reported, a quiet station at −106 dBm made a link 1.4 dB short of the up threshold a predicted one (the
+    /// 800 x 600 m stranded draft, seed 96).
+    #[test]
+    fn a_level_reported_under_the_noise_floor_reads_as_the_floor() {
+        let terrain = Terrain::from_heights("flat", 2, 2, 30_000.0, vec![0.0; 4]).unwrap();
+        let radio = RadioParams::default();
+        let at = |e| FleetEntry {
+            pos: Vec3::new(e, 1000.0, 250.0),
+            vel: Vec3::ZERO,
+            reported_tick: 100,
+            activity: Activity::Search,
+            held: None,
+            heard_station: Some(100),
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
+        };
+        let level = |noise_dbm| RadioReport {
+            noise_dbm: Some(noise_dbm),
+            ..RadioReport::default()
+        };
+        // Drone 1 is 12 km from the station and drone 2 17.7 km: 121.6 and 125.0 dB of free space, so 15.4 and 12.0 dB into
+        // a station at the −102 dBm floor.
+        let fleet = BTreeMap::from([(1, at(13_000.0)), (2, at(18_700.0)), (3, at(18_700.0))]);
+        let reports = BTreeMap::from([(1, level(-106.0)), (2, level(-104.0)), (3, level(-95.0))]);
+        let own = level(-106.0);
+        let k = Known {
+            now: 100,
+            fleet: &fleet,
+            reports: &reports,
+            own: Some(&own),
+            fleet_count: 4,
+            contact_ticks: 50,
+            terrain: &terrain,
+            radio: &radio,
+            station: Vec3::new(1000.0, 1000.0, 2.0),
+        };
+        assert!(k.predicted(GROUND_STATION, 1), "15.4 dB");
+        assert!(
+            !k.predicted(GROUND_STATION, 2),
+            "12.0 dB at the floor; 16.0 dB at the −106 dBm reported"
+        );
+        assert_eq!(k.noise(GROUND_STATION), -102.0);
+        assert_eq!(k.noise(1), -102.0);
+        assert_eq!(k.noise(3), -95.0, "a raised level is read as reported");
+        assert_eq!(k.noise(4), -102.0, "no report: the floor");
     }
 }
