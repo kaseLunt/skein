@@ -62,6 +62,22 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
     expect(built.filter((u) => !u.startsWith('/skein/'))).toEqual([]);
   });
 
+  test('a path that begins with more than one slash is written with one: no link the guide builds can be another site’s address (review finding 4)', () => {
+    // On a host that serves the app for any path, `//evil.invalid/` as a link's start would be the site evil.invalid.
+    for (const pathname of ['//evil.invalid/', '///evil.invalid/', '/\\evil.invalid/', '\\\\evil.invalid/']) {
+      const page = { pathname, search: '?lookahead=0' };
+      const built = [stepUrl(1, page), stepUrl(3, page, false), scenarioUrl('/cut-off.json', page), withoutTour({ pathname, search: '?tour=2' }), settledUrl({ pathname, search: '?tour=2' })!];
+      for (const url of built) {
+        expect(url.startsWith('/evil.invalid/'), `${pathname} gave ${url}`).toBe(true);
+        // Resolved by a browser against the page's own site, it stays on that site.
+        expect(new URL(url, 'https://skein.example/').origin, url).toBe('https://skein.example');
+      }
+    }
+    expect(stepUrl(2, { pathname: '//evil.invalid/', search: '' })).toBe('/evil.invalid/?scenario=/crossing.json&seed=6&at=112&tour=2');
+    // A path with one slash is left as it is, inner doubles included: only the start can change the site.
+    expect(stepUrl(5, { pathname: '/skein//x/', search: '' }).startsWith('/skein//x/?')).toBe(true);
+  });
+
   test('a step’s URL keeps the page’s device flags and drops another scene’s parameters, a replay’s and the probe’s', () => {
     const page = { pathname: '/', search: '?scenario=/cut-off.json&seed=9&at=10&lens=truth&comms=1&inputs=%5B%5D&engine=abc&probe=1&coverWait=30&tour=4&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13:59:50Z' };
     expect(stepUrl(1, page)).toBe('/?scenario=/valley-watch.json&seed=1&at=334&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13%3A59%3A50Z&tour=1');

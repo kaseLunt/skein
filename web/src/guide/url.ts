@@ -3,8 +3,8 @@ import { STEPS, type Step } from './steps';
 /*
  * The guide's URLs. A tour step is one page load: the step's scene as the documented start parameters, with `tour=<n>`
  * added, so the same URL without `tour` is the scene with no card, a share link. Every URL built here is a query on the
- * page's own path, never on the domain's root, so the app works under a sub-path (`https://host/skein/`). A `scenario`
- * value keeps its leading slash (`/cut-off.json`), as every scene link has it.
+ * page's own path (`pagePath`), never on the domain's root, so the app works under a sub-path (`https://host/skein/`). A
+ * `scenario` value keeps its leading slash (`/cut-off.json`), as every scene link has it.
  */
 
 /** The parameters that choose or start a scene: with any of them the visit is not a bare one, and no welcome shows. */
@@ -15,6 +15,15 @@ const SCENE_PARAMS: readonly string[] = [...START_PARAMS, 'engine', 'coverWait']
 
 /** Where a page stands, as much of `window.location` as a URL here needs. */
 export type Page = Pick<Location, 'pathname' | 'search'>;
+
+/**
+ * The page's path as a URL here starts with it: one leading slash, whatever the address had. A path that begins with two
+ * is, written at the start of a link, another site's address (`//host/…`), and a host that serves the app for any path
+ * would let such an address turn the tour's links into links off the site.
+ */
+export function pagePath(page: Pick<Page, 'pathname'>): string {
+  return page.pathname.replace(/^[/\\]+/, '/');
+}
 
 /** The tour step the URL names, 1 to the last: `tour=<n>`; null without one, or for anything that is no step. */
 export function tourStep(search: string): number | null {
@@ -56,17 +65,17 @@ function kept(search: string): [string, string][] {
  */
 export function stepUrl(n: number, page: Page, tour = true): string {
   const tail: [string, string][] = tour ? [['tour', String(n)]] : [];
-  return `${page.pathname}${query([...sceneParams(STEPS[n - 1]), ...kept(page.search), ...tail])}`;
+  return `${pagePath(page)}${query([...sceneParams(STEPS[n - 1]), ...kept(page.search), ...tail])}`;
 }
 
 /** A scenario from its start at seed 1, on the page's path: the closing card's other scenes. */
 export function scenarioUrl(scenario: string, page: Page): string {
-  return `${page.pathname}${query([['scenario', scenario], ['seed', '1'], ...kept(page.search)])}`;
+  return `${pagePath(page)}${query([['scenario', scenario], ['seed', '1'], ...kept(page.search)])}`;
 }
 
 /** The page's own URL without `tour`: where Exit leaves the visitor, in the scene the step opened. */
 export function withoutTour(page: Page): string {
-  return `${page.pathname}${query([...new URLSearchParams(page.search)].filter(([k]) => k !== 'tour'))}`;
+  return `${pagePath(page)}${query([...new URLSearchParams(page.search)].filter(([k]) => k !== 'tour'))}`;
 }
 
 /** Whether the URL holds step `n`'s scene as `stepUrl` writes it: the same scenario, seed, second, lens and Comms layer. */
