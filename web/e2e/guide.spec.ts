@@ -201,6 +201,9 @@ async function placement(page: Page): Promise<string[]> {
     const centre = { x: stage.left + (v.left + v.right) / 2, y: stage.top + (v.top + v.bottom) / 2 };
     const out: string[] = [];
     if (c.top < stage.top || c.bottom > stage.bottom || c.left < stage.left + v.left || c.right > stage.left + v.right) out.push('outside the visible stage');
+    // Whole: no part of it is reached only by scrolling inside it, its actions least of all.
+    const el = document.querySelector('[data-testid="guide"]')!;
+    if (el.scrollHeight > el.clientHeight + 1) out.push(`taller than its room by ${el.scrollHeight - el.clientHeight} px: it scrolls`);
     if (c.top < strip.bottom) out.push('over the status strip');
     if (c.bottom > timeline.top) out.push('over the timeline');
     // The middle of the map and a margin round it: the card's nearest edge stands at least 64 px from the centre, the
@@ -644,9 +647,9 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
 });
 
 test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the handover’s two drones and its vehicle, and the far valley’s six drones, their vehicles, the station and its MAST label, stand inside the stage, clear of the guide’s card and of the stage’s controls', async ({ page }) => {
-  // Six page loads, three of the fifty-drone scene, at three window sizes: 31.4, 32.3 and 31.5 s over three runs on one
-  // worker (33.4 s at the slowest before the valley's own frame).
-  test.setTimeout(ciTimeout(33_400));
+  // Six page loads, three of the fifty-drone scene, at three window sizes, and the closing card at each: 36.3, 33.7 and
+  // 31.6 s over three runs on one worker.
+  test.setTimeout(ciTimeout(36_300));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const sizes = [[1600, 900], [1920, 1080], [1366, 630]] as const;
@@ -684,8 +687,16 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
       await expect.poll(async () => (await framed(page, { drones: [1, 2, 3, 4, 5, 6], labels: [], all: 'vehicles', ring: { drone: 3, m: 1400 } })).problems, { message: `step 5 with D3's card at ${width} × ${height}, tick ${tick}`, timeout: 30_000 }).toEqual([]);
     }
     expect(await placement(page), `step 5 at ${width} × ${height}`).toEqual([]);
+    // The closing card, the tallest, stands whole at this size too: its actions are in reach without scrolling.
+    const mpp = await page.evaluate(() => (window as unknown as Win).__skeinView.mpp);
+    await page.getByTestId('guide-next').click();
+    await expect(card(page)).toHaveAttribute('data-mode', 'closing');
+    await expect(card(page).getByRole('button', { name: 'Explore' })).toBeInViewport({ ratio: 1 });
+    expect(await placement(page), `the closing card at ${width} × ${height}`).toEqual([]);
+    await page.getByTestId('guide-back').click();
+    await expect(card(page)).toHaveAttribute('data-mode', 'step');
     // Closer in than the step's own frame, which holds the station 6 km away.
-    closer.push(Math.round((wide / (await page.evaluate(() => (window as unknown as Win).__skeinView.mpp))) * 100) / 100);
+    closer.push(Math.round((wide / mpp) * 100) / 100);
   }
   console.log(JSON.stringify({ scene: 'framed', d47ToD28Px: apart, valleyCloserBy: closer }));
   expect(apart.every((px) => px > 120), String(apart)).toBe(true);

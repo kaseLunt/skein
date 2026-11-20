@@ -694,7 +694,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .guide-legend { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
 .guide-legend li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; }
 .guide-legend .guide-dot { display: grid; place-items: center; }
-.guide-scenes { display: grid; gap: 4px; margin: 0 0 12px; padding: 0; list-style: none; }
+/* The closing card's scenes run on as words do, several to a line: a row each made the card taller than a 630 px window gives it. */
+.guide-scenes { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; padding: 0; list-style: none; }
 .guide-card a, .about a { color: var(--text); text-decoration: underline; }
 .guide-card a:hover, .about a:hover { color: var(--selection); }
 .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
