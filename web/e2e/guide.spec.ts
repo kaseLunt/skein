@@ -5,7 +5,7 @@ import { SOURCE_URL } from '../src/guide/links';
 import { STEPS, rateOf, viewAt } from '../src/guide/steps';
 import { stepUrl } from '../src/guide/url';
 import type { useStore } from '../src/state/store';
-import { bannerCovered, ciTimeout, mutedText } from './frame';
+import { bannerCovered, ciTimeout, mutedText, symbolsUnder } from './frame';
 
 /*
  * The guide on the running app (docs/specs/2026-11-20-guide-and-tour.md): the welcome on a bare first visit, the tour's five
@@ -53,8 +53,9 @@ async function axe(page: Page, within: string, rules: string[]): Promise<{ viola
 }
 
 /**
- * Where the card stands: inside the stage, off the status strip and the timeline, off the classification banner, and
- * clear of the middle of the visible stage, where the map's fit centres the exercise area. Each problem in words.
+ * Where the card stands: inside the stage, off the status strip and the timeline, off the classification banner, off the
+ * stage's own controls, and clear of the middle of the visible stage and of the canvas, where the map's fit centres the
+ * exercise area (the canvas's middle on a short, wide window). Each problem in words.
  */
 async function placement(page: Page): Promise<string[]> {
   const out = await page.evaluate(() => {
@@ -66,11 +67,14 @@ async function placement(page: Page): Promise<string[]> {
     if (c.top < stage.top || c.bottom > stage.bottom || c.left < stage.left + v.left || c.right > stage.left + v.right) out.push('outside the visible stage');
     if (c.top < strip.bottom) out.push('over the status strip');
     if (c.bottom > timeline.top) out.push('over the timeline');
-    // The middle of the map and a margin round it: the card's nearest edge stands at least 64 px from the centre.
-    const [dx, dy] = [Math.max(c.left - centre.x, centre.x - c.right, 0), Math.max(c.top - centre.y, centre.y - c.bottom, 0)];
-    if (Math.hypot(dx, dy) < 64) out.push(`within ${Math.round(Math.hypot(dx, dy))} px of the map's centre`);
-    // The lens bar and the Map · 3D switch stay whole and pressable.
-    for (const sel of ['.lens-bar', '.mode-switch']) {
+    // The middle of the map and a margin round it: the card's nearest edge stands at least 64 px from the centre, the
+    // visible stage's and the canvas's.
+    for (const [name, x] of [['the visible stage', centre.x], ['the canvas', stage.left + stage.width / 2]] as const) {
+      const [dx, dy] = [Math.max(c.left - x, x - c.right, 0), Math.max(c.top - centre.y, centre.y - c.bottom, 0)];
+      if (Math.hypot(dx, dy) < 64) out.push(`within ${Math.round(Math.hypot(dx, dy))} px of the centre of ${name}`);
+    }
+    // The lens bar, the Map · 3D switch and the instruments stay whole and pressable.
+    for (const sel of ['.lens-bar', '.mode-switch', '.instruments']) {
       const b = box(sel);
       if (c.left < b.right && c.right > b.left && c.top < b.bottom && c.bottom > b.top) out.push(`over ${sel}`);
     }
@@ -82,17 +86,26 @@ async function placement(page: Page): Promise<string[]> {
 test.describe('a first visit', () => {
   test.use({ storageState: FIRST_VISIT });
 
-  test('the welcome shows on a bare first visit, over a simulation that plays behind it, names the three things on screen and offers the tour or exploring; it covers no strip, timeline, banner or map centre at 1366 × 630, 1600 × 900 and 1920 × 1080; Explore on my own closes it and is remembered', async ({ page }) => {
-    // 14.3, 14.5 and 16.1 s over three runs on one worker: a load, three window sizes, axe and a reload.
-    test.setTimeout(ciTimeout(16_100));
+  test('the welcome shows on a bare first visit, over a simulation that plays behind it, names the three things on screen and offers the tour or exploring; loaded at 1366 × 630, 1920 × 1080 and 1600 × 900 it covers no strip, timeline, banner, stage control, map centre or symbol, at the right of the short window and the left of the others; Explore on my own closes it and is remembered', async ({ page }) => {
+    // 25.0, 25.2 and 25.3 s over three runs on one worker: four loads of the fifty-drone scene (three window sizes and a
+    // reload) and axe.
+    test.setTimeout(ciTimeout(25_300));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.setViewportSize({ width: 1600, height: 900 });
-    // A device flag alone leaves the visit bare: no look-ahead, which these scenes do not need.
-    await page.goto('/?lookahead=0');
-    await started(page);
+    // Where it stands, loaded at each of the three sizes, as a visitor's window is: beside the exercise area, at the right
+    // on the short window, whose map stands at the canvas's middle, and at the left on the others (`guide/place.ts`). No
+    // symbol is under it, and stays none: the drones keep to the exercise area, which it stands beside.
+    for (const [width, height, side] of [[1366, 630, 'right'], [1920, 1080, 'left'], [1600, 900, 'left']] as const) {
+      await page.setViewportSize({ width, height });
+      // A device flag alone leaves the visit bare: no look-ahead, which these scenes do not need.
+      await page.goto('/?lookahead=0');
+      await started(page);
+      await expect(card(page)).toHaveAttribute('data-mode', 'welcome');
+      await expect(card(page), `${width} × ${height}`).toHaveAttribute('data-side', side, { timeout: 20_000 });
+      await expect.poll(() => placement(page), { timeout: 20_000 }).toEqual([]);
+      expect(await symbolsUnder(page, card(page)), `${width} × ${height}`).toBe(0);
+    }
     await expect(card(page)).toBeVisible();
-    await expect(card(page)).toHaveAttribute('data-mode', 'welcome');
     // A named region, not a dialog: the page behind it stays in use.
     await expect(page.getByRole('region', { name: 'What you are looking at' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -113,11 +126,6 @@ test.describe('a first visit', () => {
     await page.keyboard.press('1');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
     await expect(card(page)).toBeVisible();
-    // Where it stands, at the three sizes.
-    for (const [width, height] of [[1600, 900], [1366, 630], [1920, 1080]] as const) {
-      await page.setViewportSize({ width, height });
-      await expect.poll(() => placement(page), { timeout: 20_000 }).toEqual([]);
-    }
     // Axe on the card: its words' contrast, its muted line at 6:1, its buttons named and its list a list.
     const a = await axe(page, '[data-testid="guide"]', ['button-name', 'list', 'listitem', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading']);
     const muted = await mutedText(page, '[data-testid="guide"]');
@@ -351,12 +359,13 @@ test('step 2 holds at the handover: the run pauses once as D1 is outbid, D1’s 
   await expect(caption).toHaveText(step.captions[0].text);
   // A reload would lose this: Exit must not.
   await page.evaluate(() => ((window as unknown as { __kept: boolean }).__kept = true));
-  // The hold: paused at the tick D1 is outbid, or the next (the pause reaches the worker a frame on).
+  // The hold: paused on the very tick D1 is outbid, however late the pause reached the worker.
   await expect(caption).toHaveAttribute('data-caption', '1', { timeout: 60_000 });
   await expect(caption).toHaveText(step.captions[1].text);
-  await expect.poll(async () => (await view(page)).playing, { timeout: 20_000 }).toBe(false);
-  const held = await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().curr!.tick);
-  expect(held >= 1229 && held <= 1232, `held at ${held}`).toBe(true);
+  await page.waitForFunction(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    return !s.playing && s.seekTo === null && s.landed === 1229 && s.curr?.tick === 1229;
+  }, undefined, { timeout: 60_000 });
   // What the caption says is on screen: D1 handing T003 over to D2, the loss predicted 14 s ahead, both holding it.
   const panel = page.getByTestId('panel');
   await expect(panel.locator('.card-summary')).toContainText('Handing T003 over to D2', { timeout: 20_000 });
@@ -498,16 +507,19 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
   expect(errors).toEqual([]);
 });
 
-test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pressable above Keys, and a step’s card stands clear of the strip, the timeline and the map’s centre with a drone’s card in the list slot', async ({ page }) => {
-  // 0.7, 0.8 and 0.8 s over three runs on one worker: one load of the six-drone scene.
-  test.setTimeout(ciTimeout(827));
+test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pressable above Keys, and step 2’s card stands at the right, clear of the strip, the timeline, the stage’s controls, the map’s centre and every symbol, with D1’s card in the list slot', async ({ page }) => {
+  // 1.2 s in each of three runs on one worker: one load of the six-drone scene.
+  test.setTimeout(ciTimeout(1_200));
   await page.setViewportSize({ width: 1366, height: 630 });
   await page.goto('/?tour=2&lookahead=0');
   await started(page);
   await expect(card(page)).toHaveAttribute('data-mode', 'step');
-  // D1's card takes the list slot here, and the guide's card follows the visible stage's edge.
+  // D1's card takes the list slot here, and the map stands at the canvas's middle: the guide's card stands at the right,
+  // beside the exercise area, so the crossing where the handover happens shows whole.
   await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
+  await expect(card(page)).toHaveAttribute('data-side', 'right', { timeout: 20_000 });
   await expect.poll(() => placement(page), { timeout: 20_000 }).toEqual([]);
+  expect(await symbolsUnder(page, card(page))).toBe(0);
   // The guide made that selection, so the focus stays on its Next: Enter goes on.
   await expect(page.getByTestId('guide-next')).toBeFocused();
   const railRead = await page.locator('.tool-rail').evaluate((nav) => {

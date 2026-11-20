@@ -1,20 +1,25 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
+import { view } from '../scene/CameraRig';
 import { droneCell, trackCell } from '../scene/symbolGeometry';
 import { sameSelection } from '../state/selection';
-import { type Selection, runEnded, useStore } from '../state/store';
+import { type Selection, runEnded, timelineTick, useStore } from '../state/store';
+import { exerciseArea } from '../ui/gridRef';
 import { CloseIcon, DotIcon, PlayIcon } from '../ui/icons';
+import { stageBounds, useViewport } from '../ui/layout';
 import { SymbolGlyph, trackInk } from '../ui/SymbolGlyph';
 import { About } from './About';
 import { rememberDismissed } from './dismissal';
 import { SOURCE_URL } from './links';
+import { CARD_GAP_PX, areaEdges, cardSide } from './place';
 import { lastStep, useGuide } from './state';
 import { STEPS, type Step, type StepView, captionIndex, rateOf, viewAt } from './steps';
 import { scenarioUrl, stepUrl } from './url';
 
 /*
  * The guide's card (docs/specs/2026-11-20-guide-and-tour.md): the welcome on a bare first visit, a tour step's captions,
- * or the closing card. Chrome over the stage's bottom left, in the margin the map's fit leaves beside the exercise area:
- * no part of the frame's layout, so it moves nothing, and no stage furniture, so labels pass under it as under a dialog.
+ * or the closing card. Chrome over the stage's bottom left, in the margin the map's fit leaves beside the exercise area
+ * (the bottom right where that margin is the one with room: `place.ts`): no part of the frame's layout, so it moves
+ * nothing, and no stage furniture, so labels pass under it as under a dialog.
  * A region with a name, its controls in the page's tab order after the tool rail; Esc collapses it (`keys.ts`), and the
  * rail's Guide button and `G` bring it back.
  */
@@ -46,7 +51,8 @@ function keepFocus(el: Element | null): void {
 /**
  * The view follows the captions while the card shows: as it opens, the view of the caption shown (`viewAt`), so its
  * words are true of the screen; at each new caption, what that caption changes, and nothing the visitor changed
- * meanwhile. A caption marked `hold` pauses the run once as playback reaches it.
+ * meanwhile. A caption marked `hold` pauses the run once as playback reaches it, and stands it on the caption's own
+ * tick: the pause reaches the worker a frame or more after the tick drawn, and the moment held can be half a second long.
  */
 function useCaptionView(n: number, step: Step, index: number): void {
   const shown = useRef<number | null>(null);
@@ -64,6 +70,7 @@ function useCaptionView(n: number, step: Step, index: number): void {
     if (forward && step.captions[index].hold && !once.held.has(key) && s.playing) {
       once.held.add(key);
       s.pause();
+      void s.seek(Math.round(step.captions[index].at * (s.session?.tickHz ?? 10)));
     }
   }, [n, step, index]);
 }
@@ -81,18 +88,73 @@ function goToStep(n: number): void {
   window.location.assign(stepUrl(n, window.location));
 }
 
+/** Where the card stands: its side of the stage and, at the right, how far in from the canvas's right edge, px. */
+interface Place {
+  side: 'left' | 'right';
+  inset: number;
+}
+
+const AT_LEFT: Place = { side: 'left', inset: 0 };
+/** How many animation frames the card waits for the camera to frame the stage before it takes the left unmeasured. */
+const FRAMED_FRAMES = 300;
+
+/**
+ * The card's side of the stage (`cardSide`), measured from the map as the camera frames it: at the start, when the
+ * window's size or the docked panels change, and when the context ring lands, which can move the first framing. Never as
+ * the visitor pans or zooms, so the card does not hop about under the pointer. Null until first measured: the card shows
+ * with the map, already on its side. It asks a few frames of the browser while the camera is not up yet, then none.
+ */
+function usePlace(): Place | null {
+  const [place, setPlace] = useState<Place | null>(null);
+  const { width, height } = useViewport();
+  const header = useStore((s) => s.session?.terrain?.header ?? null);
+  const context = useStore((s) => s.context);
+  const docked = useStore((s) => `${s.listPanel !== null}:${s.selection !== null}`);
+  useEffect(() => {
+    let [id, tries] = [0, 0];
+    const put = (to: Place) => setPlace((was) => (was !== null && was.side === to.side && was.inset === to.inset ? was : to));
+    const measure = () => {
+      const stage = document.querySelector<HTMLElement>('[data-testid="stage"]');
+      const instruments = stage?.querySelector<HTMLElement>('.instruments');
+      if (header === null || view.camera === null || !stage || !instruments) {
+        if (++tries < FRAMED_FRAMES) id = requestAnimationFrame(measure);
+        else put(AT_LEFT);
+        return;
+      }
+      const [s, i] = [stage.getBoundingClientRect(), instruments.getBoundingClientRect()];
+      // The exercise area's edges are read off a north-up map alone; in 3D or turned, the card keeps the left.
+      const edges = view.mode === 'map' && Math.abs(view.azimuth) < 1e-3 ? areaEdges(exerciseArea(header), view.footprint, view.width) : null;
+      const side = cardSide(edges, { left: stageBounds.left, right: i.left - s.left });
+      put(side === 'right' ? { side, inset: Math.round(s.right - i.left + CARD_GAP_PX) } : AT_LEFT);
+    };
+    // Two frames on: the canvas, which draws on demand, has drawn the size or the framing that changed.
+    id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(measure);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [width, height, header, context, docked]);
+  return place;
+}
+
+/** The card's place, measured once for the page by the guide (`usePlace`), whichever card shows. */
+const PlaceContext = createContext<Place | null>(null);
+
 /**
  * The card's frame: a named region with its eyebrow, About and the collapse control in its head. Shown, it takes the
  * focus on its first action, so Enter goes on from a step's page load and from `G`; Space still plays and pauses unless
- * the keyboard brought the focus there (`pressesSpace`).
+ * the keyboard brought the focus there (`pressesSpace`). Until its place is measured, a frame or two after the map
+ * first draws, it is there but unseen, so it never shows on one side and moves to the other.
  */
 function Card({ mode, eyebrow, title, children }: { mode: 'welcome' | 'step' | 'closing'; eyebrow: string; title: string; children: ReactNode }) {
   const card = useRef<HTMLElement>(null);
+  const place = useContext(PlaceContext);
+  const placed = place !== null;
   useEffect(() => {
-    card.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
-  }, [mode]);
+    if (placed) card.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
+  }, [mode, placed]);
+  const style = { '--guide-right': `${place?.inset ?? 0}px`, visibility: placed ? undefined : 'hidden' } as CSSProperties;
   return (
-    <section ref={card} className="guide-card" data-guide-card data-testid="guide" data-mode={mode} aria-labelledby="guide-title">
+    <section ref={card} className="guide-card" data-guide-card data-testid="guide" data-mode={mode} data-side={place?.side ?? 'left'} style={style} aria-labelledby="guide-title">
       <div className="guide-head">
         <p className="guide-eyebrow">{eyebrow}</p>
         <button type="button" className="guide-link" data-testid="guide-about" onClick={() => useGuide.getState().setAbout(true)}>
@@ -145,7 +207,8 @@ function Welcome() {
 /** A tour step: its caption at the simulated second shown, and Back, Next and Exit; Play while the run is paused. */
 function StepCard({ n }: { n: number }) {
   const step = STEPS[n - 1];
-  const index = useStore((s) => captionIndex(step, s.curr?.tick ?? 0, s.session?.tickHz ?? 10));
+  // By the tick the timeline shows: where a seek is going while it settles, so no preview on the way shows another caption.
+  const index = useStore((s) => captionIndex(step, timelineTick(s), s.session?.tickHz ?? 10));
   // Paused where it can play: at a caption's hold, or by the visitor. Not while the opening seek settles.
   const paused = useStore((s) => !s.playing && s.seekTo === null && s.landed !== null && !runEnded(s));
   useCaptionView(n, step, index);
@@ -222,10 +285,11 @@ export function Guide() {
   const open = useGuide((g) => g.open);
   const closing = useGuide((g) => g.closing);
   const about = useGuide((g) => g.about);
+  const place = usePlace();
   useTourStart(step);
   return (
     <>
-      {open && (step === null ? <Welcome /> : closing ? <Closing /> : <StepCard n={step} />)}
+      <PlaceContext.Provider value={place}>{open && (step === null ? <Welcome /> : closing ? <Closing /> : <StepCard n={step} />)}</PlaceContext.Provider>
       {/* In the entry chunk with the rest: fetched lazily, About moved React's JSX runtime into a chunk the entry loads at start (`bundleCheck.ts`). */}
       {about && <About />}
     </>

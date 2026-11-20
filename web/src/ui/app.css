@@ -674,11 +674,14 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  * The guide (docs/specs/2026-11-20-guide-and-tour.md): the welcome, a tour step or the closing card, over the stage's
  * bottom left, in the margin the map's fit leaves beside the exercise area. A grid item in the stage's own cell, so it is
  * no part of the frame's layout and moves nothing; it follows the visible stage's left edge (`--vs-left`) and keeps clear
- * of the lens bar above it. No stage furniture (`data-chrome`): labels pass under it, as under a dialog. A panel's
- * ground, rule and type; its first action in the control accent, filled (the filled intent button sends an operator
- * input, which nothing here does).
+ * of the lens bar above it. Where the left margin cannot hold it and the right one can (a short, wide window:
+ * `guide/place.ts`), it stands at the bottom right instead, `--guide-right` in from the canvas's edge, left of the
+ * instruments. No stage furniture (`data-chrome`): labels pass under it, as under a dialog. A panel's ground, rule and
+ * type; its first action in the control accent, filled (the filled intent button sends an operator input, which nothing
+ * here does).
  */
 .guide-card { grid-column: 2 / 5; grid-row: 3; align-self: end; justify-self: start; z-index: 5; width: 264px; max-height: calc(100% - 72px); overflow-y: auto; margin: 0 0 16px calc(var(--vs-left) + 16px); padding: 12px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+.guide-card[data-side='right'] { justify-self: end; margin: 0 var(--guide-right) 16px 0; }
 .guide-head { display: flex; gap: 4px; align-items: center; margin: -4px -4px 4px 0; }
 .guide-eyebrow { flex: 1; margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .guide-card h2 { margin: 0 0 8px; font-size: 15px; line-height: 20px; font-weight: 600; }
