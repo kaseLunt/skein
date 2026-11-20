@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -102,14 +102,23 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(scriptedSeconds([{ ...STEPS[0], start: 100, speed: 4, captions: [{ at: 100, text: '' }, { at: 140, text: '' }] }])).toBe(10);
   });
 
-  test('the words: plain characters Plex Sans draws, no caption over the card’s length, and nothing outside sensing, tracking, comms, coordination and supervision', () => {
+  test('the words: plain characters Plex Sans draws, no caption over the card’s length, and nothing outside sensing, tracking, comms, coordination and supervision, in the captions or anywhere in the guide’s source', () => {
+    const outside = /weapon|target|strike|engage|attack|enemy|hostile|kill|destroy|lethal|munition|effector/i;
     for (const step of STEPS) {
       for (const c of step.captions) {
         expect(outsideFace(c.text, 'sans'), c.text).toEqual([]);
         expect(c.text.length, c.text).toBeLessThanOrEqual(260);
-        expect(c.text, c.text).not.toMatch(/weapon|target|strike|engage|attack|enemy|hostile|kill|destroy|lethal/i);
+        expect(c.text, c.text).not.toMatch(outside);
       }
     }
+    // The welcome's, the closing card's and About's words, with the comments beside them: every file here but the tests,
+    // which name the words they refuse. A link's `target` attribute and a key event's `currentTarget` are the DOM's names.
+    const dir = fileURLToPath(new URL('.', import.meta.url));
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts'));
+    expect(files).toEqual(expect.arrayContaining(['About.tsx', 'Guide.tsx', 'steps.ts']));
+    const words = (f: string) => readFileSync(join(dir, f), 'utf8').replace(/currentTarget|target="_blank"/g, '');
+    expect(files.filter((f) => outside.test(words(f)))).toEqual([]);
+    expect(outside.test('a target')).toBe(true);
   });
 });
 

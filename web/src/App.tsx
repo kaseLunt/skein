@@ -1,4 +1,6 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
+import { Guide } from './guide/Guide';
+import { settleTourUrl } from './guide/url';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
 import { replayInputs, startFlags, startParams } from './startParams';
@@ -40,6 +42,9 @@ export function App() {
     // React StrictMode mounts effects twice in development; results from a disposed transport
     // must not reach the store.
     let active = true;
+    // A tour step's URL names its scene (`?tour=<n>`): set right before anything reads it, so a short or edited link opens
+    // the step's own scene.
+    settleTourUrl();
     // `?lookahead=0` and `?snapshotBudget=<MiB>`, for tests and devices (`workerOptions`).
     const transport = WorkerTransport.create(workerOptions(window.location.search));
     // The first frame is marked: the context ring waits for it, and the smoke test times the ring's fetch against it.
@@ -119,6 +124,7 @@ export function App() {
       <Banner edge="top" />
       <Hud />
       <ToolRail />
+      <Guide />
       {listPanel !== null && layout.card !== 'slot' && <SlotPanel key={listPanel} panel={listPanel} />}
       <ExerciseQueries session={session} />
       <Scene session={session} />

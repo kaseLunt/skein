@@ -59,6 +59,8 @@ function stroked(shapes: ReactNode) {
 
 /** Draw a watch area: an outline with its first point. */
 export const DrawIcon = stroked(<><path d="M2.5 12.5 5 3.5l8.5 2.5-2 7.5z" /><circle cx="2.5" cy="12.5" r="1.25" fill="currentColor" /></>);
+/** The guide (the welcome, the tour and About): an open book. */
+export const GuideIcon = stroked(<path d="M8 4.5C6.5 3.4 4.5 3.1 2.5 3.4v8.6c2-.3 4 0 5.5 1.1 1.5-1.1 3.5-1.4 5.5-1.1V3.4c-2-.3-4 0-5.5 1.1zm0 0v8.6" />);
 /** The keys list: a keyboard. */
 export const KeysIcon = stroked(<><rect x="1.75" y="4.25" width="12.5" height="7.5" rx="1.5" /><path d="M4.5 7h.01M7 7h.01M9.5 7h.01M12 7h.01M5 9.5h6" /></>);
 export const CloseIcon = stroked(<path d="m4 4 8 8m0-8-8 8" />);

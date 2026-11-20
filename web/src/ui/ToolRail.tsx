@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { useGuide } from '../guide/state';
 import { runEnded, useStore } from '../state/store';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, KeysIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
+import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, GuideIcon, KeysIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
 import { cardInSlot, useCompact } from './layout';
 import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
@@ -54,7 +55,9 @@ function toggleKeys(): void {
  * The tool rail (design §3.1): panel and tool icons, 20 px, each button carrying its name and key. The lists stand at the
  * top, Tracks first, then a rule, Alerts with its badge (the worst unacknowledged level's mark and the count, as the strip's
  * bell reads them) and Orders with its own (the orders in progress, as the panel's head counts them, in Mono 12), another
- * rule, and the tools: Draw (`W`), then Layers (`L`), the legend; at its foot, at every width, Keys (`?`), which opens the
+ * rule, and the tools: Draw (`W`), then Layers (`L`), the legend; at its foot, at every width, Guide (`G`), which shows the
+ * guide's card or collapses it, pressed while it shows (About is on that card: at 1366 × 630 the rail has room for one more
+ * button, not two), then Keys (`?`), the rail's last, which opens the
  * list of keys, as it did from the strip (OD42 3; design §3.1's sketch): its name, title and key as they were, no pressed
  * state (the list is a modal dialog over it), and the focus back on it when the list closes (`KeysDialog`). A panel's
  * button toggles it (`togglePanel`): it opens the panel, or collapses the slot when it is open; at the laptop's size, where
@@ -74,6 +77,7 @@ export function ToolRail() {
   const cardTakesSlot = useCompact() && selected;
   const badge = useAlertBadge();
   const orders = useOrders();
+  const guideOpen = useGuide((g) => g.open);
   return (
     <nav className="tool-rail" aria-label="Tools" onKeyDown={(e) => moveFocusIn(e.currentTarget, 'button:not(:disabled)', e)}>
       {PANELS.map((p) => (
@@ -115,6 +119,9 @@ export function ToolRail() {
         <LayersIcon size={20} />
       </button>
       <button type="button" className="rail-button" data-panel="exercise" aria-label="Exercise control" title="Exercise control · white cell (X)" aria-pressed={listPanel === 'exercise' && !cardTakesSlot} onClick={() => togglePanel('exercise')}>X</button>
+      <button type="button" className="rail-button rail-guide" data-guide aria-label="Guide" title="Guide: the tour and About (G)" aria-pressed={guideOpen} onClick={() => useGuide.getState().toggle()}>
+        <GuideIcon size={20} />
+      </button>
       <button type="button" className="rail-button rail-foot" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
         <KeysIcon size={20} />
       </button>
