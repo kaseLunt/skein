@@ -84,6 +84,13 @@ fn beat_at(
     }
 }
 
+/// A station that lists a helper at its first passing release turn, where the built one waits for six in a row
+/// (`release::RELEASE_PASS_TURNS`). The tests of the checks themselves use it: one turn decides each of them, and the
+/// hold has its own tests, on `StationBrain::default()`.
+fn station() -> StationBrain {
+    StationBrain::default().release_after(1)
+}
+
 /// One station step with the station's own neighbor table `own`; returns the plans it sent.
 fn step(
     w: &World,
@@ -222,7 +229,7 @@ fn every_5_s(from: u64, until: u64, plan: &RelayPlan) -> Vec<(u64, RelayPlan)> {
 fn a_helper_is_released_after_its_members_are_reconnected_for_10_s_and_two_parallel_helpers_never_together()
  {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     let plans = parallel(&w, &mut s, 1600, -102.0);
     // Not vacuous: drone 4 was last heard at 249, so a drone is cut off at every turn from 300 and the trigger at 400 is the
     // served members' 10 s alone.
@@ -253,7 +260,7 @@ fn with_no_drone_cut_off_the_trigger_passes_before_the_members_10_s() {
     let w = world();
     let plans = parallel_with(
         &w,
-        &mut StationBrain::default(),
+        &mut station(),
         600,
         &Parallel {
             drone_4: false,
@@ -282,7 +289,7 @@ fn two_helpers_both_free_to_leave_are_released_one_turn_apart() {
         own: vec![1, 2, 3],
         ..Parallel::default()
     };
-    let plans = parallel_with(&w, &mut StationBrain::default(), 700, &p);
+    let plans = parallel_with(&w, &mut station(), 700, &p);
     let mut want = every_5_s(
         500,
         550,
@@ -309,7 +316,7 @@ fn a_release_waits_for_the_turn_at_a_multiple_of_10_s() {
     let w = world();
     let plans = parallel_with(
         &w,
-        &mut StationBrain::default(),
+        &mut station(),
         600,
         &Parallel {
             back_3: 350,
@@ -334,7 +341,7 @@ fn equal_values_release_the_lower_id_first() {
     let w = world();
     let plans = parallel_with(
         &w,
-        &mut StationBrain::default(),
+        &mut station(),
         600,
         &Parallel {
             value_2: 0.1,
@@ -358,7 +365,7 @@ fn equal_values_release_the_lower_id_first() {
 #[test]
 fn a_drone_first_heard_already_climbed_is_never_a_helper() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     let plans = parallel_with(
         &w,
         &mut s,
@@ -393,7 +400,7 @@ fn a_drone_first_heard_already_climbed_is_never_a_helper() {
 #[test]
 fn a_climber_whose_own_link_would_not_clear_13_db_both_ways_is_kept() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     // Drone 1 measured −40 dBm before and after climbing: no link into it clears 13 dB, so it stays. Drone 2 stays as well:
     // without it drone 3 would hang on drone 1, and at that level the model predicts none of drone 1's links. (With drone 1
     // quiet again after its climb, 2 is released in its place: the next test's first world.)
@@ -416,14 +423,14 @@ fn a_climbers_own_link_counts_its_pre_climb_level_and_never_ends_at_another_help
         noise_1: (-40.0, -102.0),
         ..Parallel::default()
     };
-    let plans = parallel_with(&w, &mut StationBrain::default(), 600, &p);
+    let plans = parallel_with(&w, &mut station(), 600, &p);
     assert_eq!(
         plans.first().map(|(t, p)| (*t, p.release.clone())),
         Some((500, vec![2]))
     );
     // The station and drone 3 at −40 dBm: each climber's only link clearing 13 dB both ways runs to the other climber, a
     // helper, so neither is released.
-    let mut s = StationBrain::default();
+    let mut s = station();
     let p = Parallel {
         noise_0: Some(-40.0),
         noise_3: -40.0,
@@ -447,7 +454,7 @@ fn a_climbers_own_link_counts_its_pre_climb_level_and_never_ends_at_another_help
 #[test]
 fn a_climbers_own_link_runs_from_its_pre_climb_altitude() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     // The station at −73 dBm. Drone 3 reaches it through the climbers only, so drone 1's own link can end only at the
     // station: 14.5 dB from 250 m (470.6 m off) but 12.9 dB from 400 m (564.3 m off). From the pre-climb altitude it clears
     // 13 dB, so 1 is released. (Drone 2's link at 400 m, 498.4 m off, is predicted at 14.0 dB: 3 stays through it.)
@@ -470,7 +477,7 @@ fn a_climbers_own_link_runs_from_its_pre_climb_altitude() {
 #[test]
 fn a_descended_drone_leaves_the_release_list_under_a_new_seq() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     parallel(&w, &mut s, 600, -102.0);
     assert_eq!(s.releases().released(), &[1]);
     let after = step(
@@ -517,7 +524,7 @@ fn a_descended_drone_leaves_the_release_list_under_a_new_seq() {
 #[test]
 fn an_emptied_release_list_goes_out_until_the_last_listing_lapses_and_keeps_the_dropped_drone_up() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     let mut plans = Vec::new();
     for t in (10..=900).step_by(10) {
         let inbox = match t {
@@ -590,7 +597,7 @@ fn an_emptied_release_list_goes_out_until_the_last_listing_lapses_and_keeps_the_
 #[test]
 fn a_restore_inside_a_release_turn_resumes_identically() {
     let w = world();
-    let mut direct = StationBrain::default();
+    let mut direct = station();
     parallel(&w, &mut direct, 450, -102.0);
     let mut restored = direct.clone();
     // Clone is the in-crate stand-in; the engine's snapshot round trip is Task 9's Stranded resume test.
@@ -628,7 +635,7 @@ fn a_released_drone_cut_off_leaves_the_list_and_heard_again_climbed_waits_for_th
         (false, 650, 700, -40.0, false),
     ] {
         let w = world();
-        let mut s = StationBrain::default();
+        let mut s = station();
         parallel(&w, &mut s, 600, -102.0);
         assert_eq!(s.releases().released(), &[1], "released at 500");
         for t in (610..=back + 200).step_by(10) {
@@ -704,7 +711,7 @@ fn descending_measuring(
     noise_0: Option<f64>,
 ) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     parallel(&w, &mut s, 600, -102.0);
     assert_eq!(s.releases().released(), &[1], "released at 500");
     let mut turns = Vec::new();
@@ -815,7 +822,7 @@ fn a_released_drone_counts_as_down_once_the_time_to_lose_its_height_has_passed()
 #[test]
 fn the_bound_does_not_count_a_drone_down_while_it_still_sinks_to_below_where_it_climbed_from() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     let mut second = None;
     for t in (10..=1500u64).step_by(10) {
         let hs = |from: u64| if t < from { 0 } else { t - 1 };
@@ -852,7 +859,7 @@ fn the_bound_does_not_count_a_drone_down_while_it_still_sinks_to_below_where_it_
 /// and 3; 3 lists 1. All are heard and reconnected. `sinking_until`: drone 1 reports 4 m/s of sink through that tick.
 fn chain_behind_the_last_climber(sinking_until: u64) -> (Vec<(u64, Vec<NodeId>)>, StationBrain) {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     parallel(&w, &mut s, 600, -102.0);
     assert_eq!(s.releases().released(), &[1], "released at 500");
     let mut turns = Vec::new();
@@ -899,7 +906,7 @@ fn the_last_climber_is_never_released_from_under_two_reconnected_drones() {
 #[test]
 fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     parallel(&w, &mut s, 600, -102.0);
     let before = s.releases().helpers()[&1].clone();
     assert_eq!(before.pre_climb_agl, 250.0);
@@ -918,7 +925,23 @@ fn a_drone_that_climbs_again_on_its_way_down_keeps_its_pre_climb_altitude() {
         step(&w, &mut s, t, &inbox, &[1, 2]);
     }
     assert!(s.fleet()[&1].climbed, "not vacuous: heard climbed again");
-    assert_eq!(s.releases().helpers()[&1], before);
+    // The helper it was, its descent forgotten; a candidate again, it passed the turn at 700.
+    let after = s.releases().helpers()[&1].clone();
+    assert_eq!((after.down, after.passes), (None, 1));
+    assert_eq!(
+        (
+            after.served,
+            after.pre_climb_agl,
+            after.pre_noise_dbm,
+            after.since
+        ),
+        (
+            before.served,
+            before.pre_climb_agl,
+            before.pre_noise_dbm,
+            before.since
+        )
+    );
 }
 
 /// A world for the own link's far end and the links it leans on, by the station's own level. Drone 10, the candidate at the
@@ -948,7 +971,7 @@ struct Trio {
 
 fn trio(until: u64, p: &Trio) -> (Vec<(u64, RelayPlan)>, StationBrain) {
     let w = world();
-    let mut s = StationBrain::default();
+    let mut s = station();
     let mut plans = Vec::new();
     for t in (10..=until).step_by(10) {
         let hs = if t < 300 { 0 } else { t - 1 };
@@ -1092,7 +1115,7 @@ fn the_component_check_counts_a_listed_link_only_if_the_model_predicts_it() {
         noise_3: -40.0,
         ..Parallel::default()
     };
-    let plans = parallel_with(&world(), &mut StationBrain::default(), 1000, &p);
+    let plans = parallel_with(&world(), &mut station(), 1000, &p);
     assert!(plans.is_empty(), "{plans:?}");
 }
 
@@ -1126,5 +1149,112 @@ fn a_climbers_own_link_never_ends_at_or_passes_a_drone_on_its_way_down() {
             .iter()
             .all(|(_, p)| !p.release.contains(&10) && !p.release.contains(&5)),
         "{plans:?}"
+    );
+}
+
+/// `parallel`'s world on the station as built, which waits for six passing turns in a row. `noise_1(t)` is drone 1's
+/// level and `heard_3(t)` the station contact drone 3 reports in the heartbeats of step `t`. Returns, for each release
+/// turn from 400: how many turns in a row drones 1 and 2 have passed their checks, and the release list.
+fn six_turns(
+    until: u64,
+    noise_1: impl Fn(u64) -> f64,
+    heard_3: impl Fn(u64) -> u64,
+) -> Vec<(u64, [u32; 2], Vec<NodeId>)> {
+    let w = world();
+    let mut s = StationBrain::default();
+    let mut turns = Vec::new();
+    for t in (10..=until).step_by(10) {
+        let hs = |from: u64| if t < from { 0 } else { t - 1 };
+        let mut inbox = vec![
+            beat(1, t - 1, hs(300), t >= 250, 0.1, &[0, 3], noise_1(t)),
+            beat(2, t - 1, hs(300), t >= 250, 0.2, &[0, 3], -102.0),
+            beat(3, t - 1, heard_3(t), false, 0.5, &[1, 2], -102.0),
+        ];
+        if t <= 250 {
+            inbox.push(beat(4, t - 1, t - 1, false, 0.9, &[], -102.0));
+        }
+        step(&w, &mut s, t, &inbox, &[1, 2]);
+        if t.is_multiple_of(100) && t >= 400 {
+            let passes = |id: NodeId| s.releases().helpers().get(&id).map_or(0, |h| h.passes);
+            turns.push((t, [passes(1), passes(2)], s.releases().released().to_vec()));
+        }
+    }
+    turns
+}
+
+/// Drone 3's contact in `parallel`'s world: none before 400, then every heartbeat's.
+fn back_at_400(t: u64) -> u64 {
+    if t < 400 { 0 } else { t - 1 }
+}
+
+/// §7.3 as amended on 2026-11-20: a helper is listed only when its checks have passed on six release turns in a row.
+/// The checks read one tick's lists. Off 150 m a low drone of Stranded's team links to the station for some seconds as
+/// it flies, and the station released both relays on one such link: the team was cut off again in 89 of 100 seeds at
+/// the fleet's default altitudes. Here both helpers pass from the turn at 500, the first for which their members have
+/// been back for 10 s; the lower value is listed at 1000, and never before.
+#[test]
+fn a_helper_is_listed_at_its_sixth_passing_turn_in_a_row_and_not_before() {
+    assert_eq!(
+        six_turns(1100, |_| -102.0, back_at_400),
+        vec![
+            (400, [0, 0], vec![]),
+            (500, [1, 1], vec![]),
+            (600, [2, 2], vec![]),
+            (700, [3, 3], vec![]),
+            (800, [4, 4], vec![]),
+            (900, [5, 5], vec![]),
+            (1000, [6, 6], vec![1]),
+            // Drone 1 is listed, so no candidate; drone 2 would leave drone 3 on a helper already released.
+            (1100, [0, 0], vec![1]),
+        ]
+    );
+}
+
+/// A turn on which a check fails starts the count again. In the heartbeat heard at 800 drone 1 reports a level of
+/// -40 dBm: no link into it is predicted, so its own link fails, and it holds drone 2 up as well (a heard node with an
+/// unpredicted link holds every helper, §7.3's limits). Both count from 900, and drone 1 is listed at 1400.
+#[test]
+fn a_turn_on_which_a_check_fails_starts_the_count_of_passing_turns_again() {
+    let raised = |t: u64| if t == 800 { -40.0 } else { -102.0 };
+    let turns = six_turns(1400, raised, back_at_400);
+    assert_eq!(
+        turns[3..=5],
+        [
+            (700, [3, 3], vec![]),
+            (800, [0, 0], vec![]),
+            (900, [1, 1], vec![])
+        ]
+    );
+    assert_eq!(
+        turns[9..],
+        [(1300, [5, 5], vec![]), (1400, [6, 6], vec![1])]
+    );
+}
+
+/// So does a turn on which the helper is no candidate at all. Drone 3, which both helpers serve, reports no fresh
+/// contact with the station from 700 through 800, and is deaf at the turn at 800: the trigger fails. It is back from
+/// 810, and has been for 10 s at the turn at 1000, from which both count again: drone 1 is listed at 1500.
+#[test]
+fn a_turn_on_which_the_trigger_fails_starts_the_count_again_too() {
+    let deaf_a_while = |t: u64| {
+        if (700..=800).contains(&t) {
+            689
+        } else {
+            back_at_400(t)
+        }
+    };
+    let turns = six_turns(1500, |_| -102.0, deaf_a_while);
+    assert_eq!(
+        turns[3..=6],
+        [
+            (700, [3, 3], vec![]),
+            (800, [0, 0], vec![]),
+            (900, [0, 0], vec![]),
+            (1000, [1, 1], vec![])
+        ]
+    );
+    assert_eq!(
+        turns[10..],
+        [(1400, [5, 5], vec![]), (1500, [6, 6], vec![1])]
     );
 }

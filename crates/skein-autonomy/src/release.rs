@@ -7,8 +7,10 @@
 //! released; and only if, from its position at its pre-climb altitude, the model predicts a two-way link clearing 13 dB both
 //! ways, its receiver NI the larger of its pre-climb and current levels.
 //!
-//! Three of these rules are §7.3's since its amendment of 2026-11-20. Its first text was read more loosely, and each
-//! looser reading cut a healed team off again over 100 seeds of the stranded drafts:
+//! A helper is listed only when all of that has held on `RELEASE_PASS_TURNS` release turns in a row.
+//!
+//! Four of these rules are §7.3's since its amendments of 2026-11-20. Its first text was read more loosely, and each
+//! looser reading cut a healed team off again over 100 seeds of the stranded drafts, or of Stranded off its 150 m:
 //! - **A released drone is released until it has levelled off.** Its heartbeat says `climbed: false` the tick it starts
 //!   down, about 150 m above where it will be. It stays a helper, counted with the helpers already released, until a later
 //!   heartbeat shows it sinking slower than `LEVEL_MPS`, or the time to lose its climb has passed (`Descent::by`). Counted
@@ -25,6 +27,12 @@
 //!   predicts two-way at the 13 dB up threshold, from the last reports and levels (`Known::predicted`): the own link's
 //!   measure, applied to every link the release leans on. Which nodes reach the station now is still read from the lists.
 //!   A receiver's level in a prediction is its last report, and never under the nominal floor (`Known::noise`).
+//! - **The checks must hold for a while, not for a tick.** Each reads the lists and reports of one tick, where the trigger
+//!   asks its members for 10 s. A low drone of a team behind terrain links to the station for some seconds as it flies,
+//!   and both relays were released on one such link: at the fleet's default altitudes Stranded's team was cut off again in
+//!   89 of 100 seeds. A helper is listed only at its sixth passing turn in a row, 50 s after the first; a turn on which a
+//!   check fails, or on which it is no candidate, starts its count again. Every candidate is checked on every turn, so a
+//!   turn costs a search of the graph for each.
 //!
 //! The component the check protects is the one without the helpers on the release list (a controller ruling on §7.3): a
 //! node that reaches the station only through a listed helper is not protected, since it loses that helper anyway. A
@@ -70,6 +78,12 @@ pub const LEVEL_MPS: f64 = 1.0;
 /// counted down early.
 pub const DOWN_RATE_MPS: f64 = 2.0;
 pub const DOWN_MARGIN_TICKS: u64 = 100;
+/// A helper is listed for release only when its checks have passed on this many release turns in a row (§7.3, amended
+/// 2026-11-20; *proposed*): six turns, 50 s from the first to the last. Over 100 seeds of Stranded at the fleet's default
+/// altitudes the team was cut off again in 89 seeds with one turn, 78 with three, 31 with six and 5 with twelve
+/// (`docs/perf/m2c/stranded-design.md`); six is the least that halves it, and each turn more keeps every climber up
+/// 10 s longer after a heal.
+pub const RELEASE_PASS_TURNS: u32 = 6;
 
 /// A climbed drone the station may release, or one it released that has not yet levelled off: the members it serves
 /// (ascending), from its last heartbeat before the flag its altitude above the ground and its level, and its way down
@@ -81,6 +95,8 @@ pub struct Helper {
     pub pre_noise_dbm: Option<f64>,
     pub since: u64,
     pub down: Option<Descent>,
+    /// The release turns in a row, up to the latest, on which its checks passed.
+    pub passes: u32,
 }
 
 /// A released helper's way down: the tick of the first heartbeat the station heard without the flag (only a later one
@@ -214,7 +230,7 @@ impl Known<'_> {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Releases {
     groups: Vec<Vec<NodeId>>,
     reconnected_since: BTreeMap<NodeId, u64>,
@@ -224,6 +240,24 @@ pub struct Releases {
     /// When the latest plan went out, and the latest plan that listed anyone.
     last_plan: Option<u64>,
     last_listing: Option<u64>,
+    /// The passing turns in a row a helper needs: `RELEASE_PASS_TURNS`, unless a test of the checks themselves asked for
+    /// fewer (`StationBrain::release_after`). State, so that a restored station asks for what the saved one did.
+    pub(crate) pass_turns: u32,
+}
+
+impl Default for Releases {
+    fn default() -> Self {
+        Self {
+            groups: Vec::new(),
+            reconnected_since: BTreeMap::new(),
+            helpers: BTreeMap::new(),
+            released: Vec::new(),
+            plan_seq: 0,
+            last_plan: None,
+            last_listing: None,
+            pass_turns: RELEASE_PASS_TURNS,
+        }
+    }
 }
 
 impl Releases {
@@ -268,6 +302,7 @@ impl Releases {
                 pre_noise_dbm,
                 since: now,
                 down: None,
+                passes: 0,
             },
         );
     }
@@ -370,6 +405,12 @@ impl Releases {
                 .map(|(&id, _)| (k.fleet.get(&id).map_or(0.0, |e| e.value), id))
                 .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            // A helper that is no candidate this turn has not passed it.
+            for (id, h) in &mut self.helpers {
+                if !order.iter().any(|&(_, c)| c == *id) {
+                    h.passes = 0;
+                }
+            }
             // The graphs are read only for a candidate: with none, a turn builds no graph and predicts no link.
             if !order.is_empty() {
                 // What must stay: every node that reaches the station now without a listed helper. A helper on its way
@@ -387,6 +428,9 @@ impl Releases {
                         .map(|(&id, _)| id),
                 );
                 let ground = k.solid(&climbed, &mut memo);
+                // Every candidate is checked, each against the helpers already released before this turn; the first in
+                // order to have passed its turns in a row is listed.
+                let mut listed = None;
                 for (_, id) in order {
                     let mut without = leaving.clone();
                     without.push(id);
@@ -395,11 +439,16 @@ impl Releases {
                         .iter()
                         .filter(|n| !without.contains(n))
                         .all(|n| after.binary_search(n).is_ok());
-                    if keeps && Self::own_link(k, id, &self.helpers[&id], &ground) {
-                        self.released.push(id);
-                        changed = true;
-                        break;
+                    let pass = keeps && Self::own_link(k, id, &self.helpers[&id], &ground);
+                    let h = self.helpers.get_mut(&id).expect("a candidate is a helper");
+                    h.passes = if pass { h.passes.saturating_add(1) } else { 0 };
+                    if listed.is_none() && h.passes >= self.pass_turns {
+                        listed = Some(id);
                     }
+                }
+                if let Some(id) = listed {
+                    self.released.push(id);
+                    changed = true;
                 }
             }
         }

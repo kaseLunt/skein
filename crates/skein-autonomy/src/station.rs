@@ -127,6 +127,13 @@ impl StationBrain {
         &self.releases
     }
 
+    /// This station, listing a helper for release after `turns` passing turns in a row where the built one waits for
+    /// `release::RELEASE_PASS_TURNS`. For tests of the release checks themselves, each of which one turn decides.
+    pub fn release_after(mut self, turns: u32) -> Self {
+        self.releases.pass_turns = turns;
+        self
+    }
+
     pub fn radio_report(&self) -> Option<&RadioReport> {
         self.radio.as_ref().map(RadioState::report)
     }

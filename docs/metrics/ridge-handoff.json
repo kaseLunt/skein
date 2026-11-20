@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "604ee16dd332e37fe5b2bc90292dcf55bde21a64110141d3c81ac2e39ef3f68f",
+  "final_digest": "cac7d61ac2b74174d6102483685dff53edd40dc4b16dacac507568ec494c915f",
   "drones": 5,
   "vehicles": 1,
   "metrics": {

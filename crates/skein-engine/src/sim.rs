@@ -1665,8 +1665,8 @@ fn custody_takes<'a>(
 /// each custody brain's stranded state (teammates heard, climb, the plan heard, since when the station's heartbeats
 /// list none of its side, and while climbed the last one that named it) and the appended relay plan payload; the
 /// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets, pre-climb altitudes
-/// and levels and, once they start down, their descents, the release list and its plan schedule: the seq, the last plan
-/// sent and the last that listed anyone).
+/// and levels, their passing turns in a row and, once they start down, their descents, the release list and its plan
+/// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs).
 /// One number covers a milestone in progress: 10 is M2c's, unreleased (`main` is at 9), and its layout has changed
 /// under that number as M2c's state grew. A format-10 snapshot from an earlier M2c build passes the check below and
 /// is then misread by a later one. Nothing keeps a snapshot across builds.
@@ -4695,8 +4695,9 @@ mod tests {
         Sim::new(Arc::new(b), seed)
     }
 
-    /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended and its members are
-    /// back for 10 s, the drone starts down, and it is a helper, on its way down, until the station hears it level. On
+    /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended, its members are
+    /// back for 10 s and its checks have passed on six turns in a row (the first at tick 900, the sixth at 1,400), the
+    /// drone starts down, and it is a helper, on its way down, until the station hears it level. On
     /// seed 1 that is at its search height. On seed 2 it wins a slot 4 s into its descent and holds the height it had,
     /// 132 m above the height it climbed from: read by height it would have been on its way down for the rest of the run.
     #[test]
@@ -4707,13 +4708,14 @@ mod tests {
             let releases = |s: &Sim| s.state.station.releases().clone();
             while releases(&s).released().is_empty() {
                 s.step();
-                assert!(s.tick() < 1200, "seed {seed}: a climber is released");
+                assert!(s.tick() < 1700, "seed {seed}: a climber is released");
             }
+            assert_eq!(s.tick(), 1400, "seed {seed}: at its sixth passing turn");
             let id = releases(&s).released()[0];
             let pre_climb_agl = releases(&s).helpers()[&id].pre_climb_agl;
             let down = loop {
                 s.step();
-                assert!(s.tick() < 1200, "seed {seed}: it starts down");
+                assert!(s.tick() < 1700, "seed {seed}: it starts down");
                 if let Some(d) = releases(&s).helpers().get(&id).and_then(|h| h.down) {
                     break d;
                 }
@@ -4755,13 +4757,42 @@ mod tests {
         };
         while !coming_down(&direct) {
             direct.step();
-            assert!(direct.tick() < 1200, "a released climber starts down");
+            assert!(direct.tick() < 1700, "a released climber starts down");
         }
         let b = Arc::clone(&direct.bundle);
         assert_resumes(&mut direct, &b, 1, 450);
         assert!(
             direct.state.station.releases().helpers().is_empty(),
             "not vacuous: it levels off within the ticks compared"
+        );
+    }
+
+    /// The same world, restored while the station is counting a helper's passing turns (§7.3: six in a row before it is
+    /// listed): the snapshot carries the count. Left out, the restored station starts the count again and lists the
+    /// climber three turns late.
+    #[test]
+    fn a_cut_pair_resumes_identically_while_a_helpers_passing_turns_are_counted() {
+        let mut direct = cut_pair_with_climb(1);
+        let counted = |s: &Sim| {
+            let helpers = s.state.station.releases().helpers();
+            helpers.values().map(|h| h.passes).max().unwrap_or(0)
+        };
+        while counted(&direct) < 3 {
+            direct.step();
+            assert!(direct.tick() < 1700, "a climber passes three turns");
+        }
+        assert!(direct.state.station.releases().released().is_empty());
+        let b = Arc::clone(&direct.bundle);
+        assert_resumes(&mut direct, &b, 1, 350);
+        assert!(
+            direct
+                .state
+                .station
+                .releases()
+                .helpers()
+                .values()
+                .any(|h| h.down.is_some()),
+            "not vacuous: listed at its sixth turn and on its way down within the ticks compared"
         );
     }
 

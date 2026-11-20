@@ -740,7 +740,8 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   let both leave together. The station releases at most one helper per 10 s (*proposed*, D5), trying
   helpers in order of lowest `value`, ties to the lower id (a relay that holds no slot has `value` 0,
   §7.4, so relays are tried first). A helper that fails a check is skipped, and
-  the next is tried in the same 10 s turn. The check: every node that now reaches the station without
+  the next is tried in the same 10 s turn (every candidate is checked on every turn: "The checks hold
+  for 50 s", below). The check: every node that now reaches the station without
   a listed helper stays in the component, over predicted links, without that helper and without every
   helper already released (amended 2026-11-20, from "every node now in the station's two-way
   component").
@@ -763,6 +764,20 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
     a node, so every climber stays up, two where two climbed. The reading that would bring one of
     them down, a far end that reaches the station through a helper that stays, is the one this rule
     excludes.
+- **The checks hold for 50 s** (amended 2026-11-20, from "the first passing turn"). A helper is listed
+  only when its checks, the trigger with them, have passed on six release turns in a row (*proposed*),
+  50 s from the first to the sixth. A turn on which a check fails, or on which the helper is no
+  candidate, starts its count again. Every candidate is checked on every turn, and the first in order
+  to have passed six is listed, one a turn.
+  - Each check reads one tick's lists and reports, where the trigger asks its members for 10 s. A low
+    drone of a team behind terrain links to the station for some seconds as it flies, and at the first
+    passing turn the station released every relay on one such link. Over 100 seeds of Stranded at the
+    fleet's default altitudes (250 m search; 150, 250 and 350 m observation) the team was cut off
+    again in 89 seeds with one turn, 78 with three, 31 with six and 5 with twelve; at Stranded's own
+    150 m, where no drone links low, in none with any (measured before the rule was built, with the
+    number of turns as a setting; `docs/perf/m2c/stranded-design.md`). Six is the least that halves
+    it. Each turn more keeps every climber up 10 s longer after a heal: with six the first release
+    comes 59 s after Far Valleys' mast and 60 s after Cut Off's heal, where it came after 9 and 10 s.
 - **Effect.** `RelayPlan.release` lists released helpers. A released relay task's decay factor f falls
   linearly to zero over 30 s (*proposed*, D5), and the task is then withdrawn. A released climbed drone
   may descend (§7.4).
@@ -996,7 +1011,8 @@ M2a–M2c for leaks past `LocalView`.
     - partial planner runs;
     - the bridges, the release queue (omitted, orphaned and failed-plan tasks awaiting the check), the
       release list and its schedule;
-    - each helper's served set, pre-climb altitude and pre-climb level. A released drone that has not
+    - each helper's served set, pre-climb altitude and pre-climb level, and the release turns in a row
+      on which its checks have passed. A released drone that has not
       yet levelled off is still a helper here (§7.3), with the tick of its first heartbeat without the
       flag and the tick by which it counts as down (amended 2026-11-20, from "no state marks it beyond
       its last heartbeat").
