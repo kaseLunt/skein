@@ -35,3 +35,38 @@ export function cardSide(edges: { west: number; east: number } | null, free: { l
   if (edges === null) return 'left';
   return edges.west - free.left < room && free.right - edges.east >= room ? 'right' : 'left';
 }
+
+/** A rectangle on the canvas, px from its top left (`StageRect`). */
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The part of the stage a framed step's ground stands in: the camera's fit rectangle (`inset`, the visible stage less the
+ * fit's own margins) less the column the card stands in, at the left of the visible stage (`visible`) or `card.inset`
+ * px in from the canvas's right edge (`canvasW` wide), with the card's gap beside it. The whole fit rectangle where the
+ * card would leave it no room at all.
+ */
+export function freeRect(visible: Rect, inset: Rect, card: { side: 'left' | 'right'; inset: number }, canvasW: number): Rect {
+  const left = card.side === 'left' ? Math.max(inset.left, visible.left + CARD_ROOM_PX) : inset.left;
+  const right = card.side === 'right' ? Math.min(inset.right, canvasW - card.inset - CARD_PX - CARD_GAP_PX) : inset.right;
+  return right - left >= 1 ? { left, top: inset.top, right, bottom: inset.bottom } : inset;
+}
+
+/**
+ * The box to ask the camera's box fit for so that the ground `want` stands whole, as large as it fits and centred, in
+ * `free`, a part of the fit's rectangle `inset`. The fit centres the box it is given on `inset` and scales it by its own
+ * rule, `unit` m per px for a box as many metres each way as `inset` is px (`flightScale`). So the box asked for is the
+ * ground that fills `inset` once `want` fills `free`: the same shape as `inset`, centred on the ground that stands at
+ * `inset`'s centre. East grows to the right and north up the screen, as on the map.
+ */
+export function frameGoal(want: { e0: number; n0: number; e1: number; n1: number }, inset: Rect, free: Rect, unit: number): { e0: number; n0: number; e1: number; n1: number } {
+  const mpp = Math.max((want.e1 - want.e0) / (free.right - free.left), (want.n1 - want.n0) / (free.bottom - free.top));
+  const e = (want.e0 + want.e1) / 2 - ((free.left + free.right) / 2 - (inset.left + inset.right) / 2) * mpp;
+  const n = (want.n0 + want.n1) / 2 + ((free.top + free.bottom) / 2 - (inset.top + inset.bottom) / 2) * mpp;
+  const [w, h] = [((inset.right - inset.left) * mpp) / unit, ((inset.bottom - inset.top) * mpp) / unit];
+  return { e0: e - w / 2, n0: n - h / 2, e1: e + w / 2, n1: n + h / 2 };
+}

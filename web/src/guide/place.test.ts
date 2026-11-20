@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { CARD_GAP_PX, CARD_PX, CARD_ROOM_PX, areaEdges, cardSide } from './place';
+import { CARD_GAP_PX, CARD_PX, CARD_ROOM_PX, areaEdges, cardSide, frameGoal, freeRect } from './place';
 
 /** A north-up map's footprint showing ground from `left` to `right` m east: e then n at each corner, from the bottom left. */
 const footprint = (left: number, right: number) => [left, 0, right, 0, right, 5000, left, 5000];
@@ -38,5 +38,48 @@ describe('the side of the stage the guide’s card stands on', () => {
     const css = readFileSync(new URL('../ui/app.css', import.meta.url), 'utf8');
     expect(/\.guide-card \{[^}]*\bwidth: (\d+)px;/.exec(css)?.[1]).toBe(String(CARD_PX));
     expect(CARD_ROOM_PX).toBe(CARD_PX + 2 * CARD_GAP_PX);
+  });
+});
+
+describe('a step’s frame: the ground that stands in the part of the stage the card leaves free', () => {
+  const visible = { left: 272, top: 0, right: 1552, bottom: 734 };
+  const inset = { left: 296, top: 56, right: 1528, bottom: 710 };
+  /** The camera's own rule for a box (`flightScale`): its centre on the inset's, 1.25 times the scale that fills it. */
+  const fit = (box: { e0: number; n0: number; e1: number; n1: number }, r: typeof inset) => {
+    const mpp = 1.25 * Math.max((box.e1 - box.e0) / (r.right - r.left), (box.n1 - box.n0) / (r.bottom - r.top));
+    const [ce, cn, cx, cy] = [(box.e0 + box.e1) / 2, (box.n0 + box.n1) / 2, (r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    return { mpp, x: (e: number) => cx + (e - ce) / mpp, y: (n: number) => cy - (n - cn) / mpp };
+  };
+
+  test('the free part is the fit’s rectangle less the card’s column: at the left of the visible stage, or in from the canvas’s right edge', () => {
+    expect(freeRect(visible, inset, { side: 'left', inset: 0 }, 1552)).toEqual({ left: 272 + CARD_ROOM_PX, top: 56, right: 1528, bottom: 710 });
+    // At the right the card stands 134 px in from the canvas's edge, left of the instruments: its left edge less the gap.
+    expect(freeRect(visible, inset, { side: 'right', inset: 134 }, 1552)).toEqual({ left: 296, top: 56, right: 1552 - 134 - CARD_PX - CARD_GAP_PX, bottom: 710 });
+    // A stage with no room beside the card: the whole fit rectangle, the card over the map as it must be.
+    const narrow = { left: 272, top: 0, right: 560, bottom: 400 };
+    const tight = { left: 296, top: 56, right: 536, bottom: 376 };
+    expect(freeRect(narrow, tight, { side: 'left', inset: 0 }, 560)).toEqual(tight);
+  });
+
+  test('fitted by the camera’s box rule, the wanted ground fills the free part: whole, centred, and touching it on its tighter side', () => {
+    const want = { e0: 4500, n0: 4500, e1: 10300, n1: 10300 };
+    for (const card of [{ side: 'left' as const, inset: 0 }, { side: 'right' as const, inset: 134 }]) {
+      const free = freeRect(visible, inset, card, 1552);
+      const view = fit(frameGoal(want, inset, free, 1.25), inset);
+      const on = { left: view.x(want.e0), right: view.x(want.e1), top: view.y(want.n1), bottom: view.y(want.n0) };
+      // Whole inside the free part, to a hundredth of a px.
+      expect([on.left >= free.left - 0.01, on.right <= free.right + 0.01, on.top >= free.top - 0.01, on.bottom <= free.bottom + 0.01], card.side).toEqual([true, true, true, true]);
+      // Centred in it, and as large as it fits: this square ground touches the free part's top and bottom.
+      expect(Math.abs((on.left + on.right) / 2 - (free.left + free.right) / 2)).toBeLessThan(0.01);
+      expect([Math.abs(on.top - free.top) < 0.01, Math.abs(on.bottom - free.bottom) < 0.01], card.side).toEqual([true, true]);
+      expect(view.mpp).toBeCloseTo(5800 / (free.bottom - free.top), 6);
+    }
+    // A wide ground touches the sides instead.
+    const wide = { e0: 900, n0: 3250, e1: 3300, n1: 4950 };
+    const narrowFree = { left: 600, top: 56, right: 1200, bottom: 710 };
+    const view = fit(frameGoal(wide, inset, narrowFree, 1.25), inset);
+    expect([view.x(wide.e0), view.x(wide.e1)].map((x) => Math.round(x * 100) / 100)).toEqual([600, 1200]);
+    expect(view.y(wide.n1)).toBeGreaterThan(56);
+    expect(view.y(wide.n0)).toBeLessThan(710);
   });
 });
