@@ -46,6 +46,15 @@ describe('what a pasted link to the site shows (`index.html`, `sitePreview.ts`)'
     expect(siteUrl('https://kaselunt.github.io/skein')).toBe('https://kaselunt.github.io/skein/');
   });
 
+  test('the preview image the tags point to is in web/: a PNG of 1200 × 630, as they say, and light enough for a crawler', () => {
+    const png = readFileSync(join(WEB, PREVIEW_IMAGE.file));
+    // The PNG signature, then the header chunk: its width and height, big-endian, at bytes 16 and 20.
+    expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(png.subarray(12, 16).toString('latin1')).toBe('IHDR');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([PREVIEW_IMAGE.width, PREVIEW_IMAGE.height]);
+    expect(png.length).toBeLessThan(1024 * 1024);
+  });
+
   test('without an address, a local build, there is no image and no URL: the small card alone, and nothing that points anywhere', () => {
     for (const raw of [undefined, '', '   ']) {
       expect(siteUrl(raw)).toBeNull();

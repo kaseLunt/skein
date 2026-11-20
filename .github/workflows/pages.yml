@@ -41,7 +41,8 @@ jobs:
         uses: actions/configure-pages@v5
       - run: npm ci
       - run: npm run wasm
-      # The site's path (`/skein/` for a project site, `/` at a domain's root; `web/src/basePath.ts`) and its address.
+      # The site's path (`/skein/` for a project site, `/` at a domain's root) and its address, for the link-preview
+      # tags (`web/src/basePath.ts`, `web/src/sitePreview.ts`).
       - run: npm run build
         env:
           SKEIN_BASE: ${{ steps.pages.outputs.base_path }}/
@@ -59,8 +60,10 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-      # The page, and one scenario file beside it: the path the app resolves `?scenario=` against.
+      # The page; one scenario file beside it, the path the app resolves `?scenario=` against; and the image the page's
+      # link-preview tags point to.
       - name: The site answers
         run: |
           curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}" > /dev/null
           curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}valley-watch.json" > /dev/null
+          curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}og.png" > /dev/null

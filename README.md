@@ -4,9 +4,9 @@ A command-and-control console for a team of 50 simulated drones that find moving
 track of them, and keep working when their radio network is jammed or cut. It runs entirely in the
 browser, on a deterministic simulation over real terrain.
 
-![Cut Off at T+06:00: fifteen drones are out of contact and ten of twelve vehicles are still held](docs/media/hero-cut-off.png)
+![The Skein console on the Cut Off scenario, seed 1, paused at T+06:00. A map of Valley of Fire with blue drone symbols and yellow vehicle symbols. The status strip reads 10/12 held, 2 untracked, and Mesh 35/50, 1 group out. A badge on the map reads 15 OUT, LAST 1:00, the silent drones are ringed where they were last heard, and track T006 is marked lost.](docs/media/hero-cut-off.png)
 
-**[Open the live demo](DEMO_URL)** · **[Take the three-minute tour](DEMO_URL/?tour=1)**
+**[Open the live demo](https://kaselunt.github.io/skein/)** · **[Take the three-minute tour](https://kaselunt.github.io/skein/?tour=1)**
 
 Everything on screen is simulated. Skein models sensing, tracking, communications, coordination
 and human supervision. It has no weapons, targeting or damage models, and the vehicles it tracks
@@ -32,11 +32,21 @@ Each link opens the demo at that moment.
 
 | | Moment | What happens |
 |---|---|---|
-| 1 | [Held at a glance](DEMO_URL/?tour=1) | Fifty drones search five areas of Valley of Fire, Nevada, and hold custody of twelve moving vehicles. The count at the top is how many are held by a fresh track. |
-| 2 | [Hand off before losing sight](DEMO_URL/?tour=2) | A drone that has held a vehicle for 45 s predicts it will lose sight of it in 12 s, and is outbid by one that had no claim on it. The old custodian keeps watching until the new one's report arrives, and the count of vehicles held never dips. Such transfers are rare by design: a drone that can follow its vehicle keeps it. |
-| 3 | [Jammed](DEMO_URL/?tour=3) | A jammer switches on. Links degrade, drones report what their own radios measure, and the station draws the region it has evidence for. The Truth lens shows the source, which the operator's picture never receives. |
-| 4 | [Cut off, still working](DEMO_URL/?tour=4) | Fifteen drones lose the network for two minutes. The console shows them as last heard and groups them. They carry on with the intent they hold and are heard again within a second of the link returning. |
-| 5 | [Reach restored, and why](DEMO_URL/?tour=5) | A team working a shadowed valley is out of contact until the station raises a 90 m mast. Then select any drone to read why it is doing what it is doing. |
+| 1 | [Held at a glance](https://kaselunt.github.io/skein/?tour=1) | Fifty drones search five areas of Valley of Fire, Nevada, and hold custody of twelve moving vehicles. The count at the top is how many are held by a fresh track. |
+| 2 | [Hand off before losing sight](https://kaselunt.github.io/skein/?tour=2) | A drone that has held a vehicle for 45 s predicts it will lose sight of it in 12 s, and is outbid by one that had no claim on it. The old custodian keeps watching until the new one's report arrives, and the count of vehicles held never dips. Such transfers are rare by design: a drone that can follow its vehicle keeps it. |
+| 3 | [Jammed](https://kaselunt.github.io/skein/?tour=3) | A jammer switches on. Links degrade, drones report what their own radios measure, and the station draws the region it has evidence for. The Truth lens shows the source, which the operator's picture never receives. |
+| 4 | [Cut off, still working](https://kaselunt.github.io/skein/?tour=4) | Fifteen drones lose the network for two minutes. The console shows them as last heard and groups them. They carry on with the intent they hold and are heard again within a second of the link returning. |
+| 5 | [Reach restored, and why](https://kaselunt.github.io/skein/?tour=5) | A team working a shadowed valley is out of contact until the station raises a 90 m mast. Then select any drone to read why it is doing what it is doing. |
+
+The cut and the heal of moment 4, a frame for each simulated second from T+04:50 to T+07:10:
+
+![Cut Off, seed 1, in the operator's picture. Mesh 50/50 until the cut at T+05:00; five seconds later the count reads Mesh 35/50, 1 group out, a badge reads 15 OUT and the silent drones are ringed where they were last heard. At T+07:00 the cut ends, and a second later the count reads Mesh 50/50 and 12/12 held.](docs/media/cut-and-heal.gif)
+
+Moment 3 in the Truth lens, and a drone's reasons with their factors open:
+
+![Step 3 of the tour, Valley Watch (contested), seed 1, at T+05:34 in the Truth lens. A grey mark east of the ground station is the source of interference and wide hatching covers its footprint; finer hatched cells, labelled Interference (measured), are where the station has drones' reports. One drone is labelled JAMMED and one DEAF 0:35. The tour's card at the lower left explains the view.](docs/media/jammed-truth.png)
+
+![Valley Watch, seed 9, at T+04:37 with drone D47 selected and Show factors open. Its card reads: Handing T018 over to D28 since T+04:37; it watches until D28 reports. Under WHY: Outbid by D28: line of sight predicted lost in 12 s. Below, each option it weighed with its score and the factors multiplied to give it, such as hold T018, claimed by D28, 0.62: weight 1.0 × visibility 0.59 × travel 1.00 × (1 + 0.05).](docs/media/why-factors.png)
 
 ## How it works
 
@@ -102,7 +112,7 @@ Every figure below comes from a file or a command in this repository.
 | Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 172,296 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2b/check-interference.json) |
 | Native and browser builds agree | identical state digests on every tick, 10 of 10 cases | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.0 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms | [M2b release note](docs/releases/m2b-jamming.md) |
-| It is tested | 610 Rust tests, 1,376 web unit tests and 85 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 610 Rust tests, 1,454 web unit tests and 96 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Limits
 
