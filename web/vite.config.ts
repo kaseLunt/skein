@@ -1,9 +1,12 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { type Plugin, defineConfig } from 'vite';
 import { basePath } from './src/basePath.ts';
 import { catalogueKept, startChunkImports } from './src/bundleCheck.ts';
+import { PREVIEW_IMAGE, previewTags, siteUrl } from './src/sitePreview.ts';
 
 /**
  * The commit the app is built from, which every §8.2 probe result carries (`__BUILD_COMMIT__`):
@@ -43,11 +46,27 @@ const noWholeThree: Plugin = {
   },
 };
 
+/**
+ * What a pasted link to the site shows (`src/sitePreview.ts`): the tags that need the site's address, added to the page
+ * where the build is given one (`VITE_SITE_URL`), and the preview image beside the page at its stable name. The image
+ * lives in `web/`, not in `scenarios/` with the files the app fetches, so the build emits it itself. A build told the
+ * site's address without the image to point at fails: every pasted link would show a broken one.
+ */
+const sitePreview: Plugin = {
+  name: 'site-preview',
+  transformIndexHtml: () => previewTags(process.env.VITE_SITE_URL),
+  generateBundle() {
+    const image = fileURLToPath(new URL(`./${PREVIEW_IMAGE.file}`, import.meta.url));
+    if (existsSync(image)) this.emitFile({ type: 'asset', fileName: PREVIEW_IMAGE.file, source: readFileSync(image) });
+    else if (siteUrl(process.env.VITE_SITE_URL) !== null) this.error(`VITE_SITE_URL is set, so the page links to ${PREVIEW_IMAGE.file}, and web/${PREVIEW_IMAGE.file} is missing`);
+  },
+};
+
 export default defineConfig({
   // Where the site is served: `/`, or a sub-path such as `/skein/` for a project site (`SKEIN_BASE`). Every file the page
   // loads is under it: the scripts, the worker, the WASM, the fonts, and the scenarios (`scenarioFileUrl`).
   base: basePath(process.env.SKEIN_BASE),
-  plugins: [react(), oneStartChunk, noWholeThree],
+  plugins: [react(), oneStartChunk, noWholeThree, sitePreview],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   // Scenario and tile files are served straight from the repository's scenarios/ directory.
   publicDir: '../scenarios',
