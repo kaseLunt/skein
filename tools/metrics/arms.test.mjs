@@ -2,7 +2,7 @@
 //   node --test tools/metrics/arms.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aroundTheCut, paired, p95Text, startUp, windowArm, windowCustody } from './arms-lib.mjs';
+import { aroundTheCut, landing, paired, p95Text, startUp, windowArm, windowCustody } from './arms-lib.mjs';
 
 test('a p95 past the 60 s cap prints as at least 60 s, with the share of samples there', () => {
   // Task 11's never-heard test: 802 of 6,000 heartbeat samples at or past the cap.
@@ -85,4 +85,10 @@ test('the start-up reading names its cause only when no heartbeat ages past the 
   );
   assert.throws(() => startUp(run(5), 5, 0.1), /lost a drone after hearing it/);
   assert.throws(() => startUp(run(1, { lost_to_error: 0 }), 5, 0.1), /the ideal channel's/);
+});
+
+test('the landing of an order over seeds: the seeds it landed in, the lower median and the longest', () => {
+  // Sorted, the four that landed are 0.1, 2, 3.5 and 7: X(2) is 2.
+  assert.deepEqual(landing([3.5, null, 0.1, 2, null, 7]), { seeds: 4, median_s: 2, max_s: 7 });
+  assert.deepEqual(landing([null, null]), { seeds: 0, median_s: null, max_s: null });
 });
