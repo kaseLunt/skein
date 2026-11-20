@@ -12,6 +12,15 @@
 //! drafts). The station's heartbeat lists the transmitters the station hears. While it names neither this drone nor a
 //! teammate this drone hears, the station hears none of them, whatever this drone hears: it is without the station from
 //! the first such heartbeat.
+//!
+//! **The relay** (§7.4). A climbed drone that hears a teammate and that the station's heartbeat names, itself and not
+//! merely a teammate, is the team's only path to the operator. It is the relay: it holds its horizontal position,
+//! makes no custody bid and gives up any slot it holds (`custody.rs`). It stays the relay until it starts down on a
+//! release, or until the station has not named it for `RELAY_LAPSE_TICKS`; through that time it holds. Before the
+//! station names it, and with no teammate in hearing (§7.4's deaf drone), it carries on with its task. In the first
+//! `CLIMB_MIN_TICKS` of a climb made with a teammate in hearing it makes no new bid either, so it does not take a slot
+//! it would hand back within seconds. On the adopted Stranded site, without this, a lone climber on custody followed
+//! its vehicle out of its link in 22 of 100 seeds.
 
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
@@ -29,6 +38,9 @@ pub const CLIMB_MIN_TICKS: u64 = 300;
 pub const HEARD_TICKS: u64 = 50;
 /// A relay plan releases only while it is at most this many ticks old (15 s).
 pub const PLAN_LIVE_TICKS: u64 = 150;
+/// A relay the station has not named for this many ticks is one no longer (10 s): the time after which a drone counts
+/// itself without the station (`CLIMB_AFTER_TICKS`), and 20 s before the next drone would climb.
+pub const RELAY_LAPSE_TICKS: u64 = 100;
 
 /// A teammate as this drone last heard it: its heartbeat's position, sent tick, value and climbed flag, and whether it
 /// reported a slot it holds or hands over (`held`).
@@ -58,11 +70,35 @@ pub struct Stranded {
     plan: Option<(u32, u64, bool)>,
     /// While the station's heartbeats list neither this drone nor a teammate it hears: the sent tick of the first of them.
     unheard_since: Option<u64>,
+    /// While climbed: the sent tick of the newest station heartbeat whose neighbor table names this drone itself.
+    named: Option<u64>,
 }
 
 impl Stranded {
     pub fn climb(&self) -> Option<Climb> {
         self.climb
+    }
+
+    /// Whether this drone is the team's relay at `now` (§7.4): climbed, hearing a teammate to relay for, and named by the
+    /// station's heartbeat within `RELAY_LAPSE_TICKS`. Before the station names it, once it has not for that long, with
+    /// no teammate heard, and from the tick it starts down, it is not.
+    pub fn relay(&self, now: u64) -> bool {
+        // `named` is held only while climbed: set by a heartbeat heard climbed, cleared on the way down.
+        !self.teammates.is_empty()
+            && self
+                .named
+                .is_some_and(|t| now.saturating_sub(t) <= RELAY_LAPSE_TICKS)
+    }
+
+    /// Whether this drone may make a new custody bid at `now`: not while it is the relay, and not in the first
+    /// `CLIMB_MIN_TICKS` of a climb made with a teammate in hearing, the time the climb is given to make it one.
+    pub fn may_bid(&self, now: u64) -> bool {
+        match self.climb {
+            Some(c) if !self.teammates.is_empty() => {
+                !self.relay(now) && now >= c.tick + CLIMB_MIN_TICKS
+            }
+            _ => true,
+        }
     }
 
     /// The teammates heard within `HEARD_TICKS`, as of the latest `step`.
@@ -124,6 +160,14 @@ impl Stranded {
             } else if self.unheard_since.is_none() {
                 self.unheard_since = Some(m.sent_tick);
             }
+            // The station hearing this drone itself is what makes a climbed drone the relay.
+            let names_me = m
+                .payload
+                .radio_report()
+                .is_some_and(|r| r.neighbors.iter().any(|n| n.node == me));
+            if names_me && self.climb.is_some() {
+                self.named = Some(self.named.map_or(m.sent_tick, |t| t.max(m.sent_tick)));
+            }
         }
     }
 
@@ -146,6 +190,7 @@ impl Stranded {
             });
             if released && now >= c.tick + CLIMB_MIN_TICKS {
                 self.climb = None;
+                self.named = None;
             }
             return self.climb.is_some();
         }
@@ -481,6 +526,117 @@ mod tests {
         let plans = |now: u64| (now % 50 == 3).then(|| plan(now - 1, 1, vec![]));
         assert_eq!(hearing(309, nobody, plans), None);
         assert_eq!(hearing(310, nobody, plans), Some(310));
+    }
+
+    /// Drone 1, climbed at tick 100 at the lowest value; `mate`: hearing teammate 2 then.
+    fn climbed(mate: bool) -> Stranded {
+        let mut s = Stranded::default();
+        if mate {
+            s.hear(&[beat(2, 99, 0.5, false)], 1);
+        }
+        assert!(s.step(100, 1, false, 0.1, Some(0), Helpers::Climb));
+        s
+    }
+
+    /// One more tick for drone 1: it hears teammate 2's heartbeat of the tick before (if `mate`) and `more`, then steps.
+    /// Returns whether it is climbed after it.
+    fn tick(s: &mut Stranded, now: u64, mate: bool, more: &[Message]) -> bool {
+        let mut inbox = more.to_vec();
+        if mate {
+            inbox.push(beat(2, now - 1, 0.5, false));
+        }
+        s.hear(&inbox, 1);
+        s.step(now, 1, false, 0.1, Some(now - 1), Helpers::Climb)
+    }
+
+    /// §7.4's relay: a climbed drone the station's heartbeat names. On the adopted Stranded site a lone climber on custody
+    /// followed its vehicle out of its link in 22 of 100 seeds, and the team was cut off for about 50 s each time.
+    #[test]
+    fn a_climbed_drone_the_station_names_is_the_relay_until_10_s_without_being_named() {
+        let mut s = climbed(true);
+        for now in 101..=120 {
+            tick(&mut s, now, true, &[]);
+            assert!(!s.relay(now), "not named yet, tick {now}");
+        }
+        // The station's heartbeat of tick 120 lists teammate 2: the team is heard, but not through this drone.
+        tick(&mut s, 121, true, &[station(120, Some(&[2]))]);
+        assert!(!s.relay(121), "a teammate named is not this drone named");
+        tick(&mut s, 131, true, &[station(130, Some(&[1, 2]))]);
+        assert!(s.relay(131), "named by the heartbeat of tick 130");
+        for now in 132..=230 {
+            tick(&mut s, now, true, &[]);
+            assert!(s.relay(now), "tick {now}");
+        }
+        tick(&mut s, 231, true, &[]);
+        assert!(!s.relay(231), "10.1 s since the heartbeat that named it");
+        tick(&mut s, 232, true, &[station(231, Some(&[1]))]);
+        assert!(s.relay(232), "named again");
+    }
+
+    #[test]
+    fn only_a_climbed_drone_that_hears_a_teammate_is_a_relay() {
+        // Named while not climbed, then climbing: the naming from before the climb does not count.
+        let mut s = Stranded::default();
+        s.hear(&[beat(2, 99, 0.5, false), station(99, Some(&[1]))], 1);
+        assert!(!s.step(100, 1, false, 0.1, Some(99), Helpers::Climb));
+        assert!(!s.relay(100), "not climbed");
+        s.hear(&[beat(2, 198, 0.5, false)], 1);
+        assert!(s.step(199, 1, false, 0.1, Some(99), Helpers::Climb));
+        assert!(
+            !s.relay(199),
+            "climbed 10 s after tick 99, and not named since"
+        );
+        // §7.4's deaf drone hears no teammate: named or not, it has nobody to relay for.
+        let mut s = climbed(false);
+        tick(&mut s, 101, false, &[station(100, Some(&[1]))]);
+        assert!(!s.relay(101), "no teammate heard");
+        // A teammate last heard 5.1 s ago is not heard.
+        let mut s = climbed(true);
+        tick(&mut s, 101, false, &[station(100, Some(&[1]))]);
+        assert!(s.relay(101), "teammate 2 heard 0.2 s ago");
+        for now in 102..=150 {
+            tick(&mut s, now, false, &[station(now - 1, Some(&[1]))]);
+        }
+        assert!(!s.relay(150), "teammate 2's last heartbeat is 5.1 s old");
+    }
+
+    #[test]
+    fn a_released_drone_that_starts_down_is_no_relay() {
+        let mut s = climbed(true);
+        tick(&mut s, 101, true, &[station(100, Some(&[1]))]);
+        assert!(s.relay(101));
+        // Released by a live plan, it starts down at its 30 s; the station still names it.
+        for now in 102..=399 {
+            let named = station(now - 1, Some(&[1]));
+            assert!(tick(&mut s, now, true, &[named, plan(now - 1, 1, vec![1])]));
+            assert!(s.relay(now), "tick {now}");
+        }
+        assert!(!tick(&mut s, 400, true, &[station(399, Some(&[1]))]));
+        assert!(!s.relay(400), "on its way down");
+        assert!(s.may_bid(400), "and free to bid");
+    }
+
+    /// A drone that climbs with a teammate in hearing makes no new custody bid while it is the relay, nor in the 30 s the
+    /// climb is given to make it one: on the adopted site half the climbers took a slot before their link came up.
+    #[test]
+    fn a_climbed_drone_with_a_teammate_makes_no_new_bid_for_30_s_or_while_it_is_the_relay() {
+        assert!(Stranded::default().may_bid(50), "not climbed");
+        let mut s = climbed(true);
+        for now in 101..=399 {
+            tick(&mut s, now, true, &[]);
+            assert!(!s.may_bid(now), "tick {now}");
+        }
+        tick(&mut s, 400, true, &[]);
+        assert!(
+            s.may_bid(400),
+            "30 s, never named: the climb did not make it the relay"
+        );
+        tick(&mut s, 401, true, &[station(400, Some(&[1]))]);
+        assert!(!s.may_bid(401), "the relay");
+        assert!(
+            climbed(false).may_bid(100),
+            "no teammate heard: nobody to relay for"
+        );
     }
 
     #[test]

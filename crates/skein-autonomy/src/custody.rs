@@ -2,6 +2,9 @@
 //! slot from the best observation point, hand it over make-before-break, and explain every choice
 //! in a decision record. It owns the same `Perception` as every other node.
 //!
+//! The team's relay (M2 spec §7.4, `climb.rs`) is the exception: a climbed drone the station names holds its position,
+//! bids for no slot, keeps no search goal, and its claim on a slot it holds stands at zero until a teammate takes it.
+//!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
 //! first and give it the custodian's identity). Everyone else stays quiet.
@@ -120,6 +123,12 @@ impl CustodyBrain {
     /// The teammates this drone heard within 5 s, as its climb ranks them (§7.4).
     pub fn teammates(&self) -> &BTreeMap<NodeId, Teammate> {
         self.stranded.teammates()
+    }
+
+    /// Whether this drone is the team's relay at `now` (§7.4, `Stranded::relay`): it holds its position, makes no custody
+    /// bid, and gives up any slot it holds.
+    pub fn relay(&self, now: u64) -> bool {
+        self.stranded.relay(now)
     }
 
     /// The operator's intent as this drone holds it: the newest station-authored copy it heard.
@@ -479,6 +488,9 @@ impl CustodyBrain {
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
         let me = view.id;
+        // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
+        // zero, so any teammate's bid takes the slot by the make-before-break path below.
+        let relay = self.stranded.relay(view.tick);
         // The held slot's bid this round, and the slot bids a searcher scored.
         let mut held: Option<Alternative> = None;
         let mut bids: Vec<Alternative> = Vec::new();
@@ -498,6 +510,7 @@ impl CustodyBrain {
             }
             Duty::Custody { slot, point } => {
                 let (t, point, bid, alt) = self.rebid(view, slot, point, true);
+                let bid = if relay { 0.0 } else { bid };
                 held = alt;
                 match winners.get(&slot) {
                     // Another drone's claim won the slot. This drone is now the challenger: it
@@ -548,12 +561,12 @@ impl CustodyBrain {
                 let (_, point, bid, alt) = self.rebid(view, slot, point, false);
                 held = alt;
                 match winners.get(&slot) {
-                    // The new custodian withdrew before reporting: take the slot back.
+                    // The new custodian withdrew before reporting: take the slot back (a relay, at zero).
                     None => {
                         self.duty = Duty::Custody { slot, point };
                         self.change(view.tick, Reason::Won { slot, from: None });
                         my_claim.slot = Some(slot);
-                        my_claim.bid = bid;
+                        my_claim.bid = if relay { 0.0 } else { bid };
                     }
                     Some(w) => {
                         self.duty = Duty::Handover {
@@ -579,6 +592,7 @@ impl CustodyBrain {
         // wins now, or its search goal.
         let mut chosen = if self.slot().is_some() { held } else { None };
         if matches!(self.duty, Duty::Search { .. })
+            && self.stranded.may_bid(view.tick)
             && let Some((slot, bid, alt)) = self.bid_for_slot(view, &winners, &mut bids)
         {
             my_claim.slot = Some(slot);
@@ -590,7 +604,10 @@ impl CustodyBrain {
             _ => None,
         };
         let (cells, current) = self.best_search(view, goal);
-        if let Duty::Search { cell, since } = self.duty {
+        if relay && matches!(self.duty, Duty::Search { .. }) {
+            // A holding relay keeps no search goal: its gossip names none, so it keeps no teammate off that ground.
+            self.duty = SEARCHING;
+        } else if let Duty::Search { cell, since } = self.duty {
             self.reselect(view, &cells, cell.zip(current), since);
             if let Duty::Search {
                 cell: Some(goal), ..
@@ -740,7 +757,8 @@ impl CustodyBrain {
         !claimed && settled
     }
 
-    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged (R14).
+    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged (R14), and the
+    /// relay holds where it is.
     fn motion(&mut self, view: &LocalView<'_>) -> MotionCommand {
         let here = view.nav.pos.horiz();
         let p = view.params;
@@ -771,6 +789,12 @@ impl CustodyBrain {
         };
         if self.stranded.climb().is_some() {
             cmd.agl = p.max_agl;
+        }
+        // The relay holds (§7.4): a hover, its own position commanded each tick, so it brakes at `max_accel` and stays,
+        // still climbing if it is on the way up. Whatever slot it has yet to hand over, it flies to no point.
+        if self.stranded.relay(view.tick) {
+            cmd.goal = here;
+            self.record.target = None;
         }
         cmd
     }

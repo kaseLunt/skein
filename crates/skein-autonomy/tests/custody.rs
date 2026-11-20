@@ -215,6 +215,226 @@ fn a_drone_the_station_stops_hearing_climbs_at_10_s_though_it_still_hears_the_st
     );
 }
 
+/// Teammate `from`'s heartbeat sent at `sent_tick`: searching, not climbed, at a value above any of drone 1's.
+fn teammate_heartbeat(from: NodeId, sent_tick: u64) -> Message {
+    Message {
+        from,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Heartbeat(Heartbeat {
+            pos: Vec2::new(1400.0, 1500.0).with_up(GROUND_M + 250.0),
+            vel: Vec3::ZERO,
+            activity: Activity::Search,
+            held: None,
+            heard_station: None,
+            intent_version: 0,
+            climbed: false,
+            value: 50.0,
+            guarded: false,
+        }),
+    }
+}
+
+/// Drone 1's own claim and its announced search goal in the allocation gossip it sent this tick.
+fn gossip(r: &Run) -> Option<(Claim, Option<Vec2>)> {
+    r.out.outbox.iter().find_map(|o| match &o.payload {
+        Payload::Allocation { claims, search } => {
+            claims.iter().find(|c| c.holder == 1).map(|c| (*c, *search))
+        }
+        _ => None,
+    })
+}
+
+/// §7.4's relay, searching: it holds its position and keeps no search goal. Drone 1 hears teammate 2 every second and
+/// never the station until tick 151, so it climbs at tick 100. `names` is whom the station's heartbeats list from the one
+/// sent at tick 150. Returns the run after tick `until`.
+fn stranded_searcher(until: u64, names: &[NodeId]) -> Run {
+    let mut r = Run::new();
+    r.w.custody.helpers = Helpers::Climb;
+    for k in 1..=until {
+        let mut inbox = Vec::new();
+        if k % 10 == 6 {
+            inbox.push(teammate_heartbeat(2, k - 1));
+        }
+        if k > 150 && k % 10 == 1 {
+            inbox.push(station_heartbeat(k - 1, names));
+        }
+        r.tick(k, &inbox, &[]);
+    }
+    assert_eq!(r.brain.climb().map(|c| c.tick), Some(100));
+    r
+}
+
+#[test]
+fn a_searching_relay_holds_its_position_and_keeps_no_search_goal() {
+    // Climbed and not yet named, it searches on: it flies to its goal at the top of the band and gossips the goal.
+    let r = stranded_searcher(149, &[1, 2]);
+    let (_, goal) = gossip(&r).expect("drone 1's round is on tick 149");
+    let goal = goal.expect("a search goal");
+    let m = r.out.motion.unwrap();
+    assert_eq!((m.goal, m.agl), (goal, r.w.params.max_agl));
+    assert_ne!(goal, HERE);
+    // Named by the heartbeat of tick 150, it holds from the tick it hears it: a hover, its own position commanded.
+    let r = stranded_searcher(151, &[1, 2]);
+    assert!(r.brain.relay(151));
+    let m = r.out.motion.unwrap();
+    assert_eq!((m.goal, m.agl), (HERE, r.w.params.max_agl));
+    // At its next round it drops the goal, so no teammate is kept off that ground, and it carries out no option:
+    // its heartbeat's value is 0.
+    let r = stranded_searcher(159, &[1, 2]);
+    let (claim, goal) = gossip(&r).expect("drone 1's round is on tick 159");
+    assert_eq!((claim.slot, goal), (None, None));
+    assert_eq!(
+        r.brain.duty(),
+        Duty::Search {
+            cell: None,
+            since: 0
+        }
+    );
+    assert_eq!((r.out.record.target, r.out.record.chosen), (None, None));
+    let value = r
+        .out
+        .outbox
+        .iter()
+        .find_map(|o| o.payload.heartbeat().map(|hb| (hb.climbed, hb.value)));
+    assert_eq!(value, Some((true, 0.0)), "its heartbeat is on tick 159 too");
+    // The station naming a teammate only: the team is heard through someone else, and drone 1 searches on.
+    let r = stranded_searcher(199, &[2]);
+    assert!(!r.brain.relay(199));
+    assert_ne!(r.out.motion.unwrap().goal, HERE);
+    assert!(gossip(&r).expect("a round").1.is_some());
+}
+
+/// §7.4's relay and custody, one run. Drone 1 climbs at tick 100 hearing teammate 2, and sees the vehicle from tick 200.
+/// - It makes no bid in the first 30 s of its climb, and claims the slot at its first round after, tick 409.
+/// - Named from the station's heartbeat of tick 450, it holds its position, and keeps the slot at a bid of zero.
+/// - Teammate 2 claims the slot at tick 461; drone 1 hands it over make-before-break, and 2 reports at tick 474.
+/// - It makes no bid while it is the relay, though 2's claim lapses and the slot stands free.
+/// - The station's last heartbeat is of tick 600. Ten seconds on it is no relay, and claims the slot again.
+#[test]
+fn the_relay_gives_up_its_slot_make_before_break_and_bids_again_only_once_it_is_no_relay() {
+    let mut r = Run::new();
+    r.w.custody.helpers = Helpers::Climb;
+    let held = slot(id(1, 0));
+    let hold = |r: &Run| {
+        let m = r.out.motion.unwrap();
+        (m.goal == HERE, m.agl)
+    };
+    for k in 1..=720u64 {
+        let mut inbox = Vec::new();
+        if k % 10 == 6 {
+            inbox.push(teammate_heartbeat(2, k - 1));
+        }
+        if (451..=601).contains(&k) && k % 10 == 1 {
+            inbox.push(station_heartbeat(k - 1, &[1, 2]));
+        }
+        if (462..=502).contains(&k) && k % 10 == 2 {
+            inbox.push(claim_msg(2, k - 1, held, 0.5));
+        }
+        if k == 475 {
+            inbox.push(report(2, 474, id(1, 0), vehicle(474), Vec2::new(10.0, 0.0)));
+        }
+        let seen: Vec<Detection> = (k >= 200).then(|| det(k, vehicle(k))).into_iter().collect();
+        r.tick(k, &inbox, &seen);
+        let case = format!("tick {k}");
+        match k {
+            100 => assert_eq!(r.brain.climb().map(|c| c.tick), Some(100)),
+            200..=408 => assert_eq!(r.brain.slot(), None, "{case}: 30 s from its climb"),
+            409 => {
+                let (claim, _) = gossip(&r).expect("a round");
+                assert_eq!(claim.slot, Some(held), "{case}");
+                assert!(claim.bid > 0.0);
+            }
+            450 => assert!(!hold(&r).0, "{case}: not named yet, it flies its custody"),
+            451..=458 => {
+                assert!(r.brain.relay(k), "{case}");
+                assert_eq!(hold(&r), (true, r.w.params.max_agl), "{case}");
+            }
+            459 => {
+                let (claim, _) = gossip(&r).expect("a round");
+                assert_eq!((claim.slot, claim.bid), (Some(held), 0.0), "{case}");
+                assert!(matches!(r.brain.duty(), Duty::Custody { .. }), "{case}");
+                assert_eq!(r.out.record.target, None, "{case}: it flies to no point");
+            }
+            469 => {
+                assert!(
+                    matches!(r.brain.duty(), Duty::Handover { to: 2, .. }),
+                    "{case}: {:?}",
+                    r.brain.duty()
+                );
+                assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
+                assert_eq!(gossip(&r).expect("a round").0.slot, None, "{case}");
+            }
+            474 => assert!(matches!(r.brain.duty(), Duty::Handover { .. }), "{case}"),
+            475 => {
+                assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 }, "{case}");
+                assert_eq!(r.brain.slot(), None);
+            }
+            476..=700 => {
+                assert!(r.brain.relay(k), "{case}");
+                assert_eq!(r.brain.slot(), None, "{case}: the relay makes no bid");
+                assert_eq!(hold(&r), (true, r.w.params.max_agl), "{case}");
+            }
+            701..=708 => assert!(!r.brain.relay(k), "{case}: 10 s unnamed"),
+            709 => {
+                assert_eq!(r.brain.slot(), Some(held), "{case}: it bids again");
+                assert!(!hold(&r).0, "{case}");
+            }
+            _ => {}
+        }
+    }
+    // Not vacuous: teammate 2's last claim, of tick 501, had lapsed by tick 552, so the slot stood free for the relay's
+    // rounds from 559 to 699.
+    let lease = (r.w.custody.lease_s / DT) as u64;
+    assert!(501 + lease < 559);
+}
+
+/// A relay's handover whose taker withdraws before reporting: the relay takes the slot back, as any custodian does, and
+/// its claim stands at zero again for the next teammate.
+#[test]
+fn a_relay_takes_back_a_slot_its_taker_drops_at_a_zero_bid() {
+    let mut r = Run::new();
+    r.w.custody.helpers = Helpers::Climb;
+    let held = slot(id(1, 0));
+    for k in 1..=479u64 {
+        let mut inbox = Vec::new();
+        if k % 10 == 6 {
+            inbox.push(teammate_heartbeat(2, k - 1));
+        }
+        if k > 450 && k % 10 == 1 {
+            inbox.push(station_heartbeat(k - 1, &[1, 2]));
+        }
+        // Teammate 2 claims the slot at tick 461 and withdraws at 471.
+        if k == 462 {
+            inbox.push(claim_msg(2, 461, held, 0.5));
+        }
+        if k == 472 {
+            let mut withdrawn = claim_msg(2, 471, held, 0.0);
+            if let Payload::Allocation { claims, .. } = &mut withdrawn.payload {
+                claims[0].slot = None;
+            }
+            inbox.push(withdrawn);
+        }
+        let seen: Vec<Detection> = (k >= 400).then(|| det(k, vehicle(k))).into_iter().collect();
+        r.tick(k, &inbox, &seen);
+        if k == 469 {
+            assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
+        }
+    }
+    assert!(r.brain.relay(479));
+    assert!(matches!(r.brain.duty(), Duty::Custody { .. }));
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: held,
+            from: None
+        }
+    );
+    let (claim, _) = gossip(&r).expect("a round on tick 479");
+    assert_eq!((claim.slot, claim.bid), (Some(held), 0.0));
+}
+
 #[test]
 fn the_decision_record_explains_a_custodian() {
     let mut r = Run::new();
