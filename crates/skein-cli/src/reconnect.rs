@@ -124,6 +124,8 @@ pub struct SeedReconnect {
     pub order_landed_s: Option<f64>,
     /// Where the order fell inside the episode: from the episode's end to every member holding it (0 if they already did).
     pub order_after_heal_s: Option<f64>,
+    /// The run's custody fraction, by the evaluator (`skein run`'s figure): what the operator kept of the vehicles.
+    pub custody: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -144,6 +146,8 @@ pub struct ReconnectCheck {
     pub orders_in_episode: usize,
     pub order_after_heal_median_s: Option<f64>,
     pub order_after_heal_max_s: Option<f64>,
+    /// The mean of the seeds' custody fractions.
+    pub custody_mean: f64,
     pub passed: bool,
 }
 
@@ -305,6 +309,7 @@ fn seed_run(
         order_s: order.map(|(_, made, _)| secs(made)),
         order_landed_s: order.and_then(|(_, made, landed)| landed.map(|l| secs(l - made))),
         order_after_heal_s,
+        custody: sim.evaluation().custody_fraction,
     })
 }
 
@@ -380,6 +385,7 @@ pub fn check_reconnect(
         orders_in_episode: after.len(),
         order_after_heal_median_s: order_stat(after.clone(), after.len().div_ceil(2)),
         order_after_heal_max_s: order_stat(after.clone(), after.len()),
+        custody_mean: seeds.iter().map(|s| s.custody).sum::<f64>() / n.max(1) as f64,
         passed: verdict(
             n,
             no_episode,
