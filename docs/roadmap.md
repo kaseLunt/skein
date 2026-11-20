@@ -33,6 +33,19 @@ demo is built around:
 | M2a Radio | A terrain-blocked radio mesh, partitions, silent drones shown as last heard, and a mast that restores a shadowed team | [engine](releases/m2a-radio-engine.md) · [console](releases/m2a-ui.md) · [study note](study/m2a-radio.md) |
 | M2b Jamming | Interference that degrades links, drones that classify what their own radios measure, and a measured interference region | [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md) |
 
+## Known rough edges
+
+- Each tour step reloads the page and simulates its scene again from the start of the run: three to
+  nine seconds a step on the desktop it was built on, and longer on a slower machine. A saved
+  snapshot per step would remove the wait.
+- A lost track's row opens no card. A vehicle found again under a new track number is not linked to
+  the lost one, whose row stays in the list.
+- Under View as, tracks carry the drone's own ids (`D2·#28`), and nothing on screen says what the
+  two numbers are.
+- The 3D view shows little relief: the terrain reads as a nearly flat sheet.
+- The exercise panel's Place 1 W and Place 10 W do not say what they place, a source of
+  interference.
+
 ## Not planned for now
 
 Resolving identity collisions between drones, multi-hop relay chains planned by the station, drone

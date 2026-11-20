@@ -44,9 +44,9 @@ The cut and the heal of moment 4, a frame for each simulated second from T+04:50
 
 Moment 3 in the Truth lens, and a drone's reasons with their factors open:
 
-![Step 3 of the tour, Valley Watch (contested), seed 1, at T+05:34 in the Truth lens. A grey mark east of the ground station is the source of interference and wide hatching covers its footprint; finer hatched cells, labelled Interference (measured), are where the station has drones' reports. One drone is labelled JAMMED and one DEAF 0:35. The tour's card at the lower left explains the view.](docs/media/jammed-truth.png)
+![Step 3 of the tour, Valley Watch (contested), seed 1, at T+05:39 in the Truth lens. A grey mark east of the ground station is the source of interference and wide hatching covers its footprint; finer hatched cells, labelled Interference (measured), are where the station has drones' reports. One drone is labelled JAMMED and one DEAF 0:40. The tour's card at the lower left explains the view.](docs/media/jammed-truth.png)
 
-![Valley Watch, seed 9, at T+04:37 with drone D47 selected and Show factors open. Its card reads: Handing T018 over to D28 since T+04:37; it watches until D28 reports. Under WHY: Outbid by D28: line of sight predicted lost in 12 s. Below, each option it weighed with its score and the factors multiplied to give it, such as hold T018, claimed by D28, 0.62: weight 1.0 × visibility 0.59 × travel 1.00 × (1 + 0.05).](docs/media/why-factors.png)
+![Valley Watch, seed 9, at T+04:37 with drone D47 selected and Show factors open. Its card reads: Handing T018 over to D28 since T+04:37; it watches until D28 reports. Under WHY: Outbid by D28: line of sight predicted lost in 12 s. Below, each option it weighed with its score and the factors multiplied to give it, such as hold T018, claimed by D28 at 0.71, 0.62: weight 1.0 × visibility 0.59 × travel 1.00 × (1 + 0.05). Under "Claimed by another drone", hold T009, claimed by D20 at 1.00, scores 0.82: higher than its choice, and left because D20's bid is higher still.](docs/media/why-factors.png)
 
 ## How it works
 
@@ -112,7 +112,7 @@ Every figure below comes from a file or a command in this repository.
 | Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 172,296 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2b/check-interference.json) |
 | Native and browser builds agree | identical state digests on every tick, 10 of 10 cases | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.0 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms | [M2b release note](docs/releases/m2b-jamming.md) |
-| It is tested | 610 Rust tests, 1,455 web unit tests and 96 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 610 Rust tests, 1,456 web unit tests and 96 browser tests, with five multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Limits
 

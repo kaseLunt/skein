@@ -14,7 +14,7 @@ something a machine can check.
   empty repository to the M2b release.
 - About 33,000 lines of Rust and 30,000 lines of TypeScript, with about 51,000 lines of tests
   beside them.
-- 610 Rust tests, 1,455 web unit tests and 96 browser tests, plus five multi-seed behaviour gates,
+- 610 Rust tests, 1,456 web unit tests and 96 browser tests, plus five multi-seed behaviour gates,
   all in CI on every pull request.
 - 44 numbered decisions that were mine to make, recorded in the
   [decision log](history/roadmap-through-m2b.md#owner-decisions).
@@ -103,8 +103,11 @@ the measurements at the end of each milestone, and I approved the merges.
   sat unmerged for a month. The fix was to hand the agents the routine decisions and keep only the
   ones that are irreversible or public.
 - **First-time visitors were still lost.** Three rounds of cold visits each missed part of what
-  the screen was saying in the first five seconds. Tuning labels did not fix it. The answer is a
-  guided tour, and it should have come first.
+  the screen was saying in the first five seconds. Tuning labels did not fix it. A welcome card and
+  a guided tour did: on the fourth visit the visitor could say what Skein is and who it is for
+  before touching anything. That visit still listed eighteen points of confusion. The largest,
+  captions that changed faster than they could be read, was fixed before release, and the rest are
+  in the roadmap. The tour should have come first.
 
 ## What I would keep
 
