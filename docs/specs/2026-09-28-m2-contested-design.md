@@ -765,14 +765,23 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   linearly to zero over 30 s (*proposed*, D5), and the task is then withdrawn. A released climbed drone
   may descend (§7.4).
 
+*Limits of the release as built* (known and deferred, 2026-11-20):
+- A heard node whose listed link the model does not predict holds every helper up. It is in the
+  component by its list and in no predicted remainder, whoever the candidate is. The error is toward
+  keeping climbers up.
+- A helper that fails its check is tried again on every turn for the rest of the run, and under the
+  known limit above a relay never passes. A turn costs one search of the graph per candidate it
+  tries. That cost is not measured at scale with many climbers held up.
+
 All of this is station state in `SimState` (§11), from the groups and plans through the bridges and
 the release queue to each helper's served set, pre-climb altitude and descent.
 
 **Thrash.** Leases, the 10 % hysteresis, standing plans with inherited group ids, the release trigger,
 one-at-a-time release (a released drone counting as released until it has levelled off), the
 predicted links of the release check and the climbers' own-link check stop drones oscillating in task
-or climbed state. A property test checks it on worlds that include parallel relays and a relay beside
-a climbed drone (§13).
+or climbed state. A property test is to check it on worlds that include parallel relays and a relay
+beside a climbed drone (§13). It does not exist yet: it is due with the relay tasks, M2e (amended
+2026-11-20, from "A property test checks it").
 
 ### 7.4 The stranded side (mission command)
 
@@ -798,8 +807,10 @@ heard in the last 5 s (*proposed*), until one that names one of them.
 - A heartbeat without a radio report (the ideal channel) is contact.
 
 **The relay** (amended 2026-11-20). A climbed drone that hears a teammate, and that the station's
-heartbeat names, itself and not merely a teammate, is the team's relay. Its link is the team's only
-path to the operator, and relaying is its work: it no longer carries on with its task.
+heartbeat names, itself and not merely a teammate, is the team's relay. Its link is a path from the
+team to the operator, the only one where one drone climbed, and relaying is its work: it no longer
+carries on with its task. "Names" means the station's radio lists the drone among the transmitters it
+hears (§6.4): it hears the drone's carrier, which is not to say it decodes every packet.
 - **It holds.** It hovers where it is, commanding its own position, and keeps climbing if it is still
   on the way up. It keeps no search goal, so its gossip keeps no teammate off that ground.
 - **It takes no slot.** It makes no custody bid. A slot it holds it gives up: its claim stands at a
@@ -810,14 +821,30 @@ path to the operator, and relaying is its work: it no longer carries on with its
   10 s (*proposed*: the time after which a drone counts itself without the station, and 20 s before
   the next drone would climb). Through those 10 s it holds. Then it carries on with its task and bids
   again.
-- **Before it is named** it carries on with its task. A drone that climbs with a teammate in hearing
+- **Before it is named** it carries on with its task. A climbed drone with a teammate in hearing
   makes no new bid in the first 30 s of its climb (*proposed*: the time it cannot descend in), so it
-  takes no slot that it would hand back seconds later.
+  takes no slot that it would hand back seconds later. (Amended 2026-11-20, from "A drone that climbs
+  with a teammate in hearing": the teammate is one heard in the last 5 s when the bid would be made,
+  not when the drone climbed.)
 - A climbed drone that hears no teammate (the deaf drone below) has nobody to relay for, and carries
   on with its task whatever the station names.
 
 Without this rule a lone climber followed its vehicle, or flew to its next search cell, out of the
 ground its link covers, and the team waited 30 s for the next climb.
+
+*Limits of the relay as built* (2026-11-20: the first two accepted for v0.2, the others known and
+deferred):
+- **Every climber the station names is a relay.** Where two or three climbed, each hovers, and nothing
+  sheds the second or the third: §7.3's known limit keeps each of them up.
+- **A relay keeps a slot nobody bids for**, and watches from where it hovers.
+- **A lapsed relay bids at once.** The 10 s without a naming are the only hold. The teammate condition
+  has none: the tick its last teammate's heartbeat is 5.1 s old it is no relay, and may bid inside its
+  first 30 s too.
+- **Three readings differ by a tick.** The custody round reads the relay before the tick's climb step
+  and the motion reads it after, so on the tick a relay starts down, or its last teammate ages out,
+  the round treats it as the relay and the motion does not. The relay holds through 10.0 s without a
+  naming, where a drone is without the station at 10.0 s. And a station heartbeat is judged against
+  teammates heard up to 5.1 s before, the 5 s prune coming after it.
 
 A deaf drone hears no teammates, so it ranks lowest among the drones it hears and climbs at 10 s,
 even as a custodian. That is the exception to "custodians climb last", and the climbers' own-link

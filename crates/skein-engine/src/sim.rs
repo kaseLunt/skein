@@ -1667,6 +1667,9 @@ fn custody_takes<'a>(
 /// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets, pre-climb altitudes
 /// and levels and, once they start down, their descents, the release list and its plan schedule: the seq, the last plan
 /// sent and the last that listed anyone).
+/// One number covers a milestone in progress: 10 is M2c's, unreleased (`main` is at 9), and its layout has changed
+/// under that number as M2c's state grew. A format-10 snapshot from an earlier M2c build passes the check below and
+/// is then misread by a later one. Nothing keeps a snapshot across builds.
 const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
