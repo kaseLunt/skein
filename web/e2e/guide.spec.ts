@@ -50,6 +50,20 @@ async function standAt(page: Page, tick: number): Promise<void> {
   }, tick, { timeout: 60_000 });
 }
 
+/**
+ * Step `n`'s page, started and playing from its own second. The step's start is a seek into its scene, of 4.5 minutes of
+ * a fifty-drone run for step 2, which a loaded machine or CI's takes many seconds over: until it lands the page shows
+ * the ticks on the way, so nothing of the scene is read before this, and a seek sent before it races the step's own.
+ */
+async function playing(page: Page, n: number): Promise<void> {
+  await started(page);
+  await expect(card(page)).toHaveAttribute('data-mode', 'step');
+  await page.waitForFunction((t) => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    return s.playing && (s.curr?.tick ?? 0) >= t && s.seekTo === null;
+  }, STEPS[n - 1].start * 10, { timeout: 120_000 });
+}
+
 /** What the page shows where a run figure is read (`figures.ts`). */
 function shown(page: Page, f: RunFigure) {
   const r = f.read;
@@ -450,8 +464,8 @@ test.describe('a first visit', () => {
 
 test('step 2 holds at the handover: the run pauses on the tick D47 is outbid with the focus on Play, both cards and the row say what the caption says, Enter plays on to the handed-over caption and never skips the step, the hold’s line shows only while the run stands there, and played into again the run stops there again; Exit leaves the tour in the scene, with no reload', async ({ page }) => {
   // The handover is 9.3 s of playback at 1× from the step's start, played into twice, and D28's caption 5.2 s after it:
-  // 28.6, 29.2 and 29.7 s over three runs on one worker.
-  test.setTimeout(ciTimeout(29_700));
+  // 29.5, 29.8 and 28.4 s over three runs on one worker.
+  test.setTimeout(ciTimeout(29_800));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -481,7 +495,9 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
       const s = (window as unknown as Win).__skeinStore.getState();
       return !s.playing && s.seekTo === null && s.landed === t && s.curr?.tick === t;
     }, tick, { timeout: 60_000 });
-  // Before the hold: D47 holds T018 alone, as its card and its row say, and no line says the run is paused.
+  // Before the hold: D47 holds T018 alone, as its card and its row say, and no line says the run is paused. Read once the
+  // step plays from its own second, 9.3 s before the hold: until then the page shows the ticks the seek passes.
+  await playing(page, 2);
   const panel = page.getByTestId('panel');
   const row = page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: /^T018$/ }) }).locator('.status');
   await expect(panel).toHaveAttribute('data-selected', 'drone:47');
@@ -553,22 +569,13 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
 });
 
 test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the handover’s two drones and its vehicle, and the far valley’s six drones, their vehicles, the station and its MAST label, stand inside the stage, clear of the guide’s card and of the stage’s controls', async ({ page }) => {
-  // Six page loads, three of the fifty-drone scene, at three window sizes: 28.6, 32.7 and 31.9 s over three runs on one
+  // Six page loads, three of the fifty-drone scene, at three window sizes: 33.4, 30.8 and 28.9 s over three runs on one
   // worker.
-  test.setTimeout(ciTimeout(32_700));
+  test.setTimeout(ciTimeout(33_400));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const sizes = [[1600, 900], [1920, 1080], [1366, 630]] as const;
   const apart: number[] = [];
-  /** Step `n`'s page, started and playing from its own second: a seek sent before that races the step's own start. */
-  const playing = async (p: Page, n: number) => {
-    await started(p);
-    await expect(card(p)).toHaveAttribute('data-mode', 'step');
-    await p.waitForFunction((t) => {
-      const s = (window as unknown as Win).__skeinStore.getState();
-      return s.playing && (s.curr?.tick ?? 0) >= t && s.seekTo === null;
-    }, STEPS[n - 1].start * 10, { timeout: 120_000 });
-  };
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     // Step 2, stood on the hold's tick: D47, D28 and T018, and the map drawn close in.
@@ -757,20 +764,24 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
 });
 
 test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pressable above Keys, and step 2’s card stands at the right, clear of the strip, the timeline, the stage’s controls and the map’s centre, with D47’s card in the list slot and the handover clear of both', async ({ page }) => {
-  // 6.2, 6.1 and 6.9 s over three runs on one worker: one load of the fifty-drone scene.
-  test.setTimeout(ciTimeout(6_900));
+  // 12.9, 6.0 and 6.2 s over three runs on one worker: one load of the fifty-drone scene and a seek in it.
+  test.setTimeout(ciTimeout(12_900));
   await page.setViewportSize({ width: 1366, height: 630 });
   await page.goto('/?tour=2&lookahead=0');
-  await started(page);
-  await expect(card(page)).toHaveAttribute('data-mode', 'step');
+  await playing(page, 2);
+  // The guide made the selection, so the focus stays on its Next, though a selection gives the card's heading the focus
+  // at this size: Enter goes on.
+  await expect(page.getByTestId('guide-next')).toBeFocused();
+  // Stood two seconds into the step, well before its hold, so what follows is read of one tick however slow the machine.
+  await standAt(page, 2700);
   // D47's card takes the list slot here, and the map stands at the canvas's middle: the guide's card stands at the right,
   // and the step's frame puts the handover in the stage between the two.
   await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
   await expect(card(page)).toHaveAttribute('data-side', 'right', { timeout: 20_000 });
   await expect.poll(() => placement(page), { timeout: 20_000 }).toEqual([]);
   await expect.poll(async () => (await framed(page, { drones: [47, 28], tracks: [18], labels: [] })).problems, { timeout: 30_000 }).toEqual([]);
-  // The guide made that selection, so the focus stays on its Next: Enter goes on.
-  await expect(page.getByTestId('guide-next')).toBeFocused();
+  // Paused, the focus is still in the guide's card, on Play.
+  await expect(page.getByTestId('guide-play')).toBeFocused();
   const railRead = await page.locator('.tool-rail').evaluate((nav) => {
     const box = nav.getBoundingClientRect();
     return [...nav.querySelectorAll<HTMLElement>('button')].map((b) => {
