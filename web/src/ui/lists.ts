@@ -1,6 +1,7 @@
+import { radioCondition } from '../scene/radio';
 import type { FrameCache } from '../scene/frameCache';
 import { type FlyGoal, boxOf } from '../scene/flight';
-import { heldInto, holdersOf, holdingOf } from '../scene/holders';
+import { custodyDependsOn, heldInto, holdersOf, holdingOf } from '../scene/holders';
 import { findTrack } from '../scene/linkSegments';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale, needsMark } from '../scene/trackState';
@@ -19,7 +20,7 @@ import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 /** The list slot's panels (design §4.8). */
 export type ListPanel = 'tracks' | 'drones' | 'areas';
 /** What the list slot shows (design §3.1): a list, the Alerts panel, the Orders panel or the Layers panel (the legend, §4.11). */
-export type SlotPanel = ListPanel | 'alerts' | 'orders' | 'layers';
+export type SlotPanel = ListPanel | 'alerts' | 'orders' | 'layers' | 'exercise';
 
 /** Whether slot panel `p` is a list (Tracks, Drones, Areas), with rows, a search and a count of its entities. */
 export function isListPanel(p: SlotPanel): p is ListPanel {
@@ -295,10 +296,14 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
     // The guard's age in the lists' clock form, `guard 0:05 · holding T039`, as `unheld 0:12` and `stale 0:12` read (Q6).
-    const status = guard === undefined ? task : `guard ${ageClock((tick - guard) / hz)} · ${task}`;
+    const condition = radioCondition(id, c.contact, c.radioNodes);
+    const degraded = condition === 'deaf' || condition === 'jammed';
+    // Amber and the attention group only where a held track depends on it (M2 §9); the status names the condition regardless.
+    const attends = degraded && custodyDependsOn(id, c.links);
+    const status = degraded ? `${condition.toUpperCase()} · ${task}` : guard === undefined ? task : `guard ${ageClock((tick - guard) / hz)} · ${task}`;
     const icon = { cell: droneCell(state), ink: 'friendly' as const };
     const select = { kind: 'drone' as const, id };
-    const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
+    const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined || attends, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
     // Out of contact (M2 §9): its silent tone and badge, as the map draws it; how long since the station heard it and what
     // it was doing then, amber once the Mesh readout is (`MESH_ATTENTION_S`). Its hover rings the symbol the station holds,
     // and it flies there as any drone row does.
@@ -307,7 +312,7 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
       out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true), ink: 'friendly-silent' }, status: `${ageClock(age)} · ${LAST_ACTIVITY[state]}`, attention: age >= MESH_ATTENTION_S } });
       continue;
     }
-    groups[guard !== undefined ? 'attention' : state].push(row);
+    groups[guard !== undefined || attends ? 'attention' : state].push(row);
   }
   // The drones the station never heard (OD28), by id, by the one rule (`listedNeverHeard`): named only once MESH counts one
   // silent, so a run's first seconds list no `NO REPORT` row (pre-flight L-15). None under View as: the station's knowledge.

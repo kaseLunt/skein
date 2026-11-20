@@ -9,6 +9,7 @@
 //! It is world truth, computed from true positions: the radio channel delivers by it, and no agent's
 //! view ever holds it.
 
+use crate::channel::Air;
 use crate::scenario::Scenario;
 use crate::sim::Sim;
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,17 @@ impl LinkCache {
     /// Every pair computed from `pos`, as at `Sim::new`, with `cuts` in force. Every directed link
     /// starts down, so it comes up only at SINR_up.
     pub fn new(pos: &[Vec3], terrain: &Terrain, radio: &RadioParams, cuts: &[Vec<bool>]) -> Self {
+        Self::new_with_ni(pos, terrain, radio, cuts, &[])
+    }
+
+    /// As `new`, with the initial receiving levels. Links start down even if a source is already on.
+    pub fn new_with_ni(
+        pos: &[Vec3],
+        terrain: &Terrain,
+        radio: &RadioParams,
+        cuts: &[Vec<bool>],
+        ni_dbm: &[f64],
+    ) -> Self {
         let (n, pairs) = (pos.len(), pair_count(pos.len()));
         let mut c = Self {
             nodes: n,
@@ -101,7 +113,7 @@ impl LinkCache {
                 c.loss_db.push(pair_loss(terrain, pos, i, j, radio));
             }
         }
-        c.relink(radio, cuts);
+        c.relink(radio, cuts, ni_dbm);
         c
     }
 
@@ -109,32 +121,25 @@ impl LinkCache {
     /// update every directed link, apply `cuts`, and label the components.
     /// - `stagger` is the refresh period in ticks, from `radio.refresh_s`.
     /// - `cuts` are the scenario's active cuts, each indexed by node id (`Scenario::active_cuts`).
-    pub fn refresh(
-        &mut self,
-        tick: u64,
-        stagger: u64,
-        pos: &[Vec3],
-        terrain: &Terrain,
-        radio: &RadioParams,
-        cuts: &[Vec<bool>],
-    ) {
+    pub fn refresh(&mut self, air: &Air<'_>) {
         let n = self.nodes;
-        debug_assert_eq!(pos.len(), n, "the cache's nodes");
+        debug_assert_eq!(air.pos.len(), n, "the cache's nodes");
         let mut k = 0;
         for i in 0..n {
             for j in i + 1..n {
-                if due(k, tick, stagger) {
-                    self.loss_db[k] = pair_loss(terrain, pos, i, j, radio);
+                if due(k, air.tick, air.stagger) {
+                    self.loss_db[k] = pair_loss(air.terrain, air.pos, i, j, air.radio);
                 }
                 k += 1;
             }
         }
-        self.relink(radio, cuts);
+        self.relink(air.radio, air.cuts, air.ni_dbm);
     }
 
     /// Every directed link from its cached loss and its last state, then the cuts and the components.
     /// A cut sets `cut` only, so a lifted cut leaves the radio's state as it was.
-    fn relink(&mut self, radio: &RadioParams, cuts: &[Vec<bool>]) {
+    fn relink(&mut self, radio: &RadioParams, cuts: &[Vec<bool>], ni_dbm: &[f64]) {
+        debug_assert!(ni_dbm.is_empty() || ni_dbm.len() == self.nodes);
         debug_assert!(
             cuts.iter().all(|side| side.len() == self.nodes),
             "a cut's sides by node id"
@@ -145,10 +150,19 @@ impl LinkCache {
             for j in i + 1..n {
                 let (a, b, l) = (i as NodeId, j as NodeId, self.loss_db[k]);
                 let mut up = 0;
-                if next_up(self.up[k] & LOW_TO_HIGH != 0, radio.sinr_db(a, b, l), radio) {
+                let ni = |node| ni_dbm.get(node).copied().unwrap_or(radio.noise_floor_dbm);
+                if next_up(
+                    self.up[k] & LOW_TO_HIGH != 0,
+                    radio.sinr_with_ni_db(a, b, l, ni(j)),
+                    radio,
+                ) {
                     up |= LOW_TO_HIGH;
                 }
-                if next_up(self.up[k] & HIGH_TO_LOW != 0, radio.sinr_db(b, a, l), radio) {
+                if next_up(
+                    self.up[k] & HIGH_TO_LOW != 0,
+                    radio.sinr_with_ni_db(b, a, l, ni(i)),
+                    radio,
+                ) {
                     up |= HIGH_TO_LOW;
                 }
                 self.up[k] = up;
@@ -212,11 +226,16 @@ impl LinkCache {
         self.loss_db[self.pair(i, j)]
     }
 
-    /// Whether the directed link from → to is up: the radio's state, whatever the cuts. `linked`
-    /// is what delivery uses.
+    /// Whether the directed link from → to is up: the radio's state, whatever the cuts. Delivery
+    /// uses `linked` for routes and `directed` for the original sender's one-way receptions.
     pub fn up(&self, from: usize, to: usize) -> bool {
         let bit = if from < to { LOW_TO_HIGH } else { HIGH_TO_LOW };
         from != to && self.up[self.pair(from, to)] & bit != 0
+    }
+
+    /// Whether a direct transmission from → to can be heard, including scripted cuts.
+    pub fn directed(&self, from: usize, to: usize) -> bool {
+        self.up(from, to) && !self.cut(from, to)
     }
 
     /// Whether an active cut separates i and j (§3.4, step 3), whatever the radio's state.
@@ -234,8 +253,13 @@ impl LinkCache {
 
     /// The SINR of the directed link from → to over the cached loss, dB: the radio's state,
     /// whatever the cuts.
-    pub fn sinr_db(&self, from: usize, to: usize, radio: &RadioParams) -> f64 {
-        radio.sinr_db(from as NodeId, to as NodeId, self.loss_db(from, to))
+    pub fn sinr_db(&self, from: usize, to: usize, radio: &RadioParams, ni_dbm: f64) -> f64 {
+        self.received_dbm(from, to, radio) - ni_dbm
+    }
+
+    /// The last cached signal power of a physical transmitter at the receiver, dBm.
+    pub fn received_dbm(&self, from: usize, to: usize, radio: &RadioParams) -> f64 {
+        radio.received_dbm(from as NodeId, to as NodeId, self.loss_db(from, to))
     }
 
     /// The lowest id in `node`'s component.
@@ -539,7 +563,16 @@ mod tests {
             }
         }
         for tick in 1..=10u64 {
-            c.refresh(tick, 10, &new, &t, &r, &[]);
+            c.refresh(&Air {
+                seed: 1,
+                tick,
+                stagger: 10,
+                pos: &new,
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &[],
+            });
             for i in 0..5 {
                 for j in i + 1..5 {
                     let k = pair_index(5, i, j);
@@ -581,7 +614,16 @@ mod tests {
             "pair 2 is due when 2 + tick is a multiple of 10"
         );
         for tick in 1..=10 {
-            c.refresh(tick, 10, &pos, &t, &r, &[]);
+            c.refresh(&Air {
+                seed: 1,
+                tick,
+                stagger: 10,
+                pos: &pos,
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &[],
+            });
             assert_eq!(
                 c.linked(1, 2),
                 tick < due_tick,
@@ -622,7 +664,8 @@ mod tests {
         assert_eq!((c.component(0), c.component(1)), (0, 1));
         // 33 + 6 − 127 + 2 + 102 = 16 dB down to the drone; 27 + 2 − 127 + 6 + 102 = 10 dB up.
         assert!(
-            (c.sinr_db(0, 1, &r) - 16.0).abs() < 1e-9 && (c.sinr_db(1, 0, &r) - 10.0).abs() < 1e-9
+            (c.sinr_db(0, 1, &r, r.noise_floor_dbm) - 16.0).abs() < 1e-9
+                && (c.sinr_db(1, 0, &r, r.noise_floor_dbm) - 10.0).abs() < 1e-9
         );
         assert_eq!(c.loss_db(1, 0), c.loss_db(0, 1));
         assert_eq!((c.nodes(), c.component_size(0)), (2, 1));
@@ -664,7 +707,16 @@ mod tests {
             (0..pair_count(4)).all(|k| !due(k, 1, stagger)),
             "no pair is due at tick 1"
         );
-        c.refresh(1, stagger, &pos, &t, &r, &[]);
+        c.refresh(&Air {
+            seed: 1,
+            tick: 1,
+            stagger,
+            pos: &pos,
+            terrain: &t,
+            radio: &r,
+            cuts: &[],
+            ni_dbm: &[],
+        });
         assert!(c.linked(1, 2) && c.linked(0, 3));
         assert_eq!(
             (
@@ -723,11 +775,20 @@ mod tests {
         // SINR of its kilometre, but not linked.
         assert!(c.up(1, 2) && c.up(2, 1) && !c.linked(1, 2));
         let sinr = r.sinr_db(1, 2, radio::fspl_db(1000.0, r.freq_mhz));
-        assert!(sinr > r.sinr_up_db() && c.sinr_db(1, 2, &r) == sinr);
+        assert!(sinr > r.sinr_up_db() && c.sinr_db(1, 2, &r, r.noise_floor_dbm) == sinr);
         // The cut is reported where the radio is down too: no link reaches node 3.
         assert!(c.cut(0, 3) && !c.up(0, 3) && !c.up(3, 0));
         // Lifted, no pair is cut.
-        c.refresh(1, 10, &pos, &t, &r, &[]);
+        c.refresh(&Air {
+            seed: 1,
+            tick: 1,
+            stagger: 10,
+            pos: &pos,
+            terrain: &t,
+            radio: &r,
+            cuts: &[],
+            ni_dbm: &[],
+        });
         assert!((0..4).all(|i| (0..4).all(|j| !c.cut(i, j))));
         assert!(c.linked(1, 2));
     }
@@ -752,7 +813,16 @@ mod tests {
             (3, 121.0, false),
             (4, 119.0, true),
         ] {
-            c.refresh(tick, EVERY_TICK, &pos(l_db), &t, &r, &[]);
+            c.refresh(&Air {
+                seed: 1,
+                tick,
+                stagger: EVERY_TICK,
+                pos: &pos(l_db),
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &[],
+            });
             assert_eq!(
                 (c.up(1, 2), c.up(2, 1), c.linked(1, 2)),
                 (linked, linked, linked),
@@ -785,7 +855,16 @@ mod tests {
             };
             let mut c = LinkCache::new(&near, &t, &r, &[]);
             assert!(c.linked(1, 2), "{margin_db} dB: linked at 119 dB");
-            c.refresh(1, EVERY_TICK, &far, &t, &r, &[]);
+            c.refresh(&Air {
+                seed: 1,
+                tick: 1,
+                stagger: EVERY_TICK,
+                pos: &far,
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &[],
+            });
             assert_eq!(
                 (c.linked(1, 2), c.loss_db(1, 2)),
                 (linked, loss_db),
@@ -806,7 +885,16 @@ mod tests {
         let mut c = LinkCache::new(&pos(127.0), &t, &r, &[]);
         assert_eq!((c.up(0, 1), c.up(1, 0)), (true, false));
         for (tick, l_db) in [(1, 125.0), (2, 131.0), (3, 131.0)] {
-            c.refresh(tick, EVERY_TICK, &pos(l_db), &t, &r, &[]);
+            c.refresh(&Air {
+                seed: 1,
+                tick,
+                stagger: EVERY_TICK,
+                pos: &pos(l_db),
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &[],
+            });
             assert_eq!(
                 (c.up(0, 1), c.up(1, 0), c.linked(0, 1)),
                 (true, false, false),
@@ -836,6 +924,69 @@ mod tests {
                 "tick {tick}"
             );
         }
+    }
+
+    #[test]
+    fn receiving_noise_changes_each_direction_immediately_with_hysteresis() {
+        let (t, r) = (flat(), radio_1s());
+        let pos = [at(1000.0, 1000.0), at(2000.0, 1000.0)];
+        let power = r.received_dbm(0, 1, pair_loss(&t, &pos, 0, 1, &r));
+        let mut ni = [r.noise_floor_dbm, power - 12.0];
+        let mut c = LinkCache::new_with_ni(&pos, &t, &r, &[], &ni);
+        assert!(
+            !c.directed(0, 1),
+            "a new link in the hysteresis band stays down"
+        );
+        assert!(c.directed(1, 0));
+        for (tick, sinr, want) in [
+            (1, 13.0, true),
+            (2, 11.0, true),
+            (3, 10.9, false),
+            (4, 12.0, false),
+            (5, 13.0, true),
+        ] {
+            ni[1] = power - sinr;
+            c.refresh(&Air {
+                seed: 1,
+                tick,
+                stagger: 999,
+                pos: &pos,
+                terrain: &t,
+                radio: &r,
+                cuts: &[],
+                ni_dbm: &ni,
+            });
+            assert_eq!(c.directed(0, 1), want, "SINR {sinr}");
+            assert!(
+                c.directed(1, 0),
+                "a receiver's level never changes its outgoing link"
+            );
+            assert_eq!(c.linked(0, 1), want);
+            assert_eq!(c.component(1), if want { 0 } else { 1 });
+        }
+    }
+
+    #[test]
+    fn a_stronger_signal_burns_through_the_same_interference() {
+        let (t, r) = (flat(), radio_1s());
+        let far = [at(1000.0, 1000.0), at(3000.0, 1000.0)];
+        let near = [far[0], at(2000.0, 1000.0)];
+        let power = r.received_dbm(0, 1, pair_loss(&t, &far, 0, 1, &r));
+        let ni = [r.noise_floor_dbm, power - 10.0];
+        let mut c = LinkCache::new_with_ni(&far, &t, &r, &[], &ni);
+        assert!(!c.directed(0, 1) && c.directed(1, 0));
+        c.refresh(&Air {
+            seed: 1,
+            tick: 1,
+            stagger: 1,
+            pos: &near,
+            terrain: &t,
+            radio: &r,
+            cuts: &[],
+            ni_dbm: &ni,
+        });
+        assert!(c.linked(0, 1));
+        assert!(c.sinr_db(0, 1, &r, ni[1]) > 16.0);
     }
 
     proptest! {

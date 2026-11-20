@@ -1,0 +1,72 @@
+{
+  "purpose": "Correctness and storage diagnostic for the production worker-private lossless checkpoint codec; timings are not performance acceptance evidence.",
+  "scenario": "scenarios/valley-watch-contested.json",
+  "seed": 1,
+  "snapshotFormat": 9,
+  "intervalTicks": 100,
+  "tickRange": [
+    0,
+    12000
+  ],
+  "productionCodec": {
+    "path": "web/src/worker/snapshotCodec.ts",
+    "sha256": "cdcaf9f5a93aeab5d7d4eafa217cae751dc62e91e6b0c646c645f2b418633827",
+    "sha256Utf8Lf": "cdcaf9f5a93aeab5d7d4eafa217cae751dc62e91e6b0c646c645f2b418633827"
+  },
+  "checkpointCount": 121,
+  "exactByteRoundTrips": 121,
+  "exactWasmRestoredDigests": 121,
+  "exactWasmReserializedSnapshotPairs": 121,
+  "packedBlocks": 121,
+  "rawBytes": 108849085,
+  "retainedBytes": 41269953,
+  "budgetBytes": 67108864,
+  "rawCorpusSha256": "d678099ef16a0b829c75ada4c41ebda5817e1e33dc8aebdf9f336bbb6903f369",
+  "retainedBlockConcatenationSha256": "151ea37d04849103491b3d4e2e7cfc79a5e27d687346de265139b320cf920e87",
+  "digestSequenceSha256": "1714bb900934fc0b971444d7d55235be3dcb9c17a5f038740d543a98986e9939",
+  "checks": [
+    "Every captured checkpoint from tick 0 through 12000 round-trips byte for byte through the production packSnapshot/unpackSnapshot functions.",
+    "Each retained buffer has zero byteOffset and an ArrayBuffer exactly equal to its byteLength; retained bytes never exceed raw bytes.",
+    "Loading original and unpacked checkpoints into separate actual WASM engines gives equal tick, digest and reserialized snapshot bytes for all 121 checkpoints.",
+    "At five checkpoints including active source tick 6500, both engines advance 10 ticks and match digest, reserialized snapshot bytes, drained events and interferenceTruth.",
+    "All 121 independent 100-tick blocks fit the unchanged 64 MiB worker budget; no raw corpus is committed."
+  ],
+  "continuations": [
+    {
+      "fromTick": 0,
+      "toTick": 10,
+      "digest": "5c1ad27e38827f37cce1a0d7ba3f395f33308adcff83eaf6188b26d5bdfaf115"
+    },
+    {
+      "fromTick": 3000,
+      "toTick": 3010,
+      "digest": "b9d4ee32b4c41e907b0f789f021766d1ad00dd74fe5ea65e2357a82234dd4459"
+    },
+    {
+      "fromTick": 6500,
+      "toTick": 6510,
+      "digest": "f07c02df3bed0b776a6708ac48b80ca07816b05585a13f463e3a9a85527847dc"
+    },
+    {
+      "fromTick": 9000,
+      "toTick": 9010,
+      "digest": "bfd12a492e4b2eb4e3635977d8f56130db3d016a40373c6591bcb8862a5d58a3"
+    },
+    {
+      "fromTick": 11900,
+      "toTick": 11910,
+      "digest": "e307d5b1087a87113f12af8aef3b99e9b4628c618c922a96ecbcad39b47d48cd"
+    }
+  ],
+  "diagnosticTiming": {
+    "acceptance": false,
+    "environment": "Node, unguarded correctness run; not a browser seek or isolated benchmark",
+    "encodeAllMs": 3109.6492000000007,
+    "decodeAllMs": 212.04789999999971
+  },
+  "automatedTests": {
+    "command": "npx vitest run src/worker/snapshotCodec.test.ts src/worker/timeline.test.ts src/worker/exercise.test.ts",
+    "files": 3,
+    "passed": 44
+  }
+}

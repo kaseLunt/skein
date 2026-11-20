@@ -3,6 +3,7 @@
 
 use crate::DroneAutonomy;
 use crate::contact::{StationContact, heartbeat};
+use crate::radio::RadioState;
 use crate::track::{Perception, Role};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ pub struct PatrolBrain {
     perception: Perception,
     /// What this drone has heard from the ground station, for its heartbeat.
     contact: StationContact,
+    radio: Option<RadioState>,
 }
 
 impl PatrolBrain {
@@ -34,6 +36,7 @@ impl PatrolBrain {
             record: DecisionRecord::default(),
             perception: Perception::new(Role::Drone),
             contact: StationContact::default(),
+            radio: None,
         }
     }
 
@@ -50,6 +53,14 @@ impl PatrolBrain {
         &self.perception
     }
 
+    pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
+        self.radio.as_ref().map(RadioState::report)
+    }
+
+    pub fn heard_station(&self) -> Option<u64> {
+        self.contact.heard()
+    }
+
     fn change(&mut self, tick: u64, reason: Reason) {
         self.record.reason = reason;
         self.record.last_change_tick = tick;
@@ -59,6 +70,15 @@ impl PatrolBrain {
 impl DroneAutonomy for PatrolBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
         self.contact.hear(view.inbox);
+        if let Some(observation) = view.radio_observation {
+            self.radio.get_or_insert_with(RadioState::default).update(
+                view.tick,
+                view.dt,
+                view.radio.noise_floor_dbm,
+                observation,
+                view.inbox,
+            );
+        }
         for msg in view.inbox {
             if msg.from != GROUND_STATION {
                 continue;
@@ -105,8 +125,13 @@ impl DroneAutonomy for PatrolBrain {
         });
 
         if (view.tick + u64::from(view.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
-            out.outbox
-                .push(heartbeat(view, self.record.activity, None, self.contact));
+            out.outbox.push(heartbeat(
+                view,
+                self.record.activity,
+                None,
+                self.contact,
+                self.radio_report(),
+            ));
         }
         self.perception.step_drone(view);
         // Without custody allocation (M1b) every drone reports every track it observes.

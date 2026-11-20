@@ -31,6 +31,8 @@ pub enum Stream {
     /// Per-packet error: one draw per (message, receiver), keyed (from, sent_tick, seq << 32 |
     /// receiver) (M2 spec §3.4, step 6). 9 is reserved for M2b's radio measurements.
     Channel = 8,
+    /// Own NI and neighbor received-power measurements, keyed (receiver, tick, index).
+    RadioMeasure = 9,
     Autonomy = 100,
 }
 

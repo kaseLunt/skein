@@ -207,6 +207,16 @@ function noContactBadge(): Shape[] {
   return [shape(arc, { closed: false, width: LINE_PX.badge })];
 }
 
+/** A degraded radio's wave and bar, contained in the reserved NE badge box. */
+function degradedBadge(): Shape[] {
+  const [x, y] = BADGE_NE;
+  const h = (BADGE_PX - LINE_PX.badge) / 2;
+  return [
+    shape([[x-h,y], [x-h/2,y-h], [x,y], [x+h/2,y-h], [x+h,y]], { closed: false, width: LINE_PX.badge }),
+    shape(rect(x-h, y+h-1, x+h, y+h), { fill: 1, width: LINE_PX.badge }),
+  ];
+}
+
 /**
  * The station's mast (U12; S5, the NE slot): a stalk `BADGE_PX` tall with a 3 px ring at its top, in the frame's ink at the
  * badge stroke. One open path, since M1.5c's collinearity rule rejects a bare two-point stalk: from the stalk's foot 5 px
@@ -228,11 +238,12 @@ function mastBadge(): Shape[] {
 // Drone states (spec §7.4 activity, `droneState`): the fill and the NW badge carry them; the stroke is always solid (TR1).
 // A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started. A drone the station
 // does not hear (M2a, OD22) keeps its state's frame, fill and NW badge and carries the no-contact badge at the NE anchor.
-function drone(state: DroneState, silent = false): SymbolSpec {
+function drone(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false): SymbolSpec {
   const shapes = [shape(archPoints(), { closed: false, fill: state === 'custody' || state === 'handover' ? HELD_FILL : 0 })];
   if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
   if (state === 'handover') shapes.push(...handoverBadge());
-  return { name: `drone-${state}${silent ? '-silent' : ''}`, shapes, attention: silent ? noContactBadge() : [], halo: true, backed: true, sidc: SIDC.drone };
+  if (degraded === 'plain') shapes.push(...degradedBadge());
+  return { name: `drone-${state}${silent ? '-silent' : degraded ? `-degraded-${degraded}` : ''}`, shapes, attention: silent ? noContactBadge() : degraded === 'attention' ? degradedBadge() : [], halo: true, backed: true, sidc: SIDC.drone };
 }
 
 /** A track: held (any custody link), high priority, and the attention mark (`needsMark`). Age is its ink, never its shape (OD22). */
@@ -289,6 +300,9 @@ export const SYMBOLS: SymbolSpec[] = [
   // and solid at the vehicle ghost's width, in the truth gray it is tinted; no SIDC, as the vehicles' ghosts have none: the
   // evaluator's mark is no entity.
   { name: 'drone-ghost', shapes: [shape(archPoints(), { closed: false, width: LINE_PX.symbolGhost })], attention: [], halo: true, backed: false, sidc: null },
+  // M2b appends after every M2a cell. A source is evaluator geometry, never a 2525 entity.
+  { name: 'jammer-ghost', shapes: [shape(rect(C-6,C-6,C+6,C+6), { width: LINE_PX.symbolGhost }), shape([[C,C-6],[C,C-10],[C+3,C-10]], { closed: false, width: LINE_PX.symbolGhost })], attention: [], halo: true, backed: false, sidc: null },
+  ...(['search','custody','handover','idle'] as const).flatMap((state) => (['plain','attention'] as const).map((tone) => drone(state, false, tone))),
 ];
 
 /**
@@ -345,8 +359,10 @@ const SILENT_CELLS: Record<DroneState, number> = {
 };
 
 /** The atlas cell of a drone in state `state`, silent with the no-contact badge. */
-export function droneCell(state: DroneState, silent = false): number {
-  return (silent ? SILENT_CELLS : DRONE_CELLS)[state];
+const DEGRADED_CELLS = Object.fromEntries((['search', 'custody', 'handover', 'idle'] as const).map((state) => [state, { plain: cellOf(`drone-${state}-degraded-plain`), attention: cellOf(`drone-${state}-degraded-attention`) }])) as Record<DroneState, Record<'plain' | 'attention', number>>;
+
+export function droneCell(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false): number {
+  return silent ? SILENT_CELLS[state] : degraded ? DEGRADED_CELLS[state][degraded] : DRONE_CELLS[state];
 }
 
 /** What a track's cell shows: held (any custody link), high priority, and the attention mark (`needsMark`). Named, so no call can pass them in another order. */

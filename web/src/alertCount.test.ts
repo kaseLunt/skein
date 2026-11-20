@@ -18,15 +18,17 @@ import { numberName } from './ui/trackNames';
  * every committed world at full length, as the perf and readability suites are run on request:
  *   bash tools/parity/parity.sh && cd web && ALERTS=1 npx vitest run src/alertCount.test.ts
  * It reads each run's log through the web's own derivation (`alertLog`, `annunciations`), and the queue's comms rows (M2a's
- * silence alert) from each tick's CONTACT and FLEET layers through the queue's own (`commsEntries`, `alertsAt`), so it counts
+ * contact rows and M2b's degraded-custodian Attention / first-measured-interference Info) from each tick's events and
+ * CONTACT and FLEET layers through the queue's own (`commsEntries`, `alertsAt`), so it counts
  * what the queue counts (`queueNow`: the log's entries and `commsExtra`'s rows; the controller's ruling STOP 2 of 11 October,
  * 23:05). It measures ISA-18.2's figures:
  * annunciated entries (Attention and Alert; Info is a log) per 10 minutes, the busiest 10-minute window, the tier split,
  * reopens, how long an entry holds, the red toasts and their busiest two minutes, and how many drops the likely-duplicate
  * rule downgraded that were real losses. ISA's lines GATE the custody worlds, whose fleets take custody as tasked; the
  * patrol worlds are measured and reported apart, a known limit (the controller's ruling of 2 October, 22:40), and so are
- * the contested worlds, whose silence is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
- * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted). On every tick
+ * the contested worlds, whose communication disruption is their design (`CONTESTED_REASONS`: Far Valleys by the controller's ruling of
+ * 4 October, 22:00; Cut Off by the owner's of 15 October, once the silence rows were counted; Valley Watch contested
+ * by the owner's of 16 October, for observed degradation and a measured region). On every tick
  * it checks that the transition events and the frame's layers agree, read as every view reads them (`trackState.ts`;
  * Review Focus 2). At T+05:10 of Valley Watch seed 1, the five-second test's scene, it records the queue as the operator
  * would find it, nothing acknowledged: the figure the North-star check and the release note quote (OD26; M22). It writes
@@ -55,10 +57,10 @@ const CUSTODY_WORLDS = ['valley-watch', 'valley-watch-radio', 'ridge-handoff', '
 /** The patrol worlds (`fleet.policy` patrol, its default): measured and reported apart, never gated. */
 const PATROL_WORLDS = ['valley-watch-m0', 'test-ridges', 'straight-road'] as const;
 /**
- * The contested worlds (`fleet.policy` custody, built to cut the team off): measured and reported apart, never gated, each
+ * The contested worlds (`fleet.policy` custody, built to disrupt communications): measured and reported apart, never gated, each
  * for its reason (`CONTESTED_REASONS`).
  */
-const CONTESTED_WORLDS = ['cut-off', 'far-valleys'] as const;
+const CONTESTED_WORLDS = ['cut-off', 'far-valleys', 'valley-watch-contested'] as const;
 type World = (typeof CUSTODY_WORLDS)[number] | (typeof PATROL_WORLDS)[number] | (typeof CONTESTED_WORLDS)[number];
 /** A world's fleet policy, as its scenario states it: the custody and contested worlds take custody, the patrol worlds patrol. */
 const policyOf = (w: string): 'custody' | 'patrol' => ((PATROL_WORLDS as readonly string[]).includes(w) ? 'patrol' : 'custody');
@@ -73,6 +75,11 @@ const PATROL_LIMIT =
 
 /** Why each contested world is reported, not gated, in the report's `contested.reasons`. */
 const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], string>> = {
+  'valley-watch-contested':
+    "Reported, not gated (the owner's ruling of 16 October). The scripted source is active from 300 s to 900 s, " +
+    'demonstrating jammed/deaf drones and a measured region. It does not promise a group losing station contact: ' +
+    'one-way reports can keep drones heard while the two-way routing graph splits. The complete queue and repeated ' +
+    'custody-dependent alarm episodes are reported; the quiet Valley Watch radio arm remains gated.',
   'cut-off':
     "Reported, not gated (the owner's ruling of 15 October). Cut Off's silence is a scripted contingency: its 15 drones, " +
     'D36-D50, are cut off from the team and the station from 300 s to 420 s. Counted as the queue counts, with its comms ' +
@@ -111,8 +118,9 @@ interface CommsRow {
 const noLog = () => alertLog([], HZ);
 
 /**
- * The comms rows' annunciations (M2a's silence alert and its back-in-contact log), fed one tick at a time as the run steps.
- * The tick's rows are the queue's own (`commsEntries` over the frame's CONTACT and FLEET at the tick, as `commsExtra` reads
+ * The comms rows' annunciations (contact and degraded-custodian Attention, plus contact-regained and measured-region Info),
+ * fed one tick at a time as the run steps. The tick's rows are the queue's own (`commsEntries` over the events and frame's
+ * CONTACT and FLEET at the tick, as `commsExtra` reads
  * the landed frame), read through the queue (`alertsAt`), which annunciates an entry from outside the log once, at its
  * onset, and names that annunciation `key@onset` (`ackKey`). Each new `ackKey` is kept in `seen` with its tier and tick. So
  * a row that holds is one annunciation however long it holds; one cleared and raised again under a new onset is annunciated
@@ -266,12 +274,12 @@ interface SeedFigures {
 /** What the report's fields mean. */
 const LEGEND = {
   annunciated:
-    "Attention and Alert annunciations: each log entry opening, reopening within 30 s, or falling from short to unheld, and each comms row's onset (a silent group's Attention, once per key@onset)",
+    "Attention and Alert annunciations: each log entry opening, reopening within 30 s, or falling from short to unheld, and each comms row's onset (a silent group or degraded sole custodian's Attention, once per key@onset)",
   per10Min: 'annunciated per 10 minutes of the run',
   busiest10Min: 'the most annunciated in any 10-minute window [t, t + 10 min)',
   'fromCustody, fromStale, fromLost, fromGuard, fromComms':
-    'the annunciations by cause: custody (short or unheld past the on-delay), staleness, losses, guards, comms (a group out of contact 30 s or more)',
-  'alerts, attentions, infos': "entries by tier, the comms rows among them (a voided spell, over inside the 10 s on-delay, is none; a back-in-contact row is Info)",
+    'the annunciations by cause: custody (short or unheld past the on-delay), staleness, losses, guards, comms (a group out of contact 30 s or more, or a degraded sole custodian)',
+  'alerts, attentions, infos': "entries by tier, the comms rows among them (a voided spell, over inside the 10 s on-delay, is none; back-in-contact and first-measured-interference rows are Info)",
   reopens: 'annunciations after a log entry first opened: reopens and falls to unheld (a comms row annunciates once)',
   meanHeldS: 'custody and staleness entries: mean seconds from opening to the end of the last span, or the run',
   redToasts: 'red toasts raised at 1x with nothing acknowledged (losses within 5 s of a toast\'s first share it)',

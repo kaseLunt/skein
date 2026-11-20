@@ -568,6 +568,37 @@ describe("a label's other anchors (OD42 1: an area's points along its outline)",
     expect([l[0], l[2], l[3]]).toEqual([400, 400, 300]);
   });
 
+  test("with no free slot by its own anchor on the stage, every one under a symbol, it stands by the next anchor that has one, as the measured region's label stands by another cell of its cluster", () => {
+    const b = labelBuffers();
+    const i = label(b, 200, 200, 3);
+    others(b, i, [
+      [400, 300, EVERY_SLOT],
+      [600, 300, EVERY_SLOT],
+    ]);
+    // Symbols on all eight of its own anchor's slots, near and far.
+    for (const [x, y] of [
+      [240, 200],
+      [160, 200],
+      [200, 160],
+      [200, 240],
+      [270, 200],
+      [130, 200],
+      [200, 130],
+      [200, 270],
+    ]) {
+      obstacle(b, x, y, 12);
+    }
+    solveLabels(b, 800, 600);
+    // Right of the first other anchor, a slot's gap off the point; its own anchor and box stay as given.
+    expect([b.anchor[i], b.slot[i], b.x[i], b.y[i], placeOf(b, i)]).toEqual([1, 0, 400 + NEAR_GAP_PX, 300 - 9, SLOTS]);
+    expect([b.ax[i], b.ay[i], ...b.ref.slice(i * 4, i * 4 + 4)]).toEqual([200, 200, 191, 191, 209, 209]);
+    // A symbol over that anchor's every slot too: the next anchor's first, before any far slot.
+    b.prev[i] = -1;
+    obstacle(b, 400, 300, 60);
+    solveLabels(b, 800, 600);
+    expect([b.anchor[i], b.slot[i], b.x[i]]).toEqual([2, 0, 600 + NEAR_GAP_PX]);
+  });
+
   test('the place it held last frame, anchor and slot, is tried before its own anchor; an anchor at NaN never places; hidden, it keeps its own anchor', () => {
     const b = labelBuffers();
     const i = label(b, 200, 200, 3);

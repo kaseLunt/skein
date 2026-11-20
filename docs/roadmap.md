@@ -23,11 +23,36 @@ measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame closed 2
 M1.5d: three of its four checks pass (the nine readability rules, the cold visitors' items and the
 design review); the extended five-second test is not met, five of six answers at each of three visits
 (the [M1.5d release note](releases/m1-5d.md)). M2 Contested's M2a is done, engine and UI: its UI
-part closed on `m2a-ui` on 2026-10-13 (the [M2a UI release note](releases/m2a-ui.md)). Next, M2b
-Jamming.** M2a's engine part (2026-10-01): keep-station custody, the radio channel, partitions and the
+part closed on 2026-10-13 (the [M2a UI release note](releases/m2a-ui.md)). M2b Jamming
+is reconciled in [PR #13](https://github.com/kaseLunt/skein/pull/13), open for review. Engine/docs
+review fixes are locally validated; the separate web review lane delivers the web fixes, each with its
+test, and a 150-scene readability run ([measurements](perf/m2b/measurements.md#readability)). Headed performance is
+the named post-merge follow-up M2B-PERF, not a merge blocker
+(owner, 2026-10-16). M2c Heal follows M2b.** M2a's engine part (2026-10-01): keep-station custody, the radio channel, partitions and the
 station's contact knowledge. Its UI part (2026-10-13): silent drones and their groups on the map, the
 Mesh readout, the station's card for a drone it does not hear, Truth's true links and ghosts, and
 Far Valleys, where raising the mast brings a shadowed team back.
+
+M2b's original checkpoint is preserved; reconciliation onto the merged M2a UI base is
+complete in the reviewed integration commit `27efb11`. Its [release note](releases/m2b-jamming.md) records the gates,
+the measured-region expiry clarification and the scope left to later slices. The integrated
+correctness suites, full alarm report, shared UI, region legend, rendered lens-isolation checks
+and formal boundary review passed at that checkpoint. [Hosted CI on `27efb11`](https://github.com/kaseLunt/skein/actions/runs/38939525395)
+passed all twelve jobs and all 85 browser cases; both packed-checkpoint memory cases also passed
+three loaded local runs each. Source-on WASM averages 1.997 ms, below the 3 ms gate; accepted
+200/500-drone scale figures remain report-only. M2B-PERF requires
+a new headed measurement that passes the process/CPU guard after the web cost fixes. Fresh full
+and uncapped probes passed their tests, but the guards rejected their captures; all prior misses
+and rejected runs remain recorded in the [archive index](perf/m2b/measurements.md#archived-rejected-captures).
+The owner explicitly deferred performance acceptance until after merge; no timing limit was relaxed
+and no rejected run became accepted. Engine review fix `c912b41` passes 610 Rust tests, ten parity
+cases and five 20-seed gates; generated summaries and paired arms remain unchanged. The full
+200-run alarm recount reduces Far Valleys from 228 to 114 annunciations and Cut Off from 65 to 59,
+with zero event/frame disagreements. The [current PR checks](https://github.com/kaseLunt/skein/pull/13/checks)
+record hosted results for the follow-up commits; the web review lane's fixes are validated by the tests
+its [release note](releases/m2b-jamming.md#reconciliation-acceptance) cites and that readability run.
+The generic OD36 delivery log belongs to M2c Heal; M2b keeps its
+existing per-class counters.
 
 Links:
 - [System design](specs/2026-09-24-skein-design.md)
@@ -52,6 +77,8 @@ Links:
   [release note](releases/m2a-radio-engine.md) · [study note](study/m2a-radio.md)
 - M2a, UI part: [plan](plans/2026-10-02-m2a-ui-contact-mesh-mast.md) ·
   [release note](releases/m2a-ui.md) · [study note](study/m2a-radio.md#11-what-the-operator-sees) §11
+- M2b, jamming: [plan](plans/2026-10-02-m2b-jamming.md) ·
+  [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md)
 
 Every milestone ships a working local demo, a one-page release note and a study note that
 explains its mechanisms for interview preparation. Each later milestone gets its own short spec
@@ -62,7 +89,7 @@ when the previous one is nearly done; this table keeps all of them in view until
 | M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
 | M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Closed 2026-09-29: exit criteria met except the laptop's §8.2 rows (not measured, OD5) and the five-second test (a partial pass). See the [M1 release note](releases/m1.md) | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
 | M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | Closed 2026-10-09: M1.5a–d done; readability, the cold visitors' items and the design review pass; the five-second test not met (5 of 6 at each of three visits; its "where" carried to M2's coverage layer); design §7's budgets met on the desktop; CI's shards measured on M1.5d's PR #10, its green run at 16 min 43 s, 15 min 50 s, 19 min 4 s and 18 min 27 s, so the owner's ruling's condition for a fifth runner (a real shard over about 15 min) is met; M1.5d merges on four shards, and a CI-only PR right after the merge adds the fifth runner (owner decision, 2026-10-11). See the [M1.5d release note](releases/m1-5d.md) | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
-| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator orders pend. Its UI builds into the M1.5 frame | M2a done: engine and UI (the UI part closed 2026-10-13). See the [M2a engine release note](releases/m2a-radio-engine.md) and the [M2a UI release note](releases/m2a-ui.md). Next, M2b Jamming | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured. M1c: operator intent is a versioned message the station broadcasts whole; position-matched custody links and events. M1.5: the frame's reserved slots for Mesh, Comms and exercise control |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator orders pend. Its UI builds into the M1.5 frame | M2a engine and UI done (UI closed 2026-10-13). M2b reconciled in [PR #13](https://github.com/kaseLunt/skein/pull/13), open for review: baseline correctness and boundary review complete, hosted CI green on `27efb11`; engine/docs review fixes locally validated; the web review lane delivers the web fixes, each with its test, and a 150-scene readability run. M2B-PERF is a post-merge follow-up. M2c Heal follows M2b. See the [M2a engine](releases/m2a-radio-engine.md), [M2a UI](releases/m2a-ui.md) and [M2b](releases/m2b-jamming.md) release notes | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured. M1c: operator intent is a versioned message the station broadcasts whole; position-matched custody links and events. M1.5: the frame's reserved slots for Mesh, Comms and exercise control |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — (after M2) | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule. M1c: engine-validated inputs (`checkInput`), the draw tool, the timeline's branch notice. M1.5: escalation cards and order chips placed in the frame |
 | M4 | Attrition | A realistic unarmed fleet — quadcopters, nano multirotors, hand-launched and catapult-launched fixed-wing, VTOL hybrids and small helicopters (spec §5.3) — with drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — (narrowing to 2–3 airframe classes: decided at M4 planning) | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric; `DroneBrain` enum for per-type policies. M1c: symbol frames built by affiliation; the drone query reports the navigation solution |
 | M5 | Evidence | Monte Carlo, fair baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration | — | M0: counter-based randomness for matched worlds, headless CLI summaries, state digests, brain enum for swappable policies. M2: the central-with-fallback comparison arm |
@@ -72,6 +99,29 @@ when the previous one is nearly done; this table keeps all of them in view until
 | M9 | Cinematic (optional) | Lighting, atmosphere, an airframe model per platform class, effects. Only at the very end, and never at the main line's expense (OD8) | — | M1c: the renderer's 3D camera and palette tokens |
 
 ## Owner decisions
+
+### M2b review decisions, 2026-10-16
+
+- **Valley Watch (contested)** remains reported rather than gated against the steady-state alarm-rate
+  limits. Its source demonstrates observed jammed/deaf drones and a measured region. It does not
+  promise a group losing station contact: one-way receptions can keep all 50 drones heard even
+  when the two-way routing graph splits. The quiet radio arm stays gated. The repeated seed-15
+  degraded-custodian episodes are investigated with received reports and custody transitions.
+- **D24 retention** is reaffirmed from the oldest contributing measurement. The clarification was
+  made after two seeds missed the 60 s quiet-region check by 0.8–0.9 s. A filtered report can arrive
+  after shutdown while still incorporating earlier elevated measurements; receipt/send time must
+  not renew their lifetime. This decision adds neither source knowledge to the station nor grace
+  time to the gate. True-footprint overlap remains measured and reported, not a pass/fail threshold.
+- **Exercise control** stays in the list slot, with a hatched frame and an EXERCISE lens-bar tag;
+  the web review fixes add those cues. **View-as map Comms** is deferred to M2c Heal. M2b retains
+  the drone's own RADIO card and neighbor table; only map links are deferred.
+- **M2B-PERF** is a post-merge follow-up after the web cost fixes: capture a clean guarded headed
+  full probe and uncapped probe, preserving the existing budgets. The accepted Node source-on
+  tick figure and report-only scale figures remain historical evidence. Failed/rejected captures
+  are preserved privately with a committed SHA-256/reason index. This is a scheduling decision,
+  not performance acceptance or authorization to merge PR #13.
+- **Review fixes** use new commits above the reviewed integration commit. Engine/docs and web
+  fixes run in separate lanes; merging remains a separate owner action.
 
 Open:
 - **The laptop and phone probe rows** (spec §8.2). Skipped for M1 (OD5, 2026-09-28): the M1
@@ -290,10 +340,10 @@ M1.5 itself is summarized in its milestone row and its [release notes](releases/
 
 *The M2 spec's §14, "Slice order, demo-first" (OD7, OD14), now gives the order: M2a Radio, M2b
 Jamming, M2c Heal, M2d Identity and why decentralized, and M2e Relay chains, each with an engine part
-and a UI part. M2a's engine part landed on 2026-09-30; the sub-milestone names below predate it.*
+and a UI part. M2a's engine part landed on 2026-09-30.*
 
 Its spec is [the M2 design](specs/2026-09-28-m2-contested-design.md), with sub-milestones M2a Radio,
-M2b Delivery, M2c Jamming and M2d Relays. The plan follows these owner decisions:
+M2b Jamming, M2c Heal, M2d Identity and why decentralized, and M2e Relay chains. The plan follows these owner decisions:
 - **Demo-first** (OD7): the visible contested story comes first.
   - Terrain-blocked links, drones going silent and ageing, and the Mesh readout.
   - A live jammer, the climb to relay, and intent landing when the mesh heals.

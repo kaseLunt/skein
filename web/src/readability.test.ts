@@ -1194,12 +1194,12 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(code('ui/useSelectionQuery.ts')).toMatch(/\n {2}hz = QUERY_HZ,\n/);
     expect(code('ui/OffscreenChevron.tsx')).toMatch(/if \(now - readAt >= QUERY_MS\)/);
     // Every drone query keeps that default: no caller passes a rate (the selection's, View as's behind the coverage wash, and
-    // the station card's, M2a Task 9).
+    // the station card's, M2a Task 9, and the exercise/Truth geometry query, M2b).
     const polled = sources()
       .filter(isScript)
       .flatMap((path) => callArgs(code(path), 'usePolledQuery').map((args) => `${path}: ${args.length} arguments`));
-    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
-    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx'])
+    expect(polled.sort()).toEqual(['ui/ExercisePanel.tsx: 4 arguments', 'ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
+    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx', 'ui/ExercisePanel.tsx'])
       expect([path, /\bFIGURE_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
   });
 

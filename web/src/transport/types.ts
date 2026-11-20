@@ -21,6 +21,22 @@ export type OperatorInput =
   | { AddWatchArea: MissionArea }
   | { SetTrackPriority: { track: TrackId; high: boolean } };
 
+/** White-cell world inputs. Never an operator order or a drone's knowledge. */
+export type ExerciseInput = { PlaceJammer: { site: Vec2; power_w: number } } | { LiftJammer: { id: number } };
+export type RecordedInput = { tick: number; input: OperatorInput } | { tick: number; exercise: ExerciseInput };
+
+export interface RadioNeighbor { node: number; received_dbm: number; heard_tick: number }
+export interface RadioReport { noise_dbm: number | null; measured_tick: number | null; window_start_tick: number | null; jammed: boolean; neighbors: RadioNeighbor[] }
+export interface RadioNode extends RadioReport { id: number; deaf: boolean; heard_station: number | null }
+/** Station knowledge only; no source sites or true footprints. */
+export interface RadioPicture { tick: number; grid: SearchGrid; raised: number[]; nodes: RadioNode[]; links: number[] }
+/** Privileged exercise / evaluator data, kept outside the Picture selectors. */
+export interface InterferenceTruth {
+  tick: number;
+  grid: SearchGrid;
+  jammers: { id: number; site: Vec2; pos: Vec3; power_w: number; active: boolean; footprint: number[] }[];
+}
+
 /** Where a real tile sits on the earth (`tools/terrain/build_tile.py`): its UTM frame and its sources. */
 export interface UtmProvenance {
   elevation: string;
@@ -277,6 +293,9 @@ export interface DroneView {
   intent_version: number;
   /** The drone's own copy of the operator's intent, never the station's; empty when it keeps none. */
   intent: MissionIntent;
+  radio?: RadioReport | null;
+  deaf?: boolean;
+  heard_station?: number | null;
 }
 
 /** Mirrors `skein_model::msg::Held`: the slot a drone reports holding or handing over, and its own estimate of the track. */
@@ -306,6 +325,8 @@ export interface StationDroneInfo {
   heard_station: number | null;
   /** The cells its sensor could observe from `picture_pos`. */
   footprint: number[];
+  radio: RadioReport | null;
+  deaf: boolean;
 }
 
 /** A drone's view and its coverage grid: seconds since each cell was observed (65535: never). */
@@ -330,6 +351,8 @@ export interface DropNeighbor {
 /** Mirrors `skein_engine::sim::EventKind` (serde externally tagged JSON). */
 export type SimEventKind =
   | { OperatorInput: OperatorInput }
+  /** Viewer-authored mark from the input log, never a scripted source window. */
+  | { ExerciseInput: ExerciseInput }
   | { ClearanceGuard: { drone: number } }
   | { TrackConfirmed: { track: TrackId; number: number } }
   /** `last_measured` is where and when the dropped track was last measured; `neighbor` the likely duplicate, if any. */
@@ -349,7 +372,10 @@ export type SimEventKind =
   /** The station stopped hearing `drone`: its newest heartbeat, sent at tick `last`, passed the contact time. */
   | { ContactLost: { drone: number; last: number } }
   /** The station hears `drone` again; `last` is the sent tick of its heartbeat before the silence. */
-  | { ContactRegained: { drone: number; last: number } };
+  | { ContactRegained: { drone: number; last: number } }
+  /** Station-observed onset/clear, with no emitter information. */
+  | { DegradedCustodian: { drone: number; active: boolean } }
+  | { InterferenceMeasured: { drone: number; e: number; n: number } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {
@@ -366,6 +392,7 @@ export interface WorkerMemory {
   /** The latest tick the look-ahead has simulated, or the horizon if it is behind it. */
   reach: number;
   snapshots: number;
+  /** Actual retained snapshot buffer bytes after private worker packing, not the raw engine size. */
   snapshotBytes: number;
   /** What the snapshots may take before they are thinned (`snapshotBudget`), bytes. */
   budgetBytes: number;
@@ -386,6 +413,8 @@ export interface WorkerResource {
 }
 
 export interface QueryResults {
+  interferenceTruth: InterferenceTruth;
+  inputLog: RecordedInput[];
   drone: DroneInfo | null;
   view: DroneViewResult | null;
   /** Debug: hex state digest at the current tick (the query's `id` is ignored). */
@@ -412,9 +441,10 @@ export type LoadStage = 'engine' | 'files' | 'simulation';
 /** The single seam between the UI and a simulation (spec §4.3). */
 export interface SimTransport {
   /** Start a session; `onStage` hears each stage of the start as it begins. */
-  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo>;
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[]): Promise<SessionInfo>;
   /** Queue an input for the next tick and record it; resolves to that tick. */
   send(input: OperatorInput): Promise<number>;
+  inject(exercise: ExerciseInput): Promise<number>;
   onFrame(cb: (frame: import('./frame').Frame) => void): () => void;
   /** The whole event log, sent when a branch at `tick` discarded the events after it. */
   onEventsReset(cb: (events: SimEvent[], tick: number) => void): () => void;

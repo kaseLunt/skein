@@ -21,6 +21,10 @@ import type {
   Vec3,
   ViewConfig,
   ViewTrack,
+  RadioReport,
+  RadioPicture,
+  InterferenceTruth,
+  ExerciseInput,
 } from './types';
 
 /*
@@ -281,6 +285,9 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
     claims: arr(o.claims, `${p}.claims`, claim),
     intent_version: num(o.intent_version, `${p}.intent_version`),
     intent: missionIntent(o.intent, `${p}.intent`),
+    radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
+    deaf: bool(o.deaf, `${p}.deaf`),
+    heard_station: opt(o.heard_station, `${p}.heard_station`, num),
   };
 }
 
@@ -306,6 +313,8 @@ export function decodeStationDrone(v: unknown, p = 'station'): StationDroneInfo 
     held_track: opt(o.held_track, `${p}.held_track`, trackId),
     heard_station: opt(o.heard_station, `${p}.heard_station`, num),
     footprint: arr(o.footprint, `${p}.footprint`, num),
+    radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
+    deaf: bool(o.deaf, `${p}.deaf`),
   };
 }
 
@@ -345,6 +354,8 @@ export const EVENT_KINDS = [
   'TrackFresh',
   'ContactLost',
   'ContactRegained',
+  'DegradedCustodian',
+  'InterferenceMeasured',
 ] as const;
 
 const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
@@ -359,6 +370,7 @@ const dropNeighbor = (v: unknown, p: string): DropNeighbor => {
 
 function eventKind(v: unknown, p: string): SimEventKind {
   const [name, body] = variant(v, p);
+  if (name === 'ExerciseInput') return { ExerciseInput: decodeExercise(body, `${p}.ExerciseInput`) };
   if (name === 'OperatorInput') return { OperatorInput: decodeInput(body, `${p}.OperatorInput`) };
   const o = obj(body, `${p}.${name}`);
   const track = (k: string) => trackId(o[k], `${p}.${name}.${k}`);
@@ -411,6 +423,10 @@ function eventKind(v: unknown, p: string): SimEventKind {
       return { TrackFresh: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'ContactLost':
       return { ContactLost: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
+    case 'DegradedCustodian':
+      return { DegradedCustodian: { drone: num(o.drone, `${p}.${name}.drone`), active: bool(o.active, `${p}.${name}.active`) } };
+    case 'InterferenceMeasured':
+      return { InterferenceMeasured: { drone: num(o.drone, `${p}.${name}.drone`), e: num(o.e, `${p}.${name}.e`), n: num(o.n, `${p}.${name}.n`) } };
     case 'ContactRegained':
       return { ContactRegained: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
     default:
@@ -467,4 +483,40 @@ export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
     forecast_s: num(o.forecast_s, `${p}.forecast_s`),
     stale_after_s: num(o.stale_after_s, `${p}.stale_after_s`),
   };
+}
+
+export function decodeExercise(v: unknown, p = 'exercise'): ExerciseInput {
+  const [name, body] = variant(v, p);
+  const o = obj(body, p);
+  if (name === 'PlaceJammer') return { PlaceJammer: {site: vec2(o.site, `${p}.site`), power_w: num(o.power_w, `${p}.power_w`)} };
+  if (name === 'LiftJammer') return { LiftJammer: {id: num(o.id, `${p}.id`)} };
+  return fail(p, 'PlaceJammer or LiftJammer', v);
+}
+
+export function decodeRadioReport(v: unknown, p = 'radio'): RadioReport {
+  const o = obj(v, p);
+  return {noise_dbm: opt(o.noise_dbm, `${p}.noise_dbm`, num), measured_tick: opt(o.measured_tick, `${p}.measured_tick`, num), window_start_tick: opt(o.window_start_tick, `${p}.window_start_tick`, num),
+    jammed: bool(o.jammed, `${p}.jammed`), neighbors: arr(o.neighbors, `${p}.neighbors`, (v,q) => {
+      const n = obj(v,q); return {node: num(n.node, `${q}.node`), received_dbm: num(n.received_dbm, `${q}.received_dbm`), heard_tick: num(n.heard_tick, `${q}.heard_tick`)};
+    })};
+}
+
+function decodeGrid(v: unknown, p: string) {
+  const o = obj(v,p); return {cell_m: num(o.cell_m, `${p}.cell_m`), cols: num(o.cols, `${p}.cols`), rows: num(o.rows, `${p}.rows`)};
+}
+
+export function decodeRadioPicture(v: unknown, p = 'radioPicture'): RadioPicture {
+  const o = obj(v,p);
+  return {tick: num(o.tick, `${p}.tick`), grid: decodeGrid(o.grid, `${p}.grid`), raised: arr(o.raised, `${p}.raised`, num),
+    links: arr(o.links, `${p}.links`, num), nodes: arr(o.nodes, `${p}.nodes`, (v,q) => {
+      const n = obj(v,q); return {...decodeRadioReport(v,q), id: num(n.id, `${q}.id`), deaf: bool(n.deaf, `${q}.deaf`), heard_station: opt(n.heard_station, `${q}.heard_station`, num)};
+    })};
+}
+
+export function decodeInterferenceTruth(v: unknown, p = 'interferenceTruth'): InterferenceTruth {
+  const o = obj(v,p);
+  return {tick: num(o.tick, `${p}.tick`), grid: decodeGrid(o.grid, `${p}.grid`), jammers: arr(o.jammers, `${p}.jammers`, (v,q) => {
+    const j = obj(v,q); return {id: num(j.id, `${q}.id`), site: vec2(j.site, `${q}.site`), pos: vec3(j.pos, `${q}.pos`),
+      power_w: num(j.power_w, `${q}.power_w`), active: bool(j.active, `${q}.active`), footprint: arr(j.footprint, `${q}.footprint`, num)};
+  })};
 }

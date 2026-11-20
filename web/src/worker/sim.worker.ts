@@ -1,13 +1,13 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
-import { decodeDroneInfo, decodeDroneView, decodeStationDrone, decodeViewConfig } from '../transport/decode';
-import { type Frame, TRAIL_STRIDE, strideMismatches, trailDue } from '../transport/frame';
+import { decodeDroneInfo, decodeDroneView, decodeInterferenceTruth, decodeRadioPicture, decodeStationDrone, decodeViewConfig } from '../transport/decode';
+import { type Frame, TRAIL_STRIDE, radioDue, strideMismatches, trailDue } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo, WorkerResource } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
 import { loadScenario, sessionTerrain, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
 import { snapshotBudget } from './session';
-import { LOOP_MS, SLICE_MS, Timeline, type TimelineOut } from './timeline';
+import { LOOP_MS, SLICE_MS, Timeline, type TimelineOut, scheduleRecorded } from './timeline';
 
 interface WorkerScope {
   postMessage(msg: FromWorker, transfer?: Transferable[]): void;
@@ -46,6 +46,8 @@ const pacer = new Pacer(performance.now());
 let looping = false;
 /** The trail layer's newest-sample tick as last posted (−1: none since the start); see `trailDue`. */
 let lastTrailTick = -1;
+/** The tick of the radio picture last decoded and posted (null: none since the start); see `radioDue`. */
+let radioTick: number | null = null;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
@@ -61,6 +63,9 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
   const trailTick = s.trailTick();
   const trailData = trailDue(lastTrailTick, trailTick, ticksStepped) ? s.trails() : null;
   if (trailData) lastTrailTick = trailTick;
+  // Decoded and cloned only on the frames `radioDue` names; the page keeps it for the frames between (`carryRadio`).
+  const radio = radioDue(radioTick, t.tick, ticksStepped, TICK_HZ) ? decodeRadioPicture(JSON.parse(s.radioPicture())) : null;
+  if (radio) radioTick = radio.tick;
   const frame: Frame = {
     tick: t.tick,
     drones: s.drones(),
@@ -72,6 +77,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     contact: s.contact(),
     radioLinks: s.radioLinks(),
     mesh: s.mesh(),
+    ...(radio ? { radio } : {}),
     ...(trailData ? { trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
     events,
     stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
@@ -227,8 +233,13 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     // (Chromium, in a secure context), and the laptop's 64 MiB everywhere else.
     const budget = msg.options.snapshotBudgetBytes ?? snapshotBudget((navigator as { deviceMemory?: number }).deviceMemory);
     timeline = new Timeline(s, duration, out, () => performance.now(), a, budget);
+    for (const entry of msg.inputs ?? []) {
+      if (!Number.isSafeInteger(entry.tick) || entry.tick <= 0 || entry.tick > duration) throw new Error('Replay input tick is outside this exercise');
+      scheduleRecorded(s, entry); timeline.log.push(entry);
+    }
     failed = false;
     lastTrailTick = -1;
+    radioTick = null;
     const terrain = sessionTerrain(loaded);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.
@@ -309,6 +320,11 @@ function query(msg: Extract<ToWorker, { type: 'query' }>): void {
       result = s.digestHex();
     } else if (msg.kind === 'memory') {
       result = { ...timeline!.memory(), wasmBytes: wasmMemory?.buffer.byteLength ?? 0 };
+    } else if (msg.kind === 'inputLog') {
+      result = timeline!.log.all();
+    } else if (msg.kind === 'interferenceTruth') {
+      result = decodeInterferenceTruth(JSON.parse(s.interferenceTruth()));
+
     } else if (msg.kind === 'drone') {
       const json = s.droneInfoJson(msg.id);
       result = json ? decodeDroneInfo(JSON.parse(json)) : null;
@@ -345,6 +361,13 @@ function handle(msg: ToWorker): void {
     case 'input':
       input(msg);
       break;
+    case 'exercise':
+      try {
+        if (!timeline) throw new Error('no simulation is loaded');
+        const tick = timeline.exercise(msg.exercise);
+        post({type: 'inputScheduled', requestId: msg.requestId, tick});
+      } catch (e) { post({type: 'error', requestId: msg.requestId, message: message(e)}); }
+      break;
     case 'query':
       // After any frame the seek owes: the answer never goes ahead of the frame that shows its state.
       if (timeline) timeline.whenShown(() => query(msg));
@@ -362,7 +385,7 @@ scope.addEventListener('message', (e) => {
   // at or past that frame's tick.
   // So an answer is never drawn with a frame older than its tick: the view draws it only with a
   // frame at or after that tick (`answersFor`), and the next preview or the landing frame drops it.
-  const waits = timeline?.settling && (msg.type === 'input' || msg.type === 'start' || (msg.type === 'seek' && held.length > 0));
+  const waits = timeline?.settling && (msg.type === 'input' || msg.type === 'exercise' || msg.type === 'start' || (msg.type === 'seek' && held.length > 0));
   if (waits) held.push(msg);
   else handle(msg);
 });

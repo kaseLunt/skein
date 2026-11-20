@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "41e501657cd996d9ebb30578c0c6e3b2de1524d150a5769ec95f04dfa135fd8e",
+  "final_digest": "11ae94c6da413a11ab17ef8fb3fe5f862dd30c1d5a8b11679d4e65ba47577237",
   "drones": 6,
   "vehicles": 4,
   "metrics": {

@@ -3,6 +3,7 @@
 
 pub mod coverage;
 pub mod fixtures;
+pub mod jammer_probe;
 pub mod mast;
 
 pub use coverage::coverage_map;
@@ -15,6 +16,7 @@ use skein_engine::evaluator::{
 };
 use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
+use skein_engine::jamming::{InputEntry, JammingEvidence};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
 use skein_engine::scenario::{
     ChannelKind, LinkCut, Scenario, ScenarioBundle, ScenarioError, tick_of,
@@ -26,7 +28,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::msg::{GROUND_STATION, NodeId, ScheduledInput};
+use skein_model::msg::{GROUND_STATION, NodeId};
 use skein_model::params::TrackingParams;
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
@@ -91,34 +93,36 @@ pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
     })
 }
 
-/// Read a recorded operator input log for `bundle`'s scenario, refusing any input the engine
+/// Read a recorded operator/exercise input log for `bundle`'s scenario, refusing any input the engine
 /// cannot apply: its content, and its tick (after the start, at most the run's last). The error
 /// names the file and the input.
 pub fn read_inputs(
     path: Option<&Path>,
     bundle: &Arc<ScenarioBundle>,
-) -> Result<Vec<ScheduledInput>, CliError> {
+) -> Result<Vec<InputEntry>, CliError> {
     let Some(p) = path else {
         return Ok(Vec::new());
     };
-    let inputs: Vec<ScheduledInput> = serde_json::from_str(&read_text(p)?)
+    let inputs: Vec<InputEntry> = serde_json::from_str(&read_text(p)?)
         .map_err(|e| CliError(format!("{}: {e}", p.display())))?;
     let refused =
         |i: usize, e: &dyn std::fmt::Display| CliError(format!("{}: input {i}: {e}", p.display()));
     for (i, s) in inputs.iter().enumerate() {
-        s.input.validate().map_err(|e| refused(i, &e))?;
+        if let InputEntry::Operator(s) = s {
+            s.input.validate().map_err(|e| refused(i, &e))?;
+        }
     }
-    // The engine's own check of each tick, as a run schedules the log.
+    // The engine checks content, time and the whole future exercise queue in log order.
     let mut sim = Sim::new(Arc::clone(bundle), 0);
     for (i, s) in inputs.iter().enumerate() {
-        sim.schedule(s.clone()).map_err(|e| refused(i, &e))?;
+        sim.schedule_entry(s.clone()).map_err(|e| refused(i, &e))?;
     }
     Ok(inputs)
 }
 
 /// A paired arm of a scenario (M2 spec §13): the same scenario and seeds, differing only in the
 /// sections it switches.
-/// - `ideal` drops the radio, the mast and the cuts.
+/// - `ideal` drops the radio, the mast, the cuts and the jammers.
 /// - `channel_radio` switches the radio on, keeping the scenario's own sections.
 /// - `mast_off` drops the mast, and `cuts_off` the scripted link cuts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,6 +131,7 @@ pub struct Arm {
     pub channel_radio: bool,
     pub mast_off: bool,
     pub cuts_off: bool,
+    pub jammers_off: bool,
 }
 
 impl Arm {
@@ -137,6 +142,7 @@ impl Arm {
         if self.ideal {
             (s.channel, s.mast) = (ChannelKind::Ideal, None);
             s.link_cuts.clear();
+            s.jammers.clear();
         }
         if self.channel_radio {
             s.channel = ChannelKind::Radio;
@@ -146,6 +152,9 @@ impl Arm {
         }
         if self.cuts_off {
             s.link_cuts.clear();
+        }
+        if self.jammers_off {
+            s.jammers.clear();
         }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
@@ -160,6 +169,7 @@ impl Arm {
             (self.channel_radio, "radio"),
             (self.mast_off, "mast off"),
             (self.cuts_off, "cuts off"),
+            (self.jammers_off, "jammers off"),
         ];
         let parts: Vec<&str> = on
             .into_iter()
@@ -172,11 +182,11 @@ impl Arm {
 fn scheduled_sim(
     bundle: Arc<ScenarioBundle>,
     seed: u64,
-    inputs: &[ScheduledInput],
+    inputs: &[InputEntry],
 ) -> Result<Sim, CliError> {
     let mut sim = Sim::new(bundle, seed);
     for (i, s) in inputs.iter().enumerate() {
-        sim.schedule(s.clone())
+        sim.schedule_entry(s.clone())
             .map_err(|e| CliError(format!("input {i}: {e}")))?;
     }
     Ok(sim)
@@ -194,7 +204,7 @@ pub fn digest_stream(
     bundle: Arc<ScenarioBundle>,
     seed: u64,
     ticks: u64,
-    inputs: &[ScheduledInput],
+    inputs: &[InputEntry],
 ) -> Result<DigestStream, CliError> {
     let scenario = bundle.scenario.name.clone();
     let mut sim = scheduled_sim(bundle, seed, inputs)?;
@@ -284,7 +294,7 @@ pub fn run(
     bundle: Arc<ScenarioBundle>,
     seed: u64,
     ticks: u64,
-    inputs: &[ScheduledInput],
+    inputs: &[InputEntry],
 ) -> Result<RunSummary, CliError> {
     let scenario = bundle.scenario.name.clone();
     let mut sim = scheduled_sim(bundle, seed, inputs)?;
@@ -631,6 +641,120 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         seeds,
         passed,
     })
+}
+
+/// Maximum time from the first active source to the first measured-region raise (M2 §12).
+pub const INTERFERENCE_BOUND_S: u64 = 60;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SeedInterference {
+    pub seed: u64,
+    pub evidence: JammingEvidence,
+    pub channel: ChannelStats,
+    pub raised_after_s: Option<f64>,
+    pub passed: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct InterferenceCheck {
+    pub scenario: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
+    pub bound_s: u64,
+    /// The contested gate requires a measured activation in every seed; quiet arms do not.
+    pub require_activation: bool,
+    pub explained_raises: u64,
+    pub noise_explained_raises: u64,
+    pub unexplained_raises: u64,
+    pub quiet_raised_ticks: u64,
+    pub seeds: Vec<SeedInterference>,
+    pub passed: bool,
+}
+
+impl InterferenceCheck {
+    /// Prevent a contested gate from passing vacuously when its sources never activate or all
+    /// activation windows are censored. This is explicit so quiet control arms remain valid.
+    pub fn require_activation(&mut self) {
+        self.require_activation = true;
+        for seed in &mut self.seeds {
+            seed.passed &= seed.evidence.activation_met > 0;
+        }
+        self.passed &= self.seeds.iter().all(|seed| seed.passed);
+    }
+}
+
+impl SeedInterference {
+    fn from_evidence(seed: u64, evidence: JammingEvidence) -> Self {
+        let latency = evidence.first_active_tick.and_then(|active| {
+            evidence
+                .first_raised_tick
+                .and_then(|raised| raised.checked_sub(active))
+        });
+        let detected = evidence.activation_timeouts == 0
+            && evidence.activation_met + evidence.activation_censored
+                == evidence.activation_started
+            && evidence.max_raise_delay_ticks <= INTERFERENCE_BOUND_S * u64::from(TICK_HZ);
+        let passed =
+            evidence.unexplained_raises == 0 && evidence.quiet_raised_ticks == 0 && detected;
+        Self {
+            seed,
+            evidence,
+            channel: ChannelStats::default(),
+            raised_after_s: latency.map(|ticks| ticks as f64 * DT),
+            passed,
+        }
+    }
+}
+
+/// Verify measured-region provenance and detection across one arm's seeds. A quiet arm must never
+/// raise a region; a source-on arm must raise within 60 s. D24 permits at most one noise-explained
+/// raise across the whole arm, never one allowance per seed. Source and NI truth remain in engine.
+pub fn check_interference(
+    bundle: &Arc<ScenarioBundle>,
+    seeds: u64,
+) -> Result<InterferenceCheck, CliError> {
+    if bundle.scenario.channel.is_ideal() || seeds == 0 {
+        return Err(CliError(
+            "check-interference needs the radio channel and at least one seed".into(),
+        ));
+    }
+    let list: Vec<_> = (1..=seeds).collect();
+    let seeds = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        for _ in 0..bundle.duration_ticks() {
+            sim.step();
+        }
+        let mut result = SeedInterference::from_evidence(
+            seed,
+            sim.jamming_evidence().expect("radio evidence").clone(),
+        );
+        result.channel = sim.radio().expect("radio scenario").stats().clone();
+        result
+    });
+    Ok(summarize_interference(bundle.scenario.name.clone(), seeds))
+}
+
+fn summarize_interference(scenario: String, seeds: Vec<SeedInterference>) -> InterferenceCheck {
+    let explained_raises = seeds.iter().map(|s| s.evidence.explained_raises).sum();
+    let noise_explained_raises = seeds
+        .iter()
+        .map(|s| s.evidence.noise_explained_raises)
+        .sum::<u64>();
+    let unexplained_raises = seeds.iter().map(|s| s.evidence.unexplained_raises).sum();
+    let quiet_raised_ticks = seeds.iter().map(|s| s.evidence.quiet_raised_ticks).sum();
+    let passed = seeds.iter().all(|s| s.passed) && noise_explained_raises <= 1;
+    InterferenceCheck {
+        scenario,
+        arm: None,
+        bound_s: INTERFERENCE_BOUND_S,
+        require_activation: false,
+        explained_raises,
+        noise_explained_raises,
+        unexplained_raises,
+        quiet_raised_ticks,
+        seeds,
+        passed,
+    }
 }
 
 /// One arm's custody over time.
@@ -1342,6 +1466,101 @@ fn write_world(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_activation_must_be_detected_or_censored_before_its_deadline() {
+        let mut evidence = JammingEvidence::default();
+        assert!(SeedInterference::from_evidence(1, evidence.clone()).passed);
+        evidence.first_active_tick = Some(3000);
+        evidence.activation_started = 1;
+        assert!(
+            !SeedInterference::from_evidence(1, evidence.clone()).passed,
+            "unfinished activation"
+        );
+        evidence.first_raised_tick = Some(3600);
+        evidence.activation_met = 1;
+        evidence.max_raise_delay_ticks = 600;
+        let exact = SeedInterference::from_evidence(1, evidence.clone());
+        assert!(exact.passed);
+        assert_eq!(exact.raised_after_s, Some(60.0));
+        evidence.activation_started = 2;
+        evidence.activation_timeouts = 1;
+        assert!(
+            !SeedInterference::from_evidence(1, evidence.clone()).passed,
+            "later activation timed out"
+        );
+        evidence.activation_timeouts = 0;
+        evidence.activation_censored = 1;
+        assert!(
+            SeedInterference::from_evidence(1, evidence.clone()).passed,
+            "short second window is censored"
+        );
+        evidence.unexplained_raises = 1;
+        assert!(!SeedInterference::from_evidence(1, evidence.clone()).passed);
+        evidence.unexplained_raises = 0;
+        evidence.quiet_raised_ticks = 1;
+        assert!(!SeedInterference::from_evidence(1, evidence).passed);
+    }
+
+    #[test]
+    fn the_noise_explained_allowance_is_one_for_the_whole_arm() {
+        let seed = |id| {
+            SeedInterference::from_evidence(
+                id,
+                JammingEvidence {
+                    noise_explained_raises: 1,
+                    first_active_tick: Some(1),
+                    first_raised_tick: Some(10),
+                    ..JammingEvidence::default()
+                },
+            )
+        };
+        assert!(summarize_interference("one".into(), vec![seed(1)]).passed);
+        let two = summarize_interference("two".into(), vec![seed(1), seed(2)]);
+        assert_eq!(two.noise_explained_raises, 2);
+        assert!(!two.passed);
+    }
+
+    #[test]
+    fn contested_mode_requires_a_met_activation_in_every_seed() {
+        let met = JammingEvidence {
+            activation_started: 1,
+            activation_met: 1,
+            ..JammingEvidence::default()
+        };
+        let censored = JammingEvidence {
+            activation_started: 1,
+            activation_censored: 1,
+            ..JammingEvidence::default()
+        };
+        for missing in [JammingEvidence::default(), censored] {
+            let mut check = summarize_interference(
+                "control".into(),
+                vec![
+                    SeedInterference::from_evidence(1, met.clone()),
+                    SeedInterference::from_evidence(2, missing),
+                ],
+            );
+            assert!(
+                check.passed,
+                "quiet and short-window control arms remain valid"
+            );
+            check.require_activation();
+            assert!(check.require_activation);
+            assert!(check.seeds[0].passed);
+            assert!(!check.seeds[1].passed);
+            assert!(
+                !check.passed,
+                "one detected seed cannot cover an undetected seed"
+            );
+        }
+        let mut check = summarize_interference(
+            "contested".into(),
+            vec![SeedInterference::from_evidence(1, met)],
+        );
+        check.require_activation();
+        assert!(check.passed);
+    }
 
     /// Drone 1 is cut over ticks [100, 200); drone 2 never is.
     const CUT: [CutDrone; 1] = [CutDrone {

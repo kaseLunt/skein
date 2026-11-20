@@ -1,0 +1,240 @@
+{
+  "base_commit": "e5c9df1d13f36e14106afe42f7e36993b68f9d03",
+  "baseline_source": "Each baseline file was checked byte-for-byte against git show BASE:docs/metrics/FILE before comparison.",
+  "existing_summaries": 10,
+  "ideal_summaries": 6,
+  "new_keys_allowed": true,
+  "file_specific_allowed_changes": {
+    "docs/metrics/crossing.json": [
+      "final_digest"
+    ],
+    "docs/metrics/cut-off-custody.json": [],
+    "docs/metrics/cut-off.json": [
+      "final_digest",
+      "metrics.bytes_sent",
+      "metrics.bytes_by_node",
+      "load.station.bytes_per_s",
+      "load.drone_mean.bytes_per_s",
+      "load.drone_max.bytes_per_s"
+    ],
+    "docs/metrics/far-valleys.json": [
+      "final_digest",
+      "metrics.bytes_sent",
+      "metrics.bytes_by_node",
+      "load.station.bytes_per_s",
+      "load.drone_mean.bytes_per_s",
+      "load.drone_max.bytes_per_s",
+      "metrics.messages_delivered",
+      "channel.lost_to_error",
+      "channel.unreachable"
+    ],
+    "docs/metrics/ridge-handoff.json": [
+      "final_digest"
+    ],
+    "docs/metrics/straight-road.json": [
+      "final_digest"
+    ],
+    "docs/metrics/test-ridges.json": [
+      "final_digest"
+    ],
+    "docs/metrics/valley-watch-m0.json": [
+      "final_digest"
+    ],
+    "docs/metrics/valley-watch-radio.json": [
+      "final_digest",
+      "metrics.bytes_sent",
+      "metrics.bytes_by_node",
+      "load.station.bytes_per_s",
+      "load.drone_mean.bytes_per_s",
+      "load.drone_max.bytes_per_s"
+    ],
+    "docs/metrics/valley-watch.json": [
+      "final_digest"
+    ]
+  },
+  "checks": [
+    {
+      "group": "ideal",
+      "files": [
+        "docs/metrics/crossing.json",
+        "docs/metrics/ridge-handoff.json",
+        "docs/metrics/straight-road.json",
+        "docs/metrics/test-ridges.json",
+        "docs/metrics/valley-watch-m0.json",
+        "docs/metrics/valley-watch.json"
+      ],
+      "allowed_changes": [
+        "final_digest"
+      ],
+      "command": [
+        "node",
+        "tools/metrics/unchanged.mjs",
+        "target/m2b-base-main-ideal",
+        "docs/metrics",
+        "--may-change",
+        "final_digest"
+      ],
+      "result": "unchanged: 6 summaries, every figure but final_digest",
+      "exit_code": 0
+    },
+    {
+      "group": "radio",
+      "files": [
+        "docs/metrics/cut-off.json",
+        "docs/metrics/valley-watch-radio.json"
+      ],
+      "allowed_changes": [
+        "final_digest",
+        "metrics.bytes_sent",
+        "metrics.bytes_by_node",
+        "load.station.bytes_per_s",
+        "load.drone_mean.bytes_per_s",
+        "load.drone_max.bytes_per_s"
+      ],
+      "command": [
+        "node",
+        "tools/metrics/unchanged.mjs",
+        "target/m2b-summary-proof-radio",
+        "docs/metrics",
+        "--may-change",
+        "final_digest,metrics.bytes_sent,metrics.bytes_by_node,load.station.bytes_per_s,load.drone_mean.bytes_per_s,load.drone_max.bytes_per_s"
+      ],
+      "result": "unchanged: 2 summaries, every figure but final_digest, metrics.bytes_sent, metrics.bytes_by_node, load.station.bytes_per_s, load.drone_mean.bytes_per_s, load.drone_max.bytes_per_s",
+      "exit_code": 0
+    },
+    {
+      "group": "far_valleys",
+      "files": [
+        "docs/metrics/far-valleys.json"
+      ],
+      "allowed_changes": [
+        "final_digest",
+        "metrics.bytes_sent",
+        "metrics.bytes_by_node",
+        "load.station.bytes_per_s",
+        "load.drone_mean.bytes_per_s",
+        "load.drone_max.bytes_per_s",
+        "metrics.messages_delivered",
+        "channel.lost_to_error",
+        "channel.unreachable"
+      ],
+      "command": [
+        "node",
+        "tools/metrics/unchanged.mjs",
+        "target/m2b-summary-proof-far-valleys",
+        "docs/metrics",
+        "--may-change",
+        "final_digest,metrics.bytes_sent,metrics.bytes_by_node,load.station.bytes_per_s,load.drone_mean.bytes_per_s,load.drone_max.bytes_per_s,metrics.messages_delivered,channel.lost_to_error,channel.unreachable"
+      ],
+      "result": "unchanged: 1 summaries, every figure but final_digest, metrics.bytes_sent, metrics.bytes_by_node, load.station.bytes_per_s, load.drone_mean.bytes_per_s, load.drone_max.bytes_per_s, metrics.messages_delivered, channel.lost_to_error, channel.unreachable",
+      "exit_code": 0
+    },
+    {
+      "group": "retained_custody_gate",
+      "files": [
+        "docs/metrics/cut-off-custody.json"
+      ],
+      "allowed_changes": [],
+      "command": [
+        "node",
+        "tools/metrics/unchanged.mjs",
+        "target/m2b-summary-proof-custody",
+        "docs/metrics"
+      ],
+      "result": "unchanged: 1 summaries, every figure but none",
+      "exit_code": 0
+    }
+  ],
+  "far_valleys_one_way_receptions": {
+    "scenario_file": "scenarios/far-valleys.json",
+    "seed": 1,
+    "ticks": 9600,
+    "sources": 0,
+    "sender": 0,
+    "receiver": 4,
+    "payload": "station heartbeat",
+    "attempt_ticks": [
+      221,
+      231,
+      241,
+      251,
+      261,
+      271,
+      281,
+      291,
+      301,
+      311
+    ],
+    "packet_error_ticks": [
+      281,
+      291
+    ],
+    "attempted": 10,
+    "delivered": 8,
+    "lost_to_error": 2,
+    "explanation": "The original station transmission reaches D4 on a directed link while D4 is outside the station's two-way component. M2b attempts these ten receptions instead of counting them unreachable. No forwarded one-way reception is added; the receiver floor remains exact.",
+    "allowed_counter_changes": {
+      "metrics.messages_delivered": {
+        "before": 166358,
+        "after": 166366,
+        "delta": 8
+      },
+      "channel.lost_to_error": {
+        "before": 20,
+        "after": 22,
+        "delta": 2
+      },
+      "channel.unreachable": {
+        "before": 17258,
+        "after": 17248,
+        "delta": -10
+      }
+    },
+    "regression_test": "channel::reconciliation_tests::far_valleys_quiet_summary_changes_only_by_ten_original_sender_one_way_attempts",
+    "regression_file": "crates/skein-engine/src/channel/reconciliation_tests.rs",
+    "evidence_log": "target/m2b-far-valleys-oneway.log"
+  },
+  "physics_module_unchanged": {
+    "file": "crates/skein-engine/src/interference.rs",
+    "compared_to_commit": "ba4ac3225d39e5d771d2f10379836a24419ae9e0",
+    "byte_identical": true,
+    "sha256": "782d8bd3c07757a632e2bf558c47056c869cf38e5de0eb22b7b8a5f5f82457c8",
+    "command": [
+      "git",
+      "diff",
+      "--exit-code",
+      "ba4ac3225d39e5d771d2f10379836a24419ae9e0",
+      "--",
+      "crates/skein-engine/src/interference.rs"
+    ],
+    "exit_code": 0
+  },
+  "verified_baseline_sha256": {
+    "docs/metrics/crossing.json": "9b96b6d1010346e5dd9b14124a9f33cd627add630afef0e1f58714181eb387d1",
+    "docs/metrics/cut-off-custody.json": "7d180f387aae9ab038cc47eb9a16fd92bbb951971801e15b66d2bb49bc17e40a",
+    "docs/metrics/cut-off.json": "7fd7f1bdc58d199aeedd0c54deab062dac94823afa50cd951a7c798436757fbf",
+    "docs/metrics/far-valleys.json": "e3547305db4617dc15ae162d59c617bb4f2175b2a4222608a0bcf2902d9e6ecd",
+    "docs/metrics/ridge-handoff.json": "5b9899ebabbfbbe261a244032878fd5b00ee8904fee28e3f2f94f97745169243",
+    "docs/metrics/straight-road.json": "ebdcf805efe79c80d2968a89edd2954e2cddaf645d60da8a2f206c59cb9f5c40",
+    "docs/metrics/test-ridges.json": "bf58437b6a1836b27ea57ae2a091988c4732e4bee7fdf4d93244ba9e1ae754a8",
+    "docs/metrics/valley-watch-m0.json": "adc0f3b925c1e76edde8d8bdd02c1226627cafe51ba73489a8e722ebdcaf7bc3",
+    "docs/metrics/valley-watch-radio.json": "f4f9857605723aac99a4c70bb3276757056193901dffda61b23e2d5c8ff76171",
+    "docs/metrics/valley-watch.json": "99ee7136fe72ad148104bc20c11d8c274d86d01772d3ed49a65a169cc46dc7a6"
+  },
+  "verified_summary_sha256": {
+    "docs/metrics/crossing.json": "7b16ca499c0008c4ac571dcd8080e33374f61c990c96c8af7d04fa3e6ed90ad1",
+    "docs/metrics/cut-off-custody.json": "7d180f387aae9ab038cc47eb9a16fd92bbb951971801e15b66d2bb49bc17e40a",
+    "docs/metrics/cut-off.json": "9ed4b7a83a5cc2b0f5a85646a8d885166518ff90d9d40153f946ab908baa1147",
+    "docs/metrics/far-valleys.json": "9707fa852fbb9c673d4ddc1fad45bbdfa195b0d1430a2eb6f5ce943803b45cab",
+    "docs/metrics/ridge-handoff.json": "93670afbc0d42bb6221025691a4634d76c67c0c2d04b4afd2a0a2722e279f197",
+    "docs/metrics/straight-road.json": "174c595c6f8fad1279dc54ccda0e9e9d8917660a4373fea81ca80ecc97f1b947",
+    "docs/metrics/test-ridges.json": "68555ddee7765afd6913449e8e26b8fa9bce2018baa2388522057bd660199e33",
+    "docs/metrics/valley-watch-m0.json": "e73f051e08c88c39b40a4a3db89e88170c6afd08d2ec6abf6f9b4f42021a2e28",
+    "docs/metrics/valley-watch-radio.json": "2f410cb03664f11ea02948a444a230f84fb56791b4a87bd7f00a9dee013fd775",
+    "docs/metrics/valley-watch.json": "8415f620e193148501f04ab4d05eeb9b8f75982d9265248f07b8b6820aa59cb0"
+  },
+  "new_summary_files_not_compared_to_main": {
+    "docs/metrics/valley-watch-contested.json": "c0695cbfd8c2084e72950277cbacb610df7de4c93428fe9935d11435b812dd90"
+  },
+  "passed": true
+}

@@ -282,6 +282,8 @@ export interface ExternalEntry {
   go: AlertGo | null;
   /** Its condition holds now (an attention row while its group is silent); false for a one-off. */
   holding: boolean;
+  /** Transition time for a condition that returned to normal; one-off entries omit it. */
+  cleared?: number;
 }
 
 export interface AlertEntry {
@@ -479,9 +481,9 @@ export function alertsAt(input: AlertInput): AlertView {
     // Its annunciation is its onset: a new one comes from outside the log with its own key.
     const ackKey = `${x.key}@${x.onset}`;
     const acked = acks.has(ackKey);
-    const holding = x.holding || tick - x.onset < keep;
-    const entry: AlertEntry = { ...x, ackKey, annunciated: x.onset, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info', lost: null };
-    rows.push({ entry, active: holding });
+    const holding = x.cleared === undefined ? x.holding || tick - x.onset < keep : false;
+    const entry: AlertEntry = { ...x, ackKey, annunciated: x.onset, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: x.cleared ?? null, count: 1, counted: x.holding && !acked && x.level !== 'info', lost: null };
+    rows.push({ entry, active: holding || (x.cleared !== undefined && tick - x.cleared < keep) });
   }
   const newest = (a: AlertEntry, b: AlertEntry) => b.onset - a.onset || a.key.localeCompare(b.key);
   const active = rows.filter((r) => r.active).map((r) => r.entry).sort(newest);

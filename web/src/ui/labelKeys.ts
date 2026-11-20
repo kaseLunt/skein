@@ -33,6 +33,8 @@ export const KEY = {
   group: 9 * KEY_SPAN,
   droneGhost: 10 * KEY_SPAN,
   grid: 11 * KEY_SPAN,
+  jammer: 12 * KEY_SPAN,
+  interference: 13 * KEY_SPAN,
 } as const;
 
 /** Whether `key` is a label of `kind`. */

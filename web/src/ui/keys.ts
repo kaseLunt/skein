@@ -27,7 +27,7 @@ export function shortcuts(): Shortcut[] {
     {
       key: 'escape',
       label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot(s.selection) ? s.setListQuery('') : s.closeCard()),
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.tool !== 'select' ? s.setTool('select') : s.listQuery && !cardInSlot(s.selection) ? s.setListQuery('') : s.closeCard()),
     },
     { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     // A panel key toggles its panel, as its rail button does (P38); the bell and an entry's focus request open it.
@@ -35,7 +35,7 @@ export function shortcuts(): Shortcut[] {
     { key: 'o', label: 'The Orders panel', run: () => togglePanel('orders') },
     { key: 'l', label: 'The Layers panel: the legend', run: () => togglePanel('layers') },
     { key: 'b', label: 'Relief or Imagery', run: () => s.setBasemap(s.basemap === 'relief' ? 'imagery' : 'relief') },
-    { key: 'c', label: 'The Comms layer: true radio links (Truth)', run: () => s.toggleLayer('comms') },
+    { key: 'c', label: 'The Comms layer: links known in this lens', run: () => s.toggleLayer('comms') },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -44,6 +44,7 @@ export function shortcuts(): Shortcut[] {
     { key: ']', label: 'Next event', run: () => stepEvent(1) },
     { key: ',', label: 'Slower', run: () => stepRate(-1) },
     { key: '.', label: 'Faster', run: () => stepRate(1) },
+    { key: 'x', label: 'Exercise control (white cell)', run: () => togglePanel('exercise') },
     { key: 'w', label: 'Draw a priority watch area', run: () => s.setDrawing(true) },
     { key: 'h', label: 'Set or clear high priority on the selected track', run: () => toggleHighPriority() },
     { key: '?', label: 'This list of keys', run: () => s.setKeysOpen(!s.keysOpen) },
@@ -66,7 +67,6 @@ function centerOn(s: SkeinState): void {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  x: 'M2: exercise control',
   a: 'M3: answer a decision',
   d: 'M3: answer a decision',
 };

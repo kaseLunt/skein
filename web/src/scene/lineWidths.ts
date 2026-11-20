@@ -29,6 +29,7 @@ export const LINE_PX = {
   errorLine: 1.5,
   /** A true radio link in Truth's Comms layer (M2 §9, F41): solid, a weak one dotted, a cut one broken, at an error line's weight. */
   radioLink: 1.5,
+  radioBridge: 3,
   /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
   sparkline: 1.5,
   /**

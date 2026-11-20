@@ -1,0 +1,969 @@
+{
+  "accepted": true,
+  "process_exit_code": 0,
+  "rule": "M1.5b guard: every sample rejects competing Rust build/CLI/test, Node benchmark/Playwright/Vitest/build, headless browser or Edge processes; CPU excluding this guard and its headed probe descendants never above15%. Pre-window total must also be below15%. Retained process handles preserve final CPU totals after children exit; unobserved short-lived children can only conservatively raise other CPU.",
+  "mean_cpu_percent": 7.0328210694014865,
+  "mean_other_cpu_percent": 4.175737466884791,
+  "samples": [
+    {
+      "utc": "2026-10-16T06:56:18.3977255Z",
+      "phase": "before",
+      "cpu_percent": 7.991484165852169,
+      "own_cpu_percent": 0.0,
+      "other_cpu_percent": 7.991484165852169,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:19.9122676Z",
+      "phase": "before",
+      "cpu_percent": 4.7728482181050635,
+      "own_cpu_percent": 2.2180796426854035,
+      "other_cpu_percent": 2.55476857541966,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:21.3928290Z",
+      "phase": "before",
+      "cpu_percent": 3.918084115260523,
+      "own_cpu_percent": 0.7915071945006806,
+      "other_cpu_percent": 3.126576920759842,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:22.8710797Z",
+      "phase": "before",
+      "cpu_percent": 3.8195574478461225,
+      "own_cpu_percent": 0.3699473979616583,
+      "other_cpu_percent": 3.4496100498844644,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:24.3454723Z",
+      "phase": "before",
+      "cpu_percent": 3.3329664578382268,
+      "own_cpu_percent": 0.15896376582465213,
+      "other_cpu_percent": 3.1740026920135747,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:25.8729303Z",
+      "phase": "during",
+      "cpu_percent": 15.523839564518948,
+      "own_cpu_percent": 3.989471396267524,
+      "other_cpu_percent": 11.534368168251424,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:27.4347110Z",
+      "phase": "during",
+      "cpu_percent": 17.60922012228057,
+      "own_cpu_percent": 11.205158317041567,
+      "other_cpu_percent": 6.404061805239001,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:28.9929197Z",
+      "phase": "during",
+      "cpu_percent": 10.232594615714996,
+      "own_cpu_percent": 7.520654967463601,
+      "other_cpu_percent": 2.711939648251395,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:30.5422199Z",
+      "phase": "during",
+      "cpu_percent": 14.658069363651693,
+      "own_cpu_percent": 8.068158772586488,
+      "other_cpu_percent": 6.589910591065205,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:32.1057021Z",
+      "phase": "during",
+      "cpu_percent": 7.384089564422281,
+      "own_cpu_percent": 6.046199310743672,
+      "other_cpu_percent": 1.3378902536786086,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:33.6720468Z",
+      "phase": "during",
+      "cpu_percent": 10.270403843180187,
+      "own_cpu_percent": 6.533922577833603,
+      "other_cpu_percent": 3.736481265346584,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:35.2114995Z",
+      "phase": "during",
+      "cpu_percent": 11.614578771672168,
+      "own_cpu_percent": 6.648060703651369,
+      "other_cpu_percent": 4.9665180680207985,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:36.7673994Z",
+      "phase": "during",
+      "cpu_percent": 14.360081681093073,
+      "own_cpu_percent": 6.477360786513323,
+      "other_cpu_percent": 7.88272089457975,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:38.3298106Z",
+      "phase": "during",
+      "cpu_percent": 9.76883855490832,
+      "own_cpu_percent": 6.450366587233885,
+      "other_cpu_percent": 3.3184719676744354,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:39.8906344Z",
+      "phase": "during",
+      "cpu_percent": 11.924260641845663,
+      "own_cpu_percent": 6.506980480436036,
+      "other_cpu_percent": 5.417280161409627,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:41.4401381Z",
+      "phase": "during",
+      "cpu_percent": 8.379724948453482,
+      "own_cpu_percent": 6.302421220420448,
+      "other_cpu_percent": 2.0773037280330344,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:42.9832041Z",
+      "phase": "during",
+      "cpu_percent": 9.15323622837475,
+      "own_cpu_percent": 6.379344759070578,
+      "other_cpu_percent": 2.7738914693041723,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:44.5323060Z",
+      "phase": "during",
+      "cpu_percent": 15.502381097871876,
+      "own_cpu_percent": 6.2031910231341145,
+      "other_cpu_percent": 9.299190074737762,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:46.0727973Z",
+      "phase": "during",
+      "cpu_percent": 8.327737056355334,
+      "own_cpu_percent": 6.085720834645415,
+      "other_cpu_percent": 2.2420162217099184,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:47.6299858Z",
+      "phase": "during",
+      "cpu_percent": 9.710356761343641,
+      "own_cpu_percent": 6.271318469151294,
+      "other_cpu_percent": 3.4390382921923477,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:49.1862746Z",
+      "phase": "during",
+      "cpu_percent": 11.459765236505536,
+      "own_cpu_percent": 6.475742163022699,
+      "other_cpu_percent": 4.984023073482837,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:50.7272591Z",
+      "phase": "during",
+      "cpu_percent": 8.090860746786666,
+      "own_cpu_percent": 6.033074959546965,
+      "other_cpu_percent": 2.057785787239701,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:52.2752793Z",
+      "phase": "during",
+      "cpu_percent": 9.496616010583969,
+      "own_cpu_percent": 6.56079940042126,
+      "other_cpu_percent": 2.935816610162709,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:53.8224530Z",
+      "phase": "during",
+      "cpu_percent": 12.277757505568143,
+      "own_cpu_percent": 6.362407789118959,
+      "other_cpu_percent": 5.915349716449184,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:55.3844470Z",
+      "phase": "during",
+      "cpu_percent": 9.658336031703552,
+      "own_cpu_percent": 4.651506343814381,
+      "other_cpu_percent": 5.006829687889171,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:56.9488405Z",
+      "phase": "during",
+      "cpu_percent": 10.000838529480339,
+      "own_cpu_percent": 4.045097988453672,
+      "other_cpu_percent": 5.955740541026667,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:58.4768358Z",
+      "phase": "during",
+      "cpu_percent": 4.560645743359082,
+      "own_cpu_percent": 3.6812940458651937,
+      "other_cpu_percent": 0.8793516974938882,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:56:59.9979378Z",
+      "phase": "during",
+      "cpu_percent": 2.9160598273179628,
+      "own_cpu_percent": 2.0544315897290253,
+      "other_cpu_percent": 0.8616282375889375,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:01.5394272Z",
+      "phase": "during",
+      "cpu_percent": 5.78106418360449,
+      "own_cpu_percent": 1.5711266000272206,
+      "other_cpu_percent": 4.209937583577269,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:03.0692331Z",
+      "phase": "during",
+      "cpu_percent": 5.323160456414122,
+      "own_cpu_percent": 1.4809885358658899,
+      "other_cpu_percent": 3.8421719205482323,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:04.6032725Z",
+      "phase": "during",
+      "cpu_percent": 5.480489728036941,
+      "own_cpu_percent": 2.1389607072673624,
+      "other_cpu_percent": 3.341529020769579,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:06.1293157Z",
+      "phase": "during",
+      "cpu_percent": 8.33716583075117,
+      "own_cpu_percent": 1.4846401464912657,
+      "other_cpu_percent": 6.852525684259904,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:07.6599243Z",
+      "phase": "during",
+      "cpu_percent": 9.878389171629543,
+      "own_cpu_percent": 1.5822954346395284,
+      "other_cpu_percent": 8.296093736990015,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:09.1928702Z",
+      "phase": "during",
+      "cpu_percent": 2.9013937586259253,
+      "own_cpu_percent": 1.426990998181997,
+      "other_cpu_percent": 1.4744027604439283,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:10.7365218Z",
+      "phase": "during",
+      "cpu_percent": 6.182743756733844,
+      "own_cpu_percent": 1.6195364290750582,
+      "other_cpu_percent": 4.563207327658786,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:12.2847076Z",
+      "phase": "during",
+      "cpu_percent": 10.00158471309086,
+      "own_cpu_percent": 3.9360585790155165,
+      "other_cpu_percent": 6.065526134075344,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:13.8315985Z",
+      "phase": "during",
+      "cpu_percent": 7.361378428699805,
+      "own_cpu_percent": 4.292885167273271,
+      "other_cpu_percent": 3.068493261426534,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:15.3724599Z",
+      "phase": "during",
+      "cpu_percent": 7.123694244276379,
+      "own_cpu_percent": 4.208279213172579,
+      "other_cpu_percent": 2.9154150311038,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:16.9311375Z",
+      "phase": "during",
+      "cpu_percent": 8.001607351411788,
+      "own_cpu_percent": 4.059931957705686,
+      "other_cpu_percent": 3.9416753937061024,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:18.4800329Z",
+      "phase": "during",
+      "cpu_percent": 6.871773299358519,
+      "own_cpu_percent": 3.8838161698975933,
+      "other_cpu_percent": 2.987957129460926,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:20.0262350Z",
+      "phase": "during",
+      "cpu_percent": 5.7320253319293135,
+      "own_cpu_percent": 3.890581315340343,
+      "other_cpu_percent": 1.8414440165889707,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:21.5675318Z",
+      "phase": "during",
+      "cpu_percent": 8.255616961536305,
+      "own_cpu_percent": 3.2947093642184946,
+      "other_cpu_percent": 4.96090759731781,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:23.1121855Z",
+      "phase": "during",
+      "cpu_percent": 6.058656151161845,
+      "own_cpu_percent": 4.046214371544897,
+      "other_cpu_percent": 2.012441779616948,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:24.6494108Z",
+      "phase": "during",
+      "cpu_percent": 5.772146410046086,
+      "own_cpu_percent": 4.624810039231074,
+      "other_cpu_percent": 1.1473363708150126,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:26.1855233Z",
+      "phase": "during",
+      "cpu_percent": 5.674878252728666,
+      "own_cpu_percent": 4.068712415269064,
+      "other_cpu_percent": 1.606165837459602,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:27.7321998Z",
+      "phase": "during",
+      "cpu_percent": 11.926510090691378,
+      "own_cpu_percent": 3.7883649231109415,
+      "other_cpu_percent": 8.138145167580436,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:29.2654234Z",
+      "phase": "during",
+      "cpu_percent": 8.722619187530023,
+      "own_cpu_percent": 4.331152351163913,
+      "other_cpu_percent": 4.39146683636611,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:30.7662028Z",
+      "phase": "during",
+      "cpu_percent": 8.280741841224938,
+      "own_cpu_percent": 3.9562776514656313,
+      "other_cpu_percent": 4.324464189759306,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:32.2963721Z",
+      "phase": "during",
+      "cpu_percent": 5.026697612011022,
+      "own_cpu_percent": 1.1232417223375217,
+      "other_cpu_percent": 3.9034558896735003,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:33.8030045Z",
+      "phase": "during",
+      "cpu_percent": 1.7016928863546998,
+      "own_cpu_percent": 0.0,
+      "other_cpu_percent": 1.7016928863546998,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:35.3156749Z",
+      "phase": "during",
+      "cpu_percent": 0.687707829592421,
+      "own_cpu_percent": 0.20658829577150448,
+      "other_cpu_percent": 0.48111953382091655,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:36.8196268Z",
+      "phase": "during",
+      "cpu_percent": 1.993562623403422,
+      "own_cpu_percent": 0.2077859005996136,
+      "other_cpu_percent": 1.7857767228038084,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:38.3359781Z",
+      "phase": "during",
+      "cpu_percent": 8.908766145606883,
+      "own_cpu_percent": 2.318476595759835,
+      "other_cpu_percent": 6.590289549847048,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:39.8805256Z",
+      "phase": "during",
+      "cpu_percent": 8.73718703923444,
+      "own_cpu_percent": 6.5249692871213085,
+      "other_cpu_percent": 2.2122177521131317,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:41.4182834Z",
+      "phase": "during",
+      "cpu_percent": 13.125729743870151,
+      "own_cpu_percent": 7.7222824036398965,
+      "other_cpu_percent": 5.4034473402302545,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:42.9602609Z",
+      "phase": "during",
+      "cpu_percent": 12.521089977221289,
+      "own_cpu_percent": 6.181186171652959,
+      "other_cpu_percent": 6.33990380556833,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:44.5001663Z",
+      "phase": "during",
+      "cpu_percent": 9.077214483927943,
+      "own_cpu_percent": 6.1895035889867,
+      "other_cpu_percent": 2.887710894941243,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:46.0373268Z",
+      "phase": "during",
+      "cpu_percent": 11.840392626254292,
+      "own_cpu_percent": 5.844786539857094,
+      "other_cpu_percent": 5.995606086397198,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:47.5843619Z",
+      "phase": "during",
+      "cpu_percent": 7.416121184237124,
+      "own_cpu_percent": 5.706480092145291,
+      "other_cpu_percent": 1.7096410920918323,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:49.1133260Z",
+      "phase": "during",
+      "cpu_percent": 7.783299646185671,
+      "own_cpu_percent": 5.876119001093616,
+      "other_cpu_percent": 1.9071806450920548,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:50.6337885Z",
+      "phase": "during",
+      "cpu_percent": 6.155572752644945,
+      "own_cpu_percent": 3.853679390317091,
+      "other_cpu_percent": 2.3018933623278537,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:52.1582464Z",
+      "phase": "during",
+      "cpu_percent": 8.304821215551216,
+      "own_cpu_percent": 3.8435794127210725,
+      "other_cpu_percent": 4.461241802830144,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:53.7040666Z",
+      "phase": "during",
+      "cpu_percent": 7.794334784637458,
+      "own_cpu_percent": 3.8915424963394836,
+      "other_cpu_percent": 3.9027922882979746,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:55.2425846Z",
+      "phase": "during",
+      "cpu_percent": 13.024222391277362,
+      "own_cpu_percent": 3.8084539797389434,
+      "other_cpu_percent": 9.21576841153842,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:56.7786501Z",
+      "phase": "during",
+      "cpu_percent": 8.658674200207017,
+      "own_cpu_percent": 3.91625552425987,
+      "other_cpu_percent": 4.742418675947147,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:58.3090630Z",
+      "phase": "during",
+      "cpu_percent": 11.687525232135643,
+      "own_cpu_percent": 3.8286236348373697,
+      "other_cpu_percent": 7.858901597298273,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:57:59.8502580Z",
+      "phase": "during",
+      "cpu_percent": 13.3050299373087,
+      "own_cpu_percent": 3.801838832853727,
+      "other_cpu_percent": 9.503191104454972,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:01.3689300Z",
+      "phase": "during",
+      "cpu_percent": 7.510640409920044,
+      "own_cpu_percent": 4.063994726971986,
+      "other_cpu_percent": 3.4466456829480583,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:02.9091281Z",
+      "phase": "during",
+      "cpu_percent": 12.803331555259078,
+      "own_cpu_percent": 3.601403611652293,
+      "other_cpu_percent": 9.201927943606785,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:04.4435461Z",
+      "phase": "during",
+      "cpu_percent": 9.482941592151361,
+      "own_cpu_percent": 3.869545325980274,
+      "other_cpu_percent": 5.613396266171087,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:05.9807558Z",
+      "phase": "during",
+      "cpu_percent": 5.09613140057067,
+      "own_cpu_percent": 3.5067596828201126,
+      "other_cpu_percent": 1.589371717750557,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:07.5055886Z",
+      "phase": "during",
+      "cpu_percent": 7.23636732539955,
+      "own_cpu_percent": 3.8426344186720014,
+      "other_cpu_percent": 3.393732906727549,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:09.0233463Z",
+      "phase": "during",
+      "cpu_percent": 10.7021322027391,
+      "own_cpu_percent": 3.8090730819550442,
+      "other_cpu_percent": 6.893059120784057,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:10.5564246Z",
+      "phase": "during",
+      "cpu_percent": 8.080368041787999,
+      "own_cpu_percent": 3.82196721459041,
+      "other_cpu_percent": 4.258400827197589,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:12.0977321Z",
+      "phase": "during",
+      "cpu_percent": 6.897447405351931,
+      "own_cpu_percent": 3.6494988832533415,
+      "other_cpu_percent": 3.2479485220985898,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:13.6194653Z",
+      "phase": "during",
+      "cpu_percent": 8.013097418959125,
+      "own_cpu_percent": 3.6964429769949163,
+      "other_cpu_percent": 4.316654441964209,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:15.1397011Z",
+      "phase": "during",
+      "cpu_percent": 7.469667966209304,
+      "own_cpu_percent": 4.368154598122212,
+      "other_cpu_percent": 3.101513368087092,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:16.6406002Z",
+      "phase": "during",
+      "cpu_percent": 2.674009588366255,
+      "own_cpu_percent": 0.20820853313857007,
+      "other_cpu_percent": 2.465801055227685,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:18.1513590Z",
+      "phase": "during",
+      "cpu_percent": 3.6655953741358105,
+      "own_cpu_percent": 0.25856212123338285,
+      "other_cpu_percent": 3.4070332529024276,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:19.6549297Z",
+      "phase": "during",
+      "cpu_percent": 5.541668318192383,
+      "own_cpu_percent": 0.9352736123416079,
+      "other_cpu_percent": 4.606394705850775,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:21.1600845Z",
+      "phase": "during",
+      "cpu_percent": 6.0485525439809,
+      "own_cpu_percent": 0.5190496020741522,
+      "other_cpu_percent": 5.529502941906748,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:22.6674103Z",
+      "phase": "during",
+      "cpu_percent": 2.514742318031593,
+      "own_cpu_percent": 0.3109812092382417,
+      "other_cpu_percent": 2.2037611087933513,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:24.2085614Z",
+      "phase": "during",
+      "cpu_percent": 2.8940800924576293,
+      "own_cpu_percent": 0.354848398706655,
+      "other_cpu_percent": 2.5392316937509745,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:25.7293395Z",
+      "phase": "during",
+      "cpu_percent": 5.2551545908728015,
+      "own_cpu_percent": 0.41097382977832203,
+      "other_cpu_percent": 4.84418076109448,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:27.2536295Z",
+      "phase": "during",
+      "cpu_percent": 3.1596597056316345,
+      "own_cpu_percent": 0.4612803337947503,
+      "other_cpu_percent": 2.698379371836884,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:28.7548164Z",
+      "phase": "during",
+      "cpu_percent": 1.5622744232533181,
+      "own_cpu_percent": 0.3642950787806635,
+      "other_cpu_percent": 1.1979793444726545,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:30.2715931Z",
+      "phase": "during",
+      "cpu_percent": 3.400108446383976,
+      "own_cpu_percent": 0.25753626094071724,
+      "other_cpu_percent": 3.1425721854432584,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:31.7772204Z",
+      "phase": "during",
+      "cpu_percent": 4.784384647373319,
+      "own_cpu_percent": 0.4151093700280275,
+      "other_cpu_percent": 4.369275277345292,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:33.2715770Z",
+      "phase": "during",
+      "cpu_percent": 9.279318886027587,
+      "own_cpu_percent": 0.2614001236384943,
+      "other_cpu_percent": 9.017918762389092,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:34.7709968Z",
+      "phase": "during",
+      "cpu_percent": 2.838491264134013,
+      "own_cpu_percent": 0.31262092177254164,
+      "other_cpu_percent": 2.5258703423614715,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:36.2822867Z",
+      "phase": "during",
+      "cpu_percent": 4.275585432522688,
+      "own_cpu_percent": 0.5169425138088993,
+      "other_cpu_percent": 3.758642918713789,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:37.7868382Z",
+      "phase": "during",
+      "cpu_percent": 4.482599359433026,
+      "own_cpu_percent": 0.6231092787451942,
+      "other_cpu_percent": 3.8594900806878316,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:39.2827274Z",
+      "phase": "during",
+      "cpu_percent": 5.939547559007918,
+      "own_cpu_percent": 0.20890584676993457,
+      "other_cpu_percent": 5.730641712237984,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:40.7988854Z",
+      "phase": "during",
+      "cpu_percent": 3.401338794295694,
+      "own_cpu_percent": 1.2366784992065472,
+      "other_cpu_percent": 2.164660295089147,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:42.3151792Z",
+      "phase": "during",
+      "cpu_percent": 3.197211782321163,
+      "own_cpu_percent": 0.6182838708435001,
+      "other_cpu_percent": 2.5789279114776633,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:43.8088535Z",
+      "phase": "during",
+      "cpu_percent": 2.2666952930213036,
+      "own_cpu_percent": 0.2615195293913807,
+      "other_cpu_percent": 2.005175763629923,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:45.3094161Z",
+      "phase": "during",
+      "cpu_percent": 4.630903910942729,
+      "own_cpu_percent": 1.0933399246389321,
+      "other_cpu_percent": 3.5375639863037973,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:46.8162253Z",
+      "phase": "during",
+      "cpu_percent": 1.7496755261443009,
+      "own_cpu_percent": 0.20739188478541276,
+      "other_cpu_percent": 1.542283641358888,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:48.3257666Z",
+      "phase": "during",
+      "cpu_percent": 2.419260390834088,
+      "own_cpu_percent": 0.3622789253927666,
+      "other_cpu_percent": 2.0569814654413214,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:49.8432848Z",
+      "phase": "during",
+      "cpu_percent": 4.400884909816605,
+      "own_cpu_percent": 0.6177850123972154,
+      "other_cpu_percent": 3.7830998974193895,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:51.3971967Z",
+      "phase": "during",
+      "cpu_percent": 7.487672142469282,
+      "own_cpu_percent": 0.3016580283605525,
+      "other_cpu_percent": 7.186014114108729,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:52.9019059Z",
+      "phase": "during",
+      "cpu_percent": 2.484685976740786,
+      "own_cpu_percent": 0.2596016559212903,
+      "other_cpu_percent": 2.2250843208194957,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:54.4091029Z",
+      "phase": "during",
+      "cpu_percent": 1.8840839192633685,
+      "own_cpu_percent": 0.20733852309950196,
+      "other_cpu_percent": 1.6767453961638665,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:55.9311028Z",
+      "phase": "during",
+      "cpu_percent": 4.676411151899873,
+      "own_cpu_percent": 1.0266097914986723,
+      "other_cpu_percent": 3.6498013604012005,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:57.4260851Z",
+      "phase": "during",
+      "cpu_percent": 1.585631195975734,
+      "own_cpu_percent": 0.2612907189603516,
+      "other_cpu_percent": 1.3243404770153826,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:58:58.9303213Z",
+      "phase": "during",
+      "cpu_percent": 3.2253538236593493,
+      "own_cpu_percent": 0.3635566010178455,
+      "other_cpu_percent": 2.8617972226415036,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:00.4544522Z",
+      "phase": "during",
+      "cpu_percent": 7.371404812884497,
+      "own_cpu_percent": 1.0764331331383674,
+      "other_cpu_percent": 6.294971679746129,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:01.9605981Z",
+      "phase": "during",
+      "cpu_percent": 2.799832122653889,
+      "own_cpu_percent": 0.46683724332416937,
+      "other_cpu_percent": 2.33299487932972,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:03.4728531Z",
+      "phase": "during",
+      "cpu_percent": 3.6736298561849456,
+      "own_cpu_percent": 0.2066450433293327,
+      "other_cpu_percent": 3.466984812855613,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:04.9772283Z",
+      "phase": "during",
+      "cpu_percent": 4.262347585657356,
+      "own_cpu_percent": 0.1038637169769882,
+      "other_cpu_percent": 4.158483868680367,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:06.5144747Z",
+      "phase": "during",
+      "cpu_percent": 3.6146855260972055,
+      "own_cpu_percent": 1.0672492061129564,
+      "other_cpu_percent": 2.547436319984249,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:08.0502117Z",
+      "phase": "during",
+      "cpu_percent": 12.387416281996854,
+      "own_cpu_percent": 0.40697072480509366,
+      "other_cpu_percent": 11.98044555719176,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:09.5755068Z",
+      "phase": "during",
+      "cpu_percent": 3.2052311493605656,
+      "own_cpu_percent": 0.46097637106419603,
+      "other_cpu_percent": 2.7442547782963698,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:11.1064403Z",
+      "phase": "during",
+      "cpu_percent": 3.758094261120948,
+      "own_cpu_percent": 0.9185572070896614,
+      "other_cpu_percent": 2.8395370540312865,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:12.6070675Z",
+      "phase": "during",
+      "cpu_percent": 2.350018087541317,
+      "own_cpu_percent": 0.1561846939732933,
+      "other_cpu_percent": 2.1938333935680236,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:14.1199168Z",
+      "phase": "during",
+      "cpu_percent": 4.945260822187247,
+      "own_cpu_percent": 0.46476869837597173,
+      "other_cpu_percent": 4.480492123811276,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:15.6178050Z",
+      "phase": "during",
+      "cpu_percent": 3.770648417014999,
+      "own_cpu_percent": 0.7301946834216332,
+      "other_cpu_percent": 3.040453733593366,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:17.1512016Z",
+      "phase": "during",
+      "cpu_percent": 3.2279697548573405,
+      "own_cpu_percent": 0.509489847571072,
+      "other_cpu_percent": 2.7184799072862686,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:18.6852372Z",
+      "phase": "during",
+      "cpu_percent": 14.421573969020207,
+      "own_cpu_percent": 1.884327195535749,
+      "other_cpu_percent": 12.537246773484458,
+      "intruders": []
+    },
+    {
+      "utc": "2026-10-16T06:59:20.2035921Z",
+      "phase": "after",
+      "cpu_percent": 11.000194683025455,
+      "own_cpu_percent": 0.30872228884037584,
+      "other_cpu_percent": 10.69147239418508,
+      "intruders": []
+    }
+  ]
+}

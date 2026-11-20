@@ -13,6 +13,8 @@ const skipped = Object.keys(OPT_IN).filter((tag) => !OPT_IN[tag]);
  * one alone with `--no-deps`.
  */
 const AFTER = /(a11y|probe)\.spec\.ts$/;
+/** Parallel worktrees use their own preview port without touching another checkout's server. */
+const PORT=Number(process.env.SKEIN_TEST_PORT??5190);
 
 export default defineConfig({
   testDir: 'e2e',
@@ -21,8 +23,8 @@ export default defineConfig({
   // about 2× between runs, can take more than a second each (PR #6). It only bounds a wait; no test measures speed with it.
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   grepInvert: skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined,
-  use: { baseURL: 'http://localhost:5190' },
-  webServer: { command: 'npm run preview', url: 'http://localhost:5190', reuseExistingServer: !process.env.CI, timeout: 60_000 },
+  use: { baseURL: `http://localhost:${PORT}` },
+  webServer: { command: `npm run preview -- --port ${PORT}`, url: `http://localhost:${PORT}`, reuseExistingServer: !process.env.CI, timeout: 60_000 },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: AFTER },
     { name: 'after', use: { ...devices['Desktop Chrome'] }, testMatch: AFTER, dependencies: ['chromium'] },

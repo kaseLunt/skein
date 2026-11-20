@@ -10,15 +10,18 @@ import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { findFleet, frameCache } from '../scene/frameCache';
 import { groupRelated } from '../scene/groupOutlineGeometry';
+import { drawsMeasuredRegion } from '../scene/InterferenceLayer';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
+import { interferenceClusters } from '../scene/radio';
+import { sceneStats } from '../scene/sceneStats';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { type Frame, droneState } from '../transport/frame';
-import type { SessionInfo, TerrainHeader } from '../transport/types';
+import type { RadioPicture, SearchGrid, SessionInfo, TerrainHeader } from '../transport/types';
 import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFiguresFrom } from './areaFigures';
 import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
@@ -88,9 +91,8 @@ const TEXT_STALE = 8;
  */
 const TEXT_UNTRACKED = 1e8;
 /**
- * A drone text's flags in its cache key (`DRONE_SILENT | DRONE_GROUPED`, 0 to 3), times this: above the id (≤ `MAX_DRONES`)
- * plus a tier and the selection (at most 3e8 + 5e8), so the largest key, 3 × 1e9 + 8e8 + 512 ≈ 3.8e9, stays under
- * `KEY_SPAN` (1e10): no two drones or flag sets share a text, nor reach the next kind.
+ * A drone text's contact, grouping and radio flags in its cache key. Text keys use the negative range,
+ * so added flags cannot collide with positive label keys or another entity's cached text.
  */
 const TEXT_DRONE_FLAGS = 1e9;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
@@ -129,6 +131,14 @@ export interface LabelState {
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
+  /**
+   * The raised cell the measured region's label stood by when last placed (`placeLabels`), by grid cell, not by its place in
+   * the anchor order, which a new picture or a camera move rebuilds (`addInterferenceLabel`); −1 for none: not placed last
+   * frame (hidden, or the region not drawn), or a landing since. `interferenceAnchors` holds this frame's anchors' cells, its
+   * own anchor's first.
+   */
+  interferenceCell: number;
+  interferenceAnchors: Int32Array;
   /** Labels the buffers had no room for this frame that count as hidden alerts (`countsHidden`). */
   dropped: number;
   /** The untracked ghosts among this frame's marks, on the stage or off it (design §4.5). */
@@ -205,6 +215,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     numbers: new Map(),
     measure,
     memory: new SlotMemory(),
+    interferenceCell: -1,
+    interferenceAnchors: new Int32Array(1 + MAX_LABEL_ALTS),
     dropped: 0,
     untracked: 0,
     untrackedHidden: 0,
@@ -416,7 +428,11 @@ export function collectLabels(
     st.numbers.clear();
   }
   const newLanding = landing !== null && landing !== st.landing;
-  if (newLanding) st.landing = landing;
+  if (newLanding) {
+    st.landing = landing;
+    // A new scene: the measured region's label takes its cell afresh.
+    st.interferenceCell = -1;
+  }
   b.count = 0;
   b.alts = 0;
   b.hards = 0;
@@ -493,10 +509,10 @@ export function collectLabels(
       const textTier = selected || namedDrone ? 'near' : tier;
       // The flags in the text's key, so a drone that falls silent or is heard again between the figures' refreshes reads
       // its new words on that frame; its age figure keeps their 1 Hz. The label's own key, which its slot follows, is the id's.
-      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS;
+      const textKey = -(key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS);
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, Number.isNaN(m.num[k]) ? null : m.num[k], (flags & DRONE_DEPENDS) !== 0);
         st.cache.set(textKey, text);
       }
       // Related through the display frame's links: the station's in Picture and Truth
@@ -526,6 +542,14 @@ export function collectLabels(
       st.by0[cell] = Math.min(st.by0[cell], own >= 0 ? b.ob[o + 1] : y);
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
+    } else if (kind === MARK.jammer) {
+      const key = KEY.jammer + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = { line1: `J${a} · ${m.value[k]} W`, line2: 'FOOTPRINT AT 250 M AGL', tone: 'truth', priority: PRIORITY.ghost };
+        st.cache.set(key, text);
+      }
+      addFor(st, key, text, text.priority, x, y, own, false);
     } else if (kind === MARK.station) {
       // `GS`, and `MAST 90 M` beneath it while its mast is up (U12): the mark's value, the mast's height, 0 while it is down
       // and under View as (`writeSymbols`). The words with the mast are made on a figure refresh, as a drone's are; without
@@ -972,6 +996,70 @@ export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera:
   add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
 }
 
+/** The measured region's one label (M2 §6.5, §9), at the area's priority: placed with the map's structure, under the alerts. */
+const INTERFERENCE_LABEL: LabelText = { line1: 'Interference (measured)', line2: '', tone: 'plain', priority: PRIORITY.area };
+
+/** Scratch: a raised cell's centre on the stage, px (`cellOnStage`). */
+const cellAt = new Float64Array(2);
+
+/** Whether `cell`'s centre, `LIFT_M` over the ground, stands inside the visible stage `inside` as `camera` sees it; if so, where, into `cellAt`. */
+function cellOnStage(st: LabelState, cell: number, grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): boolean {
+  const e = ((cell % grid.cols) + 0.5) * grid.cell_m;
+  const n = (Math.floor(cell / grid.cols) + 0.5) * grid.cell_m;
+  const v = st.v.set(e, ground(e, n) + LIFT_M, -n).project(camera);
+  if (Math.abs(v.z) > 1) return false;
+  cellAt[0] = ((v.x + 1) / 2) * width;
+  cellAt[1] = ((1 - v.y) / 2) * height;
+  return cellAt[0] >= inside.left && cellAt[0] <= inside.right && cellAt[1] >= inside.top && cellAt[1] <= inside.bottom;
+}
+
+/**
+ * Add the measured region's label, `clusters` being the raised cells' clusters, largest first, each nearest its centroid
+ * first (`interferenceClusters`): anchored at the centre of the first cell `camera` shows inside the visible stage `inside`,
+ * `LIFT_M` over the ground (`ground`, m), so on the largest cluster while any of its cells is on the stage, else on the
+ * next cluster with one, and none when no raised cell is. That cluster's other cells on the stage, in the same order, are
+ * its other anchors (`altCount`, at most `MAX_LABEL_ALTS` within the frame's `MAX_ALTS`), as an area's points along its
+ * outline are: where its first cell has no room, among the drones a source degrades, it stands by another cell of the same
+ * cluster, never by another cluster's. The cell it stood by when last placed (`interferenceCell`) comes first, in its slot
+ * then, while that cell is in this cluster and on the stage, so a new picture or a camera move that reorders the cells moves
+ * the label only when its cell or its cluster changes (main spec §9 rules 7 and 8). Allocates nothing.
+ */
+export function addInterferenceLabel(st: LabelState, clusters: readonly (readonly number[])[], grid: SearchGrid, ground: (e: number, n: number) => number, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  const b = st.b;
+  const kept = st.interferenceCell;
+  for (let c = 0; c < clusters.length; c++) {
+    const cells = clusters[c];
+    // Projected here, its place is in `cellAt` for the pass below to take first.
+    const first = kept >= 0 && cells.includes(kept) && cellOnStage(st, kept, grid, ground, camera, width, height, inside) ? kept : -1;
+    let i = -1;
+    for (let k = first >= 0 ? -1 : 0; k < cells.length; k++) {
+      const cell = k < 0 ? first : cells[k];
+      if (k >= 0 && (cell === first || !cellOnStage(st, cell, grid, ground, camera, width, height, inside))) continue;
+      const x = cellAt[0];
+      const y = cellAt[1];
+      if (i < 0) {
+        i = add(st, KEY.interference, INTERFERENCE_LABEL, INTERFERENCE_LABEL.priority, x, y, x, y, x, y, -1);
+        if (i < 0) return;
+        b.altStart[i] = b.alts;
+        st.interferenceAnchors[0] = cell;
+        continue;
+      }
+      if (b.altCount[i] >= MAX_LABEL_ALTS || b.alts >= MAX_ALTS) break;
+      b.altX[b.alts] = x;
+      b.altY[b.alts] = y;
+      b.altMask[b.alts] = EVERY_SLOT;
+      b.alts++;
+      b.altCount[i]++;
+      st.interferenceAnchors[b.altCount[i]] = cell;
+    }
+    if (i < 0) continue;
+    // The solver's memory names an anchor by its place in last frame's order: by the kept cell, now its own anchor, its slot
+    // alone; without that cell, no place.
+    b.prev[i] = first >= 0 && b.prev[i] >= 0 ? b.prev[i] % SLOTS : -1;
+    return;
+  }
+}
+
 /** One MGRS grid line as the label layer places its figure (`gridLabels`). */
 interface GridLabelLine {
   /** `KEY.grid` and the line's UTM easting, or its northing plus `GRID_NORTHING`: its remembered slot follows the line. */
@@ -1128,12 +1216,17 @@ export const labelSwitches = { cover: true };
 
 /**
  * Place this frame's labels, inside the visible stage (`inside`) when given, and remember each placed label's slot by key
- * for the next frame.
+ * for the next frame, and the cell the measured region's label stands by (`interferenceCell`).
  */
 export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
   solveLabels(b, width, height, labelSwitches.cover, inside);
-  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], placeOf(b, i));
+  st.interferenceCell = -1;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0) continue;
+    st.memory.remember(st.keys[i], placeOf(b, i));
+    if (st.keys[i] === KEY.interference) st.interferenceCell = st.interferenceAnchors[b.anchor[i]];
+  }
   st.memory.commit();
 }
 
@@ -1650,6 +1743,12 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let gridFine: GridLabels | null = null;
     const gridFor = (step: number, frame: UtmFrame): GridLabels =>
       step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
+    // The measured region's clusters, its cells in the order its label tries them (`interferenceClusters`), made again only
+    // for a new radio picture, which the store keeps as one object until the worker decodes the next (`carryRadio`;
+    // `sceneStats.measuredClusterBuilds` counts each); the ground its label stands over.
+    let interferenceFor: RadioPicture | null = null;
+    let measuredClusters: number[][] = [];
+    const ground = (e: number, n: number) => heightAt(header, heights, e, n);
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
@@ -1736,6 +1835,16 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
       if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);
+      // The measured region's label while the region is drawn (`drawsMeasuredRegion`, its layer's gate), on its main cluster.
+      const radio = useStore.getState().curr?.radio ?? null;
+      if (radio && drawsMeasuredRegion(frameCache.lens, useStore.getState().layers)) {
+        if (radio !== interferenceFor) {
+          interferenceFor = radio;
+          measuredClusters = interferenceClusters(radio.raised, radio.grid);
+          sceneStats.measuredClusterBuilds++;
+        }
+        addInterferenceLabel(st, measuredClusters, radio.grid, ground, camera, width, height, stageBounds);
+      }
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       writeCount(now);

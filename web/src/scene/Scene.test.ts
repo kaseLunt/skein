@@ -26,12 +26,12 @@ test("a click on a lost mark opens its entry and selects nothing; while drawing,
   const focusAlert = vi.fn();
   const add = vi.fn();
   drawClicks.add = add;
-  useStore.setState({ focusAlert, drawing: true, selection: { kind: 'drone', id: 7 } });
+  useStore.setState({ focusAlert, drawing: true, tool: 'draw', selection: { kind: 'drone', id: 7 } });
   // Drawing a watch area owns the map: the click on the square adds a vertex, the entry is not opened, the selection stays.
   mapClick(300, 300);
   expect([focusAlert.mock.calls, add.mock.calls, useStore.getState().selection]).toEqual([[], [[300, 300]], { kind: 'drone', id: 7 }]);
   // Not drawing: the square opens its entry by its key, and the selection is cleared, never made a track.
-  useStore.setState({ drawing: false });
+  useStore.setState({ drawing: false, tool: 'select' });
   mapClick(300, 300);
   expect([focusAlert.mock.calls, useStore.getState().selection]).toEqual([[['lost:41:500']], null]);
   // Anything else is a selection as before: the drone, and open ground clears it.

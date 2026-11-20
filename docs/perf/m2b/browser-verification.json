@@ -1,0 +1,480 @@
+{
+  "purpose": "Reconciliation browser verification. The local sweep and focused reruns retain their combined-coverage history; hosted CI subsequently passed the full 85-case browser suite on fdcd895.",
+  "buildRevision": "c1380341bb5634284189b29aa2406f9080c64a28",
+  "sourceNote": "Initial reconciled web build used for the local sweep and its focused platform checks; only the context-ring unit-test expected ratios changed afterward, to match the derived 82 px timeline. The later packed-checkpoint build and hosted revisions are recorded separately below.",
+  "hostedCi": [
+    {
+      "runId": 38862333487,
+      "url": "https://github.com/kaseLunt/skein/actions/runs/38862333487",
+      "headRevision": "e451c7b",
+      "conclusion": "failure",
+      "jobsPassed": 11,
+      "jobsTotal": 12,
+      "note": "Web shard 2 failed the label-click/drag case; its dependent accessibility/probe step did not run. The other jobs passed. hostedDragRepair retains the failure, falsified settling-only attempt, measured clamp geometry and fixture repair."
+    },
+    {
+      "runId": 38868927104,
+      "url": "https://github.com/kaseLunt/skein/actions/runs/38868927104",
+      "headRevision": "fdcd8952ab6d453ed97cdd3fc30c1c60e6951945",
+      "conclusion": "success",
+      "jobsPassed": 12,
+      "jobsTotal": 12,
+      "browserCasesPassed": 85,
+      "dependentAccessibilityAndProbePassed": true,
+      "singleGreenFullSuite": true,
+      "note": "All five web shards and the dependent accessibility/probe cases passed, along with Rust, parity and all five gate runners. This hosted result is distinct from the local combined-coverage history; opt-in headed performance acceptance is recorded in measurements.md."
+    }
+  ],
+  "firstSweep": {
+    "total": 84,
+    "passed": 76,
+    "failed": 5,
+    "dependencySkipped": 3,
+    "durationAsReported": "20.6m",
+    "retries": 0,
+    "logSha256": "d93583838a928f2b79f1d55a7b1883cb7b60273f23ed2761f3ed8decabd29695",
+    "repairs": [
+      {
+        "case": "the HUD sums up custody and the timeline marks and steps through events",
+        "expectation": "Use LANES and stripHeightPx for four lanes, preserve mark hit-testing, hover names, lane gaps and slider geometry."
+      },
+      {
+        "case": "the keys list is a modal dialog",
+        "expectation": "All four lane legend entries plus the active X Exercise shortcut; focus trapping and restoration unchanged."
+      },
+      {
+        "case": "the three lenses",
+        "expectation": "Shared Comms group in Picture and Truth; measured row in operator lenses, source rows in Truth alone, neither under View as."
+      },
+      {
+        "case": "the laptop's strip",
+        "expectation": "Four lanes and derived backing-canvas height; preserve containment in the 82 px full band and 56 px folded band."
+      },
+      {
+        "case": "contested, Cut Off at the cut",
+        "expectation": "View as now shows own radio observations; a 777777 dBm poisoned station answer cannot replace them. Picture caption identifies station-known links."
+      }
+    ],
+    "runner": "Full Playwright sweep on port 5193 with two workers"
+  },
+  "applicationCorrections": [
+    "The full timeline band derives its height from LANES plus the existing 44 px slider/notice/chrome allowance, so Exercise fits without overflow.",
+    "Picture Comms says station-known links. View as explains the layer is not drawn. Both non-Truth captions bypass true-link counting."
+  ],
+  "focusedSmoke": {
+    "startTimeUtc": "2026-10-16T06:24:03.170Z",
+    "durationMs": 174838.641,
+    "passed": 6,
+    "failed": 0,
+    "flaky": 0,
+    "retries": 0,
+    "rawReportSha256": "ec12a234837b15e482c70db44fde8629ebb7f41e029b2a7000c61f211d92a6df",
+    "cases": [
+      {
+        "title": "the HUD sums up custody and the timeline marks and steps through events",
+        "durationMs": 21768,
+        "startTimeUtc": "2026-10-16T06:24:04.639Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back",
+        "durationMs": 8642,
+        "startTimeUtc": "2026-10-16T06:24:26.521Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone, toggles a layer with one frame, the MGRS grid on and off again, and switches the basemap (F31; M1.5d Tasks 3 and 4)",
+        "durationMs": 56600,
+        "startTimeUtc": "2026-10-16T06:24:35.169Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "a resize across 1500 px and 720 px moves the card and the timeline; a panel never resizes the canvas; labels stay inside the visible stage",
+        "durationMs": 7427,
+        "startTimeUtc": "2026-10-16T06:25:31.776Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design \u00a73.2, \u00a74.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9); the Mesh readout in S10's order between custody and the fleet, in the form R2 gives it from its measured twins, full or icon-only either side of where it gives way, short of its full form only with the rate folded, and the rate folded at 1500 px and over only with the exercise at its floor (M2a Task 8)",
+        "durationMs": 25307,
+        "startTimeUtc": "2026-10-16T06:25:39.209Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "contested, Cut Off at the cut: the group out, outlined and counted, Mesh amber, the silence alert, the station card in both slots and the focus across its swap, no station number under View as, Truth comms and ghosts, contrast; paused, nothing redraws (M2a UI)",
+        "durationMs": 53428,
+        "startTimeUtc": "2026-10-16T06:26:04.521Z",
+        "status": "passed",
+        "retry": 0
+      }
+    ]
+  },
+  "afterProject": {
+    "startTimeUtc": "2026-10-16T06:27:21.764Z",
+    "durationMs": 94113.803,
+    "passed": 3,
+    "failed": 0,
+    "flaky": 0,
+    "retries": 0,
+    "rawReportSha256": "0a4bd89fa7bfe630b2f0bf83c046cf830cd3e68d45956a82646e0f4651d01e28",
+    "cases": [
+      {
+        "title": "text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference and one to go to, Truth, the Keys button at the foot of the rail, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H\u2019s 6:1 on its ground in each (ruling 7)",
+        "durationMs": 39194,
+        "startTimeUtc": "2026-10-16T06:27:22.278Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "the \u00a78.2 probe runs in the page and shows its result, ready to copy",
+        "durationMs": 25921,
+        "startTimeUtc": "2026-10-16T06:28:01.591Z",
+        "status": "passed",
+        "retry": 0
+      },
+      {
+        "title": "the probe with ?at= plays from that second and first waits, paused, for the start seek to land and the canvas to rest (U14; M2a Task 14 review m-4)",
+        "durationMs": 28304,
+        "startTimeUtc": "2026-10-16T06:28:27.517Z",
+        "status": "passed",
+        "retry": 0
+      }
+    ]
+  },
+  "combinedCoverage": {
+    "uniqueCasesPassed": 85,
+    "fromFirstSweep": 76,
+    "repairedFailuresPassed": 5,
+    "afterProjectPassed": 3,
+    "additionalRecheck": "The already-passing resize-layout case was rerun with the new timeline height.",
+    "singleGreenFullSuite": false,
+    "checkpointCaseExpansion": {
+      "previousHeavyCases": 1,
+      "currentHeavyCases": 2,
+      "explanation": "The former single thinning case is replaced by the 64 MiB full-retention case and the 8 MiB fallback-thinning case. Together with the previous combined coverage this covers the current 85 distinct cases; it is not one green full-suite run."
+    }
+  },
+  "captures": [
+    {
+      "path": "web/captures/m2b/truth-source.png",
+      "ignoredLocalArtifact": true,
+      "sha256": "b9cf939f24e3fba857b96651fc7e6020c4a6980323bba2c258fbf73df427292e",
+      "viewport": [
+        1600,
+        900
+      ],
+      "lens": "truth",
+      "scenario": "valley-watch-radio.json",
+      "tick": 102,
+      "sourceMarkers": 1,
+      "sourceFootprintSegments": 152,
+      "measuredRegionSegments": 0,
+      "inspection": "Viewed at full size; panels, map and timeline stay within the frame. Exercise panel identifies the active source and the evaluator footprint is drawn."
+    },
+    {
+      "path": "web/captures/m2b/picture-measured-region.png",
+      "ignoredLocalArtifact": true,
+      "sha256": "e8954944475d80a4ca40f5e146b00df00ef3f8c00f20868bc590f879907807b0",
+      "viewport": [
+        1600,
+        900
+      ],
+      "lens": "picture",
+      "scenario": "valley-watch-contested.json",
+      "tick": 6500,
+      "sourceMarkers": 0,
+      "sourceFootprintSegments": 0,
+      "measuredRegionSegments": 69,
+      "inspection": "Viewed at full size; panels, map and timeline stay within the frame. Layers shows the measured-region hatch row; JAMMED/DEAF labels and measured hatching are visible, with zero source geometry."
+    }
+  ],
+  "hostedDragRepair": {
+    "hostedFailure": {
+      "runId": 38862333487,
+      "jobId": 116847228779,
+      "shard": 2,
+      "passed": 22,
+      "failed": 1,
+      "case": "a click on a label selects what it names, and a press on one still pans the map",
+      "maximumPanErrorPx": 11.3197021484375,
+      "allowedPanErrorPx": 3
+    },
+    "discardedSettlingOnlyAttempt": {
+      "hypothesis": "Opening a selection card might leave a delayed camera flight running before the drag baseline. This was a code-supported race hypothesis, not a reproduced trace.",
+      "change": "Wait for framesSettled after the selected-panel assertion. No tolerance, timeout, or existing assertion changed.",
+      "load": "A separate Chromium process repeated the existing Valley Watch custody smoke case with one worker.",
+      "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/smoke.spec.ts --grep \"a click on a label selects what it names, and a press on one still pans the map\" --project=chromium --workers=1 --repeat-each=3 --reporter=json",
+      "startTimeUtc": "2026-10-16T07:18:37.953Z",
+      "durationMs": 62893.534999999996,
+      "passed": 0,
+      "failed": 3,
+      "retries": 0,
+      "runs": [
+        {
+          "durationMs": 19559,
+          "startTimeUtc": "2026-10-16T07:18:38.949Z",
+          "status": "failed",
+          "retry": 0,
+          "maximumPanErrorPx": 11.3197021484375
+        },
+        {
+          "durationMs": 19677,
+          "startTimeUtc": "2026-10-16T07:18:59.259Z",
+          "status": "failed",
+          "retry": 0,
+          "maximumPanErrorPx": 11.3197021484375
+        },
+        {
+          "durationMs": 20862,
+          "startTimeUtc": "2026-10-16T07:19:19.823Z",
+          "status": "failed",
+          "retry": 0,
+          "maximumPanErrorPx": 11.3197021484375
+        }
+      ],
+      "rawReportSha256": "a495047cb8b6972d8eaed9702fb9e302c979eec42df4dc9ceb480efccf521105",
+      "conclusion": "The identical error in all three runs falsified the settling-only explanation."
+    },
+    "geometryDiagnostic": {
+      "command": "Same focused case, once, with temporary before/after instrumentation; logging removed afterward.",
+      "rawReportSha256": "5b88814fd1e0f0133bfb04818d73c3e72e6d939cf6107b73f1926c3becd3be56",
+      "mpp": 15.642201834862384,
+      "movingBefore": false,
+      "flightAskedBefore": null,
+      "flightGoalBefore": null,
+      "footprintWestBeforeM": -9150.688073394493,
+      "footprintWestAfterM": -10225,
+      "ringWestM": -10225,
+      "requestedPanPx": [
+        80,
+        40
+      ],
+      "observedPanPx": [
+        68.6802978515625,
+        40
+      ],
+      "conclusion": "The west edge reached the context-ring boundary. Only 68.6803 px of the requested 80 px horizontal pan was available; the controls correctly clamped the remaining 11.3197 px. This is deterministic fixture geometry, not a timing race."
+    },
+    "finalFixture": {
+      "productionChanged": false,
+      "setup": "After the label click selects its track, click the existing Zoom in button once and wait for framesSettled. Before choosing the drag label, assert westward ground margin exceeds 80 px and northward margin exceeds 40 px using ringSquare(session.terrain.header) and the displayed footprint.",
+      "preservedAssertions": "Label click selects the named track; the stage canvas is beneath the drone label; dragging preserves selection; drone movement is 80 px right and 40 px down, with maximum error at most 3 px.",
+      "validation": {
+        "startTimeUtc": "2026-10-16T07:24:11.662Z",
+        "durationMs": 53729.246,
+        "passed": 3,
+        "failed": 0,
+        "flaky": 0,
+        "retries": 0,
+        "runs": [
+          {
+            "durationMs": 16887,
+            "startTimeUtc": "2026-10-16T07:24:12.640Z",
+            "status": "passed",
+            "retry": 0
+          },
+          {
+            "durationMs": 17256,
+            "startTimeUtc": "2026-10-16T07:24:30.264Z",
+            "status": "passed",
+            "retry": 0
+          },
+          {
+            "durationMs": 16948,
+            "startTimeUtc": "2026-10-16T07:24:48.284Z",
+            "status": "passed",
+            "retry": 0
+          }
+        ],
+        "maximumMs": 17256,
+        "rawReportSha256": "e14048331d2d48dae85829f5fdd01faf00319a0d2034fe27dac6bbc457b07ee9",
+        "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/smoke.spec.ts --grep \"a click on a label selects what it names, and a press on one still pans the map\" --project=chromium --workers=1 --repeat-each=3 --reporter=json",
+        "load": "A separate one-worker Chromium runner repeatedly executed Valley Watch draws custody links and explains a custodian, beginning before the focused runner and stopped after it completed. Its partial load-only run is not a correctness result.",
+        "backgroundCompletedPasses": 26,
+        "backgroundStoppedAfterValidation": true
+      },
+      "timeout": "Unchanged: ciTimeout(17600), base 154880 ms and the existing onCi wrapper 309760 ms on CI. The maximum loaded duration of 17256 ms remains below the original 17600 ms calibration input.",
+      "processCleanup": "Focused runner exited; background custody runner and own port 5193 preview were stopped."
+    }
+  },
+  "packedSnapshotBuild": {
+    "appBuildStamp": "e451c7b-dirty",
+    "indexWrittenAtUtc": "2026-10-16T07:33:42.788850+00:00",
+    "assetSha256": {
+      "index.html": "51b9aa5905c37aace097376dff6657fc53b6238249166c45792d29515a7fbba6",
+      "assets/index-CPBBSDg2.js": "6a2390bd55ac328e73fe4f4c6caea80233ea7dd21dbb0ac331c6358257f0d690",
+      "assets/sim.worker-Dvcwj3zP.js": "4b8a2e9f067b43c4c9dd36f7b21a15e684f38b8d31ec1e23a2d24dfab0e0ab4d",
+      "assets/ProbePanel-BOvx2SGi.js": "f6a6f12aee56525ec124b7d76f3bec69820065234094ed3c2919a3e7ee20882a"
+    },
+    "purpose": "Local app build with packed checkpoints. The following focused checks supplement earlier combined browser coverage; they are not a single green full-suite run. The later hosted full-suite result is recorded in hostedCi.",
+    "replaySeekLookahead": {
+      "startTimeUtc": "2026-10-16T07:33:58.303Z",
+      "durationMs": 10030.394,
+      "passed": 3,
+      "failed": 0,
+      "flaky": 0,
+      "retries": 0,
+      "rawReportSha256": "6d19acb2acc47362c6f162d2c326f23a69af204f9e8a1608165491f699aa54d1",
+      "cases": [
+        {
+          "title": "a frame at a tick reached by playing is the frame a seek to that tick shows",
+          "durationMs": 3394,
+          "startTimeUtc": "2026-10-16T07:34:00.676Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "seek and branch equal direct simulation",
+          "durationMs": 2335,
+          "startTimeUtc": "2026-10-16T07:34:04.165Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "after an input, the look-ahead covers the run, and a seek that lands on it equals the same seek in another session",
+          "durationMs": 1448,
+          "startTimeUtc": "2026-10-16T07:34:06.505Z",
+          "status": "passed",
+          "retry": 0
+        }
+      ]
+    },
+    "nonHeavyJamming": {
+      "startTimeUtc": "2026-10-16T07:35:19.929Z",
+      "durationMs": 55022.02,
+      "passed": 5,
+      "failed": 0,
+      "flaky": 0,
+      "retries": 0,
+      "rawReportSha256": "05e21b90a396f19bd75ce2373d8bf476e7faedf608890c8613b8fd324abfdfbf",
+      "cases": [
+        {
+          "title": "white cell places and lifts sources; seek and replay links reproduce the same state",
+          "durationMs": 9073,
+          "startTimeUtc": "2026-10-16T07:35:22.066Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "Picture and View as draw zero source geometry even with poisoned truth, including lens transitions",
+          "durationMs": 24448,
+          "startTimeUtc": "2026-10-16T07:35:31.242Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "a jammed station produces silent cards that ignore a poisoned live drone record",
+          "durationMs": 7233,
+          "startTimeUtc": "2026-10-16T07:35:55.698Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "placement and watch-area drawing have one map owner, and Escape cancels the active tool",
+          "durationMs": 6579,
+          "startTimeUtc": "2026-10-16T07:36:02.937Z",
+          "status": "passed",
+          "retry": 0
+        },
+        {
+          "title": "a live lift after seeking replaces an obsolete future lift and rejects invalid branches without changing replay",
+          "durationMs": 4830,
+          "startTimeUtc": "2026-10-16T07:36:09.677Z",
+          "status": "passed",
+          "retry": 0
+        }
+      ]
+    },
+    "memoryCalibration": {
+      "startTimeUtc": "2026-10-16T07:34:24.273Z",
+      "durationMs": 316669.109,
+      "passed": 6,
+      "failed": 0,
+      "flaky": 0,
+      "retries": 0,
+      "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/jamming.spec.ts --grep \"the contested run.*checkpoints\" --project=chromium --workers=1 --repeat-each=3 --reporter=json",
+      "rawReportSha256": "32700b4eeea79a49bca5d7995224f773904cea92dd199922587e95bceedcc033",
+      "load": {
+        "command": "SKEIN_TEST_PORT=5193 npx playwright test e2e/smoke.spec.ts --grep \"Valley Watch draws custody links and explains a custodian\" --project=chromium --workers=1 --repeat-each=200 --reporter=list",
+        "backgroundCompletedPasses": 134,
+        "backgroundStoppedAfterValidation": true,
+        "note": "Load-only runner started before calibration and was intentionally stopped afterward; its partial run is not an additional correctness result. The separate final-build non-heavy jamming run on port 5194 overlapped the first pair of memory cases."
+      },
+      "sharedAssertions": "At tick 6500 one source is active with a nonempty true footprint and the true two-way radio graph is partitioned. Snapshot bytes stay within the chosen budget at tick 6500, tick 12000, and after seeking back to tick 6500. Digest and complete interferenceTruth exactly match the original active-source state after restore; no page errors.",
+      "cases": [
+        {
+          "title": "@heavy the contested run retains all 121 checkpoints within 64 MiB and restores an active-source state",
+          "budgetMiB": 64,
+          "endCheckpointAssertion": "exactly 121",
+          "runs": [
+            {
+              "startTimeUtc": "2026-10-16T07:34:24.895Z",
+              "durationMs": 50141,
+              "status": "passed",
+              "retry": 0
+            },
+            {
+              "startTimeUtc": "2026-10-16T07:36:23.582Z",
+              "durationMs": 47805,
+              "status": "passed",
+              "retry": 0
+            },
+            {
+              "startTimeUtc": "2026-10-16T07:38:02.122Z",
+              "durationMs": 48562,
+              "status": "passed",
+              "retry": 0
+            }
+          ],
+          "maximumMs": 50141,
+          "timeoutLocalInputMs": 90800,
+          "timeoutBaseMs": 799040,
+          "timeoutCiMs": 1598080
+        },
+        {
+          "title": "@heavy the contested run thins checkpoints within 8 MiB and restores an active-source state",
+          "budgetMiB": 8,
+          "endCheckpointAssertion": "fewer than 121",
+          "runs": [
+            {
+              "startTimeUtc": "2026-10-16T07:35:15.129Z",
+              "durationMs": 67861,
+              "status": "passed",
+              "retry": 0
+            },
+            {
+              "startTimeUtc": "2026-10-16T07:37:11.481Z",
+              "durationMs": 50162,
+              "status": "passed",
+              "retry": 0
+            },
+            {
+              "startTimeUtc": "2026-10-16T07:38:50.773Z",
+              "durationMs": 50116,
+              "status": "passed",
+              "retry": 0
+            }
+          ],
+          "maximumMs": 67861,
+          "timeoutLocalInputMs": 90800,
+          "timeoutBaseMs": 799040,
+          "timeoutCiMs": 1598080
+        }
+      ],
+      "timeoutDecision": "Both maxima remain below the existing 90800 ms loaded basis, which is retained without increasing any timeout or weakening an assertion.",
+      "processCleanup": "Focused runner exited; background custody runner and own port 5193 preview stopped."
+    },
+    "coverage": {
+      "uniqueCasesPassed": 10,
+      "executionsPassed": 14,
+      "failed": 0,
+      "retries": 0,
+      "singleGreenFullSuite": false
+    }
+  }
+}

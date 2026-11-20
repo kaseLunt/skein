@@ -1,9 +1,11 @@
 use skein_cli::coverage::reach_margin_db;
+use skein_cli::jammer_probe::probe_jammers;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_mast, coverage_map, custody_series, custody_svg, digest_stream, export_run, handoff,
-    load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    check_interference, check_mast, coverage_map, custody_series, custody_svg, digest_stream,
+    export_run, handoff, load_bundle, read_inputs, ridge_world, run, write_test_world,
+    write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -20,10 +22,12 @@ commands:
   bench         --scenario FILE [--seed N] [--warm-up N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
   bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
+  probe-jammers --scenario FILE [--powers 1,10] [--out FILE]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
+  check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
   export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
@@ -31,10 +35,10 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 3] = ["channel", "mast", "cuts"];
+const ARM_FLAGS: [&str; 4] = ["channel", "mast", "cuts", "jammers"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -117,6 +121,7 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
         channel_radio,
         mast_off: off("mast")?,
         cuts_off: off("cuts")?,
+        jammers_off: off("jammers")?,
     })
 }
 
@@ -221,6 +226,21 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 None,
             )
         }
+        "probe-jammers" => {
+            flags.accept(command, &["scenario", "powers", "out"])?;
+            let powers: Vec<f64> = flags
+                .get("powers")
+                .unwrap_or("1,10")
+                .split(',')
+                .map(|value| {
+                    value
+                        .parse()
+                        .map_err(|_| CliError(format!("--powers: not a number: {value}")))
+                })
+                .collect::<Result<_, _>>()?;
+            let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
+            emit(to_json(&probe_jammers(&bundle, &powers)?), flags.get("out"))
+        }
         "handoff" => {
             flags.accept(
                 command,
@@ -293,6 +313,33 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                     "before the raise fewer than {MAST_MIN_OUT} silent drones were in groups of two or more, a drone the station did not hear was still unheard {} s after it, or the station heard less than {MAST_MIN_GAIN} more of the fleet with the mast than without it",
                     c.bound_s
                 )));
+            }
+            Ok(())
+        }
+        "check-interference" => {
+            flags.accept(
+                command,
+                &[&["scenario", "seeds", "require-activation"][..], &ARM_FLAGS].concat(),
+            )?;
+            let require_activation = match flags.get("require-activation") {
+                None => false,
+                Some("true") => true,
+                Some(value) => {
+                    return Err(CliError(format!(
+                        "--require-activation takes true, found {value}"
+                    )));
+                }
+            };
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let mut check = check_interference(&bundle, flags.number("seeds", 20u64)?)?;
+            if require_activation {
+                check.require_activation();
+            }
+            check.arm = arm.name();
+            emit(to_json(&check), None)?;
+            if !check.passed {
+                return Err(CliError("interference gate failed: an unexplained or quiet-region raise, more than one noise-explained raise in the arm, no region within 60 s of activation, or a required activation was not met in every seed".into()));
             }
             Ok(())
         }
@@ -416,6 +463,43 @@ mod tests {
     }
 
     #[test]
+    fn jammer_probe_writes_its_report_and_rejects_invalid_power_arguments() {
+        let dir = World::new("skein-cli-jammer-probe");
+        let path = dir.join("crossing.json");
+        let mut scenario: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        scenario["channel"] = "radio".into();
+        scenario["jammers"] = serde_json::json!([{
+            "site": {"e": 1000.0, "n": 1000.0}, "on": []
+        }]);
+        std::fs::write(&path, serde_json::to_string(&scenario).unwrap()).unwrap();
+        let out = dir.join("probe.json");
+        cli(&args(&[
+            "probe-jammers",
+            "--scenario",
+            path.to_str().unwrap(),
+            "--powers",
+            "1,10",
+            "--out",
+            out.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let report: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!(report["cases"].as_array().unwrap().len(), 8);
+        assert_eq!(report["cases"][4]["receiver_agl_m"], 400.0);
+        let err = cli(&args(&[
+            "probe-jammers",
+            "--scenario",
+            path.to_str().unwrap(),
+            "--powers",
+            "one,10",
+        ]))
+        .unwrap_err();
+        assert!(err.0.starts_with("--powers: not a number"));
+    }
+
+    #[test]
     fn handoff_refuses_a_bundle_that_is_not_the_ridge_world() {
         let dir = World::new("skein-cli-not-ridge");
         // The ridge world without its vehicle: the check would read vehicle 0.
@@ -447,7 +531,8 @@ mod tests {
                 ideal: true,
                 channel_radio: false,
                 mast_off: true,
-                cuts_off: true
+                cuts_off: true,
+                jammers_off: false,
             }
         );
         assert_eq!(
@@ -464,9 +549,45 @@ mod tests {
         );
         assert_eq!(err(&["--mast", "on"]), "--mast takes off, found on");
         assert_eq!(err(&["--cuts", "up"]), "--cuts takes off, found up");
-        // Only run, digest and check-custody take an arm.
+        assert_eq!(err(&["--jammers", "on"]), "--jammers takes off, found on");
+        assert!(pick(&["--jammers", "off"]).unwrap().jammers_off);
+        // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
         assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");
+    }
+
+    #[test]
+    fn the_contested_gate_flag_refuses_disabled_or_never_active_sources() {
+        let dir = World::new("skein-cli-contested-gate");
+        let path = dir.join("crossing.json");
+        let mut scenario: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        scenario["channel"] = "radio".into();
+        scenario["duration_s"] = 5.0.into();
+        scenario["jammers"] = serde_json::json!([{
+            "site": {"e": 1000.0, "n": 1000.0}, "on": [[10.0, 20.0]]
+        }]);
+        std::fs::write(&path, scenario.to_string()).unwrap();
+        let base = [
+            "check-interference",
+            "--scenario",
+            path.to_str().unwrap(),
+            "--seeds",
+            "1",
+        ];
+        for arm in [&[][..], &["--jammers", "off"][..]] {
+            cli(&args(&[&base[..], arm].concat())).unwrap();
+            let err = cli(&args(
+                &[&base[..], arm, &["--require-activation", "true"]].concat(),
+            ))
+            .unwrap_err();
+            assert!(err.0.contains("required activation was not met"), "{err}");
+        }
+        let err = cli(&args(
+            &[&base[..], &["--require-activation", "false"]].concat(),
+        ))
+        .unwrap_err();
+        assert!(err.0.starts_with("--require-activation takes true"));
     }
 
     #[test]

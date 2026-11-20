@@ -1,10 +1,7 @@
-import type { OperatorInput, SimEvent } from '../transport/types';
+import type { RecordedInput, SimEvent } from '../transport/types';
 import { DEFAULT_SNAPSHOT_BUDGET, MIN_SNAPSHOT_BUDGET } from '../transport/workerOptions';
 
-export interface ScheduledInput {
-  tick: number;
-  input: OperatorInput;
-}
+export type ScheduledInput = RecordedInput;
 
 export const SNAPSHOT_INTERVAL = 100;
 
@@ -28,6 +25,11 @@ export class InputLog {
    * `currentTick` is behind the horizon. The caller must then clear the simulation's pending inputs
    * and drop snapshots and events after `currentTick`.
    */
+  /** Read-only preflight: rejected input must preserve both the recorded future and replay status. */
+  wouldBranch(currentTick: number, horizon: number): boolean {
+    return this.replaying && currentTick < horizon;
+  }
+
   beginLiveInput(currentTick: number, horizon: number): boolean {
     if (!this.replaying) return false;
     this.replaying = false;
@@ -42,6 +44,13 @@ export class InputLog {
 
   after(tick: number): ScheduledInput[] {
     return this.items.filter((s) => s.tick > tick);
+  }
+
+  all(): ScheduledInput[] { return this.items.slice(); }
+
+  exerciseEvents(after: number, through: number): SimEvent[] {
+    return this.items.flatMap((s) => 'exercise' in s && s.tick > after && s.tick <= through
+      ? [{ tick: s.tick, kind: { ExerciseInput: s.exercise } }] : []);
   }
 }
 

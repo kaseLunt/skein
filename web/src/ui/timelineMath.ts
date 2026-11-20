@@ -14,7 +14,7 @@ import { type NumberAt, lensName, numberIndex, numberName, ownName, trackName } 
  */
 
 /** What an event is on the strip: a detection, a handoff, a drop (lost), a likely duplicate's drop, or an operator input. */
-export type Mark = 'detection' | 'handoff' | 'drop' | 'duplicate' | 'input';
+export type Mark = 'detection' | 'handoff' | 'drop' | 'duplicate' | 'input' | 'exercise';
 
 /** What each mark stands for, in the keys list's legend. */
 export const MARK_NAMES: Readonly<Record<Mark, string>> = {
@@ -23,17 +23,19 @@ export const MARK_NAMES: Readonly<Record<Mark, string>> = {
   drop: 'Track dropped',
   duplicate: 'Track dropped: likely duplicate',
   input: 'Operator input applied',
+  exercise: 'Exercise input (white cell)',
 };
 
 /** The timeline's lanes, top to bottom (design §4.3, F32); M2 adds Comms and Exercise. */
-export type Lane = 'tracks' | 'custody' | 'orders';
-export const LANES: readonly Lane[] = ['tracks', 'custody', 'orders'];
-export const LANE_OF: Readonly<Record<Mark, Lane>> = { detection: 'tracks', drop: 'tracks', duplicate: 'tracks', handoff: 'custody', input: 'orders' };
+export type Lane = 'tracks' | 'custody' | 'orders' | 'exercise';
+export const LANES: readonly Lane[] = ['tracks', 'custody', 'orders', 'exercise'];
+export const LANE_OF: Readonly<Record<Mark, Lane>> = { detection: 'tracks', drop: 'tracks', duplicate: 'tracks', handoff: 'custody', input: 'orders', exercise: 'exercise' };
 /** Each lane's name: the notice line shows it on a hover, and the keys list names them top to bottom (notes §4.1). */
 export const LANE_NAMES: Readonly<Record<Lane, string>> = {
   tracks: 'Tracks lane: confirmations; a red square where a track was lost',
   custody: 'Custody lane: handoffs between drones',
   orders: 'Orders lane: operator inputs the station applied',
+  exercise: 'Exercise lane: white-cell inputs applied',
 };
 /** A lane's height and the gap between lanes, CSS px; a lost track's square, CSS px. */
 export const LANE_PX = 8;
@@ -78,6 +80,7 @@ export function markOf(e: SimEvent): Mark | null {
   if ('TrackConfirmed' in k) return 'detection';
   if ('TrackDropped' in k) return k.TrackDropped.neighbor === null ? 'drop' : 'duplicate';
   if ('OperatorInput' in k) return 'input';
+  if ('ExerciseInput' in k) return 'exercise';
   if ('Custody' in k && k.Custody.from !== null) return 'handoff';
   return null;
 }
@@ -190,6 +193,10 @@ function likelyDuplicate(neighbor: { number: number } | null, own: boolean): str
 export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = false): string {
   const name = lensName(own);
   const k = e.kind;
+  if ('ExerciseInput' in k) {
+    const i = k.ExerciseInput;
+    return 'PlaceJammer' in i ? `Exercise: placed ${i.PlaceJammer.power_w} W jammer` : `Exercise: lifted jammer ${i.LiftJammer.id}`;
+  }
   if ('TrackConfirmed' in k) return `${name(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
   if ('TrackDropped' in k) {
     const duplicate = likelyDuplicate(k.TrackDropped.neighbor, own);
@@ -223,6 +230,8 @@ export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = f
   if ('TrackFresh' in k) return `${name(k.TrackFresh.track, k.TrackFresh.number)} measured again`;
   if ('ContactLost' in k) return `D${k.ContactLost.drone} out of contact`;
   if ('ContactRegained' in k) return `D${k.ContactRegained.drone} back in contact`;
+  if ('DegradedCustodian' in k) return `D${k.DegradedCustodian.drone} ${k.DegradedCustodian.active ? 'degraded sole custodian' : 'custodian degradation cleared'}`;
+  if ('InterferenceMeasured' in k) return `Interference first measured by D${k.InterferenceMeasured.drone}`;
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }
 
@@ -262,7 +271,7 @@ export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, stale
   else if ('Custody' in k) what = `Handover ${name(k.Custody.track, k.Custody.number)}, D${k.Custody.from} to D${k.Custody.drone}`;
   else if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) what = `Operator input: watch area ${k.OperatorInput.AddWatchArea.name}`;
   else if ('OperatorInput' in k && 'SetPatrolArea' in k.OperatorInput) what = 'Operator input: patrol area';
-  else what = `Operator input: ${describe(e, at, staleAfterS, own)}`;
+  else what = 'ExerciseInput' in k ? describe(e, at, staleAfterS, own) : `Operator input: ${describe(e, at, staleAfterS, own)}`;
   const more = marked.length > 1 ? `, and ${marked.length - 1} more` : '';
   return `${what}${more}, ${formatClock(e.tick, tickHz)}`;
 }

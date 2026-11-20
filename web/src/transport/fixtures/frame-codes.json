@@ -15,6 +15,7 @@
   "radio_flags": {
     "ab_up": 1,
     "ba_up": 2,
+    "bridge": 16,
     "cut": 8,
     "weak": 4
   }

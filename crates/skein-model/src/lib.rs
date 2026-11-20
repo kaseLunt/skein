@@ -7,6 +7,7 @@ pub mod mission;
 pub mod msg;
 pub mod params;
 pub mod radio;
+pub mod radio_observation;
 pub mod rng;
 pub mod roads;
 pub mod sensor;

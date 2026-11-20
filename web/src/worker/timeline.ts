@@ -1,7 +1,8 @@
 import { decodeEvents } from '../transport/decode';
-import type { OperatorInput, SimEvent, WorkerMemory } from '../transport/types';
+import type { ExerciseInput, OperatorInput, RecordedInput, SimEvent, WorkerMemory } from '../transport/types';
 import { clampTick } from '../transport/ticks';
 import { EventLog, InputLog, SNAPSHOT_INTERVAL, planSeek, thinSnapshots } from './session';
+import { packSnapshot, unpackSnapshot, type RetainedSnapshot } from './snapshotCodec';
 
 /**
  * The worker's frame interval, ms: its loop posts at most one frame per interval, and so does a
@@ -30,6 +31,10 @@ export interface Engine {
   scheduleInput(tick: bigint, inputJson: string): void;
   checkInput(inputJson: string): void;
   applyInput(inputJson: string): bigint;
+  checkExercise(json: string): void;
+  checkExerciseAfterBranch(json: string): void;
+  inject(json: string): bigint;
+  scheduleExercise(tick: bigint, json: string): void;
   drainEventsJson(): string;
 }
 
@@ -75,14 +80,14 @@ export interface TimelineOut {
  * while a seek settles, and posts no frame. Its events wait in the event log until a seek restores
  * one of its snapshots. An operator input changes that future, so it discards the look-ahead's
  * snapshots and events and the look-ahead starts again from the horizon. Its first error turns it
- * off for the session. Snapshots past the budget are thinned with distance from the playhead
- * (`thinSnapshots`), and a seek then may start farther back.
+ * off for the session. Snapshots are packed independently; those past the retained-byte budget are
+ * thinned with distance from the playhead (`thinSnapshots`), and a seek then may start farther back.
  */
 export class Timeline {
   readonly events = new EventLog();
   readonly log = new InputLog();
-  private readonly snapshots = new Map<number, Uint8Array>();
-  /** What the snapshots take, bytes. */
+  private readonly snapshots = new Map<number, RetainedSnapshot>();
+  /** Actual retained snapshot buffers, bytes; unpacked restore scratch is not kept. */
   private bytes = 0;
   private settle: { target: number; waiters: number[] } | null = null;
   /** Whether the look-ahead must start again from the horizon before it goes on. */
@@ -154,11 +159,13 @@ export class Timeline {
 
   /** Keep a snapshot at `tick`; past the budget, thin them all with distance from the playhead. */
   private store(tick: number, bytes: Uint8Array): void {
-    this.snapshots.set(tick, bytes);
-    this.bytes += bytes.length;
+    const retained = packSnapshot(bytes);
+    this.drop(tick);
+    this.snapshots.set(tick, retained);
+    this.bytes += retained.bytes.byteLength;
     if (this.bytes <= this.budgetBytes) return;
     const sizes = new Map<number, number>();
-    for (const [t, b] of this.snapshots) sizes.set(t, b.length);
+    for (const [t, b] of this.snapshots) sizes.set(t, b.bytes.byteLength);
     for (const t of thinSnapshots(sizes, this.tick, this.budgetBytes)) this.drop(t);
   }
 
@@ -166,7 +173,7 @@ export class Timeline {
     const b = this.snapshots.get(tick);
     if (!b) return;
     this.snapshots.delete(tick);
-    this.bytes -= b.length;
+    this.bytes -= b.bytes.byteLength;
   }
 
   private stepOnce(): void {
@@ -177,7 +184,10 @@ export class Timeline {
 
   /** Log the engine's events up to now. */
   private drain(): void {
-    this.events.add(decodeEvents(JSON.parse(this.sim.drainEventsJson())), this.tick);
+    const events = decodeEvents(JSON.parse(this.sim.drainEventsJson()));
+    events.push(...this.log.exerciseEvents(this.events.horizon, this.tick));
+    events.sort((a, b) => a.tick - b.tick);
+    this.events.add(events, this.tick);
   }
 
   /** Log the engine's events up to now and return those not yet sent, for a frame. */
@@ -211,9 +221,9 @@ export class Timeline {
     const at = this.tick;
     const restore = at < base || at > to;
     if (restore) {
-      this.sim.loadSnapshot(this.snapshots.get(base)!);
+      this.sim.loadSnapshot(unpackSnapshot(this.snapshots.get(base)!));
       this.sim.clearPendingInputs();
-      for (const r of this.log.after(base)) this.sim.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
+      for (const r of this.log.after(base)) scheduleRecorded(this.sim, r);
       // A look-ahead snapshot: the ticks up to it join the timeline, with the events logged ahead.
       if (base > this.events.horizon) this.events.promote(base);
     }
@@ -272,9 +282,9 @@ export class Timeline {
     try {
       const base = planSeek(this.snapshots.keys(), this.events.horizon);
       if (this.restartAhead || Number(a.tick()) < base) {
-        a.loadSnapshot(this.snapshots.get(base)!);
+        a.loadSnapshot(unpackSnapshot(this.snapshots.get(base)!));
         a.clearPendingInputs();
-        for (const r of this.log.after(base)) a.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
+        for (const r of this.log.after(base)) scheduleRecorded(a, r);
         this.events.clearAhead();
         this.restartAhead = false;
       }
@@ -285,7 +295,12 @@ export class Timeline {
         t++;
         if (t % SNAPSHOT_INTERVAL === 0 && t > this.events.horizon && !this.snapshots.has(t)) this.store(t, a.snapshot());
       }
-      if (t > from) this.events.addAhead(decodeEvents(JSON.parse(a.drainEventsJson())), t);
+      if (t > from) {
+        const events = decodeEvents(JSON.parse(a.drainEventsJson()));
+        events.push(...this.log.exerciseEvents(this.events.reach, t));
+        events.sort((x, y) => x.tick - y.tick);
+        this.events.addAhead(events, t);
+      }
     } catch (e) {
       this.ahead = null;
       this.dropAhead();
@@ -335,12 +350,20 @@ export class Timeline {
    * look-ahead's future is discarded whatever the input, and it starts again from the horizon.
    */
   input(input: OperatorInput): number {
+    return this.live({ input });
+  }
+
+  exercise(exercise: ExerciseInput): number { return this.live({ exercise }); }
+
+  private live(entry: {input: OperatorInput} | {exercise: ExerciseInput}): number {
     if (this.settle) throw new Error('an input while a seek settles: the worker holds it back until the seek lands');
-    const json = JSON.stringify(input);
+    const json = JSON.stringify('input' in entry ? entry.input : entry.exercise);
     const current = this.tick;
     // An input the engine refuses must not branch the timeline, nor one at the horizon, which
     // would discard an input still pending for the next tick.
-    this.sim.checkInput(json);
+    if ('input' in entry) this.sim.checkInput(json);
+    else if (this.log.wouldBranch(current, this.events.horizon)) this.sim.checkExerciseAfterBranch(json);
+    else this.sim.checkExercise(json);
     if (this.log.beginLiveInput(current, this.events.horizon)) {
       this.sim.clearPendingInputs();
       this.out.reset(this.events.branch(current), current);
@@ -349,8 +372,14 @@ export class Timeline {
     for (const t of [...this.snapshots.keys()]) if (t > current) this.drop(t);
     this.events.clearAhead();
     this.restartAhead = true;
-    const tick = Number(this.sim.applyInput(json));
-    this.log.push({ tick, input });
+    const tick = Number('input' in entry ? this.sim.applyInput(json) : this.sim.inject(json));
+    this.log.push({ tick, ...entry });
     return tick;
   }
+}
+
+/** Both kinds replay in their original input-log order. */
+export function scheduleRecorded(engine: Engine, r: RecordedInput): void {
+  if ('input' in r) engine.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
+  else engine.scheduleExercise(BigInt(r.tick), JSON.stringify(r.exercise));
 }

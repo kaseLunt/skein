@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { OperatorInput, SimEvent } from '../transport/types';
-import { FakeEngine } from './fakeEngine';
+import { FakeEngine, PaddedEngine } from './fakeEngine';
 import { SNAPSHOT_INTERVAL } from './session';
+import { packSnapshot } from './snapshotCodec';
 import { LOOP_MS, PROGRESS_MS, SLICE_MS, Timeline } from './timeline';
 
 /** One snapshot interval, ticks: the tests write their ticks in it. */
@@ -26,8 +27,8 @@ interface Shown {
  * on without a reading. With `ahead`, a second engine is the look-ahead (`true` for a `FakeEngine`),
  * and `notices` keeps what the timeline reports of its failure; `budget` is the snapshot budget.
  */
-function session(duration = 50 * I, opts: { ahead?: boolean | FakeEngine; budget?: number } = {}) {
-  const sim = new FakeEngine(duration);
+function session(duration = 50 * I, opts: { sim?: FakeEngine; ahead?: boolean | FakeEngine; budget?: number } = {}) {
+  const sim = opts.sim ?? new FakeEngine(duration);
   const ahead = opts.ahead === true ? new FakeEngine(duration) : opts.ahead || null;
   const posted: Posted[] = [];
   const shown: Shown[] = [];
@@ -563,6 +564,50 @@ describe('the look-ahead', () => {
 });
 
 describe('the snapshot budget', () => {
+  test('keeps every independently packed checkpoint and restores look-ahead and covered seeks exactly', () => {
+    const s = session(120 * I, { sim: new PaddedEngine(), ahead: new PaddedEngine(), budget: 64 * 1024 });
+    s.play(30 * I);
+    s.workFor(120 * I);
+    const kept = [...s.t.snapshotTicks()].sort((a, b) => a - b);
+    expect(kept).toEqual(Array.from({ length: 121 }, (_, i) => i * I));
+    expect(kept.length * s.sim.snapshot().length).toBeGreaterThan(s.t.memory().budgetBytes);
+    expect(s.t.memory().snapshotBytes).toBeLessThan(s.t.memory().budgetBytes);
+    // Promote a packed look-ahead checkpoint, then restore earlier checkpoints. Each covered
+    // seek needs fewer than 100 ticks of simulation, regardless of its distance from the playhead.
+    for (const to of [11777, 1050, 2199, 1777, 2950, 1399]) {
+      const before = s.sim.steps;
+      s.seek(to);
+      expect(s.sim.steps - before).toBeLessThan(I);
+      expect(s.sim.digest()).toBe(direct([], to).digest);
+      expect(s.events().filter((event) => event.tick <= to)).toEqual(direct([], to).events);
+    }
+  });
+
+  test('charges replacement checkpoints once and counts owned encoded buffers', () => {
+    const s = session(1000, { sim: new PaddedEngine() });
+    s.sim.scheduleInput(1n, JSON.stringify(patrol(17)));
+    const replacement = s.sim.snapshot();
+    // Exercise replacement directly: normal stepping avoids storing an already retained tick.
+    const store = Reflect.get(s.t, 'store') as (tick: number, bytes: Uint8Array) => void;
+    store.call(s.t, 0, replacement);
+    store.call(s.t, 0, replacement);
+    expect(s.t.memory().snapshots).toBe(1);
+    expect(s.t.memory().snapshotBytes).toBe(packSnapshot(replacement).bytes.byteLength);
+    expect(s.t.memory().snapshotBytes).toBeLessThan(replacement.byteLength);
+  });
+
+  test('still thins packed checkpoints under a smaller budget and restores exactly', () => {
+    const budget = 6 * packSnapshot(new PaddedEngine().snapshot()).bytes.byteLength;
+    const s = session(50 * I, { sim: new PaddedEngine(), budget });
+    s.play(30 * I);
+    expect(s.t.memory().snapshots).toBeLessThan(31);
+    expect([...s.t.snapshotTicks()]).toContain(0);
+    expect(s.t.memory().snapshotBytes).toBeLessThanOrEqual(budget);
+    s.seek(3 * I + 70);
+    expect(s.sim.digest()).toBe(direct([], 3 * I + 70).digest);
+    expect(s.events().filter((event) => event.tick <= 3 * I + 70)).toEqual(direct([], 3 * I + 70).events);
+  });
+
   test('thins snapshots with distance from the playhead to fit it, keeping tick 0', () => {
     const size = new FakeEngine().snapshot().length;
     const s = session(50 * I, { budget: 12 * size });

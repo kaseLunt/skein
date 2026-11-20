@@ -1,3 +1,5 @@
+import { decodeExercise, decodeInput } from './transport/decode';
+import type { RecordedInput } from './transport/types';
 import { probeRequested } from './probe/observe';
 
 /** The scenario the app opens without `?scenario=`. */
@@ -21,4 +23,16 @@ export function startFlags(search: string = window.location.search): { lens: 'pi
   const raw = Number(q.get('at') ?? NaN);
   const at = Number.isFinite(raw) && raw >= 0 ? raw : null;
   return { lens: q.get('lens') === 'truth' ? 'truth' : 'picture', comms: q.get('comms') === '1', at, play: at === null || probeRequested(search) !== null };
+}
+
+/** Mixed operator/exercise inputs for exact replay, validated before reaching the worker. */
+export function replayInputs(search: string = window.location.search): RecordedInput[] {
+  const raw: unknown = JSON.parse(new URLSearchParams(search).get('inputs') ?? '[]');
+  if (!Array.isArray(raw)) throw new Error('Replay inputs must be a list');
+  return raw.map((r: unknown) => {
+    if (!r || typeof r !== 'object' || !('tick' in r) || !Number.isSafeInteger(r.tick) || Number(r.tick) <= 0) throw new Error('Replay input has an invalid tick');
+    if ('exercise' in r && !('input' in r)) return {tick: Number(r.tick), exercise: decodeExercise(r.exercise)};
+    if ('input' in r && !('exercise' in r)) return {tick: Number(r.tick), input: decodeInput(r.input)};
+    throw new Error('Replay entry must contain exactly one input or exercise');
+  });
 }

@@ -98,3 +98,8 @@ export function CardSection({ title, action, children }: { title: string; action
 export function CardActions({ children }: { children: ReactNode }) {
   return <footer className="card-actions">{children}</footer>;
 }
+
+/** A compact, captioned table for structured card details. */
+export function CardTable({ caption, columns, rows }: { caption: string; columns: readonly string[]; rows: readonly { key: string | number; cells: readonly ReactNode[] }[] }) {
+  return <table className="card-table"><caption className="visually-hidden">{caption}</caption><thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.key}>{row.cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody></table>;
+}

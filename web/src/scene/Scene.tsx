@@ -1,3 +1,5 @@
+import { exerciseClicks } from '../ui/ExercisePanel';
+import { InterferenceLayer } from './InterferenceLayer';
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
@@ -36,9 +38,13 @@ import { TruthLens } from './TruthLens';
  * and selects nothing (C7, `alertTarget`); else the click selects what `clickTarget` names, or clears the selection.
  */
 export function mapClick(x: number, y: number): void {
-  const { select, drawing } = useStore.getState();
+  const { select, tool } = useStore.getState();
   // Drawing a watch area, a click on the map adds a vertex rather than selecting.
-  if (drawing) {
+  if (tool === 'place') {
+    exerciseClicks.add?.(x, y);
+    return;
+  }
+  if (tool === 'draw') {
     drawClicks.add?.(x, y);
     return;
   }
@@ -129,12 +135,13 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     pointer.on = e.target instanceof HTMLCanvasElement;
     cursorFrame();
     if (!(e.target instanceof HTMLCanvasElement)) return;
-    const drawing = useStore.getState().drawing;
+    const tool = useStore.getState().tool;
+    const drawing = tool === 'draw';
     if (drawing) {
       drawClicks.x = x;
       drawClicks.y = y;
     }
-    e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) || alertTarget(labelHits.st, marks, x, y) ? 'pointer' : '';
+    e.target.style.cursor = tool !== 'select' ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) || alertTarget(labelHits.st, marks, x, y) ? 'pointer' : '';
   };
   return (
     <main
@@ -176,7 +183,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Footprint session={session} />
         <TruthLens />
         {/* The Comms layer (C): the true radio links, in Truth with its toggle on alone (M2a Task 11). */}
-        <Comms session={session} />
+        <InterferenceLayer session={session} />
         <Trails session={session} />
         <Tracks />
         <Links />
@@ -184,6 +191,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <GroupOutlines />
         <Stalks />
         <Symbols session={session} />
+        {/* After Symbols: Comms' frame callback reads the marks Symbols writes in the same frame (the badge groups), and R3F runs callbacks in mount order. */}
+        <Comms session={session} />
         <LabelDriver />
       </SkeinCanvas>
       <LabelLayer session={session} />

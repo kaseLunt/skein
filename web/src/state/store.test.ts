@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { type Imagery, type ImageryHeader, imageryLoader } from '../scene/imagery';
 import { drawnChange } from '../scene/pace';
 import { decodeStationDrone } from '../transport/decode';
-import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { type Frame, TRACK, TRACK_STRIDE, radioDue } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, RadioPicture, SessionInfo, SimEvent, SimTransport, StationDroneInfo } from '../transport/types';
 import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { ordersNow } from '../ui/orders';
 import { LAYER_DEFAULTS } from '../ui/layers';
@@ -815,6 +815,89 @@ test('the trail layer is kept until a frame brings another; a new session drops 
   expect(useStore.getState().trails?.tick).toBe(110);
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().trails).toBeNull();
+});
+
+/**
+ * The worker's side of the radio picture, as `postFrame` takes it: a frame at `tick` gets a picture decoded afresh when
+ * `radioDue` names it, else none. `decoded` is the picture it last decoded; `start` is a new session's.
+ */
+function radioWorker() {
+  let last: number | null = null;
+  const w = {
+    decoded: null as RadioPicture | null,
+    start: () => {
+      last = null;
+    },
+    frame: (tick: number, ticksStepped: number, preview = false): Frame => {
+      if (!radioDue(last, tick, ticksStepped, 10)) return frame(tick, [], ticksStepped, preview);
+      last = tick;
+      w.decoded = { tick, grid: { cols: 2, rows: 2, cell_m: 500 }, raised: [tick % 4], nodes: [], links: [] };
+      return { ...frame(tick, [], ticksStepped, preview), radio: w.decoded };
+    },
+  };
+  return w;
+}
+
+test('each frame the store holds shows the radio picture the worker last decoded at or before it, one object per picture, through playback, a seek back and forward, and a new session (M2b review)', () => {
+  onTestFinished(() => useStore.setState({ curr: null, prev: null, landedFrame: null, landed: null }));
+  useStore.setState({ curr: null, prev: null, landedFrame: null, landed: null });
+  const s = useStore.getState();
+  const w = radioWorker();
+  let now = 0;
+  /** The store takes the frame; it and the landed frame (when not a preview) hold what the worker last decoded. */
+  const shown = (f: Frame) => {
+    s.receiveFrame(f, (now += 16));
+    const st = useStore.getState();
+    expect(st.curr!.radio, `tick ${f.tick}`).toBe(w.decoded);
+    if (!f.stats.preview) expect(st.landedFrame!.radio, `landed at ${f.tick}`).toBe(w.decoded);
+    return st.curr!.radio;
+  };
+  // The start, then a tick a frame: one picture a second, every frame of the second sharing it.
+  const start = shown(w.frame(0, 0));
+  for (let tick = 1; tick <= 9; tick++) expect(shown(w.frame(tick, 1))).toBe(start);
+  const second = shown(w.frame(10, 1));
+  expect(second).not.toBe(start);
+  for (let tick = 11; tick <= 25; tick++) shown(w.frame(tick, 1));
+  const before = useStore.getState().curr!.radio;
+  // A seek back to 7: its preview from the snapshot at 0, its progress at 5 and its landing, each its own picture; the
+  // playback after it shares the landing's, within its second, and never one from before the seek.
+  const seekFrames = [shown(w.frame(0, 0, true)), shown(w.frame(5, 0, true)), shown(w.frame(7, 0))];
+  expect(seekFrames).not.toContain(before);
+  for (let tick = 8; tick <= 9; tick++) expect(shown(w.frame(tick, 1))).toBe(seekFrames[2]);
+  expect(shown(w.frame(10, 1))).not.toBe(seekFrames[2]);
+  // A seek forward past the horizon, its preview from a look-ahead snapshot at 300 and its landing at 304, then two
+  // frames stepping several ticks, the second into a new second.
+  shown(w.frame(300, 0, true));
+  const landed = shown(w.frame(304, 0));
+  expect(shown(w.frame(307, 3))).toBe(landed);
+  expect(shown(w.frame(312, 5))).not.toBe(landed);
+  // A new session: its start frame holds the new worker's picture, never the last session's.
+  const last = useStore.getState().curr!.radio;
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  w.start();
+  expect(shown(w.frame(0, 0))).not.toBe(last);
+  expect(shown(w.frame(1, 1))).toBe(w.decoded);
+});
+
+test('the radio picture is never kept across a start or seek frame: one sent without a picture holds none, and so do the frames after it (M2b review)', () => {
+  onTestFinished(() => useStore.setState({ curr: null, prev: null, landedFrame: null, landed: null }));
+  useStore.setState({ curr: null, prev: null, landedFrame: null, landed: null });
+  const s = useStore.getState();
+  const old: RadioPicture = { tick: 4200, grid: { cols: 2, rows: 2, cell_m: 500 }, raised: [1], nodes: [], links: [] };
+  s.receiveFrame({ ...frame(4200, [], 0), radio: old }, 0);
+  s.receiveFrame(frame(4201), 16);
+  expect(useStore.getState().curr!.radio).toBe(old);
+  // A seek's preview, then its landing, sent bare (the worker sends each its own): neither, nor the playback after, holds the old one.
+  for (const [f, at] of [[frame(700, [], 0, true), 32], [frame(705, [], 0), 48], [frame(706), 64]] as const) {
+    s.receiveFrame(f, at);
+    expect([useStore.getState().curr!.tick, useStore.getState().curr!.radio]).toEqual([f.tick, undefined]);
+  }
+  // The same across a new session's start frame.
+  s.receiveFrame({ ...frame(707), radio: old }, 80);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  s.receiveFrame(frame(0, [], 0), 96);
+  s.receiveFrame(frame(1), 112);
+  expect(useStore.getState().curr!.radio).toBeUndefined();
 });
 
 test("the Layers panel's toggles (C13): toggleLayer flips one layer and leaves the rest; a new session restores the defaults, every layer shown", () => {

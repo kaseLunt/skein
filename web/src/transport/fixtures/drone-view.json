@@ -66,5 +66,8 @@
         "seq": 3
       }
     ]
-  }
+  },
+  "radio": null,
+  "deaf": false,
+  "heard_station": null
 }

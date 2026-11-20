@@ -45,7 +45,7 @@ jobs:
       - name: Ridge Handoff, 100 seeds (spec §13)
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
-  # The three 20-seed gates, each on a runner of its own beside `parity` (M1.5b Task 12; the mast gate from the M2a UI
+  # The five 20-seed gates, each on a runner of its own beside `parity` (M1.5b Task 12; the mast gate from the M2a UI
   # part, Task 3). After parity's steps on one runner the first two made that job about 30 min (main's run after PR #7:
   # the digests 12.7 min, the summaries 2.3, custody 8.2, Cut Off 5.5). The CLI runs its seeds on every core the runner
   # has, so each gate takes a whole runner. Each builds the release CLI itself, from its own cache: parity's binary,
@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [custody, contact, mast]
+        gate: [custody, contact, mast, interference-quiet, interference-contested]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -74,6 +74,12 @@ jobs:
       - name: Far Valleys mast raise, 20 seeds (M2a UI gate)
         if: matrix.gate == 'mast'
         run: ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
+      - name: Quiet measured region, 20 seeds (M2b D24)
+        if: matrix.gate == 'interference-quiet'
+        run: ./target/release/skein check-interference --scenario scenarios/valley-watch-radio.json --seeds 20
+      - name: Contested measured region, 20 seeds (M2b D24)
+        if: matrix.gate == 'interference-contested'
+        run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,

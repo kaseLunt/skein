@@ -10,6 +10,7 @@ import { imageryLoader } from './scene/imagery';
 import { marks } from './scene/marks';
 import { sceneStats } from './scene/sceneStats';
 import { ATLAS_COLS, ATLAS_SCALE, buildSymbolAtlas } from './scene/symbolAtlas';
+import { useRadio } from './state/radio';
 import { useStore } from './state/store';
 import { figureClock } from './ui/figureClock';
 import { labelSwitches } from './ui/LabelLayer';
@@ -20,6 +21,7 @@ import './ui/app.css';
 // mission areas drawn (their labels, and how many are dashed as pending). And the one switch the
 // readability suite turns, to measure what the label solver's cover fallback saves; and the visible
 // stage, the canvas less the panels docked over it (design §3.1).
+(window as unknown as { __skeinRadio: typeof useRadio }).__skeinRadio = useRadio;
 (window as unknown as { __skeinStore: typeof useStore }).__skeinStore = useStore;
 (window as unknown as { __skeinMarks: typeof marks }).__skeinMarks = marks;
 (window as unknown as { __skeinAreas: typeof areaLabels }).__skeinAreas = areaLabels;

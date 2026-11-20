@@ -19,7 +19,7 @@ describe("a silent drone's card is the station's record, frozen (M2 §9, D12, U8
   test("its summary and facts are its last heartbeat's: the slot by its own name, the station heard when", () => {
     const card = stationCard(silent, { coordFormat: 'mgrs' }, session);
     expect(card.summary).toBe('When last heard, at T+05:18, it was holding D12·#3. It had heard the station at T+05:17.');
-    expect(card.facts.map((f) => f.label)).toEqual(['Position', 'Altitude', 'Speed', 'Task', 'Heard GS', 'Last report']);
+    expect(card.facts.map((f) => f.label)).toEqual(['Position', 'Altitude', 'Speed', 'Task', 'Last report']);
     expect(card.facts.find((f) => f.label === 'Last report')!.value).toBe('T+05:18 · 0:42 ago');
   });
 
@@ -33,7 +33,7 @@ describe("a silent drone's card is the station's record, frozen (M2 §9, D12, U8
   });
 
   test("a heard drone's RADIO section says when it last heard the station; its last report is M1.5b's own sixth fact, not repeated", () => {
-    expect(radioFacts(heard, 10).map((f) => `${f.label}: ${f.value}`)).toEqual(['Heard GS: T+05:59']);
+    expect(radioFacts(heard, 10).map((f) => `${f.label}: ${f.value}`)).toEqual(['Heard GS: T+05:59', 'Noise + interference: Not measured', 'Classification: No degradation reported', 'Neighbors heard: 0']);
   });
 });
 

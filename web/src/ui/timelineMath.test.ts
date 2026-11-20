@@ -59,19 +59,21 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   });
 
   test('the legend names every mark the strip draws, and every lane, each mark in one', () => {
-    expect(Object.keys(MARK_NAMES).sort()).toEqual(['detection', 'drop', 'duplicate', 'handoff', 'input']);
+    expect(Object.keys(MARK_NAMES).sort()).toEqual(['detection', 'drop', 'duplicate', 'exercise', 'handoff', 'input']);
     expect(Object.keys(LANE_OF).sort()).toEqual(Object.keys(MARK_NAMES).sort());
     expect(Object.keys(LANE_NAMES)).toEqual([...LANES]);
   });
 
   test("each mark's ink is its meaning: a loss alone in the red, a likely duplicate in the muted ink, orders in the operator's intent (design §4.3; Task 10 review R1, R2)", () => {
-    expect(MARK_INK).toEqual({ detection: COLORS.trackFresh, handoff: COLORS.friendly, drop: COLORS.alert, duplicate: COLORS.boundary, input: COLORS.intent });
+    expect(MARK_INK).toEqual({ detection: COLORS.trackFresh, handoff: COLORS.friendly, drop: COLORS.alert, duplicate: COLORS.boundary, input: COLORS.intent, exercise: COLORS.intent });
+    // The session's own exercise inputs are drawn as the operator's inputs are, never in Truth's ink (M2b).
+    expect(MARK_INK.exercise).not.toBe(COLORS.truth);
   });
 
   test('each mark has its lane: a loss is a drop, a likely duplicate its own mark; the strip folds to one lane on a short screen (F32; C10)', () => {
     const drop = (neighbor: { number: number; distance_m: number } | null): SimEvent => ({ tick: 400, kind: { TrackDropped: { track: { origin: 1, seq: 1 }, number: 41, last_measured: { e: 0, n: 0, tick: 100 }, neighbor } } });
     expect([markOf(drop(null)), markOf(drop({ number: 39, distance_m: 40 }))]).toEqual(['drop', 'duplicate']);
-    expect(LANES).toEqual(['tracks', 'custody', 'orders']);
+    expect(LANES).toEqual(['tracks', 'custody', 'orders', 'exercise']);
     expect([LANE_OF.detection, LANE_OF.drop, LANE_OF.duplicate, LANE_OF.handoff, LANE_OF.input]).toEqual(['tracks', 'tracks', 'tracks', 'custody', 'orders']);
     // The strip's height from its lanes alone: three 8 px lanes 2 px apart, 28 px; folded to one, 12 px.
     expect([stripHeightPx(3), stripHeightPx(1)]).toEqual([28, 12]);
@@ -378,4 +380,13 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
 
 test("the strip's hover tip stays on the strip: centred on its mark, held in at the ends (design §4.3)", () => {
   expect([tipLeft(300, 120, 800), tipLeft(20, 120, 800), tipLeft(790, 120, 800), tipLeft(50, 900, 800)]).toEqual([240, 0, 680, 0]);
+});
+
+
+test('exercise inputs use the appended lane and replay description, without a station number under View as', () => {
+  const e: SimEvent = {tick: 20, kind: {ExerciseInput: {PlaceJammer: {site: {e: 10, n: 20}, power_w: 1}}}};
+  expect(markOf(e)).toBe('exercise');
+  expect(LANE_OF.exercise).toBe('exercise');
+  expect(laneBox('exercise', LANES.length, stripHeightPx(LANES.length))).toEqual({top: 30, height: 8, width: null});
+  expect(describe(e, () => null, 10, true)).toBe('Exercise: placed 1 W jammer');
 });

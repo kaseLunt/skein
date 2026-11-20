@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, Message, Payload};
+use skein_model::radio_observation::RadioReport;
 use skein_model::view::{Activity, LocalView, Outgoing};
 
 /// What THIS drone has heard from the station: the newest `sent_tick` among the messages from
@@ -35,6 +36,7 @@ pub fn heartbeat(
     activity: Activity,
     held: Option<Held>,
     contact: StationContact,
+    radio: Option<&RadioReport>,
 ) -> Outgoing {
     let hb = Heartbeat {
         pos: view.nav.pos,
@@ -45,7 +47,13 @@ pub fn heartbeat(
     };
     Outgoing {
         to: Dest::Broadcast,
-        payload: Payload::Heartbeat(hb),
+        payload: match radio {
+            Some(radio) => Payload::RadioHeartbeat {
+                heartbeat: hb,
+                radio: radio.clone(),
+            },
+            None => Payload::Heartbeat(hb),
+        },
     }
 }
 
