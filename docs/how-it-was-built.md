@@ -14,7 +14,7 @@ something a machine can check.
   empty repository to the M2b release.
 - About 33,000 lines of Rust and 30,000 lines of TypeScript, with about 51,000 lines of tests
   beside them.
-- 610 Rust tests, 1,456 web unit tests and 96 browser tests, plus five multi-seed behaviour gates,
+- 742 Rust tests, 1,457 web unit tests and 96 browser tests, plus seven multi-seed behaviour gates,
   all in CI on every pull request.
 - 44 numbered decisions that were mine to make, recorded in the
   [decision log](history/roadmap-through-m2b.md#owner-decisions).
