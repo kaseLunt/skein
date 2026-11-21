@@ -95,8 +95,10 @@ const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], stri
   stranded:
     "Reported, not gated. Stranded's team is cut off from its station by terrain, by design (M2c): 21 to 76 s into the " +
     'run it flies out of the reach of the station, which hears none of it until a drone climbs and the team is heard ' +
-    'through it, 8 to 31 s later over 100 seeds (docs/perf/m2c/check-reconnect.json). No jammer is involved. That ' +
-    "silence is the scenario, not the steady-state operation ISA-18.2's rate lines describe.",
+    "through it, 8 to 31 s later over 100 seeds (docs/perf/m2c/check-reconnect.json). Those are the station's " +
+    'readings: it counts a drone heard for 5 s after its last heartbeat, so the team is out of contact about 5 s ' +
+    "longer than they say. No jammer is involved. That silence is the scenario, not the steady-state operation " +
+    "ISA-18.2's rate lines describe.",
 };
 
 /**
