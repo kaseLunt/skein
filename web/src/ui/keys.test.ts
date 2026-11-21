@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { useGuide } from '../guide/state';
 import { flight } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
@@ -328,6 +329,64 @@ describe('every key means one thing (design §5, F36)', () => {
   test('with the keys list open only ? and Esc act: it is a modal dialog', () => {
     expect([shortcutFor('m', true), shortcutFor(' ', true)]).toEqual([undefined, undefined]);
     expect([shortcutFor('?', true)?.key, shortcutFor('Escape', true)?.key, shortcutFor('M', false)?.key]).toEqual(['?', 'escape', 'm']);
+  });
+
+  test('G is bound once, to the guide, whose card it shows and collapses as the rail’s Guide button does; no plan reserves it, and the keys list holds it back (docs/specs/2026-11-20-guide-and-tour.md)', () => {
+    useGuide.setState({ step: null, open: false, closing: false, about: false });
+    onTestFinished(() => useGuide.setState({ step: null, open: false, closing: false, about: false }));
+    expect(shortcuts().filter((k) => k.key === 'g').map((k) => k.label)).toEqual(['The guide: the welcome or the tour']);
+    expect('g' in KEY_PLAN).toBe(false);
+    shortcutFor('G', false)!.run();
+    expect(useGuide.getState().open).toBe(true);
+    shortcutFor('g', false)!.run();
+    expect(useGuide.getState().open).toBe(false);
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('g', true)).toBeUndefined();
+  });
+
+  test('with About open only Esc acts, and closes it: a modal dialog, as the keys list is', () => {
+    useGuide.setState({ step: null, open: true, closing: false, about: true });
+    onTestFinished(() => useGuide.setState({ step: null, open: false, closing: false, about: false }));
+    expect([shortcutFor('m', false, true), shortcutFor(' ', false, true), shortcutFor('g', false, true), shortcutFor('?', false, true)]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(shortcutFor('Escape', false, true)?.key).toBe('escape');
+    // No DOM here: a key on the page itself, which is no text field (`typing`).
+    vi.stubGlobal('HTMLElement', class {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const key = (k: string) => ({ key: k, target: null, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, repeat: false });
+    expect([routeKey(key('2'), false, false, true), routeKey(key('?'), false, false, true)]).toEqual([null, null]);
+    // Esc closes About alone: the guide's card under it stays.
+    (routeKey(key('Escape'), false, false, true) as { run(): void }).run();
+    expect(useGuide.getState()).toMatchObject({ about: false, open: true });
+  });
+
+  test('Esc backs out through the guide in order: About, the keys list, a drawing, the guide’s card, then the search and the card', () => {
+    useStore.setState({ keysOpen: true, tool: 'draw', drawing: true, listQuery: 'T0', selection: { kind: 'drone', id: 3 }, listPanel: 'tracks' });
+    useGuide.setState({ step: 2, open: true, closing: false, about: true });
+    onTestFinished(() => {
+      useGuide.setState({ step: null, open: false, closing: false, about: false });
+      useStore.setState({ keysOpen: false, tool: 'select', drawing: false, listQuery: '', selection: null });
+    });
+    const state = () => {
+      const [s, g] = [useStore.getState(), useGuide.getState()];
+      return [g.about, s.keysOpen, s.drawing, g.open, s.listQuery, s.selection !== null];
+    };
+    const steps: unknown[][] = [];
+    for (let i = 0; i < 6; i++) {
+      press('escape');
+      steps.push(state());
+    }
+    expect(steps).toEqual([
+      [false, true, true, true, 'T0', true],
+      [false, false, true, true, 'T0', true],
+      [false, false, false, true, 'T0', true],
+      [false, false, false, false, 'T0', true],
+      [false, false, false, false, '', true],
+      [false, false, false, false, '', false],
+    ]);
+    // Collapsed by Esc, the card is still the tour's: G shows the step again.
+    expect(useGuide.getState().step).toBe(2);
   });
 
   test('with the list closed every M1 key still acts, whatever its case (design §5: every M1 key keeps its action)', () => {

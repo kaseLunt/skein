@@ -330,7 +330,7 @@ each other first.
 **Station re-broadcast** every 10 s, carrying refreshed high-priority estimates (§5.3); a receiver
 takes a same-version copy whose refresh tick is newer.
 
-**Receipt.** Heartbeat versions tell the station who holds each order: Lattice's
+**Receipt.** Heartbeat versions tell the station who holds each order: a reference C2 task model's
 STATUS_MACHINE_RECEIPT ("the task has been received"), learned over the mesh. The operator sees the
 order card's chips, `AT STATION` → `RECEIVED 31/50` → `DONE` (§9; M1.5 design §4.10); a WILCO-like
 state is M3.
@@ -1600,7 +1600,7 @@ bibliographic details confirmed by search or from memory; the link was not opene
 - **Allocation, relays and fusion:** [Choi, Brunet & How 2009 (s)](https://doi.org/10.1109/TRO.2009.2022423) · [Ponda et al. 2012 (s)](https://doi.org/10.1109/JSAC.2012.120603) ·
   [Burdakov et al. 2010 (s)](https://dl.acm.org/doi/10.1177/0278364910369463) · [Zavlanos & Pappas 2007](https://www.michaelmzavlanos.org/publications)† · [Tarjan 1972](https://doi.org/10.1137/0201010)† · [Kuhn 1955](https://doi.org/10.1002/nav.3800020109)† ·
   [Julier & Uhlmann 1997 (s)](https://doi.org/10.1109/ACC.1997.609105) · [Bar-Shalom 2002 (s)](https://ieeexplore.ieee.org/document/1039398) · Link 16 reporting responsibility: no public primary source opened†
-- **C2 practice:** [Lattice task updates (v)](https://developer.anduril.com/guides/tasks/update) · [Lattice entities (s)](https://developer.anduril.com/guides/entities/overview) ·
+- **C2 practice:** a C2 vendor's published developer documentation on task updates (v) and entity models (s) ·
   [MITRE CoT guide (s)](https://www.mitre.org/sites/default/files/pdf/09_4937.pdf) · [ATAK-CIV issue 154 (v)](https://github.com/deptofdefense/AndroidTacticalAssaultKit-CIV/issues/154)
 - **Repository measurements:** M0 release note (`bench-los`, 4.04 µs per pair); M1b study note §6
   (offered load, duplicate custody); M1c release note (tick times); M1d plan (snapshot size target).
@@ -1677,10 +1677,10 @@ channels), §5.1, §5.3 (the mast row), §5.4, §5.5, §6.3, §6.4, §6.5, §6.7
     engine-tick row applies to Valley Watch (contested) from M2.
 13. **§9, validation.** The five-second test gains "which drones are out of contact", and the automated
     checks gain one: no two drone states share a stroke or modifier.
-14. **§12, reuse table.** The `anduril/v2/engine/src/channel.rs` row becomes "counter-based
+14. **§12, reuse table.** The earlier private prototype's `v2/engine/src/channel.rs` row becomes "counter-based
     per-message draws and drop-reason codes; its attenuation model of jamming is not reused (jamming
     adds interference at the receiver)". The "Legacy V1 `autonomy/src/coordination/gossip.rs`" row is
-    removed, noting "not on disk (searched in `anduril`, `anduril-v9`, `anduril-observatory`,
+    removed, noting "not on disk (searched in the earlier private prototypes,
     `certus-civilian`, `swarm-observatory` and their histories); M2 does not need it".
 15. **§14.** The "M2 pairwise links" mitigation becomes "a link cache in state with a staggered 1 Hz
     refresh; `bench-links` before the model is locked".

@@ -1,7 +1,7 @@
 # M1c Operator View — study note
 
-A study note explains one milestone's mechanisms well enough to defend them in a technical
-interview: the idea, the key equations, the tuning, the measured results, and where each piece
+A study note explains one milestone's mechanisms well enough to explain and defend them: the
+idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` corrected four code
 comments and changed no code; code links point at `ccf617e`'s line numbers. Every number comes from
 the [M1c release note](../releases/m1c.md), a command it cites, a test named where the number

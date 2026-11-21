@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import { useGuide } from '../guide/state';
 import { flyTo } from '../scene/CameraRig';
 import { type SkeinState, useStore } from '../state/store';
+import { focusFrom } from './focusFrom';
 import { cardInSlot } from './layout';
 import { isListPanel, noPosition } from './lists';
 import { stepEvent, stepRate, togglePlay } from './Timeline';
@@ -17,17 +19,20 @@ export interface Shortcut {
 /** The operator view's keys; later features add theirs here, and the `?` overlay lists them all. */
 export function shortcuts(): Shortcut[] {
   const s = useStore.getState();
+  const guide = useGuide.getState();
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
     { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => centerOn(s) },
-    // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the card. A search the card
-    // hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it. Closing the
-    // card hands the focus back to where it came from, its list row at the laptop (`closeCard`; F3, R10).
+    // Esc backs out in order (design §5): About or the keys list, a drawing, the guide's card, the open list's search, then
+    // the card. A search the card hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes
+    // back with it. Closing the card hands the focus back to where it came from, its list row at the laptop (`closeCard`; F3,
+    // R10).
     {
       key: 'escape',
-      label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.tool !== 'select' ? s.setTool('select') : s.listQuery && !cardInSlot(s.selection) ? s.setListQuery('') : s.closeCard()),
+      label: 'Close About or the keys list, cancel a drawing, collapse the guide, clear the search, or close the card',
+      run: () =>
+        guide.about ? guide.setAbout(false) : s.keysOpen ? s.setKeysOpen(false) : s.tool !== 'select' ? s.setTool('select') : guide.open ? guide.close() : s.listQuery && !cardInSlot(s.selection) ? s.setListQuery('') : s.closeCard(),
     },
     { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     // A panel key toggles its panel, as its rail button does (P38); the bell and an entry's focus request open it.
@@ -47,6 +52,8 @@ export function shortcuts(): Shortcut[] {
     { key: 'x', label: 'Exercise control (white cell)', run: () => togglePanel('exercise') },
     { key: 'w', label: 'Draw a priority watch area', run: () => s.setDrawing(true) },
     { key: 'h', label: 'Set or clear high priority on the selected track', run: () => toggleHighPriority() },
+    // The guide's card, shown or collapsed, as its rail button does (docs/specs/2026-11-20-guide-and-tour.md).
+    { key: 'g', label: 'The guide: the welcome or the tour', run: () => guide.toggle() },
     { key: '?', label: 'This list of keys', run: () => s.setKeysOpen(!s.keysOpen) },
   ];
 }
@@ -95,11 +102,14 @@ export function focusListSearch(): void {
 
 /** While the keys list is open only these act: it is a modal dialog (design §5; M1's carried item). */
 const WHILE_KEYS_OPEN = new Set(['?', 'escape']);
+/** While About is open only Esc acts: a modal dialog too. */
+const WHILE_ABOUT_OPEN = new Set(['escape']);
 
-/** The shortcut `key` (`KeyboardEvent.key`) runs now, if any. */
-export function shortcutFor(key: string, keysOpen: boolean): Shortcut | undefined {
+/** The shortcut `key` (`KeyboardEvent.key`) runs now, if any: under an open dialog, the keys list or About, only its own. */
+export function shortcutFor(key: string, keysOpen: boolean, aboutOpen = false): Shortcut | undefined {
   const k = key.toLowerCase();
-  return keysOpen && !WHILE_KEYS_OPEN.has(k) ? undefined : shortcuts().find((s) => s.key === k);
+  if ((aboutOpen && !WHILE_ABOUT_OPEN.has(k)) || (keysOpen && !WHILE_KEYS_OPEN.has(k))) return undefined;
+  return shortcuts().find((s) => s.key === k);
 }
 
 /** Inputs that take no letters: with one focused (the timeline slider after a drag), the shortcuts still work. */
@@ -152,20 +162,20 @@ function roving(target: EventTarget | null): boolean {
 export type KeyPress = Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'repeat'>;
 
 /**
- * What the page does with keydown `e`, the focus brought by a key or not (`byKey`), the keys list open or not: the shortcut to
- * run, its default prevented; `'swallow'`, its default prevented and nothing run; or null, left to the focused element. A text
+ * What the page does with keydown `e`, the focus brought by a key or not (`byKey`), the keys list or About open or not: the
+ * shortcut to run, its default prevented; `'swallow'`, its default prevented and nothing run; or null, left to the focused element. A text
  * field keeps every key (`typing`); a control the keyboard reached keeps Space, its press (`pressesSpace`); Ctrl, Alt or Meta
  * leave a key to the browser. Space never presses a roving control (the owner's ruling, 2026-10-09: "nothing selected by
  * Space"), modified or not (Task 12e+12f review m2: Ctrl+Space selected a row), and a held Space toggles play once, its
  * auto-repeat swallowed wherever it plays (m3: each repeat toggled it). Shift+Space plays as Space does. Pure but for the store
  * the shortcuts read.
  */
-export function routeKey(e: KeyPress, byKey: boolean, keysOpen: boolean): Shortcut | 'swallow' | null {
+export function routeKey(e: KeyPress, byKey: boolean, keysOpen: boolean, aboutOpen = false): Shortcut | 'swallow' | null {
   if (typing(e.target)) return null;
   const space = e.key === ' ';
   const modified = e.ctrlKey || e.metaKey || e.altKey;
   if (space && !modified && pressesSpace(e.target, byKey)) return null;
-  const hit = modified ? undefined : shortcutFor(e.key, keysOpen);
+  const hit = modified ? undefined : shortcutFor(e.key, keysOpen, aboutOpen);
   if (hit && !(space && e.repeat)) return hit;
   return space && (hit !== undefined || roving(e.target)) ? 'swallow' : null;
 }
@@ -211,15 +221,13 @@ export function focusMoved(m: Modality): void {
   m.byKey = m.key;
 }
 
-const focusFrom: Modality = { key: false, byKey: false };
-
 /** Route key presses on the page to the operator view's shortcuts (`routeKey`), and guard Space's keyup (`keyupPrevented`). */
 export function useShortcuts(): void {
   useEffect(() => {
     // Whether the page took the latest Space's keydown, so its keyup presses nothing either.
     let spaceTaken = false;
     const onKey = (e: KeyboardEvent) => {
-      const route = routeKey(e, focusFrom.byKey, useStore.getState().keysOpen);
+      const route = routeKey(e, focusFrom.byKey, useStore.getState().keysOpen, useGuide.getState().about);
       if (e.key === ' ') spaceTaken = route !== null;
       if (route === null) return;
       e.preventDefault();

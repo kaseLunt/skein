@@ -1,7 +1,7 @@
 # M1.5 C2 Frame — study note
 
-A study note explains one milestone's mechanisms well enough to defend them in a technical
-interview: the idea, the key equations, the tuning, the measured results, and where each piece
+A study note explains one milestone's mechanisms well enough to explain and defend them: the
+idea, the key equations, the tuning, the measured results, and where each piece
 breaks. M1.5 has one study note, written as its slices closed; this is the closed note. §2–§6 are
 M1.5c's (symbols, age, alerts and their rates, dead reckoning). §7–§13 are M1.5d's: the grid's
 projection and Go to, the imagery and the rates, with the mechanisms M1.5a and M1.5b carried to it

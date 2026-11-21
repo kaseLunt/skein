@@ -12,6 +12,40 @@ export function startParams(search: string = window.location.search): { scenario
 }
 
 /**
+ * The address a `scenario` value is fetched from: a file under the app's base (`base`, Vite's `BASE_URL`: `/`, or
+ * `/skein/` for a site under a sub-path) on the page's own site (`origin`). The value is a path from the base, and a
+ * leading slash means "from the app's base", never the domain's root: `/cut-off.json` and `cut-off.json` are one file,
+ * wherever the app is served. The scenario's own terrain and road files are named relative to it, so they follow.
+ *
+ * Anything that names or resolves to another place is refused, in words the failed load shows: an address with a scheme
+ * (`https://…`, `data:…`), one that begins with two slashes or holds a backslash (a browser reads both as another
+ * host), and a path whose `..` climbs out of the base. So a crafted link cannot make the page load a scenario from
+ * someone else's server, or from another site's pages on the same host. What decides is the resolved address, read
+ * back from the URL parser: the same origin, under the base.
+ */
+export function scenarioFileUrl(scenario: string, base: string = import.meta.env.BASE_URL, origin: string = window.location.origin): string {
+  const refuse = (why: string): never => {
+    throw new Error(`the scenario "${scenario.slice(0, 80)}" ${why}. ?scenario= takes a file of this site by its path under ${base}, such as ${DEFAULT_SCENARIO}`);
+  };
+  if (scenario.trim() === '') return refuse('names no file');
+  // Read by a browser as another site, or a way to write one: said by name, though the resolved address would refuse them too.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(scenario.trim())) return refuse('is an address, not a file of this site');
+  // A tab or a line break is dropped by the URL parser, which could join what these checks read apart.
+  const odd = [...scenario].some((c) => c === '\\' || c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+  if (odd || scenario.trim().startsWith('//')) return refuse('is not a path of this site');
+  const root = new URL(base, origin);
+  let at: URL;
+  try {
+    at = new URL(scenario.trim().replace(/^\//, ''), root);
+  } catch {
+    return refuse('is not a path');
+  }
+  if (at.origin !== root.origin || !at.pathname.startsWith(root.pathname)) return refuse('is outside this site');
+  at.hash = '';
+  return at.href;
+}
+
+/**
  * URL flags for tests, captures, devices and shared links (U14), applied once when a session starts: `?lens=truth`,
  * `?comms=1`, and `?at=<s>`, a simulated second to seek to. View as needs a drone, so `?lens=view` is ignored; a negative or
  * unreadable `at` is too. `play` is whether the session plays at its start: it does, as at any start, unless `at` opens a
