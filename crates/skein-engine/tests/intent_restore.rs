@@ -1,4 +1,6 @@
-//! A restore between two bursts resumes D17's backoff identically: every field of `IntentSync` is state.
+//! A restore between two bursts resumes D17's backoff identically: every field of `IntentSync` is state. The value is
+//! saved on a tick at which all five fields are set, and the restored value must equal it: the re-sends alone would not
+//! show a lost field, since `last_sent` never decides a re-send that `last_copy` does not.
 use skein_autonomy::intent::IntentSync;
 use skein_model::geom::Vec3;
 use skein_model::mission::MissionIntent;
@@ -49,10 +51,24 @@ fn a_restore_between_two_bursts_resumes_the_backoff_identically() {
     };
     let mut direct = IntentSync::default();
     direct.hear(&[copy(GROUND_STATION, 0)]);
-    let mut sent: Vec<u64> = (1..=250).filter_map(|t| step(&mut direct, t)).collect();
+    // Saved at tick 103: the copy held, its bursts of ticks 50 and 100, the last copy heard and the last sent (both the
+    // burst of tick 100), and the advertiser heard again since the phase at 100, pending for the phase at 110.
+    let mut sent: Vec<u64> = (1..=103).filter_map(|t| step(&mut direct, t)).collect();
+    assert_eq!(sent, vec![50, 100]);
+    let saved = format!("{direct:?}");
+    for field in [
+        "version: 1",
+        "bursts: [50, 100]",
+        "last_copy: Some(100)",
+        "last_sent: Some(100)",
+        "pending: [(9, Some(5))]",
+    ] {
+        assert!(saved.contains(field), "{field} in {saved}");
+    }
     let mut restored: IntentSync =
         postcard::from_bytes(&postcard::to_allocvec(&direct).unwrap()).unwrap();
-    for t in 251..=1500 {
+    assert_eq!(restored, direct, "every field comes back as saved");
+    for t in 104..=1500 {
         let (a, b) = (step(&mut direct, t), step(&mut restored, t));
         assert_eq!(a, b, "tick {t}");
         sent.extend(a);
