@@ -93,6 +93,11 @@ jobs:
       - name: Stranded time to reconnect, climb arm, 100 seeds (M2c, D6, D13)
         if: matrix.gate == 'reconnect'
         run: ./target/release/skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26
+      # docs/perf/m2c/arms.json (lead-approved, 2026-11-21): Stranded's custody over 20 seeds is run again in both arms and
+      # the file compared; its other figures are read from the committed readings, which this step does not regenerate.
+      - name: M2c's paired arms are current
+        if: matrix.gate == 'reconnect'
+        run: node tools/metrics/arms-m2c.mjs --check
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
