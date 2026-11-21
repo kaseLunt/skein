@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { DISMISSED_KEY } from './src/guide/dismissal';
 
 /** Opt-in suites, each run only when its variable is set, e.g. `PERF=1 npx playwright test --grep @perf --headed`. */
 const OPT_IN: Record<string, string | undefined> = {
@@ -16,6 +17,12 @@ const AFTER = /(a11y|probe)\.spec\.ts$/;
 /** Parallel worktrees use their own preview port without touching another checkout's server. */
 const PORT=Number(process.env.SKEIN_TEST_PORT??5190);
 
+/**
+ * Every suite starts with the guide's welcome answered, as a returning visitor's browser holds it, so no scene a test opens
+ * has the welcome card over it; `e2e/guide.spec.ts` clears it for the tests of the welcome itself.
+ */
+const WELCOME_ANSWERED = { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: DISMISSED_KEY, value: '1' }] }] };
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
@@ -23,7 +30,7 @@ export default defineConfig({
   // about 2× between runs, can take more than a second each (PR #6). It only bounds a wait; no test measures speed with it.
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   grepInvert: skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined,
-  use: { baseURL: `http://localhost:${PORT}` },
+  use: { baseURL: `http://localhost:${PORT}`, storageState: WELCOME_ANSWERED },
   webServer: { command: `npm run preview -- --port ${PORT}`, url: `http://localhost:${PORT}`, reuseExistingServer: !process.env.CI, timeout: 60_000 },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: AFTER },

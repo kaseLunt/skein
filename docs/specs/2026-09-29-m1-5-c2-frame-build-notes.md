@@ -591,7 +591,7 @@ three workers it times out on long seeks.
 
 **The design review** is a fresh general-purpose agent at M1.5d.
 - It gets design Appendix A, the M1.5 capture list and design §4.13.
-- It may view the private Lattice images in the session scratchpad, but never copies them or cites them
+- It may view the private reference images in the session scratchpad, but never copies them or cites them
   as repository files.
 - It scores every trait met, partial or missing, with a capture path for each verdict.
 
@@ -654,7 +654,7 @@ turn-taking.
 | Risk | Mitigation |
 |---|---|
 | The frame drifts into open-ended polish | Gaps 1–8 only; fixed capture lists; M7 owns polish (TR7) |
-| It reads as a Lattice copy, or a generic dashboard | Design §4.13; the design review; Skein's own palette, type and words |
+| It reads as a copy of the reference console, or a generic dashboard | Design §4.13; the design review; Skein's own palette, type and words |
 | Alert fatigue, or a real loss downgraded | The alert count and its revisit rules (§3.3); red for drops only |
 | Imagery looks busy | Remapped into Relief's range; Relief is the default; the audit on Imagery scenes. It can stay off |
 | A NAIP or 3DEP service fails | Tiled fetches with retry; the assets are committed |
@@ -741,7 +741,7 @@ follow its demo-first order (M2 §14).
      swarm is".
 8. **§10.** The data line adds USDA NAIP imagery (public domain) and IBM Plex (OFL, self-hosted
    files).
-9. **§2, principle 6,** adds: "A professional C2 presentation at Lattice's bar is the main goal (OD8)."
+9. **§2, principle 6,** adds: "A professional C2 presentation at the reference console's bar is the main goal (OD8)."
 
 **The roadmap and `CLAUDE.md`** (outside 6c's mandate):
 1. "M1d or M7: the station's coverage tint" becomes M2 (the controller's ruling).

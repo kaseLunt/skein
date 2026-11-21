@@ -10,7 +10,7 @@ This is the owner-facing half. The companion [build notes](2026-09-29-m1-5-c2-fr
 ("notes §n") carry the implementation detail the plan cites: the engine and frame contract, data
 sources, the alert event rules, measurement, tests, risks and the amendment texts. Both build on the
 system design ("main §n") and place the M2 spec's operator view ("M2 §n"); both stay binding.
-Appendix A defines the Lattice-class traits L1–L15 the design review scores, and Appendix B quotes the
+Appendix A defines the console traits L1–L15 the design review scores, and Appendix B quotes the
 cold visitor's items relied on. **(est.)** marks an estimate.
 
 ## 1. Goal and success
@@ -29,7 +29,7 @@ every entity, cards that explain before they calculate, and queues for what need
 | 1 | Readability | `readability-auditor` | All nine rules of main §9 pass, with this milestone's added checks (notes §9): slot maps, banner, font coverage, label bounds, axe on every new panel |
 | 2 | The five-second test, extended | `cold-visitor` | Two screenshots of Valley Watch seed 1, at T+01:00 and T+05:10. For each it answers how many vehicles are held, which one is in trouble, and where the swarm is working. The expected answers are recorded from the seed-1 run before the visit: the custody figure; the first Needs-attention row, or "nothing flagged"; the areas with three or more drones inside. All three must match in both screenshots. §3.1's sketch data are illustrative |
 | 3 | Cold-visitor items | The same visitor | The items routed to M1.5 are resolved: #2, #6, #7 and #14. #1 gets its layer slot (Appendix B) |
-| 4 | Design review | A fresh design-review agent at M1.5d | Each trait in Appendix A is scored met, partial or missing, citing a capture. The agent is given Appendix A, the capture list and §4.13. It may view the private Lattice images kept outside the repository, but never copies or cites them. It passes when every trait reaches its target, every partial names its deferred piece and milestone, and §4.13's list is clean |
+| 4 | Design review | A fresh design-review agent at M1.5d | Each trait in Appendix A is scored met, partial or missing, citing a capture. The agent is given Appendix A, the capture list and §4.13. It may view the private reference images kept outside the repository, but never copies or cites them. It passes when every trait reaches its target, every partial names its deferred piece and milestone, and §4.13's list is clean |
 
 ### 1.1 What M1d delivered
 
@@ -579,10 +579,10 @@ map layer's own style (`layers.test.ts`).
 
 | Skein keeps its own | It never uses |
 |---|---|
-| Its palette: dark blue-gray, friendly blue, unknown yellow, the neutral `--control` | Anduril's names or marks, or Lattice's palette combination (near-black, cyan friendly, magenta neutral, an amber full-width call to action) |
-| IBM Plex and the `SKEIN` wordmark | Lattice's icons, fonts or silhouette entity icons. 2525D's simulation amplifier, an S, is a standard device: Skein leaves it off each symbol under OD23 and says so in the legend |
+| Its palette: dark blue-gray, friendly blue, unknown yellow, the neutral `--control` | The reference console's names or marks, or its palette combination (near-black, cyan friendly, magenta neutral, an amber full-width call to action) |
+| IBM Plex and the `SKEIN` wordmark | The reference console's icons, fonts or silhouette entity icons. 2525D's simulation amplifier, an S, is a standard device: Skein leaves it off each symbol under OD23 and says so in the legend |
 | 2525 frames and plain C2 words | Its microcopy: "Return to Live", "Assign Task", "Anchored to Track", "Entity Explorer" |
-| Its own captures | A screenshot of Lattice anywhere in the repository |
+| Its own captures | A screenshot of the reference console anywhere in the repository |
 
 ## 5. Interaction
 
@@ -716,7 +716,7 @@ In all, about 5–7 weeks (est.).
 | OD5 | Skip the laptop and phone probe runs for M1; the release note says "not measured" |
 | OD6 | No showing before M7. Development keeps a short north star, and every milestone plan is checked against it. "Why? is discoverable only by clicking a drone, and the first screen reads empty" stays recorded for M3 and M7 |
 | OD7 | The M2 plan is demo-first. §6 gives every beat of its story a place |
-| OD8 | The main objective is a Lattice-level professional defense C2 presentation, look, feel and UX. Cinematic work is an optional extra, only at the very end |
+| OD8 | The main objective is a reference-level professional defense C2 presentation, look, feel and UX. Cinematic work is an optional extra, only at the very end |
 | OD9 | A new milestone, M1.5 C2 Frame, before M2: "A short 'Skein C2 design language' spec goes to the owner for approval first. Then the frame is built." Gaps 1–8 |
 | OD10 | The banner reads `UNCLASSIFIED // EXERCISE — SIMULATED DATA`, in the standard green |
 | OD11 | IBM Plex Sans and Plex Mono: self-hosted font files under the OFL, no npm package |
@@ -732,7 +732,7 @@ In all, about 5–7 weeks (est.).
 | TR4 | "A hand-built SVG set; no icon library." |
 | TR5 | "Three levels. Red is reserved for a dropped track only. Severity shows by shape and colour." |
 | TR6 | "Display-only terrain beyond the exercise boundary, within an asset-size budget the frame spec sets." |
-| TR7 | "M7 is the Lattice-class polish pass (imagery tuning, motion, per-entity history, 3D) plus the application-ready release. No trailer." |
+| TR7 | "M7 is the reference-class polish pass (imagery tuning, motion, per-entity history, 3D) plus the application-ready release. No trailer." |
 | Round 2 (2026-09-29) | M1d's fixes recorded as §1.1 · F24 dropped: P1 and P2 kept · D1, D2, D3 and D5 carried · TR1 for every symbol, with Truth salience · glyphs as icons, with a font-coverage test · the traits in Appendix A, with a named reviewer · the document split · F4 kept: the banner at both edges · F38: the station number is the operator's track name, and the fused identity only a fact · F41: weak links dotted, one-way solid with a chevron, refining M2's D25 · the laptop gated on its layout, its performance reported only · the phone best-effort · main §3, M7 and M8, and the roadmap left to Task 6c · the alert edge cases · a drop's mark at its last measured position |
 
 ### (c) The writer's choices, for the owner to confirm
@@ -764,7 +764,7 @@ can be confirmed as a batch.
 |---|---|
 | Main | §4.3 frame layers · §5.6 display-only context and imagery · §7.1 the C2 frame, and the staleness tint becomes M2's coverage layer · §7.2 TR1 for every symbol, trails, the lost mark, the boundary, basemaps, the footprint · §7.3–§7.6 the lens bar, card, lanes, time chip, order chips, status strip · §8.1–§8.2 the new checks and budgets, and the emulated layout gates at 1366 × 768 and 1366 × 630 · §9 rule 1 (imagery, the banner's green, `--control`), rule 7 (IBM Plex; glyphs as icons), rule 8 (the fly-to), validation (every symbol's slot map; "where the swarm is") · §10 NAIP and Plex |
 | M2 | D15 and §9's drone row (handover as a modifier) · D25 and §9's Comms and Truth rows, refined by the F41 ruling · §9's placements, the M2 alert rows and the coverage row · §8 the white-cell panel · §4.2 the receipt chips · §10 the poison tests · §11 `SNAPSHOT_FORMAT` (7 after M2a's engine), and the numbers kept through M2b · §12 · §14 the slot-map test · §17 item 7 |
-| M1.5 plan's docs task | Main §2 principle 6 (OD8: a professional C2 presentation at Lattice's bar is the main goal) · the roadmap: the staleness tint becomes M2, the font decided (OD11), and the M3 items F9 brings forward marked as moved · `CLAUDE.md`'s M1.5 capture command, at M1.5a once captures exist |
+| M1.5 plan's docs task | Main §2 principle 6 (OD8: a professional C2 presentation at the reference console's bar is the main goal) · the roadmap: the staleness tint becomes M2, the font decided (OD11), and the M3 items F9 brings forward marked as moved · `CLAUDE.md`'s M1.5 capture command, at M1.5a once captures exist |
 | M1d's Task 6c (referenced) | Main §1 and §3 (the M1.5 row, M7 and M8), and the roadmap's M1.5, M7 and M8 rows and north star (OD8, OD9, TR7). Not repeated here |
 
 ### 10.1 As built in M1.5b
@@ -1005,7 +1005,7 @@ OD43 and OD44.
   visits. The design review passed: every trait at its target, every partial naming its deferred piece
   and milestone, and §4.13 clean.
 
-## Appendix A. Lattice-class traits and M1.5's targets
+## Appendix A. Console traits and M1.5's targets
 
 This is Skein's own summary of what a professional C2 shows, drawn from public sources. The text lives
 here, and no image is part of the repository.

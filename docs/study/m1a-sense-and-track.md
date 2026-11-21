@@ -1,7 +1,7 @@
 # M1a Sense and Track — study note
 
-A study note explains one milestone's mechanisms well enough to defend them in a technical
-interview: the idea, the key equations, the tuning, the measured results, and where each piece
+A study note explains one milestone's mechanisms well enough to explain and defend them: the
+idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes `main` at `6ce08d9` (M1a merged); code links point at that commit's
 line numbers.
 
@@ -87,7 +87,7 @@ Two properties to be able to state:
   ([`sort_detections`](../../crates/skein-model/src/sensor.rs#L36)), so not even the list order
   says which vehicle produced which detection.
 
-**The subtle leak (a good interview story).** The first version reported each detection's
+**The subtle leak.** The first version reported each detection's
 covariance as σ(true range)². σ(r) = 3 + 0.01·r is public and invertible, so a drone could recover
 its exact true range to the vehicle from the covariance: truth crossing the boundary inside a
 number that looked harmless. The Codex cross-model review caught it. The fix
@@ -411,7 +411,7 @@ compute it online.
 
 **The caveat you must volunteer.** NEES is sampled only while the vehicle is held, meaning inside
 the 3σ custody gate. That cuts off exactly the large-error samples, so the reported NEES is biased
-low; the share cut off is at most 1 − custody fraction. Saying this before an interviewer finds it
+low; the share cut off is at most 1 − custody fraction. Saying this before a reviewer finds it
 is worth more than a better number.
 
 Two 2-D facts that trip people up:

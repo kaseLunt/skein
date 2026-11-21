@@ -4233,7 +4233,7 @@ Open the six `b-*` captures and the retaken `a-five-seconds-*`, and score each t
 | L13 The map is instrumented | Partial: zoom and the off-screen chevron added; measure is M3's, Follow M7's | `b-jump`, `a-five-seconds-1600` |
 | L15 Sensor coverage shown in place | Partial: the selected drone's footprint outline; team coverage by age is M2's | `b-footprint` |
 
-Check design §4.13 against the captures: no Lattice palette, icons or microcopy ("Entity Explorer"
+Check design §4.13 against the captures: no reference-console palette, icons or microcopy ("Entity Explorer"
 is not a panel name here). A capture short of its claim is a finding for the report, never a reason
 to change the claim.
 

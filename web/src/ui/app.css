@@ -128,8 +128,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .tool-rail { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--panel); border-right: var(--line-rule) solid var(--line); font-size: 12px; line-height: 16px; }
 .rail-button, .icon-button { display: grid; place-items: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 .rail-button { width: 40px; height: 40px; }
-/* Keys at the rail's foot (OD42 3; design §3.1's sketch), at every width: the room above it is the rail's. */
-.rail-button.rail-foot { margin-top: auto; }
+/* Guide, then Keys, at the rail's foot (OD42 3; design §3.1's sketch), at every width: the room above the pair is the rail's. */
+.rail-button.rail-guide { margin-top: auto; }
 .icon-button { width: 28px; height: 28px; }
 .rail-button:hover, .icon-button:hover { background: var(--panel-raised); color: var(--text); }
 /* Pressed: the open panel's button shows it by a 3 px bar in the control accent along its rail edge, 3:1 against the panel
@@ -669,3 +669,61 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 
 .card-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .card-table th, .card-table td { padding: 5px 4px; text-align: left; border-bottom: var(--line-rule) solid var(--line); }
+
+/*
+ * The guide (docs/specs/2026-11-20-guide-and-tour.md): the welcome, a tour step or the closing card, over the stage's
+ * bottom left, in the margin the map's fit leaves beside the exercise area. A grid item in the stage's own cell, so it is
+ * no part of the frame's layout and moves nothing; it follows the visible stage's left edge (`--vs-left`) and keeps clear
+ * of the lens bar above it. Where the left margin cannot hold it and the right one can (a short, wide window:
+ * `guide/place.ts`), it stands at the bottom right instead, `--guide-right` in from the canvas's edge, left of the
+ * instruments. No stage furniture (`data-chrome`): labels pass under it, as under a dialog. A panel's ground, rule and
+ * type; its first action in the control accent, filled (the filled intent button sends an operator input, which nothing
+ * here does).
+ */
+.guide-card { grid-column: 2 / 5; grid-row: 3; align-self: end; justify-self: start; z-index: 5; width: 264px; max-height: calc(100% - 72px); overflow-y: auto; margin: 0 0 16px calc(var(--vs-left) + 16px); padding: 12px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+.guide-card[data-side='right'] { justify-self: end; margin: 0 var(--guide-right) 16px 0; }
+.guide-head { display: flex; gap: 4px; align-items: center; margin: -4px -4px 4px 0; }
+.guide-eyebrow { flex: 1; margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.guide-card h2 { margin: 0 0 8px; font-size: 15px; line-height: 20px; font-weight: 600; }
+.guide-card p { margin: 0 0 8px; }
+.guide-card .guide-caption { margin-bottom: 12px; }
+/* Why the run stopped at a caption's hold, shown only while it is stopped: a quiet line under the caption. */
+.guide-card .guide-held { margin: -4px 0 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.guide-card .guide-sub, .guide-card .guide-foot { font-size: 12px; line-height: 16px; color: var(--muted); }
+.guide-card .guide-foot { margin: 12px 0 0; }
+.guide-legend { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.guide-legend li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; }
+.guide-legend .guide-dot { display: grid; place-items: center; }
+/* The closing card's scenes run on as words do, several to a line: a row each made the card taller than a 630 px window gives it. */
+.guide-scenes { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; padding: 0; list-style: none; }
+.guide-card a, .about a { color: var(--text); text-decoration: underline; }
+.guide-card a:hover, .about a:hover { color: var(--selection); }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.guide-actions.stacked { flex-direction: column; align-items: stretch; }
+.guide-actions.stacked .btn { justify-content: center; }
+.guide-actions .spacer { flex: 1; }
+.btn.primary { border: var(--line-rule) solid var(--control); background: var(--control); color: var(--bg); font-weight: 600; }
+.btn.primary:hover { border-color: var(--text); background: var(--text); }
+/* A quiet word that acts (About, Exit, Source): the control accent, underlined, as a link reads. */
+.guide-link { padding: 2px 4px; border: none; border-radius: 2px; background: none; color: var(--control); font-size: 12px; line-height: 16px; text-decoration: underline; cursor: pointer; }
+.guide-card a.guide-link { color: var(--control); }
+.guide-link:hover, .guide-card a.guide-link:hover { color: var(--text); }
+.guide-card .icon-button:focus-visible, .guide-link:focus-visible, .guide-card .btn:focus-visible, .guide-card a:focus-visible, .about a:focus-visible, .about button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 2px; }
+/*
+ * About: a modal dialog in the keys list's form, over a clear scrim that takes a press outside it and closes it. Under
+ * the classification banner, as everything is (OD10).
+ */
+.about-scrim { position: fixed; inset: 0; z-index: 11; }
+.about { position: fixed; top: 50%; left: 50%; z-index: 12; transform: translate(-50%, -50%); width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+.about:focus { outline: none; }
+.about .about-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; }
+.about h2 { margin: 0; font-size: 15px; line-height: 20px; }
+.about .about-head button { padding: 4px 8px; border: none; border-radius: 4px; background: var(--line); cursor: pointer; }
+.about h3 { margin: 16px 0 8px; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.about p { margin: 0 0 8px; }
+.about dl { display: grid; gap: 8px; margin: 0; }
+.about dl div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; }
+.about dt { color: var(--muted); }
+.about dd { margin: 0; }
+.about ul { display: grid; gap: 4px; margin: 0; padding-left: 16px; }
+.about .muted { margin: 16px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); }

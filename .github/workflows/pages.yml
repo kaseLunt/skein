@@ -1,0 +1,69 @@
+name: pages
+# Publishes the built console to GitHub Pages. It runs when asked for (the Actions tab's "Run workflow", or
+# `gh workflow run pages.yml`) and, once the repository variable DEPLOY_PAGES is `true`, on every push to main. Until
+# that variable is set a push skips the jobs, so the workflow never fails a push while the repository has no Pages site.
+# The site's path and address come from the repository's Pages settings (`actions/configure-pages`), so a project site
+# under /skein/ and a custom domain at / both build without a change here.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_PAGES == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm ci
+      - run: npm run wasm
+      # The site's path (`/skein/` for a project site, `/` at a domain's root) and its address, for the link-preview
+      # tags (`web/src/basePath.ts`, `web/src/sitePreview.ts`).
+      - run: npm run build
+        env:
+          SKEIN_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_SITE_URL: ${{ steps.pages.outputs.base_url }}/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      # The page; one scenario file beside it, the path the app resolves `?scenario=` against; and the image the page's
+      # link-preview tags point to.
+      - name: The site answers
+        run: |
+          curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}" > /dev/null
+          curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}valley-watch.json" > /dev/null
+          curl -fsS --retry 5 --retry-delay 5 "${{ steps.deployment.outputs.page_url }}og.png" > /dev/null
