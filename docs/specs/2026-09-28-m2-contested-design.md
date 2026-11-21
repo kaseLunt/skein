@@ -288,6 +288,9 @@ anti-entropy in M2.
 position, a handover flag) and `heard_station` (the tick of the latest message from node 0); M2b adds
 `intent_version`; M2c adds `noise_dbm` (§6.4), `jammed` and `neighbors` heard within 5 s with received
 power; M2d adds the `Relay` activity, a `climbed` flag and `value`, the current task's score (§7.4).
+The heartbeat also carries `guarded`: whether the drone's own terrain guard acted since its previous
+heartbeat (amended 2026-11-21: built with `intent_version`, `climbed` and `value` in the heal slice,
+and missing from this list).
 That is about 150 B, plus up to ~250 B of neighbors from M2c (est.). From M2a the station also
 heartbeats at 1 Hz, so a connected drone's `heard_station` is at most about 1 s old (*proposed*, D4).
 
@@ -990,6 +993,7 @@ positions enters any view.
 | The station's own antenna height (mast up or down) | `StationView` | M2a | Own state, for the planning model with the station as anchor |
 | **Radio observations:** its own measured NI level (1 Hz, with measurement noise) and its radio's neighbor table: every neighbor whose directed link to it was up while that neighbor transmitted, with received power and last-heard tick | `LocalView`, `StationView` | **M2c** | **The one new sensing input: owner decision 4's explicit boundary change** |
 | `RelayPlan` | `LocalView`, via messages | M2d | Station-authored content |
+| `guarded`: whether this drone's own terrain guard acted in the tick's flight (added to this table 2026-11-21) | `LocalView` | The heal slice | Own state, as its navigation state is: its flight controller's report. The brain latches it and reports it in its next heartbeat (§4.1) |
 
 **Tests.** The M1c poison tests extend to the new layers: under Picture, poisoning the drone truth
 layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail, no
@@ -1015,13 +1019,20 @@ M2a–M2c for leaks past `LocalView`.
 - **State:** all of the following live in `SimState` and the digest.
   - **Channel:** the link cache and each directed pair's up state, jammer losses, neighbor tables,
     sequence counters, jammers and their schedules, component labels, and in-flight messages.
-  - **Holders:** the re-send backoff state (burst ticks heard).
+  - **Holders:** each brain's intent sync: the copy it holds, the burst ticks heard, the newest copy
+    heard, its own last copy sent and the stale advertisers pending for its next phase (amended
+    2026-11-21, from "the re-send backoff state (burst ticks heard)").
+  - **Drones' guards** (added 2026-11-21): whether each drone's terrain guard acted in the latest
+    flight, and each brain's latch of it, set when the guard acts and cleared by the heartbeat that
+    reports it.
   - **Stranded side** (§7.4): each custody brain's teammates heard, its climb, the newest relay plan
     heard, the tick since which the station's heartbeats have named none of its side, and, while it
     is climbed, the newest station heartbeat that named it.
   - **Station:** from M1.5, the ledger of track numbers, last measured positions and trails (M2b's
-    identity changes keep the numbers: a merge keeps the older one, with its history); the
-    interference grid, plus the relay-planning state:
+    identity changes keep the numbers: a merge keeps the older one, with its history); its copy of
+    each drone's last heartbeat, with the fields §4.1 lists (intent version, climbed, value and guard
+    among them), and the count of messages it has received, in the metrics (both added to this list
+    2026-11-21); the interference grid, plus the relay-planning state:
     - the current and previous groupings' member sets and group ids, and the group-id and task-id
       counters;
     - each task (`id`, `slot`, group, members, point) with its creation and last-claim ticks;
@@ -1029,7 +1040,9 @@ M2a–M2c for leaks past `LocalView`.
       wait;
     - partial planner runs;
     - the bridges, the release queue (omitted, orphaned and failed-plan tasks awaiting the check), the
-      release list and its schedule;
+      release list and its schedule (the plan's seq, the tick of the last plan sent and of the last
+      that listed anyone), the tick since which each drone has been reconnected, and the number of
+      passing turns a helper needs (§7.3; spelled out 2026-11-21);
     - each helper's served set, pre-climb altitude and pre-climb level, and the release turns in a row
       on which its checks have passed. A released drone that has not
       yet levelled off is still a helper here (§7.3), with the tick of its first heartbeat without the
@@ -1040,7 +1053,11 @@ M2a–M2c for leaks past `LocalView`.
   their attribution) are serialized with `SimState`. **M2b as built:** its true measurement history
   and D24 counters live in `RadioChannel.jamming`; the feedback guard clears those evaluation-only
   fields and proves that state outside them and emitted events remain unchanged. Later reconnect
-  attribution belongs in `Evaluator`. The single-linkage
+  attribution belongs in `Evaluator`. **Amended 2026-11-21, as built in M2c:** reconnect episodes and
+  their attribution are no evaluator state and are not saved. `skein check-reconnect` computes them as
+  a runner, from per-tick reads of the simulation's public state and, for the attribution alone, of
+  the true link table (`crates/skein-cli/src/reconnect.rs`); nothing of them is in `SimState` or the
+  digest, and a reader of this list should look for none. The single-linkage
   prediction cache is a pure function of the last reported positions and is recomputed after a
   restore.
   `SNAPSHOT_FORMAT` rises with each layout change (7 after M1.5b and the M2a engine; see
