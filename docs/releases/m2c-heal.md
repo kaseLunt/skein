@@ -33,7 +33,7 @@ $S check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-
 - **Search memory is shared in slices.** Each drone gossips a sixtieth of its coverage grid a second, so two sides of
   a healed cut agree on what has been searched within a minute.
 - **A cut-off team climbs.** A drone that has been without the station for 10 s, and ranks lowest among the teammates
-  it hears by the value of what it is doing, climbs to the ceiling. Every further 20 s the next-lowest follows, up to
+  it hears, searchers before custodians and then by the value of what each is doing, climbs to the ceiling. Every further 20 s the next-lowest follows, up to
   half the drones it hears. A drone counts itself without the station when it has not heard it, and also when the station's
   heartbeats name none of its side (`crates/skein-autonomy/src/climb.rs`).
 - **The climber becomes the relay.** A climbed drone that the station's heartbeat names hovers where it is, keeps no
@@ -76,8 +76,8 @@ The commits named carry the figures in their messages.
   team then lost its link. Five causes were fixed (`11ac26c` to `1a764fb`), among them a released drone forgotten the
   tick it started down and link predictions under the noise floor.
 - **The climber wandered off.** With the release fixed, the team's last link was still lost 25 times in 100 seeds
-  after its first heal, and in 23 of them the one climbed drone held a custody slot and had followed its vehicle out
-  of reach. The relay rule above ended that: no loss in 100 seeds (`817bb8c`).
+  after its first heal. In 23 of them the one climbed drone held a custody slot, and in 22 it had followed its vehicle
+  out of reach. The relay rule above ended that: no loss in 100 seeds (`817bb8c`).
 - **The first review** found that "released until it is back down" could last the whole run, 47 of 61 released drones
   in one scenario, and that a drone in that state hid the drones depending on it from the release check (`8a9f5d3`).
   It also showed that a new field could be left out of a snapshot with every test passing, because the digest hashes
@@ -95,7 +95,7 @@ The commits named carry the figures in their messages.
 ## Limits
 
 - **"Never cut off again" holds at Stranded's 150 m.** At the fleet's default altitudes the team is still cut off
-  again in 40 of 100 seeds with the order and 31 without, down from 89 before the hold. The climb still earns its
+  again in 31 of 100 seeds without the order, down from 89 before the hold, and in 40 with it. The climb still earns its
   place there: custody 0.94 against 0.29 with no help
   ([default altitudes](../perf/m2c/check-reconnect-default-altitudes.json),
   [and with no help](../perf/m2c/check-reconnect-default-altitudes-none.json)).

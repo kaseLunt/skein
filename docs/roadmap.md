@@ -32,7 +32,7 @@ demo is built around:
 | M1.5 Console | A full-bleed tactical map, lists, cards, an alert queue, orders, a legend, imagery and an MGRS grid | [release note](releases/m1-5d.md) · [study note](study/m1-5-c2-frame.md) |
 | M2a Radio | A terrain-blocked radio mesh, partitions, silent drones shown as last heard, and a mast that restores a shadowed team | [engine](releases/m2a-radio-engine.md) · [console](releases/m2a-ui.md) · [study note](study/m2a-radio.md) |
 | M2b Jamming | Interference that degrades links, drones that classify what their own radios measure, and a measured interference region | [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md) |
-| M2c Heal, the engine | Orders re-sent until every drone holds them; a team cut off by terrain climbs, one drone hovers as its relay, and the station lets climbers down only while the team stays whole; the Stranded scenario and two more gates | [release note](releases/m2c-heal.md) · [design note](perf/m2c/stranded-design.md) · [boundary review](perf/m2c/boundary-review.md) |
+| M2c Heal, the engine | Orders re-sent until every drone holds them; a team cut off by terrain climbs, one drone hovers as its relay, and the station lets climbers down only while the team stays whole; the Stranded scenario and two more gates | [release note](releases/m2c-heal.md) · [study note](study/m2c-heal.md) · [design note](perf/m2c/stranded-design.md) · [boundary review](perf/m2c/boundary-review.md) |
 
 ## Known rough edges
 
