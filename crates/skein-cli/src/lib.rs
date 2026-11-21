@@ -3,11 +3,15 @@
 
 pub mod coverage;
 pub mod fixtures;
+pub mod intent;
 pub mod jammer_probe;
 pub mod mast;
+pub mod reconnect;
 
 pub use coverage::coverage_map;
+pub use intent::check_intent;
 pub use mast::check_mast;
+pub use reconnect::check_reconnect;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
@@ -29,7 +33,7 @@ use skein_engine::testworld::{
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, NodeId};
-use skein_model::params::TrackingParams;
+use skein_model::params::{DroneParams, Helpers, TrackingParams};
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -125,6 +129,9 @@ pub fn read_inputs(
 /// - `ideal` drops the radio, the mast, the cuts and the jammers.
 /// - `channel_radio` switches the radio on, keeping the scenario's own sections.
 /// - `mast_off` drops the mast, and `cuts_off` the scripted link cuts.
+/// - `helpers` sets the help the stranded side gives itself, `custody.helpers` (§7.4, §17 item 5).
+/// - `default_altitudes` flies the fleet at its default search and observation altitudes, whatever the scenario sets:
+///   Stranded is written for 150 m, and its reading at the defaults is this arm's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -132,6 +139,8 @@ pub struct Arm {
     pub mast_off: bool,
     pub cuts_off: bool,
     pub jammers_off: bool,
+    pub helpers: Option<Helpers>,
+    pub default_altitudes: bool,
 }
 
 impl Arm {
@@ -156,6 +165,13 @@ impl Arm {
         if self.jammers_off {
             s.jammers.clear();
         }
+        if let Some(h) = self.helpers {
+            s.custody.helpers = h;
+        }
+        if self.default_altitudes {
+            let d = DroneParams::default();
+            (s.drone.search_agl, s.drone.observation_agl) = (d.search_agl, d.observation_agl);
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -170,6 +186,9 @@ impl Arm {
             (self.mast_off, "mast off"),
             (self.cuts_off, "cuts off"),
             (self.jammers_off, "jammers off"),
+            (self.helpers == Some(Helpers::None), "helpers none"),
+            (self.helpers == Some(Helpers::Climb), "helpers climb"),
+            (self.default_altitudes, "default altitudes"),
         ];
         let parts: Vec<&str> = on
             .into_iter()
@@ -179,7 +198,7 @@ impl Arm {
     }
 }
 
-fn scheduled_sim(
+pub(crate) fn scheduled_sim(
     bundle: Arc<ScenarioBundle>,
     seed: u64,
     inputs: &[InputEntry],
@@ -1337,7 +1356,11 @@ fn read_tile(scenario_path: &Path, terrain: &str) -> Result<TileFiles, CliError>
 /// for each tick divisible by `every`, and an end record, one JSON line each. The tile's raw
 /// heights are read again from its files. Nothing is computed beyond the records, and the run is
 /// only observed: its end record's digest is `skein run`'s. A failure once `out` is created removes
-/// it, so no export short of its end record is left.
+/// it, so no export short of its end record is left. With `deliveries`, each tick record also lists every receiver's
+/// outcome since the record before (the OD36 delivery log); without it the export is byte-identical to one that never
+/// had the option.
+// The brief fixes this signature: every caller passes the run's eight facts as they are.
+#[allow(clippy::too_many_arguments)]
 pub fn export_run(
     bundle: Arc<ScenarioBundle>,
     scenario_path: &Path,
@@ -1346,6 +1369,35 @@ pub fn export_run(
     every: u64,
     arm: &Arm,
     out: &Path,
+    deliveries: bool,
+) -> Result<EndRecord, CliError> {
+    export_run_with(
+        bundle,
+        scenario_path,
+        seed,
+        ticks,
+        every,
+        arm,
+        out,
+        deliveries,
+        &[],
+    )
+}
+
+/// `export_run`, replaying the input log `inputs` (`skein export-run --inputs FILE`), scheduled as `skein digest` and
+/// the gates schedule theirs: the run is the one they measure, and its end record's digest is theirs. The export's
+/// format is unchanged, so its header does not name the log; the records show what the orders did.
+#[allow(clippy::too_many_arguments)]
+pub fn export_run_with(
+    bundle: Arc<ScenarioBundle>,
+    scenario_path: &Path,
+    seed: u64,
+    ticks: u64,
+    every: u64,
+    arm: &Arm,
+    out: &Path,
+    deliveries: bool,
+    inputs: &[InputEntry],
 ) -> Result<EndRecord, CliError> {
     use std::io::Write;
     let at = |e: &dyn std::fmt::Display| CliError(format!("{}: {e}", out.display()));
@@ -1366,9 +1418,11 @@ pub fn export_run(
         arm: arm.name(),
         ticks,
         every,
+        deliveries,
     };
     let mut exporter = Exporter::new(&info).map_err(|e| at(&e))?;
-    let mut sim = Sim::new(bundle, seed);
+    let mut sim = scheduled_sim(bundle, seed, inputs)?;
+    sim.set_delivery_log(deliveries);
     let header = export::header(&sim, &info, terrain).map_err(|e| at(&e))?;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| CliError(format!("{}: {e}", dir.display())))?;

@@ -288,6 +288,9 @@ anti-entropy in M2.
 position, a handover flag) and `heard_station` (the tick of the latest message from node 0); M2b adds
 `intent_version`; M2c adds `noise_dbm` (§6.4), `jammed` and `neighbors` heard within 5 s with received
 power; M2d adds the `Relay` activity, a `climbed` flag and `value`, the current task's score (§7.4).
+The heartbeat also carries `guarded`: whether the drone's own terrain guard acted since its previous
+heartbeat (amended 2026-11-21: built with `intent_version`, `climbed` and `value` in the heal slice,
+and missing from this list).
 That is about 150 B, plus up to ~250 B of neighbors from M2c (est.). From M2a the station also
 heartbeats at 1 Hz, so a connected drone's `heard_station` is at most about 1 s old (*proposed*, D4).
 
@@ -656,6 +659,7 @@ group's membership changes is abandoned, and the group is planned afresh.
    - *Receiver NI:* a node in the station's two-way component uses its last `noise_dbm` (the station's
      own level for the station); a cut-off drone, its last `noise_dbm`; a lattice point, where the cell is raised, the cell's
      maximum plus 6 dB, since levels measured at 250 m understate a 400 m point's exposure, else N.
+     A reported level under N reads as N (§7.3; amended 2026-11-20).
    - *Order:* layer k + 1 is built from the frontier (the points first reached in layer k) in
      ascending lattice index, each tested against the points not reached in an earlier layer, in
      ascending index. A point already reached in the layer being built can still improve its
@@ -689,6 +693,17 @@ The station-known graph used here has only two-way links, links where both ends 
 (§6.3). It is built from the current neighbor lists of heard drones only, never from silent drones'
 stale lists.
 
+A release (below) leans only on **predicted** links (amended 2026-11-20). A link is predicted when
+both ends list each other and the planning model (§3.6) gives it 13 dB, the up threshold, both ways
+between the two nodes' last reports, each receiver at its last `noise_dbm` (the station at its own
+level) and never under N.
+- A neighbor table lists a link for 5 s after it was last heard (§6.4), and a link once up holds to
+  11 dB (§3.4). A listed link alone can be one that is gone or going.
+- `noise_dbm` is the lowest of three measurements (§6.4). In the quiet it reads about 1.7 dB under N,
+  and a link predicted at such a level is one N does not close. So a level under N reads as N.
+
+Which nodes reach the station *now* is still read from the lists alone.
+
 **Bridges.** Each second the station finds, by a DFS in ascending id, the articulation points of the
 station-known graph that separate it from at least one drone (§9; Tarjan 1972), and lists them in
 `RelayPlan.bridges`. A listed drone adds `bridge` to its current task's continuity.
@@ -697,6 +712,31 @@ station-known graph that separate it from at least one drone (§9; Tarjan 1972),
 set: the one its relay task records (§7.2), or, for a climbed drone, the members of the group it
 belonged to at the last grouping before its `climbed` flag was heard. A climbed drone the station never
 grouped serves a one-member group of its own id.
+
+A released climbed drone stays a helper until it has levelled off (amended 2026-11-20). Its `climbed`
+flag clears when it starts down, about 150 m above where it will fly, and it holds its links most of
+the way. Until it has levelled off it counts as a helper already released, and as a climbed drone. One
+heard climbed again before that keeps the served set, pre-climb altitude and level it had.
+- **Levelled off** is the first heartbeat, after its first without the flag, that reports it sinking
+  slower than 1 m/s (*proposed*). The reading is its vertical speed, not its height above the ground:
+  over falling ground that height rises under a drone that is still coming down.
+- **A bound stands behind it**, for a drone that follows falling ground or is not heard: the time to
+  lose its whole height above the ground in its last heartbeat with the flag, at 2 m/s, and 10 s more:
+  210 s from 400 m (*proposed*; the station is told none of the fleet's limits, and 2 m/s is half the
+  default descent rate, so a fleet set to sink slower is counted down early). After it the drone
+  counts as down whatever it reports. The whole height, not the height it climbed (amended again
+  2026-11-20): the station knows no floor for a released drone, and a custodian that climbed from a
+  350 m point into a search at 150 m was counted down at 260 m, still sinking.
+- **Level is not low.** A released custodian keeps the height it has: the point it is at, at its own
+  height, is one of the observation points it chooses from. It counts as an ordinary node there a
+  second after its flag clears. If its task takes it lower later it moves as any node does, and
+  nothing then protects what was released against it. In Far Valleys with the climb on, over 20
+  seeds, all 61 released drones were counted down at 382 to 401 m, 36 of them then sank 50 to 192 m
+  as ordinary nodes, and no drone was cut off for 5 s after a release (a trace of the runs; with one
+  passing turn the review read 48 sinking 50 to 206 m).
+- The first amendment of this date read "until its heartbeat reports it within 10 m of its pre-climb
+  altitude". A released drone need never return there: its task may fly it 100 m higher, and it then
+  stayed "on its way down" for the rest of the run.
 - **Trigger.** A helper is considered for release only when every member of the set it serves has been
   reconnected (§7.2) for 10 s, or while no drone is cut off. An in-flight relay is therefore never
   released before the drones it serves are reconnected, unless a re-plan omits its task, its task is
@@ -704,37 +744,146 @@ grouped serves a one-member group of its own id.
   count as cut off.
 - **One at a time.** Two parallel helpers are each non-articulation, so a per-node test alone would
   let both leave together. The station releases at most one helper per 10 s (*proposed*, D5), trying
-  helpers in order of lowest `value`, ties to the lower id. A helper that fails a check is skipped, and
-  the next is tried in the same 10 s turn. The check: every node now in the station's two-way component
-  stays in it without that helper and without every helper already released.
+  helpers in order of lowest `value`, ties to the lower id (a relay that holds no slot has `value` 0,
+  §7.4, so relays are tried first). A helper that fails a check is skipped, and
+  the next is tried in the same 10 s turn (every candidate is checked on every turn: "The checks hold
+  for 50 s", below). The check: every node that now reaches the station without
+  a listed helper stays in the component, over predicted links, without that helper and without every
+  helper already released (amended 2026-11-20, from "every node now in the station's two-way
+  component").
+  - *What a release in progress protects.* A helper on the release list is taken as gone, and with it
+    what reaches the station only through it: those nodes lose that helper anyway. A helper that has
+    started down is no longer listed, and what reaches the station only through it is protected: it
+    may level off still carrying those nodes, so no other helper is released from under them while it
+    comes down. The drone on its way down is itself not required (its own link was checked at its
+    release), and nothing is counted as staying through it.
 - **Climbers keep their own links.** A climbed drone is released only if, in addition, the planning
   model predicts a two-way link that clears the 13 dB up threshold both ways. The link runs from the
   drone's own position at its pre-climb altitude (from its last heartbeat before the `climbed` flag)
-  to a node in the station's two-way component that is not a helper. The drone's receiver NI is taken
-  as the larger of its pre-climb and current `noise_dbm`. Otherwise the drone would descend, drop out
-  of the component and climb again.
+  to a node that reaches the station over predicted links without any climbed drone: no helper, and
+  no drone whose heartbeat shows `climbed` (amended 2026-11-20, from "a node in the station's two-way
+  component that is not a helper"). A teammate that is in the component only through a climber is no
+  such node: on a team behind terrain every teammate is in range, and the check would prove nothing.
+  The drone's receiver NI is taken as the largest of its pre-climb `noise_dbm`, its current one and
+  N. Otherwise the drone would descend, drop out of the component and climb again.
+  - *Known limit* (accepted 2026-11-20): on a team behind terrain no climber's own link reaches such
+    a node, so every climber stays up, two where two climbed. The reading that would bring one of
+    them down, a far end that reaches the station through a helper that stays, is the one this rule
+    excludes.
+- **The checks hold for 50 s** (amended 2026-11-20, from "the first passing turn"). A helper is listed
+  only when its checks, the trigger with them, have passed on six release turns in a row (*proposed*),
+  50 s from the first to the sixth. A turn on which a check fails, or on which the helper is no
+  candidate, starts its count again. Every candidate is checked on every turn, and the first in order
+  to have passed six is listed, one a turn. A listing does not start the others' counts again: a
+  second helper that has also passed its six, and passes again without the first, is listed on the
+  next turn, 10 s after it. So on Cut Off with the climb on, a seed's climbers, six or so, are listed
+  10 s apart, the first 60 s after the heal and the last at 110 s (20 seeds).
+  - Each check reads one tick's lists and reports, where the trigger asks its members for 10 s. A low
+    drone of a team behind terrain links to the station for some seconds as it flies, and at the first
+    passing turn the station released every relay on one such link. Over 100 seeds of Stranded at the
+    fleet's default altitudes (250 m search; 150, 250 and 350 m observation) the team was cut off
+    again in 89 seeds with one turn, 78 with three, 31 with six and 5 with twelve; at Stranded's own
+    150 m, where no drone links low, in none with any (measured before the rule was built, with the
+    number of turns as a setting; `docs/perf/m2c/stranded-design.md`). Six is the least that halves
+    it. Each turn more keeps every climber up 10 s longer after a heal: with six the first release
+    comes 59 s after Far Valleys' mast and 60 s after Cut Off's heal, where it came after 9 and 10 s.
 - **Effect.** `RelayPlan.release` lists released helpers. A released relay task's decay factor f falls
   linearly to zero over 30 s (*proposed*, D5), and the task is then withdrawn. A released climbed drone
   may descend (§7.4).
 
+*Limits of the release as built* (known and deferred, 2026-11-20):
+- The checks read the station's lists and its model, not the future. A link that holds for the six
+  turns and then goes still brings a climber down: 31 of 100 seeds of Stranded at the default
+  altitudes are cut off again without the order (40 with it), where one turn gave 89 and twelve gave
+  5. A floor, "the last climber of a group is not released", was not built.
+- A heard node whose listed link the model does not predict holds every helper up. It is in the
+  component by its list and in no predicted remainder, whoever the candidate is. The error is toward
+  keeping climbers up.
+- A helper that fails its check is tried again on every turn for the rest of the run, and under the
+  known limit above a relay never passes. A turn costs one search of the graph per candidate it
+  tries. That cost is not measured at scale with many climbers held up.
+
 All of this is station state in `SimState` (§11), from the groups and plans through the bridges and
-the release queue to each helper's served set and pre-climb altitude.
+the release queue to each helper's served set, pre-climb altitude and descent.
 
 **Thrash.** Leases, the 10 % hysteresis, standing plans with inherited group ids, the release trigger,
-one-at-a-time release and the climbers' own-link check stop drones oscillating in task or climbed
-state. A property test checks it on worlds that include parallel relays and a relay beside a climbed
-drone (§13).
+one-at-a-time release (a released drone counting as released until it has levelled off), the
+predicted links of the release check, the climbers' own-link check and the six turns the checks must
+hold are there to stop drones oscillating in task or climbed state. They do not stop it everywhere
+(amended 2026-11-20, from "stop drones oscillating"). On Stranded at 150 m no climber is released and
+no seed of 100 is cut off again. At the fleet's default altitudes the station still releases
+climbers on a low drone's link that lasts its 50 s: 50 descents over 100 seeds with the operator's
+order, and the team is cut off again for 5 s or more in 40 of them, 51 times in all
+(`docs/perf/m2c/check-reconnect-default-altitudes.json`; 31 seeds without the order). Not every one
+of those is a release's doing: off 150 m a passing link also heals a cut with no help, and in 3 of
+the 40 seeds no climber came down in the run. With no help the same seeds are cut off again in 98
+(`check-reconnect-default-altitudes-none.json`). A property
+test is to check it on worlds that include parallel relays and a relay
+beside a climbed drone (§13). It does not exist yet: it is due with the relay tasks, M2e (amended
+2026-11-20, from "A property test checks it").
 
 ### 7.4 The stranded side (mission command)
 
-Cut-off drones keep executing the last intent they received (main §2). A drone that has not heard the
-station for 10 s ranks itself and the drones it heard in the last 5 s by their heartbeat `value`; if
-it ranks lowest (ties to the lower id), it climbs to 400 m AGL, sets its `climbed` flag and carries on
-with its task. Every further 20 s without the station, the next-lowest climbs too, up to half the
-drones it hears, so custodians climb last (timings *proposed*, D5). Altitude is the cheapest relay:
-line of sight among drones rises from 45.35 % at 60 m AGL to 98.80 % at 250 m (§3.2). A climbed
-drone descends only when the station releases it (§7.3), and never within 30 s of climbing
-(*proposed*, D5); one that is never reconnected stays climbed.
+Cut-off drones keep executing the last intent they received (main §2). A drone that has been without
+the station for 10 s ranks itself and the drones it heard in the last 5 s by their heartbeat `value`;
+if it ranks lowest (ties to the lower id), it climbs to 400 m AGL, sets its `climbed` flag and carries
+on with its task until the station names it (the relay, below). Every further 20 s without the
+station, the next-lowest climbs too, up to half the drones it hears, so custodians climb last (timings
+*proposed*, D5). Altitude is the cheapest relay: line of sight among drones rises from 45.35 % at 60 m
+AGL to 98.80 % at 250 m (§3.2). A climbed drone descends only when the station releases it (§7.3), and
+never within 30 s of climbing (*proposed*, D5); one that is never reconnected stays climbed.
+
+**Without the station** (amended 2026-11-20, from "has not heard the station"). A drone is without
+the station while it has not heard it, and also while the station does not hear the drone's side:
+from the first station heartbeat whose neighbor table (§6.4) names neither the drone nor a drone it
+heard in the last 5 s (*proposed*), until one that names one of them.
+- The station closes 130 dB to a drone against the drone's 124 dB (§6.3), so a drone in that band
+  hears the station that cannot hear it. The station counts it silent, cut off (§7.2); by its own
+  inbox alone it would count itself in contact, never climb, and at the lowest `value` keep the
+  drones that had lost the station waiting on it.
+- Only the station's heartbeat is read for this. Its other messages neither count as contact while
+  its heartbeats name none of the drone's side, nor end the count.
+- A heartbeat without a radio report (the ideal channel) is contact.
+
+**The relay** (amended 2026-11-20). A climbed drone that hears a teammate, and that the station's
+heartbeat names, itself and not merely a teammate, is the team's relay. Its link is a path from the
+team to the operator, the only one where one drone climbed, and relaying is its work: it no longer
+carries on with its task. "Names" means the station's radio lists the drone among the transmitters it
+hears (§6.4): it hears the drone's carrier, which is not to say it decodes every packet.
+- **It holds.** It hovers where it is, commanding its own position, and keeps climbing if it is still
+  on the way up. It keeps no search goal, so its gossip keeps no teammate off that ground.
+- **It takes no slot.** It makes no custody bid. A slot it holds it gives up: its claim stands at a
+  bid of zero, so any teammate's bid takes the slot by the make-before-break handover (main §6.6),
+  and until one does it watches from where it holds.
+- **Its `value`** is the score of the option it carries out, as any drone's: 0 once it holds no slot.
+- **How long.** Until it starts down on a release (§7.3), or until the station has not named it for
+  10 s (*proposed*: the time after which a drone counts itself without the station, and 20 s before
+  the next drone would climb). Through those 10 s it holds. Then it carries on with its task and bids
+  again.
+- **Before it is named** it carries on with its task. A climbed drone with a teammate in hearing
+  makes no new bid in the first 30 s of its climb (*proposed*: the time it cannot descend in), so it
+  takes no slot that it would hand back seconds later. (Amended 2026-11-20, from "A drone that climbs
+  with a teammate in hearing": the teammate is one heard in the last 5 s when the bid would be made,
+  not when the drone climbed.)
+- A climbed drone that hears no teammate (the deaf drone below) has nobody to relay for, and carries
+  on with its task whatever the station names.
+
+Without this rule a lone climber followed its vehicle, or flew to its next search cell, out of the
+ground its link covers, and the team waited 30 s for the next climb.
+
+*Limits of the relay as built* (2026-11-20: the first two accepted for v0.2, the others known and
+deferred):
+- **Every climber the station names is a relay.** Where two or three climbed, each hovers, and nothing
+  sheds the second or the third: §7.3's known limit keeps each of them up.
+- **A relay keeps a slot nobody bids for**, and watches from where it hovers.
+- **A lapsed relay bids at once.** The 10 s without a naming are the only hold. The teammate condition
+  has none: the tick its last teammate's heartbeat is 5.1 s old it is no relay, and may bid inside its
+  first 30 s too.
+- **Three readings differ by a tick.** The custody round reads the relay before the tick's climb step
+  and the motion reads it after, so on the tick a relay starts down, or its last teammate ages out,
+  the round treats it as the relay and the motion does not. The relay holds through 10.0 s without a
+  naming, where a drone is without the station at 10.0 s. And a station heartbeat is judged against
+  teammates heard up to 5.1 s before, the 5 s prune coming after it.
 
 A deaf drone hears no teammates, so it ranks lowest among the drones it hears and climbs at 10 s,
 even as a custodian. That is the exception to "custodians climb last", and the climbers' own-link
@@ -742,7 +891,8 @@ check (§7.3) keeps it from cycling.
 
 Climbing can also lift a drone masked in a canyon into a ground jammer's line of sight. Each climbed
 drone's level before and after the climb is reported, and Stranded is designed with `bench-links`'
-400 m jammer probe.
+400 m jammer probe. (Amended 2026-11-20: Stranded as built has no jammer, so the probe is no part of its
+design; `check-reconnect` still reports each climb's level before and at the top.)
 
 ## 8. Exercise control
 
@@ -843,6 +993,7 @@ positions enters any view.
 | The station's own antenna height (mast up or down) | `StationView` | M2a | Own state, for the planning model with the station as anchor |
 | **Radio observations:** its own measured NI level (1 Hz, with measurement noise) and its radio's neighbor table: every neighbor whose directed link to it was up while that neighbor transmitted, with received power and last-heard tick | `LocalView`, `StationView` | **M2c** | **The one new sensing input: owner decision 4's explicit boundary change** |
 | `RelayPlan` | `LocalView`, via messages | M2d | Station-authored content |
+| `guarded`: whether this drone's own terrain guard acted in the tick's flight (added to this table 2026-11-21) | `LocalView` | The heal slice | Own state, as its navigation state is: its flight controller's report. The brain latches it and reports it in its next heartbeat (§4.1) |
 
 **Tests.** The M1c poison tests extend to the new layers: under Picture, poisoning the drone truth
 layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail, no
@@ -868,10 +1019,20 @@ M2a–M2c for leaks past `LocalView`.
 - **State:** all of the following live in `SimState` and the digest.
   - **Channel:** the link cache and each directed pair's up state, jammer losses, neighbor tables,
     sequence counters, jammers and their schedules, component labels, and in-flight messages.
-  - **Holders:** the re-send backoff state (burst ticks heard).
+  - **Holders:** each brain's intent sync: the copy it holds, the burst ticks heard, the newest copy
+    heard, its own last copy sent and the stale advertisers pending for its next phase (amended
+    2026-11-21, from "the re-send backoff state (burst ticks heard)").
+  - **Drones' guards** (added 2026-11-21): whether each drone's terrain guard acted in the latest
+    flight, and each brain's latch of it, set when the guard acts and cleared by the heartbeat that
+    reports it.
+  - **Stranded side** (§7.4): each custody brain's teammates heard, its climb, the newest relay plan
+    heard, the tick since which the station's heartbeats have named none of its side, and, while it
+    is climbed, the newest station heartbeat that named it.
   - **Station:** from M1.5, the ledger of track numbers, last measured positions and trails (M2b's
-    identity changes keep the numbers: a merge keeps the older one, with its history); the
-    interference grid, plus the relay-planning state:
+    identity changes keep the numbers: a merge keeps the older one, with its history); its copy of
+    each drone's last heartbeat, with the fields §4.1 lists (intent version, climbed, value and guard
+    among them), and the count of messages it has received, in the metrics (both added to this list
+    2026-11-21); the interference grid, plus the relay-planning state:
     - the current and previous groupings' member sets and group ids, and the group-id and task-id
       counters;
     - each task (`id`, `slot`, group, members, point) with its creation and last-claim ticks;
@@ -879,14 +1040,24 @@ M2a–M2c for leaks past `LocalView`.
       wait;
     - partial planner runs;
     - the bridges, the release queue (omitted, orphaned and failed-plan tasks awaiting the check), the
-      release list and its schedule;
-    - each helper's served set and pre-climb altitude.
+      release list and its schedule (the plan's seq, the tick of the last plan sent and of the last
+      that listed anyone), the tick since which each drone has been reconnected, and the number of
+      passing turns a helper needs (§7.3; spelled out 2026-11-21);
+    - each helper's served set, pre-climb altitude and pre-climb level, and the release turns in a row
+      on which its checks have passed. A released drone that has not
+      yet levelled off is still a helper here (§7.3), with the tick of its first heartbeat without the
+      flag and the tick by which it counts as down (amended 2026-11-20, from "no state marks it beyond
+      its last heartbeat").
 
   The evaluator's new accumulators (the last three true NI values per drone, reconnect episodes and
   their attribution) are serialized with `SimState`. **M2b as built:** its true measurement history
   and D24 counters live in `RadioChannel.jamming`; the feedback guard clears those evaluation-only
   fields and proves that state outside them and emitted events remain unchanged. Later reconnect
-  attribution belongs in `Evaluator`. The single-linkage
+  attribution belongs in `Evaluator`. **Amended 2026-11-21, as built in M2c:** reconnect episodes and
+  their attribution are no evaluator state and are not saved. `skein check-reconnect` computes them as
+  a runner, from per-tick reads of the simulation's public state and, for the attribution alone, of
+  the true link table (`crates/skein-cli/src/reconnect.rs`); nothing of them is in `SimState` or the
+  digest, and a reader of this list should look for none. The single-linkage
   prediction cache is a pure function of the last reported positions and is recomputed after a
   restore.
   `SNAPSHOT_FORMAT` rises with each layout change (7 after M1.5b and the M2a engine; see
@@ -940,7 +1111,7 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 | Custody, ideal | The M1 custody rule (main §6.8) | Valley Watch, ideal, 1–20 | **Gate ≥ 0.80**, unchanged, at every sub-milestone | — |
 | Custody under contest | The custody rule in four arms: ideal / radio / radio + jammer / radio + jammer + help (climb and relay tasks) | Valley Watch (contested), 1–20 | **Gate** the full arm at its first baseline; report paired deltas | M2d |
 | Custody over time | Share of vehicles in custody per 10 s (main §6.8): bin b covers ticks 100b + 1 … 100(b + 1), and its value is the held vehicle-ticks over the vehicles times the bin's ticks run, so a final bin may be partial; ideal against the full arm, jammer window shaded (owner ruling OD39, 2026-10-03) | Valley Watch (contested), one committed seed | The evidence figure: data in `docs/metrics`, SVG in the release note | M2d |
-| Time to reconnect | Three arms: no help / climb only / climb + relay tasks (*proposed*, D13). The first episode after the jammer comes on in which no member of the stranded subteam is reconnected (§7.2), from its first tick to the first tick at which a member is reconnected again. A member that is heard but deaf does not end it. The evaluator attributes each reconnection to the helpers that are bridges on the path | Stranded, 1–100 | **Gate** the full arm's median and p90 (if more than 40 runs are censored, the median is undefined and its gate fails; if more than 4, the p90 gate fails). Report the other arms (censored at the run's end), "all members reconnected", "all members heard within 5 s", the attribution, `capped` planner runs, and each climbed drone's level before and after | M2d |
+| Time to reconnect | Three arms: no help / climb only / climb + relay tasks (*proposed*, D13). The first episode after the jammer comes on in which no member of the stranded subteam is reconnected (§7.2), from its first tick to the first tick at which a member is reconnected again. A member that is heard but deaf does not end it. The evaluator attributes each reconnection to the helpers that are bridges on the path. **Amended 2026-11-20, as built in M2c** (`check-reconnect`; Stranded has no jammer and one fleet group, §14): the members are the last fleet group, every drone when there is one; counting starts at the first tick a member is reconnected, or a scripted jammer's first switch-on if later; the episode is the first stretch of 5 s or more (*proposed*) with no member reconnected, and a shorter one is a blip, counted and never an episode; two arms are run, no help and climb, the third being M2e's | Stranded, 1–100 | **Gate** the full arm's median and p90 (if more than 4 runs of 100 are censored, the p90 is undefined and the gate fails; amended 2026-11-20, from two rules, of which the other, 40 runs for the median, could never decide a gate on both). **Amended 2026-11-20:** M2c gates the climb arm, and the gate also fails on a seed with no episode or with a later stretch of 5 s or more with no member reconnected, a team cut off again after its heal. Report the other arms (censored at the run's end), "all members reconnected", "all members heard within 5 s", the attribution, `capped` planner runs, and each climbed drone's level before and after | M2d |
 | Intent delivery | Per (drone, version): the connected time (ticks sharing a component with a holder) until the drone holds the version; attempts per delivery. One sample per seed: the slowest cut-off drone's delay, since drones sharing one heal are not independent | Cut Off, 1–34 | **Gate** (D18): every cut-off drone holds the version before the run ends, and the per-seed samples' p90 (the 31st of 34) is at or below the first baseline's 34th of 34. Report the share of drones within the 12 s design bound (§4.2), the maximum and the attempts; re-run at M2c with shedding, against M2b's baseline | M2b |
 | Identity | Duplicate-custody episodes over 30 s (defined below the table; M1b's `custody_quality` measure over every slot index, moved into the evaluator); identity changes (main §6.8); claim misresolutions | Valley Watch, ideal, 1–20, paired against the M1 release code (behaviorally M1b's) | **Gate a reduction:** the mean paired difference minus two standard errors > 0. Report identity changes, misresolutions, the link residual and the radio arm | M2b |
 | Heal convergence | After a heal, no vehicle is duplicated (defined below the table) | Property test, random static worlds with near-coincident vehicles | **Gate:** within 3 allocation rounds | M2b |
@@ -989,10 +1160,11 @@ its own launch center, radius and policy.
 - **Compatibility.** The single-object `fleet` stays valid as one group, so existing scenarios parse
   under `skein-scenario-v1` (whose `FleetSpec` denies unknown fields) and their digests are unchanged.
 - **Ids and indices.** Drone ids run in group order. Launch draws stay keyed by drone id, as they are
-  today. The evaluator names groups by 0-based index; Stranded's subteam is group 1, the second group.
+  today. The evaluator names groups by 0-based index; Stranded's subteam is group 1, the second group
+  (amended 2026-11-20: Stranded as built has one group, and `check-reconnect` takes the last group as its members).
 - **Policy.** It may differ between groups, and each drone runs its own group's brain, as `DroneBrain`
   already selects per drone. A patrol group does not join the custody auction, as in M0. Stranded
-  uses custody for both groups.
+  uses custody for both groups (amended 2026-11-20: for its one group).
 
 | New scenario | Contents |
 |---|---|
@@ -1000,7 +1172,7 @@ its own launch center, radius and policy.
 | `far-valleys.json` | The mast demo: a sparse team with a group in the station's radio shadow (§17, item 1) |
 | `cut-off.json` | Radio; a link cut isolating a group for 120 s; a scripted order during the cut |
 | `valley-watch-contested.json` | A valley jammer on from 5:00 to 15:00 demonstrates jammed/deaf drones, changes to directed links and a measured region. It does not promise a group losing station contact: one-way reports can keep drones heard while the two-way routing graph splits. Its alarm rates are reported, not gated (owner, 2026-10-16); the quiet radio arm remains gated. A committed input log carries the demo's identity-free order (an `AddWatchArea`) |
-| `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe |
+| `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe. **Amended 2026-11-20, as built:** one custody team of six at 150 m AGL on the north-east road loop, with three vehicles, cut off by terrain from a station at (8500, 4300) and heard again by a climb to 400 m; no jammer, no second group. The scene as specified cannot be built on this tile: at 250 m its teams are in line of sight, a climb raises the jammer's noise with the signal, and two custody teams do not stay apart (`docs/perf/m2c/stranded-design.md`) |
 
 ### Slice order, demo-first (owner decisions OD7, OD14, 2026-09-29/30)
 
@@ -1073,7 +1245,11 @@ gates, and the list below says where each part now lands. Nothing else in this s
   footprint.
 - *Headline:* "Place a jammer live: links fail, drones fall silent, and the team outlines the region."
 
-**M2c Heal** (was M2b's delivery half, and M2d's climb).
+**M2c Heal** (was M2b's delivery half, and M2d's climb). *Engine part done (2026-11-21;
+[release note](../releases/m2c-heal.md)): intent delivery on Cut Off within 0.1 s of the heal on 34 of 34
+seeds; on Stranded the team heard again in 18.7 s at the median and 23.1 s at the p90 on 100 of 100 seeds,
+none cut off again, and none heard again with no help. Stranded is one team behind terrain with no jammer
+and one fleet group ([design note](../perf/m2c/stranded-design.md)). The UI part follows.*
 - *Engine:*
   - the version rule, intent anti-entropy with the re-send backoff (D17), the 10 s re-broadcast and
     receipt;
@@ -1373,7 +1549,7 @@ decisions (OD27, OD28, OD29), U15 a controller's ruling, the rest the plan's, ea
 | D10 | The tick gated per sub-milestone on its heaviest scenario, by the Node `wasm-tick.mjs` mean, with headed Chromium reported | Confirmed |
 | D11 | The capacity budget moves to M2d if the M2c plan exceeds 17 tasks, decided at the M2c plan | Confirmed |
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
-| D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
+| D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off). Amended 2026-11-20: M2c runs the first two and gates the climb arm; the third, with relay tasks, is M2e's | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
 | D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined; the hue stays friendly blue (OD22, §9); built as two tones and the badge (U3) |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
@@ -1413,7 +1589,8 @@ Each item has a default in this spec; the plan confirms or measures it.
    honest geometry does, the owner is asked before M2a's exit criterion is fixed; the M2a plan waits
    for it.
 2. **Jammer sites and powers** for Valley Watch (contested) and Stranded: a pocket, not the tile;
-   Stranded checked at 400 m AGL.
+   Stranded checked at 400 m AGL. (Amended 2026-11-20: Stranded as built has no jammer;
+   `docs/perf/m2c/stranded-design.md` records the three jammed layouts that were read and why none held.)
 3. **Tuning,** confirmed on first runs and reported: the D5 values, including the planner's per-tick
    and per-group budgets from `bench-links`.
 4. **Heartbeat, neighbor-list and slice sizes,** measured; if slices bind the jammed budget too early,

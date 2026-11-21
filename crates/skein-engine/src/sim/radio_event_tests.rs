@@ -52,6 +52,10 @@ fn heartbeat(
                 },
                 held,
                 heard_station,
+                intent_version: 0,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
             },
             radio: RadioReport {
                 noise_dbm: raised.then_some(-90.0),
@@ -89,6 +93,7 @@ fn receive(sim: &mut Sim, tick: u64, messages: &[Message]) -> Vec<Event> {
         tracking: &bundle.scenario.tracking,
         radio: &bundle.scenario.radio,
         radio_observation: Some(&observation),
+        antenna_m: 2.0,
     };
     sim.state
         .station

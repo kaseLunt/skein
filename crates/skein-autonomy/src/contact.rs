@@ -29,21 +29,35 @@ impl StationContact {
     }
 }
 
+/// What a drone reports about itself in its heartbeat, beside its navigation state and what it heard from the station.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Own {
+    pub activity: Activity,
+    pub held: Option<Held>,
+    pub intent_version: u32,
+    pub climbed: bool,
+    pub value: f64,
+    pub guarded: bool,
+}
+
 /// This drone's heartbeat: its navigation state, what it is doing, and what it last heard from the
 /// station.
 pub fn heartbeat(
     view: &LocalView<'_>,
-    activity: Activity,
-    held: Option<Held>,
+    own: Own,
     contact: StationContact,
     radio: Option<&RadioReport>,
 ) -> Outgoing {
     let hb = Heartbeat {
         pos: view.nav.pos,
         vel: view.nav.vel,
-        activity,
-        held,
+        activity: own.activity,
+        held: own.held,
         heard_station: contact.heard(),
+        intent_version: own.intent_version,
+        climbed: own.climbed,
+        value: own.value,
+        guarded: own.guarded,
     };
     Outgoing {
         to: Dest::Broadcast,

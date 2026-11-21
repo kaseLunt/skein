@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, SearchCell};
+use skein_model::msg::NodeId;
 use skein_model::sensor::observable;
 use skein_model::view::{Alternative, LocalView};
 
@@ -15,6 +16,19 @@ use skein_model::view::{Alternative, LocalView};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Coverage {
     seen: Vec<u32>,
+}
+
+/// Slices per grid (M2 spec §4.3): one a second from each drone, so 50 drones cover the grid in 11 s.
+pub const SLICES: u32 = 60;
+
+/// Cells per slice for a grid of `cells` cells, the last slice shorter: 177 on Valley Watch's 10,609.
+pub fn slice_len(cells: usize) -> usize {
+    cells.div_ceil(SLICES as usize).max(1)
+}
+
+/// The slice drone `id` sends in the second holding `tick`: `(second + id) mod SLICES`, `per_second` ticks a second.
+pub fn slice_index(tick: u64, id: NodeId, per_second: u64) -> u32 {
+    ((tick / per_second.max(1) + u64::from(id)) % u64::from(SLICES)) as u32
 }
 
 fn tick32(tick: u64) -> u32 {
@@ -56,6 +70,27 @@ impl Coverage {
         let t = tick32(tick);
         for &c in cells {
             if let Some(s) = self.seen.get_mut(c as usize)
+                && *s < t
+            {
+                *s = t;
+            }
+        }
+    }
+
+    /// Slice `index`'s last-observed ticks, in cell order.
+    pub fn slice(&self, index: u32) -> Vec<u32> {
+        let n = slice_len(self.seen.len());
+        let start = (index as usize * n).min(self.seen.len());
+        self.seen[start..(start + n).min(self.seen.len())].to_vec()
+    }
+
+    /// Merge a teammate's slice by the maximum, cell by cell, as `merge` does: idempotent and order-free. Cells past its
+    /// run or the grid are ignored.
+    pub fn merge_slice(&mut self, index: u32, seen: &[u32]) {
+        let n = slice_len(self.seen.len());
+        let start = index as usize * n;
+        for (k, &t) in seen.iter().take(n).enumerate() {
+            if let Some(s) = self.seen.get_mut(start + k)
                 && *s < t
             {
                 *s = t;
@@ -151,5 +186,66 @@ pub fn cell_of(alt: &Alternative) -> Option<u32> {
     match alt {
         Alternative::Search { cell, .. } => Some(*cell),
         Alternative::Hold { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sixty_slices_cover_valley_watchs_grid_once_each() {
+        let cells = 10_609;
+        let n = slice_len(cells);
+        assert_eq!(n, 177);
+        let mut hit = vec![0u8; cells];
+        for k in 0..SLICES as usize {
+            for h in &mut hit[(k * n).min(cells)..((k + 1) * n).min(cells)] {
+                *h += 1;
+            }
+        }
+        assert!(hit.iter().all(|&h| h == 1));
+        assert_eq!(cells - 59 * n, 166, "the last slice is shorter");
+    }
+
+    #[test]
+    fn drones_1_to_50_cover_every_slice_in_11_seconds_and_not_in_10() {
+        let covered = |seconds: u64| {
+            (0..seconds)
+                .flat_map(|s| (1..=50).map(move |id| slice_index(s * 10, id, 10)))
+                .collect::<std::collections::BTreeSet<u32>>()
+        };
+        assert_eq!(covered(11).len(), 60);
+        assert_eq!(covered(10).len(), 59);
+    }
+
+    #[test]
+    fn a_slice_merges_as_the_cellwise_maximum_in_any_order() {
+        let g = CellGrid::covering(1200.0, 1000.0, 100.0);
+        let (mut a, mut b) = (Coverage::new(&g), Coverage::new(&g));
+        a.merge(30, &[0, 1, 2]);
+        b.merge(40, &[1]);
+        let (sa, sb) = (a.slice(0), b.slice(0));
+        let (mut x, mut y) = (Coverage::new(&g), Coverage::new(&g));
+        x.merge_slice(0, &sa);
+        x.merge_slice(0, &sb);
+        x.merge_slice(0, &sa);
+        y.merge_slice(0, &sb);
+        y.merge_slice(0, &sa);
+        assert_eq!(x, y);
+        // The grid is small, so a slice is only a few cells: the test names the cells slice 0 holds.
+        let n = slice_len(g.len()) as u32;
+        assert!(
+            n >= 2 && n < g.len() as u32,
+            "anti-vacuity: slice 0 holds cells 0 and 1 but not the whole grid"
+        );
+        assert_eq!((x.seen(0), x.seen(1)), (30, 40));
+        assert_eq!(x.seen(n), 0, "a cell outside slice 0 is not touched by it");
+        x.merge_slice(59, &[7; 500]);
+        assert_eq!(
+            x.seen(g.len() as u32 - 1),
+            7,
+            "a slice longer than its run is cut at the grid's end"
+        );
     }
 }

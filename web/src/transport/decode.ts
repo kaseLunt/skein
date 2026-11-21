@@ -122,6 +122,7 @@ const missionIntent = (v: unknown, p: string): MissionIntent => {
     version: num(o.version, `${p}.version`),
     areas: arr(o.areas, `${p}.areas`, missionArea),
     high: arr(o.high, `${p}.high`, trackId),
+    refresh_tick: num(o.refresh_tick, `${p}.refresh_tick`),
   };
 };
 

@@ -37,16 +37,19 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80`
 - `./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20` — Cut Off's silence and recovery
 - `./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20` — Far Valleys' group out before the mast's raise and heard within 5 s after
+- `./target/release/skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` — an order given during Cut Off's cut reaches every cut-off drone after the heal (M2c)
+- `./target/release/skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` — Stranded's team heard again by a climb and never cut off again (M2c); without the bounds it prints the baseline; `--helpers none` and `--altitudes default` give its reported arms in `docs/perf/m2c/`
 - `./target/release/skein coverage-map --scenario scenarios/far-valleys.json --out FILE` — the station's reach before and after the mast (`--cells true` adds each cell's margin)
 - `./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` — M2b's measured-region gate, requiring a detected activation in every seed; use `valley-watch-radio.json` and omit `--require-activation true` for the quiet arm
 - `./target/release/skein probe-jammers --scenario scenarios/valley-watch-contested.json --powers 1,10 --out FILE` — source placement and power comparison at 250 m and 400 m AGL
 - `node tools/metrics/comms-episodes.mjs scenarios/valley-watch-contested.json 15 --out docs/perf/m2b/comms-episodes-seed15.json` — station-observed causes of each degraded-custodian alarm edge (`--check` verifies the committed report; after parity)
 - `./target/release/skein bench-links --scenario scenarios/valley-watch.json` and `node tools/perf/bench-links.mjs scenarios/valley-watch.json` — link-budget cost (after parity)
-- Arm flags on `run`, `digest`, `check-custody` and `check-interference`: `--channel ideal|radio`, `--mast off`, `--cuts off`, `--jammers off` — a paired arm of a radio scenario
+- Arm flags on `run`, `digest`, `check-custody`, `check-interference` and `check-reconnect`: `--channel ideal|radio`, `--mast off`, `--cuts off`, `--jammers off`, `--helpers none|climb`, `--altitudes default` — a paired arm of a radio scenario
 - `./target/release/skein custody-series --scenario scenarios/cut-off.json --seed 1 --out FILE --svg FILE` — custody per 10 s and its chart
-- `./target/release/skein export-run --scenario FILE --seed N --out FILE.jsonl [--every K] [--ticks N] [ARM]` — the run export for the independent verifier (format: the cleanroom package's EXPORT-FORMAT.md, not in this repo)
-- `node tools/metrics/arms.mjs [--check]` — the paired arms in `docs/perf/m2a/arms.json`; `node --test 'tools/metrics/*.test.mjs'` — their readings' tests
+- `./target/release/skein export-run --scenario FILE --seed N --out FILE.jsonl [--every K] [--ticks N] [--inputs FILE] [ARM]` — the run export for the independent verifier (format: the cleanroom package's EXPORT-FORMAT.md, not in this repo)
+- `node tools/metrics/arms.mjs [--check]` — the paired arms in `docs/perf/m2a/arms.json`; `node tools/metrics/arms-m2c.mjs [--check]` — M2c's in `docs/perf/m2c/arms.json` (CI runs its `--check`); `node --test 'tools/metrics/*.test.mjs'` — their readings' tests
 - `./target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200` — the scale probe at steady state, after an untimed warm-up
+- `node tools/perf/wasm-tick-best.mjs --out FILE SCENARIO...` — the WASM tick as the best of five runs with the machine's load beside it, gated at 3.0 ms (M2c; `docs/perf/m2c/measurements.md`)
 - `node tools/perf/wasm-tick.mjs scenarios/valley-watch-contested.json` — M2b's WASM tick with the source on, snapshot size and the CONTACT, RADIO_LINK and MESH layers' bytes (after parity; whole-run and source-active means reported separately)
 - `node tools/metrics/area-pull.mjs scenarios/valley-watch.json` — the engine's search scores and drones per area (after parity)
 - `cargo run --release -p skein-cli -- web-fixtures --out web/src/transport/fixtures` — the web contract

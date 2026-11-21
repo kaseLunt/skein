@@ -1,6 +1,6 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
-use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
+use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
@@ -13,14 +13,15 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::climb::Climb;
 use skein_autonomy::custody::track_priority;
 /// A dropped track's last measurement, in its events: re-exported so the web fixtures (`skein-cli`) name it.
 pub use skein_autonomy::ledger::LastMeasured;
 use skein_autonomy::ledger::{PictureLedger, TRAIL_PERIOD_TICKS};
-use skein_autonomy::station::Contact;
+use skein_autonomy::station::{Contact, Receipt};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::mission::{CellGrid, area_priority};
+use skein_model::mission::{CellGrid, MissionIntent, area_priority};
 use skein_model::msg::{
     GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, SlotId, TrackId,
 };
@@ -71,6 +72,23 @@ impl DroneBrain {
         }
     }
 
+    /// The operator's intent as this drone holds it: the newest station-authored copy it heard, from any sender. Every
+    /// policy holds one (R6); only the custody brain acts on it.
+    pub fn intent(&self) -> &MissionIntent {
+        match self {
+            Self::Patrol(b) => b.intent(),
+            Self::Custody(b) => b.intent(),
+        }
+    }
+
+    /// The drone's climb to relay (M2 spec §7.4), while it is climbed; `None` for a patrol brain, which never climbs.
+    pub fn climb(&self) -> Option<Climb> {
+        match self {
+            Self::Patrol(_) => None,
+            Self::Custody(b) => b.climb(),
+        }
+    }
+
     pub fn custody(&self) -> Option<&CustodyBrain> {
         match self {
             Self::Patrol(_) => None,
@@ -94,6 +112,8 @@ pub struct DroneSlot {
     /// The command decided last tick, flown this tick.
     pub command: Option<MotionCommand>,
     pub record: DecisionRecord,
+    /// Whether this drone's terrain guard acted in the latest flight (step 2), for its view.
+    pub guarded: bool,
     rng_key: AgentKey,
 }
 
@@ -110,6 +130,8 @@ pub struct Metrics {
     pub bytes_by_node: Vec<u64>,
     /// Custody slots that changed hands: a drone won a slot another drone held (spec §6.6).
     pub custody_transfers: u64,
+    /// Messages delivered to the ground station (node 0), for the strip's rate of what the station receives (F-7).
+    pub station_received: u64,
 }
 
 impl Metrics {
@@ -475,6 +497,9 @@ pub struct Sim {
     ni_dbm: Vec<f64>,
     pub(crate) truth_interference: std::cell::RefCell<Option<crate::radio_view::InterferenceTruth>>,
     transmitted: Vec<bool>,
+    /// The OD36 delivery log: this tick's receiver outcomes, `None` unless a runner turns it on. Observation only, outside
+    /// the state, the digest and a snapshot; never on in the WASM build.
+    delivery_log: Option<Vec<Delivery>>,
     /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
     /// refilled every tick.
     heartbeat_ages: Vec<u64>,
@@ -525,6 +550,7 @@ impl Sim {
                     },
                     command: None,
                     record: DecisionRecord::default(),
+                    guarded: false,
                     rng_key: AgentKey::derive(seed, id),
                 }
             })
@@ -594,6 +620,7 @@ impl Sim {
             ni_dbm: Vec::with_capacity(n + 1),
             truth_interference: std::cell::RefCell::new(None),
             transmitted: Vec::with_capacity(n + 1),
+            delivery_log: None,
             heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             #[cfg(test)]
@@ -704,6 +731,15 @@ impl Sim {
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
     }
+    /// Record each receiver's outcome in step 4 (the OD36 delivery log), from the next step on. Observation only: it changes
+    /// no state and no digest. The WASM build never turns it on.
+    pub fn set_delivery_log(&mut self, on: bool) {
+        self.delivery_log = on.then(Vec::new);
+    }
+    /// This tick's outcomes, in delivery order; empty while the log is off.
+    pub fn deliveries(&self) -> &[Delivery] {
+        self.delivery_log.as_deref().unwrap_or(&[])
+    }
     /// The station's contact rule in ticks (M2 spec §7.2): it hears a drone while its latest
     /// heartbeat is at most this old.
     pub fn contact_ticks(&self) -> u64 {
@@ -717,6 +753,16 @@ impl Sim {
             self.tick(),
             self.contact_ticks(),
         )
+    }
+    /// The station's receipt for `version` over the scenario's fleet (`StationBrain::receipt`): station knowledge.
+    pub fn receipt(&self, version: u32) -> Receipt {
+        self.state
+            .station
+            .receipt(version, self.bundle.scenario.fleet.count())
+    }
+    /// The operator's intent as the station last authored it.
+    pub fn station_intent(&self) -> &MissionIntent {
+        self.state.station.intent()
     }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending
@@ -937,7 +983,8 @@ impl Sim {
             vehicles::step(v, roads, seed, i as u32, DT);
         }
         for d in &mut st.drones {
-            if kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT) {
+            d.guarded = kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT);
+            if d.guarded {
                 st.metrics.clearance_interventions += 1;
                 // Test only: every guard, before the filter below.
                 #[cfg(test)]
@@ -1014,9 +1061,16 @@ impl Sim {
             cuts: &cuts,
             ni_dbm: &self.ni_dbm,
         };
-        st.metrics.messages_delivered +=
-            st.channel
-                .deliver_observed(&air, &mut self.inboxes, &mut self.transmitted);
+        if let Some(log) = self.delivery_log.as_mut() {
+            log.clear();
+        }
+        st.metrics.messages_delivered += st.channel.deliver_observed(
+            &air,
+            &mut self.inboxes,
+            &mut self.transmitted,
+            self.delivery_log.as_mut(),
+        );
+        st.metrics.station_received += self.inboxes[GROUND_STATION as usize].len() as u64;
         if let Some(c) = st.channel.radio_mut() {
             c.observe_radio(&air, &self.transmitted);
         }
@@ -1035,6 +1089,7 @@ impl Sim {
                     pos: d.kin.pos,
                     vel: d.kin.vel,
                 },
+                guarded: d.guarded,
                 inbox: &self.inboxes[d.id as usize],
                 observations: &self.observations[i],
                 map,
@@ -1092,6 +1147,7 @@ impl Sim {
                 .channel
                 .radio()
                 .and_then(|c| c.jamming.observations.first()),
+            antenna_m: sc.antenna_m(t),
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -1603,8 +1659,18 @@ fn custody_takes<'a>(
 /// ruling OD39; 9: merge that evaluator with M2b's source registry, exercise queue, source-path
 /// cache and radio sensor history, measurement-derived reports/classifier/region state,
 /// measurement-window timestamps, the appended radio heartbeat payload, per-class delivery
-/// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9).
-const SNAPSHOT_FORMAT: u32 = 9;
+/// counts and jamming evidence. M2b used 8 on its isolated branch, so the merged layout is 9; 10: M2c's heartbeat
+/// fields (intent version, climbed, value, guard), the station's copies of them, each drone's guard and its brain's
+/// guard latch; each brain's intent sync (bursts, last copy and send, pending advertisers); the station's received count;
+/// each custody brain's stranded state (teammates heard, climb, the plan heard, since when the station's heartbeats
+/// list none of its side, and while climbed the last one that named it) and the appended relay plan payload; the
+/// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets, pre-climb altitudes
+/// and levels, their passing turns in a row and, once they start down, their descents, the release list and its plan
+/// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs).
+/// One number covers a milestone in progress: 10 is M2c's, unreleased (`main` is at 9), and its layout has changed
+/// under that number as M2c's state grew. A format-10 snapshot from an earlier M2c build passes the check below and
+/// is then misread by a later one. Nothing keeps a snapshot across builds.
+const SNAPSHOT_FORMAT: u32 = 10;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -1883,8 +1949,9 @@ mod tests {
     use skein_autonomy::station::Contact;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
+    use skein_model::mission::MissionArea;
     use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
-    use skein_model::params::TrackingParams;
+    use skein_model::params::{Helpers, TrackingParams};
     use skein_model::view::{Activity, Reason};
 
     fn sim(seed: u64) -> Sim {
@@ -2391,6 +2458,118 @@ mod tests {
             &events[0].kind,
             EventKind::OperatorInput(OperatorInput::AddWatchArea(a)) if a.name == "North arm"
         ));
+    }
+
+    #[test]
+    fn on_the_ideal_channel_every_drone_holds_the_order_the_tick_after_the_station() {
+        let mut s = custody_sim(1);
+        s.apply(watch_area()).unwrap();
+        for _ in 0..1200 {
+            s.step();
+            // The station applies the order at tick 1 and broadcasts it; every drone holds it from tick 2.
+            if s.tick() >= 2 {
+                assert!(
+                    s.drones().iter().all(|d| d.brain.intent().version == 1),
+                    "tick {}",
+                    s.tick()
+                );
+            }
+        }
+    }
+
+    /// Review Focus 1's two orders, while drones 5 and 6 are cut off from tick 200: a watch area the station applies at
+    /// tick 301 (version 1), then a patrol area and a second watch area at tick 351 (version 2).
+    fn give_two_orders_during_the_cut(s: &mut Sim) {
+        for _ in 0..300 {
+            s.step();
+        }
+        s.apply(watch_area()).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        s.apply(OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::new(1500.0, 1500.0),
+            radius: 900.0,
+        }))
+        .unwrap();
+        s.apply(OperatorInput::AddWatchArea(MissionArea {
+            name: "North".into(),
+            priority: 1.0,
+            polygon: vec![
+                Vec2::new(1000.0, 2000.0),
+                Vec2::new(2000.0, 2000.0),
+                Vec2::new(2000.0, 2500.0),
+            ],
+        }))
+        .unwrap();
+    }
+
+    #[test]
+    fn two_orders_during_a_cut_complete_together_after_the_heal() {
+        let mut s = Sim::new(cut_world(), 3);
+        give_two_orders_during_the_cut(&mut s);
+        while s.tick() < 499 {
+            s.step();
+            for id in [5, 6] {
+                assert_eq!(
+                    s.drone(id).unwrap().brain.intent().version,
+                    0,
+                    "cut until tick 500"
+                );
+            }
+        }
+        while s.tick() < 500 + 120 {
+            s.step();
+        }
+        for id in [5, 6] {
+            assert_eq!(
+                s.drone(id).unwrap().brain.intent().version,
+                2,
+                "the newest, within the 12 s bound"
+            );
+        }
+        assert_eq!((s.receipt(1).received, s.receipt(2).received), (6, 6));
+    }
+
+    #[test]
+    fn a_healed_group_takes_the_newest_order_from_teammates_before_the_stations_next_rebroadcast() {
+        // The cut over ticks [200, 450) heals off the station's 10 s re-broadcast (ticks ≡ 0 mod 100): its next one, sent at
+        // 500, is heard at 501. So drones 5 and 6 can hold the newest order by tick 500 only through their teammates'
+        // copies, answering the stale heartbeats they send once the cut heals.
+        let world = Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 45.0)]));
+        let mut s = Sim::new(world, 3);
+        give_two_orders_during_the_cut(&mut s);
+        while s.tick() < 449 {
+            s.step();
+            for id in [5, 6] {
+                assert_eq!(
+                    s.drone(id).unwrap().brain.intent().version,
+                    0,
+                    "cut until tick 450"
+                );
+            }
+        }
+        let mut held = None;
+        while s.tick() < 500 {
+            s.step();
+            let both = [5, 6]
+                .iter()
+                .all(|&id| s.drone(id).unwrap().brain.intent().version == 2);
+            if both && held.is_none() {
+                held = Some(s.tick());
+            }
+        }
+        // The station authored nothing after the second order: no rename, no drop, and no re-broadcast they could hear.
+        let station = s.station_intent();
+        assert_eq!((station.version, station.refresh_tick), (2, 351));
+        // Drone 6's first heartbeat after the heal, sent at 454 (its phase, ticks ≡ 4 mod 10), is heard at 455; the
+        // holders' last copy is the station's re-broadcast at 400, so drone 4, at its phase at 456, sends one, heard at 457.
+        assert_eq!(
+            held,
+            Some(457),
+            "teammates' copies reach drones 5 and 6 before the station's re-broadcast at 500 is heard"
+        );
+        assert_eq!((s.receipt(1).received, s.receipt(2).received), (6, 6));
     }
 
     #[test]
@@ -3458,11 +3637,19 @@ mod tests {
     /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
     /// load it.
     fn committed(name: &str) -> Arc<ScenarioBundle> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        bundle_at(&format!("scenarios/{name}.json"))
+    }
+
+    /// The scenario file at `path` in the repository, its terrain and roads read from beside it.
+    fn bundle_at(path: &str) -> Arc<ScenarioBundle> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path);
+        let dir = path.parent().unwrap();
         let read = |p: &std::path::Path| {
             std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
         };
-        let scenario_json = read(&dir.join(format!("{name}.json")));
+        let scenario_json = read(&path);
         let scenario = crate::scenario::Scenario::from_json(&scenario_json).unwrap();
         let header_path = dir.join(&scenario.terrain);
         let header_json = read(&header_path);
@@ -3558,10 +3745,12 @@ mod tests {
         assert_ne!(all.digest(), no_high.digest());
         // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
         assert_eq!(high_ticks, 2500);
-        // One more intent broadcast for setting it, one for clearing it.
+        // Setting it is the first order: one broadcast at 1000, then the 10 s re-broadcasts at 1100 to 1900, before the
+        // watch area's order at 2000 starts them without it (R2). Clearing it at 3500 takes the place of a re-broadcast
+        // both runs send.
         assert_eq!(
             all.metrics().sent_by_node[0],
-            no_high.metrics().sent_by_node[0] + 2
+            no_high.metrics().sent_by_node[0] + 1 + 9
         );
         assert_eq!(
             (
@@ -3716,6 +3905,115 @@ mod tests {
     fn cut_world() -> Arc<ScenarioBundle> {
         Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
     }
+
+    #[test]
+    fn the_delivery_log_is_off_by_default_moves_no_digest_and_counts_what_the_station_receives() {
+        use crate::channel::Outcome;
+        let (mut off, mut on) = (Sim::new(cut_world(), 4), Sim::new(cut_world(), 4));
+        on.set_delivery_log(true);
+        let mut to_station = 0u64;
+        for _ in 0..400 {
+            off.step();
+            on.step();
+            assert_eq!(off.digest(), on.digest());
+            assert!(off.deliveries().is_empty());
+            to_station += on
+                .deliveries()
+                .iter()
+                .filter(|d| d.to == GROUND_STATION && d.outcome == Outcome::Delivered)
+                .count() as u64;
+        }
+        assert!(to_station > 0, "the station hears something");
+        assert_eq!(on.metrics().station_received, to_station);
+    }
+
+    #[test]
+    fn on_the_ideal_channel_no_drone_ever_resends() {
+        use crate::channel::PayloadKind;
+        let mut s = custody_sim(1);
+        s.set_delivery_log(true);
+        s.apply(watch_area()).unwrap();
+        let (mut from_drones, mut from_station) = (0, 0);
+        for _ in 0..1200 {
+            s.step();
+            for d in s
+                .deliveries()
+                .iter()
+                .filter(|d| d.kind == PayloadKind::Intent && d.to == 1)
+            {
+                if d.from == GROUND_STATION {
+                    from_station += 1
+                } else {
+                    from_drones += 1
+                }
+            }
+        }
+        // Every drone held the order a tick after the station sent it, so no heartbeat was ever stale.
+        assert_eq!(from_drones, 0);
+        // The order at tick 1 and the re-broadcasts at 100, 200, …, 1100 (the copy sent at 1200 lands at 1201).
+        assert_eq!(from_station, 12);
+    }
+
+    #[test]
+    fn after_a_cut_heals_both_sides_agree_on_every_cell_observed_before_it_within_60_s() {
+        let mut s = Sim::new(cut_world(), 2);
+        while s.tick() < 500 {
+            s.step();
+        }
+        let grid = s.mission().grid;
+        let seen = |s: &Sim, id: NodeId, c: u32| {
+            s.drone(id)
+                .unwrap()
+                .brain
+                .custody()
+                .unwrap()
+                .coverage()
+                .seen(c)
+        };
+        let target: Vec<(u32, u64)> = (0..grid.len() as u32)
+            .map(|c| (c, (1..=6).map(|id| seen(&s, id, c)).max().unwrap()))
+            .filter(|&(_, t)| t > 0)
+            .collect();
+        while s.tick() < 500 + 600 {
+            s.step();
+        }
+        for &(c, t) in &target {
+            for id in 1..=6 {
+                assert!(seen(&s, id, c) >= t, "D{id}, cell {c}");
+            }
+        }
+    }
+
+    #[test]
+    fn with_helpers_a_cut_pair_climbs_one_drone_and_never_on_the_ideal_channel() {
+        let helped = |mut b: ScenarioBundle| {
+            b.scenario.custody.helpers = Helpers::Climb;
+            Arc::new(b)
+        };
+        let mut cut = Sim::new(
+            helped(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 80.0)])),
+            2,
+        );
+        let mut ideal = Sim::new(helped(crate::testworld::crossing_bundle()), 2);
+        for _ in 0..700 {
+            cut.step();
+            ideal.step();
+            assert!(ideal.drones().iter().all(|d| d.brain.climb().is_none()));
+        }
+        let climbed: Vec<NodeId> = cut
+            .drones()
+            .iter()
+            .filter(|d| d.brain.climb().is_some())
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(
+            climbed.len(),
+            1,
+            "two cut drones hear each other: the cap is one"
+        );
+        assert!(climbed[0] == 5 || climbed[0] == 6);
+    }
+
     /// Radio Crossing with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step
     /// and a 2 dB cull margin), since Task 4b may retune the defaults, then `edit`.
     fn radio_world(edit: impl FnOnce(&mut ScenarioBundle)) -> Arc<ScenarioBundle> {
@@ -4070,6 +4368,10 @@ mod tests {
             activity: Activity::Idle,
             held: None,
             heard_station: None,
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         };
         // At tick 100 with a 50-tick rule: drone 1 reported 50 ticks ago (heard, at the edge), drone
         // 2 51 ago (silent), drone 3 never (not heard, as old as the run), and drone 4 at tick 120,
@@ -4269,6 +4571,356 @@ mod tests {
             err.contains("corrupt state: the link cache does not fit the fleet"),
             "{err}"
         );
+    }
+
+    /// `direct`, saved now and restored into a fresh run: the restored state is the saved one field for field (a field left
+    /// out of the snapshot is not, and the digest alone would not show it, being made of the same saved fields), and the
+    /// two runs keep one digest for `ticks` more.
+    fn assert_resumes(direct: &mut Sim, b: &Arc<ScenarioBundle>, seed: u64, ticks: u64) {
+        let mut resumed = Sim::new(Arc::clone(b), seed);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert!(
+            resumed.state == direct.state,
+            "the state restored at tick {} is not the one saved",
+            direct.tick()
+        );
+        for _ in 0..ticks {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+        }
+    }
+
+    /// Whether a drone is the team's relay now (M2 spec §7.4).
+    fn has_relay(s: &Sim) -> bool {
+        let t = s.tick();
+        s.drones()
+            .iter()
+            .any(|d| d.brain.custody().is_some_and(|c| c.relay(t)))
+    }
+
+    /// Stranded, restored with a drone climbed and the team's relay (M2 spec §7.4): the snapshot carries the climb, the
+    /// station's helpers and the tick the station's heartbeat last named the relay. Left out of the snapshot, that tick
+    /// is forgotten on restore: the drone is no relay until the next heartbeat names it, flies on, and the digests part.
+    #[test]
+    fn stranded_resumes_identically_with_a_drone_climbed() {
+        let b = committed("stranded");
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while !has_relay(&direct) {
+            direct.step();
+            assert!(
+                direct.tick() < 3000,
+                "a drone climbs and the station names it"
+            );
+        }
+        // The station's heartbeat lands on ticks ending in 1. Saved on one ending in 3, the restored relay stands on the
+        // saved naming alone for the next 8 ticks.
+        while direct.tick() % 10 != 3 {
+            direct.step();
+        }
+        assert!(
+            has_relay(&direct),
+            "still the relay at tick {}",
+            direct.tick()
+        );
+        assert!(direct.drones().iter().any(|d| d.brain.climb().is_some()));
+        assert_resumes(&mut direct, &b, 1, 300);
+    }
+
+    /// Stranded, restored from the two states before the relay: the tick a drone climbs, and the stretch in which the
+    /// climbing drone hears the station's heartbeats while they list neither it nor a teammate it hears (§7.4's one-way
+    /// band: the snapshot carries since when). The station names it within the ticks compared.
+    #[test]
+    fn stranded_resumes_identically_from_a_climb_the_station_does_not_yet_hear() {
+        let b = committed("stranded");
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        let climber = |s: &Sim, unheard: bool| {
+            s.drones().iter().any(|d| {
+                d.brain.custody().is_some_and(|c| {
+                    c.climb().is_some() && (!unheard || c.unheard_since().is_some())
+                })
+            })
+        };
+        while !climber(&direct, false) {
+            direct.step();
+            assert!(direct.tick() < 3000, "a drone climbs");
+        }
+        assert!(!has_relay(&direct) && !climber(&direct, true));
+        assert_resumes(&mut direct, &b, 1, 50);
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while !climber(&direct, true) {
+            direct.step();
+            assert!(
+                direct.tick() < 3000,
+                "the climber hears the station before the station hears its side"
+            );
+        }
+        assert!(!has_relay(&direct));
+        assert_resumes(&mut direct, &b, 1, 300);
+        assert!(has_relay(&direct), "not vacuous: named within the 30 s");
+    }
+
+    /// Stranded with the station cut off from every drone from 60 s to 75 s, restored 5 s into the cut: the relay stands
+    /// on a naming 5 s old, lapses when it is 10 s old (§7.4), and is the relay again once the station names it after the
+    /// cut. The snapshot carries the naming's tick, so the restored relay lapses on the same tick.
+    #[test]
+    fn stranded_resumes_identically_inside_the_relays_10_s_lapse() {
+        let mut b = (*committed("stranded")).clone();
+        b.scenario.link_cuts = vec![cut(vec![GROUND_STATION], 60.0, 75.0)];
+        b.validate().unwrap();
+        let b = Arc::new(b);
+        let mut direct = Sim::new(Arc::clone(&b), 1);
+        while direct.tick() < 650 {
+            direct.step();
+        }
+        assert!(has_relay(&direct), "the relay, named before the cut");
+        let mut resumed = Sim::new(Arc::clone(&b), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert!(resumed.state == direct.state);
+        let mut lapsed = None;
+        for _ in 0..300 {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+            if lapsed.is_none() && !has_relay(&direct) {
+                lapsed = Some(direct.tick());
+            }
+        }
+        // Named last by the station's heartbeat of tick 590, the last before the cut, it lapses 10.1 s after it.
+        assert_eq!(
+            lapsed,
+            Some(691),
+            "not vacuous: the relay lapses in the cut"
+        );
+        assert!(has_relay(&direct), "and is the relay again after it");
+    }
+
+    /// Radio Crossing with drones 5 and 6 cut off from 20 s to 80 s and the climb on (§7.4): one of the pair climbs, the
+    /// cut ends, and the station hears the climber again.
+    fn cut_pair_with_climb(seed: u64) -> Sim {
+        let mut b = radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 80.0)]);
+        b.scenario.custody.helpers = Helpers::Climb;
+        Sim::new(Arc::new(b), seed)
+    }
+
+    /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended, its members are
+    /// back for 10 s and its checks have passed on six turns in a row (the first at tick 900, the sixth at 1,400), the
+    /// drone starts down, and it is a helper, on its way down, until the station hears it level. On
+    /// seed 1 that is at its search height. On seed 2 it wins a slot 4 s into its descent and holds the height it had,
+    /// 132 m above the height it climbed from: read by height it would have been on its way down for the rest of the run.
+    #[test]
+    fn a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it()
+    {
+        for (seed, level_agl) in [(1, 250.0), (2, 382.4)] {
+            let mut s = cut_pair_with_climb(seed);
+            let releases = |s: &Sim| s.state.station.releases().clone();
+            while releases(&s).released().is_empty() {
+                s.step();
+                assert!(s.tick() < 1700, "seed {seed}: a climber is released");
+            }
+            assert_eq!(s.tick(), 1400, "seed {seed}: at its sixth passing turn");
+            let id = releases(&s).released()[0];
+            let pre_climb_agl = releases(&s).helpers()[&id].pre_climb_agl;
+            let down = loop {
+                s.step();
+                assert!(s.tick() < 1700, "seed {seed}: it starts down");
+                if let Some(d) = releases(&s).helpers().get(&id).and_then(|h| h.down) {
+                    break d;
+                }
+            };
+            let kin = |s: &Sim| s.drone(id).unwrap().kin;
+            let agl = |s: &Sim| kin(s).pos.u - s.bundle.terrain.height_at(kin(s).pos.horiz());
+            assert!(s.drone(id).unwrap().brain.climb().is_none(), "seed {seed}");
+            assert!(releases(&s).released().is_empty(), "seed {seed}");
+            assert!(agl(&s) > 390.0, "seed {seed}: still near the top");
+            while releases(&s).helpers().contains_key(&id) {
+                s.step();
+                assert!(
+                    s.tick() < down.by,
+                    "seed {seed}: heard level before its time was up"
+                );
+            }
+            let (agl, sink) = (agl(&s), -kin(&s).vel.u);
+            assert!(
+                sink < 1.0 && (agl - level_agl).abs() < 2.5,
+                "seed {seed}: level at {agl:.1} m, sinking {sink:.2} m/s"
+            );
+            assert!(
+                (agl > pre_climb_agl + 100.0) == (seed == 2),
+                "seed {seed}: {agl:.1} m against {pre_climb_agl:.1} m before the climb"
+            );
+            assert!(releases(&s).helpers().is_empty(), "seed {seed}");
+        }
+    }
+
+    /// The same release, restored at the tick the station hears the drone start down: the snapshot carries the helper's
+    /// descent, its first heartbeat without the flag and the tick by which it counts as down. Left out, the restored
+    /// station holds a helper with no descent, never counts it as down, and the states differ from the first tick.
+    #[test]
+    fn a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down() {
+        let mut direct = cut_pair_with_climb(1);
+        let coming_down = |s: &Sim| {
+            let helpers = s.state.station.releases().helpers();
+            helpers.values().any(|h| h.down.is_some())
+        };
+        while !coming_down(&direct) {
+            direct.step();
+            assert!(direct.tick() < 1700, "a released climber starts down");
+        }
+        let b = Arc::clone(&direct.bundle);
+        assert_resumes(&mut direct, &b, 1, 450);
+        assert!(
+            direct.state.station.releases().helpers().is_empty(),
+            "not vacuous: it levels off within the ticks compared"
+        );
+    }
+
+    /// The same world, restored while the station is counting a helper's passing turns (§7.3: six in a row before it is
+    /// listed): the snapshot carries the count. Left out, the restored station starts the count again and lists the
+    /// climber three turns late.
+    #[test]
+    fn a_cut_pair_resumes_identically_while_a_helpers_passing_turns_are_counted() {
+        let mut direct = cut_pair_with_climb(1);
+        let counted = |s: &Sim| {
+            let helpers = s.state.station.releases().helpers();
+            helpers.values().map(|h| h.passes).max().unwrap_or(0)
+        };
+        while counted(&direct) < 3 {
+            direct.step();
+            assert!(direct.tick() < 1700, "a climber passes three turns");
+        }
+        assert!(direct.state.station.releases().released().is_empty());
+        let b = Arc::clone(&direct.bundle);
+        assert_resumes(&mut direct, &b, 1, 350);
+        assert!(
+            direct
+                .state
+                .station
+                .releases()
+                .helpers()
+                .values()
+                .any(|h| h.down.is_some()),
+            "not vacuous: listed at its sixth turn and on its way down within the ticks compared"
+        );
+    }
+
+    /// The parity case that reaches a release (`tools/parity/cases.txt`, `stranded-default-altitudes`): Stranded at the
+    /// fleet's default altitudes, where the station does release climbers. `run-wasm.mjs` resumes every case from a
+    /// snapshot at half its ticks, and this case is there for that resume to fall while a released climber is on its way
+    /// down: the listing, the plan and the descent's start before it, the levelling-off after. As built: drone 4 is listed
+    /// at tick 4,300, hears the plan and starts down at 4,301, is at 320 m and sinking at the resume, tick 4,500, and is
+    /// counted down at 4,527. If the engine moves the run off that, the case no longer compares native and WASM on a
+    /// release, and this test says so: choose a seed again from
+    /// `docs/perf/m2c/check-reconnect-default-altitudes.json`.
+    #[test]
+    fn the_default_altitudes_parity_case_resumes_with_a_released_climber_on_its_way_down() {
+        use crate::channel::{Outcome, PayloadKind};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
+        let case: Vec<&str> = cases
+            .lines()
+            .find(|l| l.starts_with("stranded-default-altitudes "))
+            .expect("the case is listed")
+            .split_whitespace()
+            .collect();
+        let (seed, ticks): (u64, u64) = (case[2].parse().unwrap(), case[3].parse().unwrap());
+        let b = bundle_at(case[1]);
+        assert_eq!(ticks, b.duration_ticks());
+        let inputs: Vec<ScheduledInput> =
+            serde_json::from_str(&std::fs::read_to_string(root.join(case[4])).unwrap()).unwrap();
+        let mut s = scheduled(&b, seed, &inputs);
+        s.set_delivery_log(true);
+        let releases = |s: &Sim| s.state.station.releases().clone();
+        // Before the resume: the station lists a climber, the climber hears the plan, and it starts down.
+        let (mut listed, mut heard, mut down) = (None, None, None);
+        while s.tick() < ticks / 2 {
+            s.step();
+            let t = s.tick();
+            listed = listed.or(releases(&s).released().first().map(|&id| (t, id)));
+            let Some((_, id)) = listed else { continue };
+            let plan = |d: &crate::channel::Delivery| {
+                d.kind == PayloadKind::RelayPlan && d.to == id && d.outcome == Outcome::Delivered
+            };
+            heard = heard.or(s.deliveries().iter().any(plan).then_some(t));
+            down = down.or(s.drone(id).unwrap().brain.climb().is_none().then_some(t));
+        }
+        let (listed, id) = listed.expect("a climber is listed before the resume");
+        let (heard, down) = (
+            heard.expect("it hears the plan"),
+            down.expect("it starts down"),
+        );
+        assert!(listed < heard && heard <= down && down < ticks / 2);
+        // At the resume: no longer listed, a helper still, its descent noted and not over, and the drone sinking.
+        assert!(releases(&s).released().is_empty());
+        let descent = releases(&s).helpers()[&id].down.expect("on its way down");
+        assert!(descent.from > down && s.tick() < descent.by);
+        assert!(s.drone(id).unwrap().kin.vel.u < -1.0, "still sinking");
+        // Restored from there, as the WASM runner does, the run goes on tick for tick through the levelling-off.
+        assert_resumes(&mut s, &b, seed, 100);
+        assert!(
+            !releases(&s).helpers().contains_key(&id),
+            "counted down within 10 s of the resume"
+        );
+        assert!(s.drone(id).unwrap().kin.vel.u > -1.0, "level");
+    }
+
+    /// The relay gives up a slot in flight (§7.4). Drone 5 holds a slot when it is cut off, and climbs holding it. The
+    /// team on the other side hands the slot on meanwhile, and when the cut ends drone 5's bid takes it back from drone
+    /// 3. A second later the station names drone 5: the relay's claim stands at a zero bid, drone 3's bid takes the slot,
+    /// and drone 5 holds none, still climbed and still the relay.
+    #[test]
+    fn a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight() {
+        let mut s = cut_pair_with_climb(1);
+        let slot_of = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.custody().unwrap().slot();
+        let climbed = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.climb().is_some();
+        let is_relay = |s: &Sim, id: NodeId| {
+            s.drone(id)
+                .unwrap()
+                .brain
+                .custody()
+                .unwrap()
+                .relay(s.tick())
+        };
+        let holders = |s: &Sim, slot| -> Vec<NodeId> {
+            s.drones()
+                .iter()
+                .filter(|d| d.brain.custody().is_some_and(|c| c.slot() == Some(slot)))
+                .map(|d| d.id)
+                .collect()
+        };
+        let (relay, slot) = loop {
+            s.step();
+            assert!(
+                s.tick() < 1000,
+                "a climbed drone that holds a slot is named"
+            );
+            let t = s.tick();
+            let found = s.drones().iter().find_map(|d| {
+                let c = d.brain.custody()?;
+                c.relay(t).then_some((d.id, c.slot()?))
+            });
+            if let Some(found) = found {
+                break found;
+            }
+        };
+        assert_eq!(
+            holders(&s, slot),
+            vec![relay],
+            "the slot is the relay's alone when the station names it"
+        );
+        let mut taker = None;
+        while slot_of(&s, relay).is_some() {
+            s.step();
+            assert!(
+                is_relay(&s, relay) && climbed(&s, relay),
+                "tick {}: the relay still holds the slot when it is released",
+                s.tick()
+            );
+            taker = taker.or(holders(&s, slot).into_iter().find(|&id| id != relay));
+        }
+        let taker = taker.expect("a teammate took the slot before the relay let go of it");
+        assert_eq!(holders(&s, slot), vec![taker]);
+        assert!(!climbed(&s, taker));
     }
 
     #[test]
@@ -6009,6 +6661,62 @@ mod tests {
                 );
                 assert_eq!(got, want, "{name}: the log after a restore at {t}");
             }
+        }
+    }
+    #[test]
+    fn heartbeats_report_the_intent_version_their_value_and_no_climb() {
+        let mut s = custody_sim(1);
+        s.apply(watch_area()).unwrap();
+        for _ in 0..300 {
+            s.step();
+        }
+        for (id, e) in s.station_fleet() {
+            assert_eq!((e.intent_version, e.climbed), (1, false), "D{id}");
+            assert!(e.value.is_finite() && e.value >= 0.0, "D{id}: {}", e.value);
+        }
+        assert!(
+            s.station_fleet().values().any(|e| e.value > 0.0),
+            "the chosen option's score"
+        );
+    }
+
+    #[test]
+    fn a_guard_is_reported_in_the_drones_next_heartbeat_and_only_there() {
+        // Launched 1 m above the ground and climbing at most 0.2 m/s, as the log's guard test is, so the guard acts.
+        let mut b = test_ridges_bundle();
+        b.scenario.drone.search_agl = 1.0;
+        b.scenario.drone.max_climb = 0.2;
+        let mut s = Sim::new(Arc::new(b), 7);
+        let (mut guards, mut beats) = (
+            Vec::<(NodeId, u64)>::new(),
+            Vec::<(NodeId, u64, bool)>::new(),
+        );
+        let mut last: BTreeMap<NodeId, u64> = BTreeMap::new();
+        for _ in 0..3000 {
+            s.step();
+            for e in s.drain_unfiltered_guards() {
+                if let EventKind::ClearanceGuard { drone } = e.kind {
+                    guards.push((drone, e.tick));
+                }
+            }
+            for (&id, e) in s.station_fleet() {
+                if last.insert(id, e.reported_tick) != Some(e.reported_tick) {
+                    beats.push((id, e.reported_tick, e.guarded));
+                }
+            }
+        }
+        assert!(
+            !guards.is_empty(),
+            "Test Ridges' drones meet the terrain guard"
+        );
+        assert!(beats.iter().any(|b| b.2), "some heartbeat reports a guard");
+        // A heartbeat sent at s reports a guard exactly when one acted on its drone after its previous heartbeat, at p:
+        // the guard of step 2 at tick t reaches the view of step 5 at t, so p < t <= s.
+        let mut prev: BTreeMap<NodeId, u64> = BTreeMap::new();
+        for &(id, sent, flag) in &beats {
+            let p = prev.insert(id, sent).unwrap_or(0);
+            let expected = guards.iter().any(|&(d, t)| d == id && p < t && t <= sent);
+            assert_eq!(flag, expected, "D{id}'s heartbeat at {sent}");
         }
     }
 }

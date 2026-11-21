@@ -152,3 +152,15 @@ export function aroundTheCut(series, cut, bin) {
       `in the first 10 s after it (${f3(after)} at ${span(to, bin)}).`,
   };
 }
+
+/// How an order landed over seeds, from each seed's delay in s (`null` where it did not land): the
+/// seeds in which it did, and over them the median as the CLI takes it (the order statistic
+/// X(⌈n/2⌉)) and the longest.
+export function landing(delays) {
+  const xs = delays.filter((x) => x !== null).sort((a, b) => a - b);
+  return {
+    seeds: xs.length,
+    median_s: xs.length ? xs[Math.ceil(xs.length / 2) - 1] : null,
+    max_s: xs.length ? xs[xs.length - 1] : null,
+  };
+}

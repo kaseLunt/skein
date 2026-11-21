@@ -25,11 +25,13 @@ export const SIMULATED: readonly [string, string][] = [
 /** The limits (docs/releases/m2b-jamming.md "Limits", m2a-radio-engine.md and m2a-ui.md "Honest limits"). */
 export const LIMITS: readonly string[] = [
   // tools/parity/cases.txt: native and WebAssembly digests agree on each of its cases.
-  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 10 of 10 test cases. It has not been compared with real radios or field data.',
+  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 12 of 12 test cases. It has not been compared with real radios or field data.',
   'The radio model is simple: loss over distance and over one terrain edge, with no fading and no limit on how much a link can carry.',
   'The tracker can merge or swap two vehicles that pass close together, and is overconfident while a vehicle turns.',
   'The measured interference region shows where radios suffer. It never locates the source.',
-  'Not built yet: a drone climbing to relay for others, and sending the operator’s instructions again after a break heals.',
+  // The engine has both since v0.2 (docs/perf/m2c/check-intent.json, check-reconnect.json; `custody.helpers` is `climb`
+  // in scenarios/stranded.json alone). The console draws neither yet: its contract carries no receipt and no climb.
+  'In the engine, and not yet on this console: the ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals; and in one scenario, Stranded, cut-off drones climb to relay for the others. The console does not show who has received an instruction, or mark a drone that has climbed.',
   // docs/perf/m2b/scale-200.json: 18.906 ms a tick at 200 drones, natively; the 3 ms is the design's tick budget.
   'The scenes here fly 50 drones or fewer. At 200, one step of the simulation takes 18.9 ms in a native build, against a budget of 3 ms; larger teams are future work.',
 ];

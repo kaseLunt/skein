@@ -4,13 +4,16 @@
 //! decision uses arrives through a `LocalView` or a `StationView`.
 
 pub mod auction;
+pub mod climb;
 pub mod contact;
 pub mod custody;
 pub mod forecast;
+pub mod intent;
 pub mod ledger;
 pub mod observe;
 pub mod patrol;
 pub mod radio;
+pub mod release;
 pub mod search;
 pub mod station;
 pub mod track;

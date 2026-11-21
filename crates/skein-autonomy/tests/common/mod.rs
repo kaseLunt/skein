@@ -68,6 +68,7 @@ pub fn drone_view<'a>(
             pos: pos.with_up(GROUND_M + 250.0),
             vel: Vec3::ZERO,
         },
+        guarded: false,
         inbox,
         observations,
         map: PublicMap {
@@ -100,6 +101,7 @@ pub fn station_view<'a>(w: &'a World, tick: u64, inbox: &'a [Message]) -> Statio
         tracking: &w.tracking,
         radio: &w.radio,
         radio_observation: None,
+        antenna_m: 2.0,
     }
 }
 

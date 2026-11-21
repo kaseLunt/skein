@@ -143,7 +143,7 @@
     "to": 4827,
     "numbers": [16],
     "events": [
-      {"tick":4827,"kind":{"TrackDropped":{"track":{"origin":20,"seq":29},"number":16,"last_measured":{"e":8424.351167976845,"n":9972.563403480824,"tick":4527},"neighbor":{"number":14,"distance_m":39.76909150297716}}}}
+      {"tick":4827,"kind":{"TrackDropped":{"track":{"origin":20,"seq":29},"number":16,"last_measured":{"e":8424.35104539305,"n":9972.568902410812,"tick":4527},"neighbor":{"number":14,"distance_m":39.764573765853065}}}}
     ]
   }]
 }

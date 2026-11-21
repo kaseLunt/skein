@@ -58,24 +58,28 @@ const FAR_VALLEYS = 'scenario=/far-valleys.json&seed=1';
 /** OD26's five-second scene: Cut Off at T+06:00, a minute into the cut (300 to 420 s). */
 const AT_THE_CUT = 3600;
 /**
- * The chevron scene (design batch Q14): Cut Off at T+08:10, where the station reaches D43 one way and weak (T+08:04 to
- * T+08:19); every one-way row runs from the station, so it draws dotted with its chevron.
+ * The chevron scene (design batch Q14): Cut Off at T+08:04, where the station reaches D43 one way and weak and no other
+ * link is one-way (T+08:01 to T+08:05, ticks 4,816 to 4,857); every one-way row runs from the station, so it draws dotted
+ * with its chevron. M2c Task 12 re-pinned it from T+08:10 (4,900), where the engine's healed coverage left no one-way row:
+ * a scan of Cut Off seed 1's one-way weak rows at every tick (docs/perf/m2c/repins.md).
  */
-const CHEVRON_TICK = 4900;
+const CHEVRON_TICK = 4840;
 const CHEVRON_DRONE = 43;
 /**
- * The dimmed-mesh scene (Task 16; the Step 6 design review's answer (b)): Cut Off at T+07:16, where four weak one-way links
- * draw with nothing selected, the station's to D5, D7, D43 and D47 in the north-west, the honest limit's four.
+ * The dimmed-mesh scene (Task 16; the Step 6 design review's answer (b)): Cut Off at T+07:16, the most one-way links Cut Off
+ * draws with nothing selected, three since M2c's healed coverage (four at M2a), the scan in docs/perf/m2c/repins.md: the
+ * station's weak links to D5, D7 and D43 (ticks 4,354 to 4,377 of seed 1).
  */
 const DIMMED_TICK = 4360;
-const DIMMED_LINKS = [5, 7, 43, 47];
+const DIMMED_LINKS = [5, 7, 43];
 /**
- * The drone the dimmed-mesh capture selects: D16, heard, in the south-west, its fan the one that clears those four best. Its
- * rays cross them at 67° or more and meet them at a shared end (the station, or a north-west drone) at 67° or more, the
- * widest of the 46 heard drones that are none of their ends (the scan in Task 16's report): so no ray of its fan runs along a
- * dimmed link, as the drone nearest D43 (D20) laid its own along the one link at T+08:10 (Task 13 review m-3).
+ * The drone the dimmed-mesh capture selects: D10, heard, its fan the one that clears those three best. Of the 47 heard drones
+ * that are none of their ends, the widest minimum angle at which a ray of its fan crosses a dimmed link or meets one at a
+ * shared end is D10's 68.3° (the runner-up D24's 67.7°; the scan in docs/perf/m2c/repins.md, which also gives the definition).
+ * M2a selected D16, whose 35.9° ranks 26th on M2c's tree. So no ray of its fan runs along a dimmed link, as the drone nearest
+ * D43 (D20) laid its own along the one link at T+08:10 (Task 13 review m-3).
  */
-const DIMMED_SELECTION = 16;
+const DIMMED_SELECTION = 10;
 /** The label tiers' scales the captures fly to (`tierOf`: near at 5 m/px or less, mid to 16). */
 const NEAR_MPP = 4.5;
 const MID_MPP = 10;
@@ -423,7 +427,8 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
     return s.lens === 'truth' && s.layers.comms;
   });
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id: 36 }));
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 316 weak · 533 cut by script');
+  // M2c Task 12: 313 weak where M2a read 316 (docs/perf/m2c/repins.md).
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 313 weak · 533 cut by script');
   await still(page);
   const stats = () => page.evaluate(() => ({ ...(window as unknown as Win).__skeinSceneStats }));
   expect(await stats()).toMatchObject({ outlineSegments: 0 });
@@ -447,7 +452,7 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   await shot(page, 'm2a-truth-comms-near');
 });
 
-test('@capture m2a-comms-chevron: Cut Off at T+08:10 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron (design batch Q14), at 1600 × 900', async ({ page }) => {
+test('@capture m2a-comms-chevron: Cut Off at T+08:04 in Truth with Comms on, at the middle tier framed on the station and D43: the station reaches D43 one way, weak, dotted with its chevron (design batch Q14), at 1600 × 900', async ({ page }) => {
   test.setTimeout(180_000);
   await openAt(page, 1600, 900, CHEVRON_TICK, `${CUT_OFF}&lens=truth&comms=1`);
   await page.waitForFunction(() => {
@@ -479,14 +484,14 @@ test('@capture m2a-comms-chevron: Cut Off at T+08:10 in Truth with Comms on, at 
   await shot(page, 'm2a-comms-chevron');
 });
 
-test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, where the station reaches D5, D7, D43 and D47 one way and weak, the four links drawn with nothing selected; then D16, in the south-west, selected: its fan full, the four dimmed beside it, clear of its rays, framed at the middle tier (design batch Q13; Task 16, the Step 6 design review's answer (b)), at 1600 × 900", async ({ page }) => {
+test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, where the station reaches D5, D7 and D43 one way and weak, the three links drawn with nothing selected; then D10 selected: its fan full, the three dimmed beside it, clear of its rays, framed at the middle tier (design batch Q13; Task 16, the Step 6 design review's answer (b)), at 1600 × 900", async ({ page }) => {
   test.setTimeout(180_000);
   await openAt(page, 1600, 900, DIMMED_TICK, `${CUT_OFF}&lens=truth&comms=1`);
   await page.waitForFunction(() => {
     const s = (window as unknown as Win).__skeinStore.getState();
     return s.lens === 'truth' && s.layers.comms;
   });
-  // The frame's one-way rows (flags 1 or 2, never 8): the station (0) to the four, each weak (4).
+  // The frame's one-way rows (flags 1 or 2, never 8): the station (0) to the three, each weak (4).
   const rows = await page.evaluate(() => {
     const r = (window as unknown as Win).__skeinStore.getState().curr!.radioLinks;
     const out: [number, number, boolean][] = [];
@@ -496,7 +501,7 @@ test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, wher
     }
     return out;
   });
-  expect(rows, 'the one-way rows: the station to the four, weak').toEqual(DIMMED_LINKS.map((id) => [0, id, true]));
+  expect(rows, 'the one-way rows: the station to the three, weak').toEqual(DIMMED_LINKS.map((id) => [0, id, true]));
   expect(DIMMED_LINKS, 'the selection none of their ends').not.toContain(DIMMED_SELECTION);
   // What the Comms layer drew (`__skeinSceneStats`): its segments, the links its dim twins drew, the cut links' halves, and
   // the segments its buffers refused (none: the final review's F-8).
@@ -505,10 +510,10 @@ test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, wher
       const s = (window as unknown as Win).__skeinSceneStats;
       return { segments: s.commsSegments, dimLinks: s.commsDimLinks, broken: s.commsBroken, cut: s.commsCut };
     });
-  // Nothing selected: the four alone, each a dotted line and its chevron's two arms, none dimmed (D25 as the owner ruled).
-  expect(await stats(), 'nothing selected').toEqual({ segments: 12, dimLinks: 0, broken: 0, cut: 0 });
-  // D16 selected, its fan full; the selection flies the view to it, so the view is framed again at the middle tier on the box
-  // round the station, the four's far ends and D16, every one on the visible stage.
+  // Nothing selected: the three alone, each a dotted line and its chevron's two arms, none dimmed (D25 as the owner ruled).
+  expect(await stats(), 'nothing selected').toEqual({ segments: 9, dimLinks: 0, broken: 0, cut: 0 });
+  // D10 selected, its fan full; the selection flies the view to it, so the view is framed again at the middle tier on the box
+  // round the station, the three's far ends and D10, every one on the visible stage.
   await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), DIMMED_SELECTION);
   await still(page);
   const ids = [...DIMMED_LINKS, DIMMED_SELECTION];
@@ -535,10 +540,10 @@ test("@capture m2a-comms-dimmed: Cut Off at T+07:16 in Truth with Comms on, wher
     },
     { list: ids, kinds: { station: MARK.station, drone: MARK.drone } },
   );
-  expect(onStage, 'the station, the four and D16 on the visible stage').toEqual(['GS', ...ids.map((id) => `D${id}`)].sort());
+  expect(onStage, 'the station, the three and D10 on the visible stage').toEqual(['GS', ...ids.map((id) => `D${id}`)].sort());
   const selected = await stats();
-  expect(selected.dimLinks, 'the four dimmed').toBe(DIMMED_LINKS.length);
-  expect(selected.segments, "D16's fan drawn beside them").toBeGreaterThan(12);
+  expect(selected.dimLinks, 'the three dimmed').toBe(DIMMED_LINKS.length);
+  expect(selected.segments, "D10's fan drawn beside them").toBeGreaterThan(9);
   expect(selected.cut, 'no segment refused').toBe(0);
   console.log(`dimmed: ${JSON.stringify({ tick: DIMMED_TICK, selected: DIMMED_SELECTION, rows, stats: selected, onStage })}`);
   await shot(page, 'm2a-comms-dimmed');
@@ -665,7 +670,7 @@ test('@capture m2a-lens-bar-narrow: Truth with Comms on and the list open, from 
   // Picture: the box keeps the longest words it can read, so it holds space after `true links in Truth only`.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('picture'));
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · true links in Truth only');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · station-known links');
   // The words' own extent (a Range over them: their span stretches to the grid cell its reserves size) against the cell.
   const reserve = await page.evaluate(() => {
     const box = document.querySelector('.comms-count')!.getBoundingClientRect();

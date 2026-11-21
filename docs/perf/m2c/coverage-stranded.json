@@ -1,0 +1,57 @@
+{
+  "scenario": "Stranded — Valley of Fire, NV",
+  "station": {
+    "e": 8500.0,
+    "n": 4300.0
+  },
+  "antenna_m": [
+    2.0,
+    2.0
+  ],
+  "margin_db": 2.0,
+  "jammed": false,
+  "search_agl": 150.0,
+  "drone_tx_dbm": 27.0,
+  "cell_m": 100.0,
+  "cols": 102,
+  "rows": 102,
+  "layers": [
+    {
+      "agl_m": 150.0,
+      "base_share": 0.45636293733179545,
+      "mast_share": 0.45636293733179545,
+      "gain_share": 0.0,
+      "base_db": [],
+      "mast_db": []
+    },
+    {
+      "agl_m": 400.0,
+      "base_share": 0.7897923875432526,
+      "mast_share": 0.7897923875432526,
+      "gain_share": 0.0,
+      "base_db": [],
+      "mast_db": []
+    }
+  ],
+  "areas": [
+    {
+      "area": "North-east loop",
+      "agl_m": 150.0,
+      "cells": 192,
+      "base_share": 0.0,
+      "mast_share": 0.0,
+      "best_base_db": -13.845266938959213,
+      "best_mast_db": -13.845266938959213
+    },
+    {
+      "area": "North-east loop",
+      "agl_m": 400.0,
+      "cells": 192,
+      "base_share": 0.9375,
+      "mast_share": 0.9375,
+      "best_base_db": 10.378739708758175,
+      "best_mast_db": 10.378739708758175
+    }
+  ],
+  "pairs": []
+}

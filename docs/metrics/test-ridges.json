@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "96a026248cefebafdad6ab291a911e629aa396c6721055c58098c3cc310de9b0",
+  "final_digest": "bc0372d0f37411cd98cf37c4dddd2cfca6280a87c837f1ebe68ab40a98d96b41",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 24180,
     "messages_delivered": 193400,
     "inputs_applied": 0,
-    "bytes_sent": 3550641,
+    "bytes_sent": 3610041,
     "sent_by_node": [
       600,
       3215,
@@ -23,30 +23,31 @@
       3769
     ],
     "bytes_by_node": [
-      34660,
-      485437,
-      373367,
-      385901,
-      402801,
-      479365,
-      380862,
-      427439,
-      580809
+      41260,
+      492037,
+      379967,
+      392501,
+      409401,
+      485965,
+      387462,
+      434039,
+      587409
     ],
-    "custody_transfers": 0
+    "custody_transfers": 0,
+    "station_received": 23576
   },
   "load": {
     "station": {
       "messages_per_s": 1.0,
-      "bytes_per_s": 57.766666666666666
+      "bytes_per_s": 68.76666666666667
     },
     "drone_mean": {
       "messages_per_s": 4.9125,
-      "bytes_per_s": 732.4960416666667
+      "bytes_per_s": 743.4960416666667
     },
     "drone_max": {
       "messages_per_s": 6.281666666666666,
-      "bytes_per_s": 968.015
+      "bytes_per_s": 979.015
     },
     "busiest_drone": 8
   },

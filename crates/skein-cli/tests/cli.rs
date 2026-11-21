@@ -15,6 +15,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::vehicles;
 use skein_model::geom::Vec2;
+use skein_model::params::Helpers;
 use skein_model::terrain::TerrainHeader;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -137,14 +138,62 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
         tick_of(s.mast.unwrap().up_at_s) > 0,
         "Far Valleys raises its mast during the run"
     );
-    // Every committed scenario has its case.
-    let mut listed: Vec<String> = cases.iter().map(|c| c[1].clone()).collect();
+    // Every committed scenario has its case. The other cases run fixtures: a committed scenario varied to reach a path
+    // none of them runs, kept under tools/parity so that it is no world of the app's.
+    let (fixtures, mut listed): (Vec<String>, Vec<String>) = cases
+        .iter()
+        .map(|c| c[1].clone())
+        .partition(|path| path.starts_with("tools/parity/fixtures/"));
     listed.sort();
     let committed: Vec<String> = files_in("scenarios", ".json")
         .into_iter()
         .map(|n| format!("scenarios/{n}"))
         .collect();
     assert_eq!(listed, committed);
+    assert_eq!(
+        fixtures,
+        vec![PARITY_FIXTURE.to_owned()],
+        "the one fixture, and its file is listed"
+    );
+    assert_eq!(
+        files_in("tools/parity/fixtures", ".json"),
+        vec!["stranded-default-altitudes.json".to_owned()]
+    );
+}
+
+const PARITY_FIXTURE: &str = "tools/parity/fixtures/stranded-default-altitudes.json";
+
+/// The parity fixture is the committed Stranded with its altitudes left to the fleet's defaults, and nothing else: its
+/// file is `scenarios/stranded.json` without the `drone` block, its terrain and roads named from where it lies, and
+/// loaded it is that scenario's default-altitudes arm. The parity runners take a scenario file and no arm, so the arm
+/// is written out; this holds the copy to its source.
+#[test]
+fn the_parity_fixture_is_stranded_at_the_default_altitudes_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json("scenarios/stranded.json");
+    expected
+        .as_object_mut()
+        .unwrap()
+        .remove("drone")
+        .expect("Stranded sets its own altitudes");
+    for key in ["terrain", "roads"] {
+        expected[key] = format!("../../../scenarios/{}", expected[key].as_str().unwrap()).into();
+    }
+    assert_eq!(json(PARITY_FIXTURE), expected);
+    let arm = Arm {
+        default_altitudes: true,
+        ..Arm::default()
+    };
+    let stranded = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    let fixture = load_bundle(&repo().join(PARITY_FIXTURE)).unwrap();
+    let mut at_defaults = arm.apply(&stranded).unwrap().scenario;
+    (at_defaults.terrain, at_defaults.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, at_defaults);
 }
 
 #[test]
@@ -353,6 +402,30 @@ fn contested_quiet_and_ideal_arms_remove_sources_and_keep_other_sections() {
         &Arc::new(contested),
     )
     .unwrap();
+}
+
+#[test]
+fn the_helpers_arm_sets_the_scenarios_helpers_and_is_named() {
+    let none = radio_crossing_bundle(vec![]);
+    assert_eq!(none.scenario.custody.helpers, Helpers::None);
+    let mut climb = none.clone();
+    climb.scenario.custody.helpers = Helpers::Climb;
+    for (helpers, name, from, to) in [
+        (Helpers::None, "helpers none", &climb, &none),
+        (Helpers::Climb, "helpers climb", &none, &climb),
+    ] {
+        let arm = Arm {
+            helpers: Some(helpers),
+            ..Arm::default()
+        };
+        assert_eq!(arm.name().as_deref(), Some(name));
+        assert_eq!(arm.apply(from).unwrap().scenario, to.scenario);
+    }
+    assert_eq!(
+        Arm::default().apply(&climb).unwrap().scenario,
+        climb.scenario,
+        "without the flag the scenario keeps its own"
+    );
 }
 
 #[test]
@@ -649,6 +722,192 @@ fn check_custody_reports_churn_per_seed() {
             .all(|s| s.churn.rapid <= s.churn.transfers && s.churn.flips <= s.churn.transfers)
     );
     assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
+}
+
+fn watch_area_input() -> skein_model::msg::OperatorInput {
+    skein_model::msg::OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+        name: "Junction west".into(),
+        priority: 2.0,
+        polygon: vec![
+            Vec2::new(1300.0, 2000.0),
+            Vec2::new(1700.0, 2000.0),
+            Vec2::new(1700.0, 2700.0),
+            Vec2::new(1300.0, 2700.0),
+        ],
+    })
+}
+
+#[test]
+fn check_intent_delivers_an_order_given_during_a_cut_to_every_cut_drone() {
+    use skein_cli::check_intent;
+    use skein_cli::intent::DESIGN_BOUND_S;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let mut b = skein_engine::testworld::radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 20.0,
+        to_s: 50.0,
+    }]);
+    b.scenario.duration_s = 130.0;
+    let order = vec![InputEntry::Operator(ScheduledInput {
+        tick: 300,
+        input: watch_area_input(),
+    })];
+    let c = check_intent(&Arc::new(b), &order, 3, None).unwrap();
+    assert!(c.passed, "{c:?}");
+    for s in &c.seeds {
+        assert!(s.all_delivered && s.coverage_ok, "{s:?}");
+        assert_eq!(
+            s.cut_off.iter().map(|d| d.drone).collect::<Vec<_>>(),
+            vec![5, 6]
+        );
+        assert!(s.slowest_s.is_some_and(|x| x <= DESIGN_BOUND_S), "{s:?}");
+    }
+    assert_eq!(
+        c.bound_s,
+        c.seeds
+            .iter()
+            .filter_map(|s| s.slowest_s)
+            .fold(0.0, f64::max)
+            .ceil()
+    );
+    assert!(
+        check_intent(&Arc::new(crossing_bundle()), &[], 1, None).is_err(),
+        "it needs an order"
+    );
+}
+
+fn intent_world(from_s: f64, to_s: f64, duration_s: f64) -> Arc<skein_engine::ScenarioBundle> {
+    let mut b = radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s,
+        to_s,
+    }]);
+    b.scenario.duration_s = duration_s;
+    Arc::new(b)
+}
+
+fn order_at(tick: u64) -> Vec<skein_engine::jamming::InputEntry> {
+    vec![skein_engine::jamming::InputEntry::Operator(
+        skein_model::msg::ScheduledInput {
+            tick,
+            input: watch_area_input(),
+        },
+    )]
+}
+
+#[test]
+fn check_intent_fails_when_its_bound_is_below_the_slowest_delivery() {
+    use skein_cli::check_intent;
+    let b = intent_world(20.0, 50.0, 130.0);
+    let c = check_intent(&b, &order_at(300), 3, Some(0.05)).unwrap();
+    assert!(!c.baseline && c.bound_s == 0.05);
+    // Every seed is fine on its own; only the order statistic is over the bound.
+    assert!(
+        c.seeds
+            .iter()
+            .all(|s| s.measured && s.all_delivered && s.coverage_ok),
+        "{c:?}"
+    );
+    assert!(c.p90_s.is_some_and(|p| p > 0.05), "{c:?}");
+    assert!(!c.passed);
+    let ok = check_intent(&b, &order_at(300), 3, Some(c.p90_s.unwrap())).unwrap();
+    assert!(ok.passed, "a bound at the statistic passes");
+}
+
+#[test]
+fn check_intent_refuses_a_scenario_without_link_cuts_and_fails_a_seed_with_nothing_cut_off() {
+    use skein_cli::check_intent;
+    let mut none = radio_crossing_bundle(vec![]);
+    none.scenario.duration_s = 60.0;
+    let e = check_intent(&Arc::new(none), &order_at(300), 1, None).unwrap_err();
+    assert!(
+        e.to_string().contains("needs a scenario with link cuts"),
+        "{e}"
+    );
+    // The order at tick 100, before the cut at 20 s: nobody is cut off from that version.
+    let early = check_intent(&intent_world(20.0, 50.0, 130.0), &order_at(100), 2, None).unwrap();
+    assert!(
+        early
+            .seeds
+            .iter()
+            .all(|s| s.cut_off.is_empty() && !s.measured),
+        "{early:?}"
+    );
+    assert!(!early.passed, "nothing measured is no pass");
+}
+
+#[test]
+fn check_intent_fails_a_version_a_cut_drone_never_holds() {
+    use skein_cli::check_intent;
+    // The run ends at 40 s with 5 and 6 still cut off (the cut runs to 50 s).
+    let c = check_intent(&intent_world(20.0, 50.0, 40.0), &order_at(300), 2, None).unwrap();
+    for s in &c.seeds {
+        assert!(
+            s.measured && !s.all_delivered && s.slowest_s.is_none(),
+            "{s:?}"
+        );
+        assert!(s.cut_off.iter().all(|d| d.delay_s.is_none()));
+    }
+    assert!(c.p90_s.is_none() && !c.passed);
+}
+
+#[test]
+fn check_intent_fails_a_seed_whose_coverage_does_not_agree_in_time() {
+    use skein_cli::check_intent;
+    // The cut ends at 50 s and the run at 60 s: delivered, but only 10 s to agree on coverage.
+    let c = check_intent(&intent_world(20.0, 50.0, 60.0), &order_at(300), 2, None).unwrap();
+    for s in &c.seeds {
+        assert!(s.measured && s.all_delivered, "{s:?}");
+        assert!(!s.coverage_ok && s.coverage_agreed_s.is_none(), "{s:?}");
+    }
+    assert!(!c.passed);
+}
+
+#[test]
+fn check_intent_delivers_by_the_drones_re_sends_when_the_heal_is_off_a_re_broadcast() {
+    use skein_cli::check_intent;
+    use skein_cli::intent::DESIGN_BOUND_S;
+    use skein_engine::channel::{Outcome, PayloadKind};
+    // The cut ends at tick 537, 37 ticks after the station's re-broadcast at 500: R5 holds the teammates' re-sends for
+    // 50 ticks after that copy, so the first connected tick cannot deliver.
+    let b = intent_world(20.0, 53.7, 130.0);
+    let c = check_intent(&b, &order_at(300), 3, None).unwrap();
+    assert!(c.passed, "{c:?}");
+    for s in &c.seeds {
+        assert!(s.all_delivered && s.measured, "{s:?}");
+        assert!(
+            s.cut_off.iter().all(|d| d.delay_s.is_some_and(|x| x > 0.1)),
+            "more than one connected tick: {s:?}"
+        );
+        assert!(s.slowest_s.is_some_and(|x| x <= DESIGN_BOUND_S), "{s:?}");
+    }
+    // The copy that lands comes from a teammate, not the station: the station's next is the one at 600.
+    let mut sim = Sim::new(Arc::clone(&b), 1);
+    for e in order_at(300) {
+        sim.schedule_entry(e).unwrap();
+    }
+    sim.set_delivery_log(true);
+    let mut first_from_drone = None;
+    for _ in 0..599 {
+        sim.step();
+        if first_from_drone.is_none() {
+            first_from_drone = sim
+                .deliveries()
+                .iter()
+                .find(|d| {
+                    d.kind == PayloadKind::Intent
+                        && d.outcome == Outcome::Delivered
+                        && (d.to == 5 || d.to == 6)
+                        && d.from != 0
+                        && d.version.is_some_and(|v| v >= 1)
+                })
+                .map(|d| (d.from, sim.tick()));
+        }
+    }
+    let (_, tick) = first_from_drone
+        .expect("a drone re-sent the order to a cut drone before the station's copy at 600");
+    assert!((537..600).contains(&tick), "{tick}");
 }
 
 fn cut_world() -> skein_engine::ScenarioBundle {
@@ -2068,6 +2327,7 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
                 every,
                 &Arm::default(),
                 &out,
+                false,
             )
             .unwrap();
             let seen = check_export(scenario, Arm::default(), 1, ticks, every, is_ridge, &out);
@@ -2106,7 +2366,7 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
     };
     let bundle = Arc::new(arm.apply(&load_bundle(&high).unwrap()).unwrap());
     let out = dir.join("arm.jsonl");
-    export_run(bundle, &high, 2, 100, 50, &arm, &out).unwrap();
+    export_run(bundle, &high, 2, 100, 50, &arm, &out, false).unwrap();
     let seen = check_export(&high, arm, 2, 100, 50, false, &out);
     assert!(seen.records == 2 && seen.two_slot_tracks > 0, "{seen:?}");
 }
@@ -2136,7 +2396,7 @@ fn an_export_carries_the_mast_and_the_fleet_groups_as_written_and_as_the_mast_of
         let bundle = Arc::new(arm.apply(&load_bundle(&path).unwrap()).unwrap());
         assert_eq!(bundle.scenario.mast.is_some(), !arm.mast_off);
         let out = dir.join("mast.jsonl");
-        export_run(bundle, &path, 1, 60, 1, &arm, &out).unwrap();
+        export_run(bundle, &path, 1, 60, 1, &arm, &out, false).unwrap();
         check_export(&path, arm, 1, 60, 1, false, &out);
     }
 }
@@ -2163,6 +2423,7 @@ fn an_export_leaves_the_runs_digest_as_it_was() {
             1,
             &Arm::default(),
             &out,
+            false,
         )
         .unwrap();
         let summary = run(Arc::clone(&bundle), 1, 300, &[]).unwrap();
@@ -2170,6 +2431,43 @@ fn an_export_leaves_the_runs_digest_as_it_was() {
         assert_eq!(before.last(), Some(&end.final_digest));
         assert_eq!(digest_stream(bundle, 1, 300, &[]).unwrap().digests, before);
     }
+}
+
+#[test]
+fn an_export_without_deliveries_is_unchanged_and_with_them_lists_each_outcome() {
+    let dir = world_copy("skein-cli-export-deliveries");
+    let cut = cut_world_file(&dir);
+    let bundle = Arc::new(load_bundle(&cut).unwrap());
+    let (plain, logged) = (dir.join("plain.jsonl"), dir.join("logged.jsonl"));
+    export_run(
+        Arc::clone(&bundle),
+        &cut,
+        1,
+        60,
+        10,
+        &Arm::default(),
+        &plain,
+        false,
+    )
+    .unwrap();
+    export_run(bundle, &cut, 1, 60, 10, &Arm::default(), &logged, true).unwrap();
+    // Without the flag the export is the format as the strict reader knows it.
+    check_export(&cut, Arm::default(), 1, 60, 10, false, &plain);
+    assert!(
+        !std::fs::read_to_string(&plain)
+            .unwrap()
+            .contains("deliveries")
+    );
+    let text = std::fs::read_to_string(&logged).unwrap();
+    let ticks: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains(r#""type":"tick""#))
+        .collect();
+    assert_eq!(ticks.len(), 6);
+    assert!(
+        ticks.iter().all(|l| l.contains(r#""deliveries":[{"#)),
+        "every record carries the outcomes since the one before"
+    );
 }
 
 #[test]
@@ -2181,7 +2479,7 @@ fn two_exports_of_one_run_are_byte_identical_wherever_they_run() {
         let scenario = cut_world_file(&dir);
         let out = dir.join("run.jsonl");
         let bundle = Arc::new(load_bundle(&scenario).unwrap());
-        export_run(bundle, &scenario, 1, 300, 1, &Arm::default(), &out).unwrap();
+        export_run(bundle, &scenario, 1, 300, 1, &Arm::default(), &out, false).unwrap();
         std::fs::read(&out).unwrap()
     };
     let (a, b) = (export("skein-cli-export-a"), export("skein-cli-export-b"));
@@ -2249,4 +2547,462 @@ fn the_strict_reader_refuses_a_missing_an_extra_or_a_renamed_field() {
         let err = read(&broken).unwrap_err();
         assert!(err.contains(why), "{broken}: {err}");
     }
+}
+
+/// A scenario's station map at one altitude, 250 m, with no areas: the 10,400-cell station grid alone, so the debug
+/// build reads it quickly.
+fn station_map_at_250(name: &str, jammed: bool) -> skein_cli::coverage::CoverageMap {
+    let mut b = load_bundle(&repo().join("scenarios").join(name)).unwrap();
+    b.scenario.areas.clear();
+    b.scenario.drone.search_agl = 250.0;
+    b.scenario.drone.observation_agl = [250.0; 3];
+    let h = skein_cli::coverage::reach_margin_db(&b.scenario.radio);
+    skein_cli::coverage::coverage_map(&b, true, h, jammed)
+}
+
+#[test]
+fn the_jammed_map_of_valley_watch_contested_reaches_less_of_the_tile_than_the_quiet_one() {
+    let (quiet, jammed) = (
+        station_map_at_250("valley-watch-contested.json", false),
+        station_map_at_250("valley-watch-contested.json", true),
+    );
+    assert!(!quiet.jammed && jammed.jammed);
+    let (q, j) = (&quiet.layers[0], &jammed.layers[0]);
+    assert_eq!((q.agl_m, j.agl_m), (250.0, 250.0));
+    assert!(
+        j.base_share < q.base_share && j.mast_share < q.mast_share,
+        "jammed {j:?} against quiet {q:?}"
+    );
+}
+
+#[test]
+fn a_map_with_no_jammer_reads_the_same_jammed_or_quiet() {
+    let (quiet, jammed) = (
+        station_map_at_250("valley-watch-radio.json", false),
+        station_map_at_250("valley-watch-radio.json", true),
+    );
+    let strip = |m: &skein_cli::coverage::CoverageMap| {
+        let mut v = serde_json::to_value(m).unwrap();
+        v.as_object_mut().unwrap().remove("jammed");
+        v
+    };
+    assert_eq!(strip(&quiet), strip(&jammed), "every cell's margin too");
+}
+
+/// Radio Crossing with `cuts` on drones 5 and 6, run for `duration_s`. With `split`, the fleet is two groups, drones 1 to 4
+/// and drones 5 and 6, so the cut drones are the members; without, it is one group.
+fn reconnect_world(cuts: &[[f64; 2]], duration_s: f64, split: bool) -> Arc<ScenarioBundle> {
+    let cuts = cuts
+        .iter()
+        .map(|&[from_s, to_s]| LinkCut {
+            nodes: vec![5, 6],
+            from_s,
+            to_s,
+        })
+        .collect();
+    let mut b = radio_crossing_bundle(cuts);
+    b.scenario.duration_s = duration_s;
+    if split {
+        let g = b.scenario.fleet.groups()[0].clone();
+        b.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: g.count - 2,
+                ..g.clone()
+            },
+            FleetSpec { count: 2, ..g },
+        ]);
+    }
+    b.validate().expect("a valid world");
+    Arc::new(b)
+}
+
+#[test]
+fn check_reconnect_finds_the_episode_and_censors_a_group_that_never_returns() {
+    use skein_cli::check_reconnect;
+    // Drones 5 and 6, the last fleet group, cut from 20 s for the rest of the run: an episode that never ends. No jammer and
+    // no second team is needed; the anchor is the first heartbeats after launch.
+    let c = check_reconnect(&reconnect_world(&[[20.0, 600.0]], 60.0, true), &[], 2, None).unwrap();
+    assert_eq!(c.members, vec![5, 6]);
+    for s in &c.seeds {
+        assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+        let e = s.episode_start_s.expect("the cut strands the group");
+        assert!(e > 20.0 && e <= 25.1 && s.reconnect_s.is_none(), "{s:?}");
+        assert_eq!((s.later_cuts, s.climbed), (0, 0), "{s:?}");
+    }
+    assert_eq!((c.no_episode, c.censored), (0, 2));
+    assert!(!c.passed, "a p90 with every run censored fails");
+    // The ideal channel cuts no drone off: refused.
+    assert!(check_reconnect(&Arc::new(crossing_bundle()), &[], 1, None).is_err());
+}
+
+#[test]
+fn check_reconnect_takes_every_drone_as_a_member_when_there_is_one_group() {
+    use skein_cli::check_reconnect;
+    let c = check_reconnect(
+        &reconnect_world(&[[20.0, 600.0]], 60.0, false),
+        &[],
+        2,
+        None,
+    )
+    .unwrap();
+    assert_eq!(c.members, vec![1, 2, 3, 4, 5, 6]);
+    // Drones 1 to 4 stay reconnected, so some member always is: no episode, and a seed without one fails the check.
+    assert!(c.seeds.iter().all(|s| s.episode_start_s.is_none()), "{c:?}");
+    assert_eq!(c.no_episode, 2);
+    assert!(!c.passed);
+}
+
+#[test]
+fn check_reconnect_fails_a_seed_that_is_cut_off_again_and_counts_a_short_cut_as_a_blip() {
+    use skein_cli::check_reconnect;
+    // One cut, 20 to 50 s: an episode that ends, and the first baseline passes on its own bounds.
+    let one =
+        check_reconnect(&reconnect_world(&[[20.0, 50.0]], 130.0, true), &[], 3, None).unwrap();
+    assert!(one.passed && one.baseline, "{one:?}");
+    for s in &one.seeds {
+        let r = s.reconnect_s.expect("heard again after the cut");
+        assert!(r > 25.0 && r < 32.0, "{s:?}");
+        assert_eq!((s.later_cuts, s.blips), (0, 0), "{s:?}");
+        assert!(s.all_reconnected_s.is_some_and(|a| a >= r) && s.all_heard_s.is_some());
+    }
+    assert_eq!(
+        one.bounds.p90_s,
+        Some(
+            one.seeds
+                .iter()
+                .filter_map(|s| s.reconnect_s)
+                .fold(0.0, f64::max)
+                .ceil()
+        ),
+        "X(3 of 3), rounded up"
+    );
+    // A second cut, 80 to 110 s: a later cut in every seed, and the check fails whatever the bounds.
+    let two = check_reconnect(
+        &reconnect_world(&[[20.0, 50.0], [80.0, 110.0]], 130.0, true),
+        &[],
+        3,
+        None,
+    )
+    .unwrap();
+    for s in &two.seeds {
+        assert_eq!(s.later_cuts, 1, "{s:?}");
+        assert!(
+            s.longest_later_cut_s > 25.0 && s.longest_later_cut_s < 32.0,
+            "{s:?}"
+        );
+    }
+    assert_eq!(two.later_cut_seeds, 3);
+    assert!(!two.passed, "a later cut fails the check");
+    // A cut of 8 s leaves no member reconnected for under 5 s (a heartbeat is fresh for 5 s): a blip, never an episode.
+    let blip =
+        check_reconnect(&reconnect_world(&[[20.0, 28.0]], 60.0, true), &[], 3, None).unwrap();
+    for s in &blip.seeds {
+        assert!(s.blips == 1 && s.episode_start_s.is_none(), "{s:?}");
+    }
+    assert_eq!((blip.blips, blip.no_episode), (3, 3));
+}
+
+#[test]
+fn check_reconnect_reports_an_order_given_inside_the_episode_from_the_heal() {
+    use skein_cli::check_reconnect;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let order = |tick| {
+        vec![InputEntry::Operator(ScheduledInput {
+            tick,
+            input: watch_area_input(),
+        })]
+    };
+    let world = reconnect_world(&[[20.0, 50.0]], 130.0, true);
+    // The order at 30 s falls inside the episode (about 25 to 51 s) and lands as the cut lifts. Reported from the heal: the
+    // time from the episode's end to every member holding it, 0 when they hold it by then (here the members hear the
+    // station a few ticks before the station counts one of them reconnected).
+    let c = check_reconnect(&world, &order(300), 3, None).unwrap();
+    for s in &c.seeds {
+        let (start, len) = (s.episode_start_s.unwrap(), s.reconnect_s.unwrap());
+        assert_eq!(s.order_s, Some(30.0), "{s:?}");
+        let after = s.order_after_heal_s.expect("an order inside the episode");
+        let landed = s.order_landed_s.expect("it lands");
+        assert!(landed > 19.0 && landed < 22.0, "{s:?}");
+        let from_heal = (30.0 + landed - (start + len)).max(0.0);
+        assert!((after - from_heal).abs() < 1e-9 && after <= 12.0, "{s:?}");
+    }
+    assert_eq!(c.orders_in_episode, 3);
+    assert!(c.order_after_heal_median_s.is_some());
+    assert!(c.order_after_heal_max_s >= c.order_after_heal_median_s);
+    // The same order at 5 s, before the cut: it lands at once, and nothing is reported from the heal.
+    let c = check_reconnect(&world, &order(50), 3, None).unwrap();
+    for s in &c.seeds {
+        assert!(s.order_landed_s.is_some_and(|l| l <= 2.0), "{s:?}");
+        assert_eq!(s.order_after_heal_s, None, "{s:?}");
+    }
+    assert_eq!(
+        (c.orders_in_episode, c.order_after_heal_median_s),
+        (0, None)
+    );
+}
+
+#[test]
+fn export_run_replays_an_input_log() {
+    use skein_cli::export_run_with;
+    use skein_engine::jamming::InputEntry;
+    use skein_model::msg::ScheduledInput;
+    let dir = world_copy("skein-cli-export-inputs");
+    let scenario = cut_world_file(&dir);
+    let bundle = Arc::new(load_bundle(&scenario).unwrap());
+    let order = vec![InputEntry::Operator(ScheduledInput {
+        tick: 100,
+        input: watch_area_input(),
+    })];
+    let export = |name: &str, inputs: &[InputEntry]| {
+        let out = dir.join(name);
+        export_run_with(
+            Arc::clone(&bundle),
+            &scenario,
+            1,
+            300,
+            100,
+            &Arm::default(),
+            &out,
+            false,
+            inputs,
+        )
+        .unwrap()
+        .final_digest
+    };
+    let with = export("with.jsonl", &order);
+    // The run exported is the one `skein digest --inputs` steps, and not the run without the order.
+    let stream = digest_stream(Arc::clone(&bundle), 1, 300, &order).unwrap();
+    assert_eq!(Some(&with), stream.digests.last());
+    assert_ne!(with, export("without.jsonl", &[]));
+}
+
+/// A run that is censored beside one that reconnects, through the gate itself: Stranded cut short at 50 s. Seed 1 is cut
+/// off at 24.9 s and heard again 12.9 s later; seed 2 is cut off at 38.8 s and is still cut off when the run ends. The
+/// censored run sorts last among the two, so the median is seed 1's time and there is no p90, and no bound to gate on.
+#[test]
+fn check_reconnect_ranks_a_censored_run_last_among_its_seeds() {
+    use skein_cli::check_reconnect;
+    let mut b = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    b.scenario.duration_s = 50.0;
+    b.validate().expect("a valid world");
+    let c = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    assert_eq!(
+        c.seeds
+            .iter()
+            .map(|s| (s.episode_start_s, s.reconnect_s))
+            .collect::<Vec<_>>(),
+        vec![(Some(24.9), Some(12.9)), (Some(38.8), None)]
+    );
+    assert_eq!((c.no_episode, c.censored), (0, 1));
+    assert_eq!((c.median_s, c.p90_s), (Some(12.9), None));
+    assert_eq!((c.bounds.median_s, c.bounds.p90_s), (None, None));
+    assert!(!c.passed);
+}
+
+/// The default-altitudes arm flies a scenario at the fleet's default search and observation altitudes and changes
+/// nothing else: Stranded, written for 150 m, flies at 250 m and at 150, 250 and 350 m, and a scenario that sets no
+/// altitude is the scenario as written.
+#[test]
+fn the_default_altitudes_arm_resets_a_scenarios_altitudes_and_nothing_else() {
+    use skein_model::params::DroneParams;
+    let arm = Arm {
+        default_altitudes: true,
+        ..Arm::default()
+    };
+    assert_eq!(arm.name().as_deref(), Some("default altitudes"));
+    let stranded = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    assert_eq!(
+        (
+            stranded.scenario.drone.search_agl,
+            stranded.scenario.drone.observation_agl
+        ),
+        (150.0, [150.0; 3]),
+        "not vacuous: Stranded sets its own"
+    );
+    let at_defaults = arm.apply(&stranded).unwrap();
+    let d = DroneParams::default();
+    assert_eq!(
+        (
+            at_defaults.scenario.drone.search_agl,
+            at_defaults.scenario.drone.observation_agl
+        ),
+        (d.search_agl, d.observation_agl)
+    );
+    let mut back = at_defaults.scenario.clone();
+    back.drone = stranded.scenario.drone.clone();
+    assert_eq!(back, stranded.scenario, "nothing else moved");
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    assert_eq!(arm.apply(&cut_off).unwrap().scenario, cut_off.scenario);
+}
+
+/// §13: "A member that is heard but deaf does not end it." Radio Crossing with a station that transmits 100 dB down: it
+/// hears every drone, and no drone hears it. A drone that has never heard the station is deaf from 10 s on (§7.2), so the
+/// members count as reconnected from their first heartbeats to 10.0 s and none does after, to the end of the run, though
+/// the station hears them all.
+#[test]
+fn check_reconnect_counts_a_member_the_station_hears_as_cut_off_while_it_is_deaf() {
+    use skein_cli::check_reconnect;
+    let mut b = (*reconnect_world(&[], 60.0, false)).clone();
+    b.scenario.radio.station_tx_dbm -= 100.0;
+    let b = Arc::new(b);
+    let c = check_reconnect(&b, &[], 1, None).unwrap();
+    let s = &c.seeds[0];
+    assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+    assert_eq!(
+        (s.episode_start_s, s.reconnect_s),
+        (Some(10.1), None),
+        "{s:?}"
+    );
+    assert_eq!((c.no_episode, c.censored), (0, 1));
+    let mut sim = Sim::new(Arc::clone(&b), 1);
+    for _ in 0..b.duration_ticks() {
+        sim.step();
+    }
+    assert!(
+        sim.station_contact().all(|c| c.heard),
+        "not vacuous: the station hears every drone at the run's end"
+    );
+}
+
+/// With a scripted jammer the count starts at its first switch-on, not at the launch (§13's anchor). Radio Crossing, its
+/// members cut off over [5, 20) s and again over [35, 55) s. Without a jammer the first cut is the episode and the second
+/// a later cut. With a source that switches on at 25 s, at a power that raises no level, the first cut is before the
+/// anchor and is not counted: the second is the episode.
+#[test]
+fn check_reconnect_starts_its_count_at_a_scripted_jammers_first_switch_on() {
+    use skein_cli::check_reconnect;
+    let world = reconnect_world(&[[5.0, 20.0], [35.0, 55.0]], 80.0, true);
+    let plain = check_reconnect(&world, &[], 2, None).unwrap();
+    for s in &plain.seeds {
+        assert!(s.anchor_s.is_some_and(|a| a <= 1.5), "{s:?}");
+        assert!(s.episode_start_s.is_some_and(|e| e < 20.0), "{s:?}");
+        assert_eq!(s.later_cuts, 1, "{s:?}");
+    }
+    let mut b = (*world).clone();
+    b.scenario.jammers = vec![
+        serde_json::from_value(serde_json::json!({
+            "site": { "e": 1500.0, "n": 1500.0 },
+            "power_w": 1e-12,
+            "on": [[25.0, 80.0]]
+        }))
+        .unwrap(),
+    ];
+    b.validate().expect("a valid world");
+    let jammed = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    for s in &jammed.seeds {
+        assert_eq!(s.anchor_s, Some(25.0), "{s:?}");
+        assert!(s.episode_start_s.is_some_and(|e| e > 35.0), "{s:?}");
+        assert_eq!((s.later_cuts, s.blips), (0, 0), "{s:?}");
+    }
+}
+
+/// What a run exercised of the release and the relay (reported, not gated), on a world that reaches them: drones 5 and 6
+/// cut off from 20 to 80 s and again from 85 to 120 s, with the climb on. One of the pair climbs at 29 s. After the first
+/// cut the station names it, and on seed 1 it holds its slot for 1.7 s as the relay before a teammate's bid takes it. In
+/// the second cut it goes 10 s unnamed and lapses. After that cut its checks pass from 130 s, the station lists it at its
+/// sixth passing turn, and it starts down at 180.1 s.
+#[test]
+fn check_reconnect_reports_what_a_run_exercised_of_the_release_and_the_relay() {
+    use skein_cli::check_reconnect;
+    use skein_cli::reconnect::Exercised;
+    let world = reconnect_world(&[[20.0, 80.0], [85.0, 120.0]], 220.0, true);
+    let mut b = (*world).clone();
+    b.scenario.custody.helpers = Helpers::Climb;
+    let c = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    let seed_1 = Exercised {
+        climbs: 1,
+        descents: 1,
+        one_way_climbs: 0,
+        relay_slot_ticks: 17,
+        relay_lapses: 1,
+    };
+    let seed_2 = Exercised {
+        relay_slot_ticks: 0,
+        ..seed_1
+    };
+    assert_eq!(
+        c.seeds.iter().map(|s| s.exercised).collect::<Vec<_>>(),
+        vec![seed_1, seed_2]
+    );
+    assert_eq!(
+        c.exercised,
+        Exercised {
+            climbs: 2,
+            descents: 2,
+            one_way_climbs: 0,
+            relay_slot_ticks: 17,
+            relay_lapses: 2,
+        }
+    );
+    for s in &c.seeds {
+        let climb = &s.climbs[0];
+        assert_eq!(
+            (climb.climbed_s, climb.down_s, climb.one_way),
+            (29.0, Some(180.1), false),
+            "{s:?}"
+        );
+    }
+    // The same world without the climb reaches none of it.
+    let none = check_reconnect(&world, &[], 1, None).unwrap();
+    assert_eq!(none.exercised, Exercised::default());
+}
+
+/// Stranded as committed, seed 1, both arms: the team is cut off by terrain, a drone climbs, the station names it
+/// and the team is heard again; with no help it stays cut off to the end of the run. Loose bounds: the baselines in
+/// `docs/perf/m2c/` hold the figures.
+#[test]
+fn stranded_is_cut_off_and_heard_again_by_a_climb_and_never_without_one() {
+    use skein_cli::check_reconnect;
+    let bundle = Arc::new(load_bundle(&repo().join("scenarios/stranded.json")).unwrap());
+    let climb = check_reconnect(&bundle, &[], 1, None).unwrap();
+    assert_eq!(
+        climb.members,
+        vec![1, 2, 3, 4, 5, 6],
+        "one team: every drone"
+    );
+    for s in &climb.seeds {
+        let (start, len) = (s.episode_start_s.unwrap(), s.reconnect_s.unwrap());
+        assert!(start > 10.0 && (5.0..=120.0).contains(&len), "{s:?}");
+        assert_eq!(s.later_cuts, 0, "{s:?}");
+        // A drone climbs inside the episode and carries the heal. The station hears it, then names it in its next
+        // heartbeat: it is the relay within 2 s of the episode's end.
+        let first = &s.climbs[0];
+        assert!(
+            first.climbed_s > start && first.climbed_s < start + len,
+            "{s:?}"
+        );
+        assert!(
+            first.named_s.is_some_and(|n| n <= start + len + 2.0),
+            "{s:?}"
+        );
+        assert!(s.credited.contains(&first.drone), "{s:?}");
+        assert!(s.custody > 0.5, "{s:?}");
+        // The climber is still up at the run's end, and had not heard the station for 10 s when it climbed.
+        assert_eq!((first.down_s, first.one_way), (None, false), "{s:?}");
+    }
+    assert!(climb.passed && climb.custody_mean > 0.5);
+    // Of the release and the relay, seed 1 reaches the hover alone: no descent, no slot held as the relay, no lapse.
+    assert_eq!(
+        climb.exercised,
+        skein_cli::reconnect::Exercised {
+            climbs: 1,
+            ..Default::default()
+        }
+    );
+    let arm = Arm {
+        helpers: Some(Helpers::None),
+        ..Arm::default()
+    };
+    let none = check_reconnect(&Arc::new(arm.apply(&bundle).unwrap()), &[], 1, None).unwrap();
+    for s in &none.seeds {
+        assert!(
+            s.episode_start_s.is_some() && s.reconnect_s.is_none(),
+            "{s:?}"
+        );
+        assert_eq!((s.climbed, s.credited.len()), (0, 0), "{s:?}");
+        assert!(s.custody < 0.1, "{s:?}");
+    }
+    assert_eq!(none.censored, 1);
+    assert!(!none.passed);
 }

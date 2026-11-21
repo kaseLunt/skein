@@ -205,8 +205,9 @@ pub fn search_cells(grid: &CellGrid, areas: &[MissionArea]) -> Vec<SearchCell> {
 }
 
 /// The operator's intent as the ground station relays it (spec §7.5): watch areas added on top of
-/// the scenario's mission areas, and tracks set to high priority. Every change raises `version`,
-/// and a node keeps the highest version it has received.
+/// the scenario's mission areas, and tracks set to high priority. An operator change, or high
+/// priority ending with a dropped track, raises `version`; a rename refreshes it (D21). A node
+/// keeps the highest version it has received.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MissionIntent {
     pub version: u32,
@@ -214,6 +215,9 @@ pub struct MissionIntent {
     pub areas: Vec<MissionArea>,
     /// Tracks the operator set to high priority, in identity order.
     pub high: Vec<TrackId>,
+    /// The tick of the station's latest copy under this version (M2 spec §4.2, D21). A rename moves it and never the
+    /// version; a receiver takes a same-version copy whose refresh tick is newer.
+    pub refresh_tick: u64,
 }
 
 impl MissionIntent {
@@ -426,6 +430,7 @@ mod tests {
                 square("inside b", 1.5, 650.0, 750.0),
             ],
             high: Vec::new(),
+            refresh_tick: 1,
         };
         // Adding the operator's areas equals rebuilding the cells from both sets.
         let both: Vec<MissionArea> = scenario.iter().chain(&intent.areas).cloned().collect();

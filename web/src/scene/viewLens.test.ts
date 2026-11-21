@@ -82,7 +82,7 @@ const result: DroneViewResult = {
     ],
     intent_version: 3,
     // The operator set (2, 7) to high priority, and this drone has heard it.
-    intent: { version: 3, areas: [], high: [{ origin: 2, seq: 7 }] },
+    intent: { version: 3, areas: [], high: [{ origin: 2, seq: 7 }], refresh_tick: 0 },
   },
   // Seconds since each search cell was observed, as drone 2 knows it.
   coverage: new Uint16Array([3, 60, 65535]),
@@ -342,7 +342,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     const area = (name: string): MissionArea => ({ name, priority: 2, polygon: [{ e: 0, n: 0 }, { e: 1, n: 0 }, { e: 0, n: 1 }] });
     // The drone has heard of one operator area; the station's log and the operator's pending list
     // hold sentinel areas it has not.
-    const heard = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy')], high: [] } } };
+    const heard = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy')], high: [], refresh_tick: 0 } } };
     const log: SimEvent[] = [{ tick: 50, kind: { OperatorInput: { AddWatchArea: area('777 station log') } } }];
     const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending') } }];
     // The store as `Areas` reads it: its sources come from `areaSources`, the one path it takes.
@@ -550,7 +550,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
   const storeFrame = (): Frame => ({ ...poisoned(100), fleet: new Float32Array([1, 500, 500, S[2], S[0], 2, 600, 600, S[0], S[1], 3, 700, 700, S[1], S[2]]) });
   const listSession = { tickHz: 10, vehicles: 12, scenario: { areas: [area('Scenario', 0)] } };
   // Drone 2 has heard of one operator area: its own copy of the intent.
-  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy', 0)], high: [] } } };
+  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy', 0)], high: [], refresh_tick: 0 } } };
 
   /** The Tracks, Drones and Areas lists of a display frame of `lens`, read as the list slot reads them under lens `readAs`. */
   function lists(lens: Lens, viewResult: DroneViewResult | null, readAs: Lens = lens, edit?: (f: Frame) => Frame): ListModel[] {
@@ -668,7 +668,7 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
   ];
   const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: box('778 pending', 2000, 3) } }];
   // Drone 2 has heard of one operator area: its own copy of the intent.
-  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [] } } };
+  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [], refresh_tick: 0 } } };
   // Two fleet groups, as the roster card reads the scenario's (OD28): 36 custody drones, then 14 patrolling.
   const fleet = [
     { count: 36, launch_center: { e: 5115, n: 5115 }, launch_radius: 300, policy: 'custody' as const },

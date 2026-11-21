@@ -1,0 +1,74 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Stranded — Valley of Fire, NV",
+  "terrain": "tiles/valley-of-fire/tile.json",
+  "roads": "tiles/valley-of-fire/roads.json",
+  "duration_s": 900,
+  "ground_station": {
+    "e": 8500,
+    "n": 4300
+  },
+  "fleet": {
+    "count": 6,
+    "launch_center": {
+      "e": 9500,
+      "n": 8250
+    },
+    "launch_radius": 80,
+    "policy": "custody"
+  },
+  "vehicles": {
+    "count": 3,
+    "start_edges": [
+      1,
+      4,
+      21,
+      25,
+      28,
+      31
+    ]
+  },
+  "patrol": {
+    "center": {
+      "e": 8500,
+      "n": 4300
+    },
+    "radius": 4500
+  },
+  "areas": [
+    {
+      "name": "North-east loop",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 8600,
+          "n": 9000
+        },
+        {
+          "e": 10230,
+          "n": 9000
+        },
+        {
+          "e": 10230,
+          "n": 10230
+        },
+        {
+          "e": 8600,
+          "n": 10230
+        }
+      ]
+    }
+  ],
+  "drone": {
+    "search_agl": 150,
+    "observation_agl": [
+      150,
+      150,
+      150
+    ]
+  },
+  "custody": {
+    "helpers": "climb"
+  },
+  "channel": "radio"
+}

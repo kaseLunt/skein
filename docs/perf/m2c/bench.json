@@ -1,0 +1,90 @@
+[
+  {
+    "drones": 200,
+    "command": "target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200",
+    "runs_side_by_side": {
+      "this_tree": 2,
+      "control": 2
+    },
+    "this_tree": {
+      "mean_tick_ms": 21.278,
+      "other_run_mean_tick_ms": 21.299,
+      "final_digest": "cfd5653cd2fdc6429cb8ad71abfab26a7b9d20df527d7c930f13de21af2d8f22"
+    },
+    "control": {
+      "commit": "3cf495c",
+      "mean_tick_ms": 22.021,
+      "other_run_mean_tick_ms": 22.042,
+      "final_digest": "3ff58d0c2fa66dd232730d4d83f265db74b4d876c650f4b456eed5c5e25befb1"
+    },
+    "this_tree_over_control": 0.966,
+    "cpu_limit_percent": 30,
+    "cpu_before_percent": [
+      19.6,
+      22.9,
+      14.4,
+      16.6,
+      17.6
+    ],
+    "cpu_before_under_the_limit": true,
+    "waited_s": 0,
+    "cpu_during_mean_percent": 37.4,
+    "cpu_during_max_percent": 48.1,
+    "wall_s": 80,
+    "reported_not_gated": true,
+    "measurement": {
+      "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+      "drones": 200,
+      "vehicles": 12,
+      "warm_up_ticks": 3000,
+      "ticks": 300,
+      "total_ms": 6383.495900000009,
+      "mean_tick_us": 21278.319666666695,
+      "final_digest": "cfd5653cd2fdc6429cb8ad71abfab26a7b9d20df527d7c930f13de21af2d8f22"
+    }
+  },
+  {
+    "drones": 500,
+    "command": "target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 100 --drones 500",
+    "runs_side_by_side": {
+      "this_tree": 2,
+      "control": 2
+    },
+    "this_tree": {
+      "mean_tick_ms": 220.085,
+      "other_run_mean_tick_ms": 230.798,
+      "final_digest": "5f3facdfaadd34310f8b31e3736b62f4fbf3334451a0e60c78ef24cdced8f0ab"
+    },
+    "control": {
+      "commit": "3cf495c",
+      "mean_tick_ms": 231.155,
+      "other_run_mean_tick_ms": 235.401,
+      "final_digest": "f84ec63016f19f7cf1b0de8fbcffe9d0d347f9ea453e36f182cce26141518e66"
+    },
+    "this_tree_over_control": 0.952,
+    "cpu_limit_percent": 30,
+    "cpu_before_percent": [
+      20.9,
+      18.4,
+      21,
+      16.8,
+      20
+    ],
+    "cpu_before_under_the_limit": true,
+    "waited_s": 0,
+    "cpu_during_mean_percent": 38.9,
+    "cpu_during_max_percent": 53.3,
+    "wall_s": 709,
+    "reported_not_gated": true,
+    "measurement": {
+      "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+      "drones": 500,
+      "vehicles": 12,
+      "warm_up_ticks": 3000,
+      "ticks": 100,
+      "total_ms": 22008.46829999995,
+      "mean_tick_us": 220084.6829999995,
+      "final_digest": "5f3facdfaadd34310f8b31e3736b62f4fbf3334451a0e60c78ef24cdced8f0ab"
+    }
+  }
+]

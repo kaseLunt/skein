@@ -65,7 +65,8 @@
         "origin": 12,
         "seq": 3
       }
-    ]
+    ],
+    "refresh_tick": 3300
   },
   "radio": null,
   "deaf": false,

@@ -1,0 +1,422 @@
+{
+  "scenario": "Stranded — Valley of Fire, NV",
+  "seed": 1,
+  "ticks": 9000,
+  "final_digest": "d2b646dd47736c75c65ec35ad8e4e3272c193c480edfaadc19930cf7760fc296",
+  "drones": 6,
+  "vehicles": 3,
+  "metrics": {
+    "clearance_interventions": 0,
+    "messages_sent": 27931,
+    "messages_delivered": 167047,
+    "inputs_applied": 0,
+    "bytes_sent": 3892608,
+    "sent_by_node": [
+      900,
+      5081,
+      3613,
+      3603,
+      4296,
+      5153,
+      5285
+    ],
+    "bytes_by_node": [
+      87989,
+      721756,
+      485724,
+      488222,
+      603367,
+      741118,
+      764432
+    ],
+    "custody_transfers": 7,
+    "station_received": 26594
+  },
+  "load": {
+    "station": {
+      "messages_per_s": 1.0,
+      "bytes_per_s": 97.76555555555555
+    },
+    "drone_mean": {
+      "messages_per_s": 5.005740740740741,
+      "bytes_per_s": 704.559074074074
+    },
+    "drone_max": {
+      "messages_per_s": 5.872222222222222,
+      "bytes_per_s": 849.3688888888889
+    },
+    "busiest_drone": 6
+  },
+  "evaluation": {
+    "ticks": 9000,
+    "custody_rule": {
+      "MaxAge": {
+        "max_age_s": 5.0
+      }
+    },
+    "custody_fraction": 0.923,
+    "custody_by_rule": [
+      {
+        "rule": "ThreeSigma",
+        "custody_fraction": 0.9322592592592592
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 5.0
+          }
+        },
+        "custody_fraction": 0.923
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 10.0
+          }
+        },
+        "custody_fraction": 0.9248518518518519
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 25.0
+          }
+        },
+        "custody_fraction": 0.9215555555555556
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 50.0
+          }
+        },
+        "custody_fraction": 0.9231111111111111
+      }
+    ],
+    "time_to_first_detection": {
+      "entered": 3,
+      "detected": 3,
+      "mean_s": 25.433333333333337,
+      "max_s": 40.6
+    },
+    "breaks": 67,
+    "id_changes": 47,
+    "swaps": 40,
+    "crowded_swaps": 40,
+    "nees_steady": {
+      "samples": 105,
+      "mean": 2.0075570699485255,
+      "bounds": [
+        3.477235810121157,
+        4.558827114450437
+      ],
+      "mean_position": 1.442127991594563,
+      "bounds_position": [
+        1.6357669541500792,
+        2.40027687585246
+      ],
+      "skipped": 0
+    },
+    "nees_maneuvering": {
+      "samples": 403,
+      "mean": 2.386860569337791,
+      "bounds": [
+        3.728580100777757,
+        4.280819624962922
+      ],
+      "mean_position": 1.490975468853904,
+      "bounds_position": [
+        1.8094724156257718,
+        2.1999260140744017
+      ],
+      "skipped": 0
+    },
+    "position_error_m": {
+      "samples": 25335,
+      "mean": 3.9764339139755664,
+      "p95": 10.0,
+      "max": 68.49398963748507,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        20314,
+        4170,
+        559,
+        165,
+        127,
+        0,
+        0
+      ]
+    },
+    "position_error_fresh_m": {
+      "samples": 25085,
+      "mean": 3.5160149827035343,
+      "p95": 10.0,
+      "max": 30.475685729079625,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        20314,
+        4170,
+        559,
+        42,
+        0,
+        0,
+        0
+      ]
+    },
+    "position_error_stale_m": {
+      "samples": 250,
+      "mean": 50.17486947781127,
+      "p95": 100.0,
+      "max": 68.49398963748507,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        0,
+        0,
+        0,
+        123,
+        127,
+        0,
+        0
+      ]
+    },
+    "track_age_s": {
+      "samples": 25391,
+      "mean": 0.4831081879406147,
+      "max": 30.0,
+      "edges": [
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        20.0,
+        30.0
+      ],
+      "counts": [
+        25018,
+        65,
+        57,
+        50,
+        100,
+        100,
+        1
+      ]
+    },
+    "churn": {
+      "transfers": 7,
+      "per_held_vehicle_minute": 0.16853256289876006,
+      "rapid": 2,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 1,
+      "chains": 0
+    },
+    "mesh_contact": 0.9837222222222223,
+    "picture_age": {
+      "track": {
+        "samples": 25391,
+        "past_cap": 0,
+        "mean_s": 0.4831081879406089,
+        "p95_s": 0.5,
+        "max_s": 30.0
+      },
+      "heartbeat": {
+        "samples": 54000,
+        "past_cap": 0,
+        "mean_s": 0.7407055555555555,
+        "p95_s": 1.0,
+        "max_s": 20.0
+      }
+    },
+    "custody_by_10s": [
+      0.24,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.22666666666666666,
+      0.8566666666666667,
+      0.86,
+      0.9,
+      1.0,
+      1.0,
+      1.0,
+      0.9966666666666667,
+      0.9633333333333334,
+      1.0,
+      0.6833333333333333,
+      0.97,
+      1.0,
+      1.0,
+      0.98,
+      1.0,
+      0.9366666666666666,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9833333333333333,
+      0.98,
+      0.9566666666666667,
+      1.0,
+      1.0,
+      0.9866666666666667,
+      1.0,
+      0.9933333333333333,
+      1.0,
+      0.9666666666666667,
+      0.9966666666666667,
+      1.0,
+      0.9433333333333334,
+      1.0,
+      0.9833333333333333,
+      0.99,
+      0.9833333333333333,
+      0.9866666666666667,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9966666666666667,
+      0.9966666666666667,
+      1.0,
+      0.9733333333333334,
+      1.0,
+      1.0,
+      0.9666666666666667,
+      1.0,
+      0.9833333333333333,
+      1.0,
+      0.93,
+      1.0,
+      1.0,
+      0.9833333333333333,
+      1.0,
+      0.9766666666666667,
+      0.9833333333333333,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.97,
+      0.97,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9833333333333333,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9933333333333333,
+      1.0
+    ],
+    "vehicles": [
+      {
+        "vehicle": 0,
+        "custody_fraction": 0.9247777777777778,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 35.7,
+        "first_detection_s": 35.800000000000004,
+        "first_held_s": 53.300000000000004,
+        "breaks": 26,
+        "id_changes": 21,
+        "swaps": 19,
+        "crowded_fraction": 0.26911111111111113,
+        "crowded_swaps": 19
+      },
+      {
+        "vehicle": 1,
+        "custody_fraction": 0.9127777777777778,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 40.6,
+        "first_detection_s": 40.7,
+        "first_held_s": 62.1,
+        "breaks": 24,
+        "id_changes": 10,
+        "swaps": 8,
+        "crowded_fraction": 0.17355555555555555,
+        "crowded_swaps": 8
+      },
+      {
+        "vehicle": 2,
+        "custody_fraction": 0.9314444444444444,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.6000000000000001,
+        "breaks": 17,
+        "id_changes": 16,
+        "swaps": 13,
+        "crowded_fraction": 0.13522222222222222,
+        "crowded_swaps": 13
+      }
+    ]
+  },
+  "channel": {
+    "lost_to_error": 12,
+    "unreachable": 521,
+    "max_hops": 2,
+    "by_class": {
+      "intent": {
+        "sent": 0,
+        "delivered": 0,
+        "lost_to_error": 0,
+        "unreachable": 0
+      },
+      "coordination": {
+        "sent": 5400,
+        "delivered": 32292,
+        "lost_to_error": 2,
+        "unreachable": 106
+      },
+      "reports": {
+        "sent": 5431,
+        "delivered": 32585,
+        "lost_to_error": 0,
+        "unreachable": 1
+      },
+      "heartbeat": {
+        "sent": 6300,
+        "delivered": 37588,
+        "lost_to_error": 4,
+        "unreachable": 202
+      },
+      "coverage": {
+        "sent": 10800,
+        "delivered": 64582,
+        "lost_to_error": 6,
+        "unreachable": 212
+      }
+    }
+  }
+}

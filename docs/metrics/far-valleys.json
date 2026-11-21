@@ -2,47 +2,48 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "8d2a1a3ba763e83bb3348b0abd705a6c392571b8a7cd98a1623ea351f3b35be5",
+  "final_digest": "eeddf6e3d7855d9e5af47790ac96763a2826134ac29817c2d5bf2ab735754f6c",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 30608,
-    "messages_delivered": 166366,
+    "messages_sent": 36368,
+    "messages_delivered": 198163,
     "inputs_applied": 0,
-    "bytes_sent": 4345812,
+    "bytes_sent": 5555824,
     "sent_by_node": [
       960,
-      4796,
-      4938,
-      4918,
-      4895,
-      4861,
-      5240
+      5756,
+      5898,
+      5878,
+      5855,
+      5821,
+      6200
     ],
     "bytes_by_node": [
-      103920,
-      683928,
-      706791,
-      703530,
-      696889,
-      695472,
-      755282
+      114480,
+      883858,
+      906710,
+      903442,
+      896791,
+      895370,
+      955173
     ],
-    "custody_transfers": 12
+    "custody_transfers": 12,
+    "station_received": 18126
   },
   "load": {
     "station": {
       "messages_per_s": 1.0,
-      "bytes_per_s": 108.25
+      "bytes_per_s": 119.25
     },
     "drone_mean": {
-      "messages_per_s": 5.147222222222222,
-      "bytes_per_s": 736.4395833333333
+      "messages_per_s": 6.147222222222222,
+      "bytes_per_s": 944.6777777777777
     },
     "drone_max": {
-      "messages_per_s": 5.458333333333333,
-      "bytes_per_s": 786.7520833333333
+      "messages_per_s": 6.458333333333333,
+      "bytes_per_s": 994.971875
     },
     "busiest_drone": 6
   },
@@ -242,7 +243,7 @@
       "heartbeat": {
         "samples": 57600,
         "past_cap": 24046,
-        "mean_s": 110.83902951388889,
+        "mean_s": 110.839203125,
         "p95_s": null,
         "max_s": 461.0
       }
@@ -427,8 +428,8 @@
     ]
   },
   "channel": {
-    "lost_to_error": 22,
-    "unreachable": 17248,
+    "lost_to_error": 27,
+    "unreachable": 20006,
     "max_hops": 2,
     "by_class": {
       "intent": {
@@ -439,8 +440,8 @@
       },
       "coordination": {
         "sent": 5760,
-        "delivered": 31795,
-        "lost_to_error": 7,
+        "delivered": 31793,
+        "lost_to_error": 9,
         "unreachable": 2758
       },
       "reports": {
@@ -451,15 +452,15 @@
       },
       "heartbeat": {
         "sent": 6720,
-        "delivered": 34799,
-        "lost_to_error": 7,
+        "delivered": 34797,
+        "lost_to_error": 9,
         "unreachable": 5508
       },
       "coverage": {
-        "sent": 5760,
-        "delivered": 31794,
-        "lost_to_error": 8,
-        "unreachable": 2758
+        "sent": 11520,
+        "delivered": 63595,
+        "lost_to_error": 9,
+        "unreachable": 5516
       }
     }
   }

@@ -1,14 +1,16 @@
 use skein_cli::coverage::reach_margin_db;
 use skein_cli::jammer_probe::probe_jammers;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
+use skein_cli::reconnect::ReconnectBounds;
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_interference, check_mast, coverage_map, custody_series, custody_svg, digest_stream,
-    export_run, handoff, load_bundle, read_inputs, ridge_world, run, write_test_world,
-    write_web_fixtures,
+    check_intent, check_interference, check_mast, check_reconnect, coverage_map, custody_series,
+    custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs, ridge_world,
+    run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
+use skein_model::params::Helpers;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -27,18 +29,20 @@ commands:
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
+  check-intent  --scenario FILE --inputs FILE --seeds N [--max-p90 S]
+  check-reconnect --scenario FILE --seeds N [--inputs FILE] [--max-median S --max-p90 S] [ARM]
   check-interference --scenario FILE [--seeds N] [--require-activation true] [ARM]
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
-  coverage-map  --scenario FILE --out FILE [--cells true]
-  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
+  coverage-map  --scenario FILE --out FILE [--cells true] [--jammers on] [--margin DB]
+  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [--deliveries true] [--inputs FILE] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 4] = ["channel", "mast", "cuts", "jammers"];
+const ARM_FLAGS: [&str; 6] = ["channel", "mast", "cuts", "jammers", "helpers", "altitudes"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -122,6 +126,23 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
         mast_off: off("mast")?,
         cuts_off: off("cuts")?,
         jammers_off: off("jammers")?,
+        helpers: match flags.get("helpers") {
+            None => None,
+            Some("none") => Some(Helpers::None),
+            Some("climb") => Some(Helpers::Climb),
+            Some(v) => {
+                return Err(CliError(format!(
+                    "--helpers takes none or climb, found {v}"
+                )));
+            }
+        },
+        default_altitudes: match flags.get("altitudes") {
+            None => false,
+            Some("default") => true,
+            Some(v) => {
+                return Err(CliError(format!("--altitudes takes default, found {v}")));
+            }
+        },
     })
 }
 
@@ -316,6 +337,27 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
             Ok(())
         }
+        "check-intent" => {
+            flags.accept(command, &["scenario", "inputs", "seeds", "max-p90"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let inputs = read_inputs(Some(Path::new(flags.required("inputs")?)), &bundle)?;
+            let max = flags
+                .get("max-p90")
+                .map(|v| {
+                    v.parse::<f64>()
+                        .map_err(|e| CliError(format!("--max-p90: {e}")))
+                })
+                .transpose()?;
+            let c = check_intent(&bundle, &inputs, flags.number("seeds", 34u64)?, max)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "intent delivery failed: p90 {:?} s against {} s, or an undelivered version or coverage",
+                    c.p90_s, c.bound_s
+                )));
+            }
+            Ok(())
+        }
         "check-interference" => {
             flags.accept(
                 command,
@@ -356,22 +398,88 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
         }
         "coverage-map" => {
-            flags.accept(command, &["scenario", "out", "cells"])?;
+            flags.accept(command, &["scenario", "out", "cells", "jammers", "margin"])?;
             let out = flags.required("out")?;
             let cells = match flags.get("cells") {
                 None => false,
                 Some("true") => true,
                 Some(v) => return Err(CliError(format!("--cells takes true, found {v}"))),
             };
+            let jammed = match flags.get("jammers") {
+                None => false,
+                Some("on") => true,
+                Some(v) => return Err(CliError(format!("--jammers takes on, found {v}"))),
+            };
+            let margin = flags.number::<f64>("margin", f64::NAN)?;
+            if flags.get("margin").is_some() && !margin.is_finite() {
+                return Err(CliError(format!(
+                    "--margin takes a finite number of dB, found {}",
+                    flags.get("margin").unwrap_or_default()
+                )));
+            }
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
-            let map = coverage_map(&bundle, cells, reach_margin_db(&bundle.scenario.radio));
+            let margin = if margin.is_finite() {
+                margin
+            } else {
+                reach_margin_db(&bundle.scenario.radio)
+            };
+            let map = coverage_map(&bundle, cells, margin, jammed);
             emit(to_json(&map), Some(out))
+        }
+        "check-reconnect" => {
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seeds", "inputs", "max-median", "max-p90"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
+            let bound = |flag: &str| {
+                flags
+                    .get(flag)
+                    .map(|v| {
+                        v.parse::<f64>()
+                            .map_err(|e| CliError(format!("--{flag}: {e}")))
+                    })
+                    .transpose()
+            };
+            let bounds = match (bound("max-median")?, bound("max-p90")?) {
+                (Some(_), Some(_)) => Some(ReconnectBounds {
+                    median_s: bound("max-median")?,
+                    p90_s: bound("max-p90")?,
+                }),
+                (None, None) => None,
+                _ => return Err(CliError("--max-median and --max-p90 go together".into())),
+            };
+            let mut c = check_reconnect(&bundle, &inputs, flags.number("seeds", 100u64)?, bounds)?;
+            c.arm = arm.name();
+            emit(to_json(&c), None)?;
+            // The first baseline measures; it gates only against bounds given.
+            if !c.passed && bounds.is_some() {
+                return Err(CliError(format!(
+                    "time to reconnect failed: median {:?} s, p90 {:?} s, {} without an episode, {} censored, {} with a later cut",
+                    c.median_s, c.p90_s, c.no_episode, c.censored, c.later_cut_seeds
+                )));
+            }
+            Ok(())
         }
         "export-run" => {
             flags.accept(
                 command,
                 &[
-                    &["scenario", "seed", "out", "every", "ticks"][..],
+                    &[
+                        "scenario",
+                        "seed",
+                        "out",
+                        "every",
+                        "ticks",
+                        "deliveries",
+                        "inputs",
+                    ][..],
                     &ARM_FLAGS,
                 ]
                 .concat(),
@@ -387,7 +495,23 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let scenario = Path::new(flags.required("scenario")?);
-            let end = export_run(bundle, scenario, seed, ticks, every, &arm, Path::new(out))?;
+            let deliveries = match flags.get("deliveries") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--deliveries takes true, found {v}"))),
+            };
+            let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
+            let end = export_run_with(
+                bundle,
+                scenario,
+                seed,
+                ticks,
+                every,
+                &arm,
+                Path::new(out),
+                deliveries,
+                &inputs,
+            )?;
             println!(
                 "wrote {out}: {} tick records to tick {}, final digest {}",
                 end.records, end.last_tick, end.final_digest
@@ -533,6 +657,8 @@ mod tests {
                 mast_off: true,
                 cuts_off: true,
                 jammers_off: false,
+                helpers: None,
+                default_altitudes: false,
             }
         );
         assert_eq!(
@@ -551,6 +677,23 @@ mod tests {
         assert_eq!(err(&["--cuts", "up"]), "--cuts takes off, found up");
         assert_eq!(err(&["--jammers", "on"]), "--jammers takes off, found on");
         assert!(pick(&["--jammers", "off"]).unwrap().jammers_off);
+        assert_eq!(
+            pick(&["--helpers", "none"]).unwrap().helpers,
+            Some(Helpers::None)
+        );
+        assert_eq!(
+            pick(&["--helpers", "climb"]).unwrap().helpers,
+            Some(Helpers::Climb)
+        );
+        assert_eq!(
+            err(&["--helpers", "full"]),
+            "--helpers takes none or climb, found full"
+        );
+        assert!(pick(&["--altitudes", "default"]).unwrap().default_altitudes);
+        assert_eq!(
+            err(&["--altitudes", "250"]),
+            "--altitudes takes default, found 250"
+        );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
         assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");
@@ -685,6 +828,74 @@ mod tests {
         );
     }
 
+    /// CI's reconnect step relies on the command's exit code: it fails against bounds it is given, and only then.
+    #[test]
+    fn check_reconnect_fails_the_command_when_a_bound_is_not_met_and_never_without_bounds() {
+        let dir = World::new("skein-cli-reconnect");
+        // Crossing, 60 s long, on the radio, the station cut off from every drone over [20, 40) s: each seed's team is
+        // cut off 5 s into the cut and heard again when it ends, about 16 s later.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 60.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [0], "from_s": 20.0, "to_s": 40.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = |bounds: &[&str]| {
+            let mut a = args(&["check-reconnect", "--scenario", path, "--seeds", "2"]);
+            a.extend(args(bounds));
+            cli(&a)
+        };
+        assert!(
+            check(&[]).is_ok(),
+            "the first baseline measures and gates nothing"
+        );
+        assert!(check(&["--max-median", "20", "--max-p90", "20"]).is_ok());
+        let err = check(&["--max-median", "10", "--max-p90", "20"]).unwrap_err();
+        assert!(
+            err.0.starts_with("time to reconnect failed: median Some(1"),
+            "{err}"
+        );
+        let err = check(&["--max-median", "20", "--max-p90", "10"]).unwrap_err();
+        assert!(err.0.starts_with("time to reconnect failed"), "{err}");
+        let err = check(&["--max-median", "20"]).unwrap_err();
+        assert_eq!(err.0, "--max-median and --max-p90 go together");
+    }
+
+    /// `--max-median` bounds the median and `--max-p90` the p90, not the other way round. Stranded cut short at 70 s,
+    /// seeds 1 and 2: heard again after 12.9 s and 22.9 s, so the median is 12.9 s and the p90 22.9 s.
+    #[test]
+    fn check_reconnect_holds_the_median_to_max_median_and_the_p90_to_max_p90() {
+        let dir = World::new("skein-cli-reconnect-bounds");
+        let mut json = committed_json("stranded");
+        json["duration_s"] = 70.0.into();
+        let scenario = dir.join("stranded-70-s.json");
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = |median: &str, p90: &str| {
+            cli(&args(&[
+                "check-reconnect",
+                "--scenario",
+                path,
+                "--seeds",
+                "2",
+                "--max-median",
+                median,
+                "--max-p90",
+                p90,
+            ]))
+        };
+        assert!(check("13", "23").is_ok());
+        let err = check("12", "23").unwrap_err();
+        assert!(
+            err.0
+                .starts_with("time to reconnect failed: median Some(12.9) s, p90 Some(22.9) s"),
+            "{err}"
+        );
+        assert!(check("13", "22").is_err());
+    }
+
     #[test]
     fn custody_series_writes_the_series_and_its_chart() {
         let dir = World::new("skein-cli-series");
@@ -758,6 +969,18 @@ mod tests {
             err(&[&base[..], &["--cells", "yes"]].concat()),
             "--cells takes true, found yes"
         );
+        assert_eq!(
+            err(&[&base[..], &["--jammers", "off"]].concat()),
+            "--jammers takes on, found off"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--margin", "wide"]].concat()),
+            "--margin: not a number: wide"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--margin", "NaN"]].concat()),
+            "--margin takes a finite number of dB, found NaN"
+        );
         assert!(err(&base[..3]).starts_with("missing --out"));
         assert!(
             err(&base).starts_with("none.json: "),
@@ -785,9 +1008,14 @@ mod tests {
 
     /// Far Valleys' scenario with its tiles by absolute path, so a copy runs from a scratch directory.
     fn far_valleys_json() -> serde_json::Value {
+        committed_json("far-valleys")
+    }
+
+    /// A committed scenario's JSON, its terrain and roads as absolute paths, so that an edited copy loads from anywhere.
+    fn committed_json(name: &str) -> serde_json::Value {
         let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
         let mut json: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(scenarios.join("far-valleys.json")).unwrap(),
+            &std::fs::read_to_string(scenarios.join(format!("{name}.json"))).unwrap(),
         )
         .unwrap();
         for key in ["terrain", "roads"] {
@@ -820,9 +1048,38 @@ mod tests {
         let written: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
         // The same map through the same JSON, so equal values mean equal figures.
-        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5);
+        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5, false);
         let expected: serde_json::Value = serde_json::from_str(&to_json(&map)).unwrap();
         assert_eq!(written["margin_db"], 3.5);
+        assert_eq!(
+            written["jammed"], false,
+            "no jammer flag, no jammed reading"
+        );
+        // `--margin` reads the same map at another margin, and `--jammers on` marks it jammed.
+        let run = |extra: &[&str]| -> serde_json::Value {
+            cli(&args(
+                &[
+                    &[
+                        "coverage-map",
+                        "--scenario",
+                        scenario.to_str().unwrap(),
+                        "--out",
+                        out.to_str().unwrap(),
+                    ][..],
+                    extra,
+                ]
+                .concat(),
+            ))
+            .unwrap();
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap()
+        };
+        let other = run(&["--margin", "-2", "--jammers", "on"]);
+        let want = coverage_map(&load_bundle(&scenario).unwrap(), false, -2.0, true);
+        let want: serde_json::Value = serde_json::from_str(&to_json(&want)).unwrap();
+        assert_eq!(other["margin_db"], -2.0);
+        assert_eq!(other["jammed"], true);
+        assert_eq!(other["layers"], want["layers"]);
+        assert_eq!(other["areas"], want["areas"]);
         assert_eq!(written["layers"], expected["layers"]);
         assert_eq!(written["areas"], expected["areas"]);
         let layers = written["layers"].as_array().unwrap();

@@ -58,6 +58,10 @@ fn beat_at(from: u32, sent_tick: u64, pos: Vec3) -> Message {
         activity: Activity::Search,
         held: None,
         heard_station: None,
+        intent_version: 0,
+        climbed: false,
+        value: 0.0,
+        guarded: false,
     };
     Message {
         from,
@@ -83,6 +87,7 @@ fn step(w: &World, s: &mut StationBrain, tick: u64, inbox: &[Message]) {
         tracking: &w.tracking,
         radio: &w.radio,
         radio_observation: None,
+        antenna_m: 2.0,
     };
     s.decide(&view, &mut StationIntents::default());
 }

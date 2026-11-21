@@ -2,23 +2,28 @@
 //! slot from the best observation point, hand it over make-before-break, and explain every choice
 //! in a decision record. It owns the same `Perception` as every other node.
 //!
+//! The team's relay (M2 spec §7.4, `climb.rs`) is the exception: a climbed drone the station names holds its position,
+//! bids for no slot, keeps no search goal, and its claim on a slot it holds stands at zero until a teammate takes it.
+//!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
 //! first and give it the custodian's identity). Everyone else stays quiet.
 
 use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
-use crate::contact::{StationContact, heartbeat};
+use crate::climb::{Climb, Stranded, Teammate};
+use crate::contact::{Own, StationContact, heartbeat};
 use crate::forecast::forecast;
+use crate::intent::IntentSync;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::RadioState;
-use crate::search::{Coverage, best_cells, cell_of};
+use crate::search::{Coverage, best_cells, cell_of, slice_index};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId};
+use skein_model::msg::{Claim, Dest, Held, NodeId, Payload, SlotId, TrackId};
 use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
@@ -81,11 +86,15 @@ pub struct CustodyBrain {
     record: DecisionRecord,
     /// Coverage updates made so far: selects which footprint subset the next one tests.
     updates: u64,
-    /// The operator's intent, as last received from the ground station.
-    intent: MissionIntent,
+    /// The operator's intent, the newest station-authored copy heard from any sender, and its anti-entropy state.
+    sync: IntentSync,
     /// What this drone has heard from the ground station, for its heartbeat.
     contact: StationContact,
     radio: Option<RadioState>,
+    /// Whether the terrain guard acted since this drone's last heartbeat: set every tick, cleared when one is sent.
+    guard_latch: bool,
+    /// The stranded side's climb (§7.4): the teammates heard, this drone's climb and the newest relay plan heard.
+    stranded: Stranded,
 }
 
 impl CustodyBrain {
@@ -98,15 +107,39 @@ impl CustodyBrain {
             duty: SEARCHING,
             record: DecisionRecord::default(),
             updates: 0,
-            intent: MissionIntent::default(),
+            sync: IntentSync::default(),
             contact: StationContact::default(),
             radio: None,
+            guard_latch: false,
+            stranded: Stranded::default(),
         }
     }
 
-    /// The operator's intent as this drone last received it.
+    /// This drone's climb (§7.4), while it is climbed.
+    pub fn climb(&self) -> Option<Climb> {
+        self.stranded.climb()
+    }
+
+    /// The teammates this drone heard within 5 s, as its climb ranks them (§7.4).
+    pub fn teammates(&self) -> &BTreeMap<NodeId, Teammate> {
+        self.stranded.teammates()
+    }
+
+    /// Whether this drone is the team's relay at `now` (§7.4, `Stranded::relay`): it holds its position, makes no custody
+    /// bid, and gives up any slot it holds.
+    pub fn relay(&self, now: u64) -> bool {
+        self.stranded.relay(now)
+    }
+
+    /// Since when the station's heartbeats have listed neither this drone nor a teammate it hears (§7.4,
+    /// `Stranded::unheard_since`).
+    pub fn unheard_since(&self) -> Option<u64> {
+        self.stranded.unheard_since()
+    }
+
+    /// The operator's intent as this drone holds it: the newest station-authored copy it heard.
     pub fn intent(&self) -> &MissionIntent {
-        &self.intent
+        self.sync.intent()
     }
 
     pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
@@ -212,6 +245,9 @@ impl CustodyBrain {
         for msg in view.inbox {
             match &msg.payload {
                 Payload::Coverage { tick, cells } => self.coverage.merge(*tick, cells),
+                Payload::CoverageSlice { index, seen } => {
+                    self.coverage.merge_slice(u32::from(*index), seen);
+                }
                 Payload::Allocation { claims, search } => {
                     for c in claims {
                         self.claims.merge(*c);
@@ -224,11 +260,6 @@ impl CustodyBrain {
                             self.teammates.remove(&msg.from);
                         }
                     }
-                }
-                Payload::Intent(intent)
-                    if msg.from == GROUND_STATION && intent.version > self.intent.version =>
-                {
-                    self.intent = intent.clone();
                 }
                 _ => {}
             }
@@ -270,7 +301,7 @@ impl CustodyBrain {
     /// operator's intent and its own estimate of the track (`track_priority`).
     fn priority(&self, view: &LocalView<'_>, t: &Track) -> (f64, u8) {
         track_priority(
-            &self.intent,
+            self.sync.intent(),
             &view.mission.areas,
             view.custody,
             t.id,
@@ -463,6 +494,9 @@ impl CustodyBrain {
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
         let me = view.id;
+        // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
+        // zero, so any teammate's bid takes the slot by the make-before-break path below.
+        let relay = self.stranded.relay(view.tick);
         // The held slot's bid this round, and the slot bids a searcher scored.
         let mut held: Option<Alternative> = None;
         let mut bids: Vec<Alternative> = Vec::new();
@@ -482,6 +516,7 @@ impl CustodyBrain {
             }
             Duty::Custody { slot, point } => {
                 let (t, point, bid, alt) = self.rebid(view, slot, point, true);
+                let bid = if relay { 0.0 } else { bid };
                 held = alt;
                 match winners.get(&slot) {
                     // Another drone's claim won the slot. This drone is now the challenger: it
@@ -532,12 +567,12 @@ impl CustodyBrain {
                 let (_, point, bid, alt) = self.rebid(view, slot, point, false);
                 held = alt;
                 match winners.get(&slot) {
-                    // The new custodian withdrew before reporting: take the slot back.
+                    // The new custodian withdrew before reporting: take the slot back (a relay, at zero).
                     None => {
                         self.duty = Duty::Custody { slot, point };
                         self.change(view.tick, Reason::Won { slot, from: None });
                         my_claim.slot = Some(slot);
-                        my_claim.bid = bid;
+                        my_claim.bid = if relay { 0.0 } else { bid };
                     }
                     Some(w) => {
                         self.duty = Duty::Handover {
@@ -563,6 +598,7 @@ impl CustodyBrain {
         // wins now, or its search goal.
         let mut chosen = if self.slot().is_some() { held } else { None };
         if matches!(self.duty, Duty::Search { .. })
+            && self.stranded.may_bid(view.tick)
             && let Some((slot, bid, alt)) = self.bid_for_slot(view, &winners, &mut bids)
         {
             my_claim.slot = Some(slot);
@@ -574,7 +610,10 @@ impl CustodyBrain {
             _ => None,
         };
         let (cells, current) = self.best_search(view, goal);
-        if let Duty::Search { cell, since } = self.duty {
+        if relay && matches!(self.duty, Duty::Search { .. }) {
+            // A holding relay keeps no search goal: its gossip names none, so it keeps no teammate off that ground.
+            self.duty = SEARCHING;
+        } else if let Duty::Search { cell, since } = self.duty {
             self.reselect(view, &cells, cell.zip(current), since);
             if let Duty::Search {
                 cell: Some(goal), ..
@@ -667,10 +706,11 @@ impl CustodyBrain {
             .map(|(_, p)| *p)
             .collect();
         let m = view.mission;
-        if self.intent.areas.is_empty() {
+        let intent = self.sync.intent();
+        if intent.areas.is_empty() {
             best_cells(view, &m.search_cells, &self.coverage, &mates, goal)
         } else {
-            let cells = self.intent.search_cells(&m.grid, &m.search_cells);
+            let cells = intent.search_cells(&m.grid, &m.search_cells);
             best_cells(view, &cells, &self.coverage, &mates, goal)
         }
     }
@@ -723,10 +763,12 @@ impl CustodyBrain {
         !claimed && settled
     }
 
+    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged (R14), and the
+    /// relay holds where it is.
     fn motion(&mut self, view: &LocalView<'_>) -> MotionCommand {
         let here = view.nav.pos.horiz();
         let p = view.params;
-        match self.duty {
+        let mut cmd = match self.duty {
             Duty::Search { cell, .. } => {
                 let grid = &view.mission.grid;
                 self.record.activity = Activity::Search;
@@ -750,12 +792,32 @@ impl CustodyBrain {
                     speed: p.max_speed,
                 }
             }
+        };
+        if self.stranded.climb().is_some() {
+            cmd.agl = p.max_agl;
         }
+        // The relay holds (§7.4): a hover, its own position commanded each tick, so it brakes at `max_accel` and stays,
+        // still climbing if it is on the way up. Whatever slot it has yet to hand over, it flies to no point.
+        if self.stranded.relay(view.tick) {
+            cmd.goal = here;
+            self.record.target = None;
+        }
+        cmd
     }
+}
+
+/// A drone's heartbeat `value` (M2 spec §4.1, §7.4): the score of the option its decision record carries out, 0 with
+/// none. A custodian's score carries its continuity bonus.
+pub fn value_of(record: &DecisionRecord) -> f64 {
+    record
+        .chosen
+        .and_then(|i| record.alternatives.get(usize::from(i)))
+        .map_or(0.0, Alternative::score)
 }
 
 impl DroneAutonomy for CustodyBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        self.guard_latch |= view.guarded;
         // The first decision starts the record, whatever tick the drone's rounds fall on.
         if self.record.reason == Reason::None {
             self.change(view.tick, Reason::Started);
@@ -763,6 +825,8 @@ impl DroneAutonomy for CustodyBrain {
         self.perception.step_drone(view);
         self.follow_renames();
         self.contact.hear(view.inbox);
+        self.stranded.hear(view.inbox, view.id);
+        self.sync.hear(view.inbox);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
                 view.tick,
@@ -787,20 +851,49 @@ impl DroneAutonomy for CustodyBrain {
                     cells,
                 },
             });
+            let index = slice_index(view.tick, view.id, TrackingParams::ticks(1.0, view.dt));
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::CoverageSlice {
+                    index: index as u8,
+                    seen: self.coverage.slice(index),
+                },
+            });
         }
         if view.on_phase(TrackingParams::ticks(view.custody.round_period_s, view.dt)) {
             self.round(view, out);
         }
+        self.stranded.step(
+            view.tick,
+            view.id,
+            self.slot().is_some(),
+            value_of(&self.record),
+            self.contact.heard(),
+            view.custody.helpers,
+        );
         out.motion = Some(self.motion(view));
 
         if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
+            if let Some(i) = self.sync.resend(view.tick) {
+                out.outbox.push(Outgoing {
+                    to: Dest::Broadcast,
+                    payload: Payload::Intent(i),
+                });
+            }
             out.outbox.push(heartbeat(
                 view,
-                self.record.activity,
-                self.held(),
+                Own {
+                    activity: self.record.activity,
+                    held: self.held(),
+                    intent_version: self.sync.intent().version,
+                    climbed: self.stranded.climb().is_some(),
+                    value: value_of(&self.record),
+                    guarded: self.guard_latch,
+                },
                 self.contact,
                 self.radio_report(),
             ));
+            self.guard_latch = false;
         }
         let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
@@ -821,5 +914,36 @@ impl DroneAutonomy for CustodyBrain {
             .filter(|t| t.own_tick.is_some())
             .map(|t| t.nis);
         out.record = self.record.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_value_is_the_score_of_the_option_carried_out() {
+        let mut r = DecisionRecord::default();
+        assert_eq!(value_of(&r), 0.0);
+        r.alternatives = vec![
+            Alternative::Search {
+                cell: 1,
+                priority: 1.0,
+                staleness_s: None,
+                travel_cost: 2.0,
+                penalty: 1.0,
+                score: 0.5,
+            },
+            Alternative::Search {
+                cell: 2,
+                priority: 1.0,
+                staleness_s: None,
+                travel_cost: 4.0,
+                penalty: 1.0,
+                score: 0.25,
+            },
+        ];
+        r.chosen = Some(1);
+        assert_eq!(value_of(&r), 0.25);
     }
 }

@@ -19,16 +19,28 @@ impl IdealChannel {
         self.in_flight.push(msg);
     }
 
-    /// Deliver every message in flight. `inboxes[i]` belongs to node `i`.
-    pub fn deliver(&mut self, _tick: u64, inboxes: &mut [Vec<Message>]) -> u64 {
+    /// Deliver every message in flight. `inboxes[i]` belongs to node `i`. With a `log`, each receiver's outcome is
+    /// recorded (OD36): always `Delivered` over one hop.
+    pub fn deliver(
+        &mut self,
+        _tick: u64,
+        inboxes: &mut [Vec<Message>],
+        mut log: Option<&mut Vec<Delivery>>,
+    ) -> u64 {
         // Inboxes are ordered by (sent_tick, from, seq), whatever the path (M2 spec §3.4, step 7).
         self.in_flight.sort_by_key(|m| (m.sent_tick, m.from, m.seq));
         let mut delivered = 0;
         for msg in self.in_flight.drain(..) {
+            let mut record = |to: NodeId| {
+                if let Some(log) = log.as_deref_mut() {
+                    log.push(Delivery::of(&msg, to, Outcome::Delivered, 1));
+                }
+            };
             match msg.to {
                 Dest::Broadcast => {
                     for (node, inbox) in inboxes.iter_mut().enumerate() {
                         if node as u32 != msg.from {
+                            record(node as NodeId);
                             inbox.push(msg.clone());
                             delivered += 1;
                         }
@@ -36,6 +48,7 @@ impl IdealChannel {
                 }
                 Dest::Node(n) => {
                     if let Some(inbox) = inboxes.get_mut(n as usize) {
+                        record(n);
                         inbox.push(msg);
                         delivered += 1;
                     }
@@ -108,13 +121,114 @@ pub struct DeliveryClasses {
 
 impl DeliveryClasses {
     fn for_payload(&mut self, payload: &Payload) -> &mut ClassDelivery {
-        match payload {
-            Payload::Intent(_) | Payload::PatrolArea { .. } => &mut self.intent,
-            Payload::Allocation { .. } => &mut self.coordination,
-            Payload::TrackReport(_) => &mut self.reports,
-            Payload::Heartbeat(_) | Payload::RadioHeartbeat { .. } => &mut self.heartbeat,
-            Payload::Coverage { .. } => &mut self.coverage,
+        self.for_kind(PayloadKind::of(payload))
+    }
+
+    /// The counts of `kind`'s class, the field `PayloadKind::class` names. Every kind is listed, so a new one cannot
+    /// compile until it is given a class.
+    fn for_kind(&mut self, kind: PayloadKind) -> &mut ClassDelivery {
+        match kind {
+            PayloadKind::Intent | PayloadKind::PatrolArea => &mut self.intent,
+            PayloadKind::Allocation | PayloadKind::RelayPlan => &mut self.coordination,
+            PayloadKind::TrackReport => &mut self.reports,
+            PayloadKind::Heartbeat | PayloadKind::RadioHeartbeat => &mut self.heartbeat,
+            PayloadKind::Coverage | PayloadKind::CoverageSlice => &mut self.coverage,
         }
+    }
+}
+
+/// The kind of a message's payload, for the delivery log (OD36): each maps to one of M2 §4.1's classes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum PayloadKind {
+    Heartbeat,
+    RadioHeartbeat,
+    PatrolArea,
+    TrackReport,
+    Coverage,
+    CoverageSlice,
+    Allocation,
+    Intent,
+    RelayPlan,
+}
+
+impl PayloadKind {
+    pub fn of(p: &Payload) -> Self {
+        match p {
+            Payload::Heartbeat(_) => Self::Heartbeat,
+            Payload::RadioHeartbeat { .. } => Self::RadioHeartbeat,
+            Payload::PatrolArea { .. } => Self::PatrolArea,
+            Payload::TrackReport(_) => Self::TrackReport,
+            Payload::Coverage { .. } => Self::Coverage,
+            Payload::CoverageSlice { .. } => Self::CoverageSlice,
+            Payload::Allocation { .. } => Self::Allocation,
+            Payload::Intent(_) => Self::Intent,
+            Payload::RelayPlan(_) => Self::RelayPlan,
+        }
+    }
+
+    /// Its class's name (§4.1), as `DeliveryClasses` names its fields.
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Intent | Self::PatrolArea => "intent",
+            Self::Allocation | Self::RelayPlan => "coordination",
+            Self::TrackReport => "reports",
+            Self::Heartbeat | Self::RadioHeartbeat => "heartbeat",
+            Self::Coverage | Self::CoverageSlice => "coverage",
+        }
+    }
+}
+
+/// A receiver's outcome for one message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Outcome {
+    Delivered,
+    LostToError,
+    Unreachable,
+}
+
+/// One receiver's outcome for one message in step 4 (the OD36 delivery log): observation only, never state, off unless a
+/// runner turns it on. `version` is a durable payload's own: an intent's version, a patrol area's sequence, a relay plan's
+/// `seq`. `hops` is the route's length, 1 for a one-way reception, 0 when not delivered.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Delivery {
+    pub from: NodeId,
+    pub seq: u32,
+    pub sent_tick: u64,
+    pub kind: PayloadKind,
+    pub version: Option<u64>,
+    pub to: NodeId,
+    pub outcome: Outcome,
+    pub hops: u32,
+}
+
+impl Delivery {
+    fn of(msg: &Message, to: NodeId, outcome: Outcome, hops: u32) -> Self {
+        Self {
+            from: msg.from,
+            seq: msg.seq,
+            sent_tick: msg.sent_tick,
+            kind: PayloadKind::of(&msg.payload),
+            version: version_of(&msg.payload),
+            to,
+            outcome,
+            hops,
+        }
+    }
+}
+
+/// A durable payload's version: the newest supersedes every earlier one. Every variant is listed, so a new one cannot
+/// compile until it is placed.
+fn version_of(p: &Payload) -> Option<u64> {
+    match p {
+        Payload::Intent(i) => Some(u64::from(i.version)),
+        Payload::PatrolArea { seq, .. } => Some(*seq),
+        Payload::RelayPlan(plan) => Some(u64::from(plan.seq)),
+        Payload::Heartbeat(_)
+        | Payload::RadioHeartbeat { .. }
+        | Payload::TrackReport(_)
+        | Payload::Coverage { .. }
+        | Payload::CoverageSlice { .. }
+        | Payload::Allocation { .. } => None,
     }
 }
 
@@ -130,6 +244,19 @@ pub struct RadioChannel {
 }
 
 const UNREACHED: u32 = u32::MAX;
+
+/// Push one receiver's outcome to the delivery log, if there is one.
+fn note(
+    log: &mut Option<&mut Vec<Delivery>>,
+    msg: &Message,
+    to: NodeId,
+    outcome: Outcome,
+    hops: u32,
+) {
+    if let Some(log) = log.as_deref_mut() {
+        log.push(Delivery::of(msg, to, outcome, hops));
+    }
+}
 
 /// The uniform draw that decides the hop into `receiver` for `msg` (§3.4, step 6).
 pub(crate) fn hop_draw(seed: u64, msg: &Message, receiver: NodeId) -> f64 {
@@ -236,16 +363,18 @@ impl RadioChannel {
     /// seq) order, to its sender's component, where a node receives if its hop, and every hop above
     /// it, survives packet error.
     pub fn deliver(&mut self, air: &Air<'_>, inboxes: &mut [Vec<Message>]) -> u64 {
-        self.deliver_observed(air, inboxes, &mut Vec::new())
+        self.deliver_observed(air, inboxes, &mut Vec::new(), None)
     }
 
     /// Deliver and record which radios physically transmitted, independently of packet errors at
     /// their receivers. Scratch flags are enough to update every directed-up neighbor once a tick.
+    /// With a `log`, each receiver's outcome is pushed in delivery order (OD36).
     pub fn deliver_observed(
         &mut self,
         air: &Air<'_>,
         inboxes: &mut [Vec<Message>],
         transmitted: &mut Vec<bool>,
+        mut log: Option<&mut Vec<Delivery>>,
     ) -> u64 {
         let Self {
             in_flight,
@@ -288,29 +417,35 @@ impl RadioChannel {
                         if v == from {
                             continue;
                         }
+                        let to = v as NodeId;
                         if tree.hop[v] == UNREACHED {
                             // Only the original sender's direct transmission reaches outside its
                             // two-way component. Such receptions neither forward nor retry a route.
                             if !links.directed(from, v) {
                                 stats.unreachable += 1;
                                 class.unreachable += 1;
+                                note(&mut log, &msg, to, Outcome::Unreachable, 0);
                             } else if hop_ok(from, v) {
                                 inbox.push(msg.clone());
                                 delivered += 1;
                                 class.delivered += 1;
                                 stats.max_hops = stats.max_hops.max(1);
+                                note(&mut log, &msg, to, Outcome::Delivered, 1);
                             } else {
                                 stats.lost_to_error += 1;
                                 class.lost_to_error += 1;
+                                note(&mut log, &msg, to, Outcome::LostToError, 0);
                             }
                         } else if got[v] {
                             inbox.push(msg.clone());
                             delivered += 1;
                             class.delivered += 1;
                             stats.max_hops = stats.max_hops.max(tree.hop[v]);
+                            note(&mut log, &msg, to, Outcome::Delivered, tree.hop[v]);
                         } else {
                             stats.lost_to_error += 1;
                             class.lost_to_error += 1;
+                            note(&mut log, &msg, to, Outcome::LostToError, 0);
                         }
                     }
                 }
@@ -319,11 +454,14 @@ impl RadioChannel {
                     if d >= n {
                         continue;
                     }
+                    let to = d as NodeId;
                     if tree.hop[d] == UNREACHED {
                         if !links.directed(from, d) {
                             stats.unreachable += 1;
                             class.unreachable += 1;
+                            note(&mut log, &msg, to, Outcome::Unreachable, 0);
                         } else if hop_ok(from, d) {
+                            note(&mut log, &msg, to, Outcome::Delivered, 1);
                             inboxes[d].push(msg);
                             delivered += 1;
                             class.delivered += 1;
@@ -331,6 +469,7 @@ impl RadioChannel {
                         } else {
                             stats.lost_to_error += 1;
                             class.lost_to_error += 1;
+                            note(&mut log, &msg, to, Outcome::LostToError, 0);
                         }
                         continue;
                     }
@@ -342,12 +481,14 @@ impl RadioChannel {
                     }
                     if path.iter().rev().all(|&v| observed_hop(tree.parent[v], v)) {
                         stats.max_hops = stats.max_hops.max(tree.hop[d]);
+                        note(&mut log, &msg, to, Outcome::Delivered, tree.hop[d]);
                         inboxes[d].push(msg.clone());
                         delivered += 1;
                         class.delivered += 1;
                     } else {
                         stats.lost_to_error += 1;
                         class.lost_to_error += 1;
+                        note(&mut log, &msg, to, Outcome::LostToError, 0);
                     }
                 }
             }
@@ -373,7 +514,7 @@ impl ChannelModel {
     }
     pub fn deliver(&mut self, air: &Air<'_>, inboxes: &mut [Vec<Message>]) -> u64 {
         match self {
-            Self::Ideal(c) => c.deliver(air.tick, inboxes),
+            Self::Ideal(c) => c.deliver(air.tick, inboxes, None),
             Self::Radio(c) => c.deliver(air, inboxes),
         }
     }
@@ -382,13 +523,14 @@ impl ChannelModel {
         air: &Air<'_>,
         inboxes: &mut [Vec<Message>],
         transmitted: &mut Vec<bool>,
+        log: Option<&mut Vec<Delivery>>,
     ) -> u64 {
         match self {
             Self::Ideal(c) => {
                 transmitted.clear();
-                c.deliver(air.tick, inboxes)
+                c.deliver(air.tick, inboxes, log)
             }
-            Self::Radio(c) => c.deliver_observed(air, inboxes, transmitted),
+            Self::Radio(c) => c.deliver_observed(air, inboxes, transmitted, log),
         }
     }
     pub fn radio(&self) -> Option<&RadioChannel> {
@@ -429,6 +571,10 @@ mod tests {
                 activity: Activity::Idle,
                 held: None,
                 heard_station: None,
+                intent_version: 0,
+                climbed: false,
+                value: 0.0,
+                guarded: false,
             }),
         }
     }
@@ -438,7 +584,7 @@ mod tests {
         let mut c = IdealChannel::default();
         c.send(msg(2, Dest::Broadcast));
         let mut inboxes = vec![Vec::new(); 4];
-        assert_eq!(c.deliver(5, &mut inboxes), 3);
+        assert_eq!(c.deliver(5, &mut inboxes, None), 3);
         assert_eq!(
             inboxes.iter().map(Vec::len).collect::<Vec<_>>(),
             vec![1, 1, 0, 1]
@@ -451,10 +597,10 @@ mod tests {
         c.send(msg(1, Dest::Node(3)));
         c.send(msg(1, Dest::Node(9)));
         let mut inboxes = vec![Vec::new(); 4];
-        assert_eq!(c.deliver(5, &mut inboxes), 1);
+        assert_eq!(c.deliver(5, &mut inboxes, None), 1);
         assert_eq!(inboxes[3].len(), 1);
         let mut again = vec![Vec::new(); 4];
-        assert_eq!(c.deliver(6, &mut again), 0);
+        assert_eq!(c.deliver(6, &mut again, None), 0);
     }
 
     #[test]
@@ -467,7 +613,7 @@ mod tests {
             });
         }
         let mut inboxes = vec![Vec::new(); 4];
-        c.deliver(5, &mut inboxes);
+        c.deliver(5, &mut inboxes, None);
         assert_eq!(
             inboxes[3]
                 .iter()
@@ -806,7 +952,7 @@ mod tests {
             radio.send(m);
         }
         let (mut a, mut b) = (vec![Vec::new(); 5], vec![Vec::new(); 5]);
-        ideal.deliver(5, &mut a);
+        ideal.deliver(5, &mut a, None);
         radio.deliver(&air(&pos, &t, &r, 1), &mut b);
         assert_eq!(a, b);
         assert_eq!(
@@ -843,7 +989,7 @@ mod tests {
         }
         let (mut a, mut b) = (vec![Vec::new(); 5], vec![Vec::new(); 5]);
         radio.deliver(&air(&pos, &t, &r, 1), &mut a);
-        ideal.deliver(5, &mut b);
+        ideal.deliver(5, &mut b, None);
         assert_eq!(
             a[4].iter()
                 .map(|m| (m.sent_tick, m.from, m.seq))
@@ -902,6 +1048,7 @@ mod tests {
                 version: 1,
                 areas: vec![],
                 high: vec![],
+                refresh_tick: 0,
             }),
             ..msg(0, Dest::Broadcast)
         };
@@ -979,7 +1126,10 @@ mod tests {
         c.send(msg(1, Dest::Broadcast));
         let mut inboxes = vec![Vec::new(); 2];
         let mut transmitted = Vec::new();
-        assert_eq!(c.deliver_observed(&a, &mut inboxes, &mut transmitted), 0);
+        assert_eq!(
+            c.deliver_observed(&a, &mut inboxes, &mut transmitted, None),
+            0
+        );
         assert!(c.links().up(1, 0) && !c.links().directed(1, 0));
         assert_eq!(transmitted, vec![false, true]);
     }
@@ -998,7 +1148,7 @@ mod tests {
         c.send(msg(1, Dest::Broadcast));
         let mut inboxes = vec![Vec::new(); 4];
         let mut transmitted = Vec::new();
-        c.deliver_observed(&a, &mut inboxes, &mut transmitted);
+        c.deliver_observed(&a, &mut inboxes, &mut transmitted, None);
         assert_eq!(
             inboxes.iter().map(Vec::len).collect::<Vec<_>>(),
             vec![0, 0, 1, 0]
@@ -1040,7 +1190,7 @@ mod tests {
         c.send(msg(1, Dest::Broadcast));
         let mut inboxes = vec![Vec::new(); 4];
         let mut transmitted = vec![true; 10];
-        c.deliver_observed(&air(&pos, &t, &r, 1), &mut inboxes, &mut transmitted);
+        c.deliver_observed(&air(&pos, &t, &r, 1), &mut inboxes, &mut transmitted, None);
         assert_eq!(transmitted, vec![false, true, true, false]);
         assert_eq!(
             inboxes.iter().map(Vec::len).collect::<Vec<_>>(),
@@ -1054,19 +1204,238 @@ mod tests {
         a.ni_dbm = &ni;
         c.send(msg(1, Dest::Broadcast));
         let mut inboxes = vec![Vec::new(); 4];
-        c.deliver_observed(&a, &mut inboxes, &mut transmitted);
+        c.deliver_observed(&a, &mut inboxes, &mut transmitted, None);
         assert!(
             c.links().directed(1, 2),
             "a failed packet still has a visible physical sender"
         );
         assert_eq!(transmitted, vec![false, true, false, false]);
         assert!(inboxes.iter().all(Vec::is_empty));
-        c.deliver_observed(&a, &mut inboxes, &mut transmitted);
+        c.deliver_observed(&a, &mut inboxes, &mut transmitted, None);
         assert_eq!(
             transmitted,
             vec![false; 4],
             "quiet ticks clear the scratch flags"
         );
+    }
+
+    #[test]
+    fn the_delivery_log_holds_one_outcome_per_receiver_and_conserves_every_class() {
+        let (pos, t, r) = (chain(), flat(), spec());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        for from in 0..pos.len() as u32 {
+            c.send(msg(from, Dest::Broadcast));
+        }
+        let (mut inboxes, mut sent, mut log) =
+            (vec![Vec::new(); pos.len()], Vec::new(), Vec::new());
+        let delivered = c.deliver_observed(
+            &air(&pos, &t, &r, 9),
+            &mut inboxes,
+            &mut sent,
+            Some(&mut log),
+        );
+        assert_eq!(
+            log.len(),
+            pos.len() * (pos.len() - 1),
+            "one outcome per (message, receiver)"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|d| d.outcome == Outcome::Delivered)
+                .count() as u64,
+            delivered
+        );
+        let s = c.stats();
+        let n = |o: Outcome| log.iter().filter(|d| d.outcome == o).count() as u64;
+        assert_eq!(
+            (n(Outcome::LostToError), n(Outcome::Unreachable)),
+            (s.lost_to_error, s.unreachable)
+        );
+        assert!(
+            log.windows(2)
+                .all(|w| (w[0].sent_tick, w[0].from, w[0].seq, w[0].to)
+                    < (w[1].sent_tick, w[1].from, w[1].seq, w[1].to))
+        );
+    }
+
+    /// The chain world's log at `seed`: every node broadcasts one heartbeat.
+    fn chain_log(seed: u64) -> (Vec<Delivery>, ChannelStats) {
+        let (pos, t, r) = (chain(), flat(), spec());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        for from in 0..pos.len() as u32 {
+            c.send(msg(from, Dest::Broadcast));
+        }
+        let (mut inboxes, mut sent, mut log) =
+            (vec![Vec::new(); pos.len()], Vec::new(), Vec::new());
+        c.deliver_observed(
+            &air(&pos, &t, &r, seed),
+            &mut inboxes,
+            &mut sent,
+            Some(&mut log),
+        );
+        (log, c.stats().clone())
+    }
+
+    #[test]
+    fn the_delivery_log_records_a_lost_reception_and_matches_the_stats_that_count_it() {
+        // Seed 6 loses two receptions on the chain world (seeds 1-50: 6, 7, 11, 13, 14, ... do).
+        let (log, s) = chain_log(6);
+        let lost = log
+            .iter()
+            .filter(|d| d.outcome == Outcome::LostToError)
+            .count() as u64;
+        assert!(
+            lost > 0 && s.lost_to_error > 0,
+            "the seed no longer loses one"
+        );
+        assert_eq!(lost, s.lost_to_error);
+        assert!(
+            log.iter()
+                .filter(|d| d.outcome != Outcome::Delivered)
+                .all(|d| d.hops == 0),
+            "an undelivered reception has no route"
+        );
+    }
+
+    #[test]
+    fn the_delivery_log_names_the_routes_hops_one_way_receptions_and_unicasts() {
+        // The chain world: node 1 reaches node 3 over two hops.
+        let (log, _) = chain_log(9);
+        assert!(
+            log.iter()
+                .any(|d| (d.from, d.to, d.outcome, d.hops) == (1, 3, Outcome::Delivered, 2)),
+            "{log:?}"
+        );
+        assert!(
+            log.iter()
+                .filter(|d| d.outcome == Outcome::Delivered)
+                .all(|d| d.hops >= 1)
+        );
+
+        // The three-node world of the class-conservation test: node 1 is heard by node 0 one way, node 2 is out of
+        // reach. Twenty broadcasts and twenty unicasts to node 0, at an edge error of one half.
+        let (t, r) = (
+            flat(),
+            RadioParams {
+                p_edge: 0.5,
+                ..spec()
+            },
+        );
+        let pos = [
+            Vec3::new(1000.0, 1000.0, 300.0),
+            Vec3::new(2000.0, 1000.0, 300.0),
+            Vec3::new(59000.0, 59000.0, 300.0),
+        ];
+        let loss = radio::link_loss_db(&t, pos[0], pos[1], &r);
+        let ni = [
+            r.received_dbm(1, 0, loss) - 13.0,
+            r.received_dbm(0, 1, loss) - 10.0,
+            r.noise_floor_dbm,
+        ];
+        let mut a = air(&pos, &t, &r, 1);
+        a.ni_dbm = &ni;
+        let mut c = RadioChannel::new(LinkCache::new_with_ni(&pos, &t, &r, &[], &ni));
+        for seq in 0..40 {
+            let to = if seq % 2 == 0 {
+                Dest::Broadcast
+            } else {
+                Dest::Node(0)
+            };
+            c.send(Message { seq, ..msg(1, to) });
+        }
+        let (mut inboxes, mut sent, mut log) = (vec![Vec::new(); 3], Vec::new(), Vec::new());
+        c.deliver_observed(&a, &mut inboxes, &mut sent, Some(&mut log));
+        assert_eq!(
+            log.len(),
+            20 * 2 + 20,
+            "a broadcast has two receivers, a unicast one"
+        );
+        let to = |n: NodeId| log.iter().filter(move |d| d.to == n);
+        assert_eq!(to(2).count(), 20);
+        assert!(to(2).all(|d| d.outcome == Outcome::Unreachable && d.hops == 0));
+        assert_eq!(to(0).count(), 40);
+        assert!(
+            to(0).any(|d| d.outcome == Outcome::Delivered && d.hops == 1),
+            "a one-way reception is one hop"
+        );
+        assert!(to(0).any(|d| d.outcome == Outcome::LostToError && d.hops == 0));
+        assert!(
+            log.iter().filter(|d| d.to == 0 && d.seq % 2 == 1).count() == 20,
+            "every unicast has its one entry"
+        );
+    }
+
+    #[test]
+    fn the_delivery_log_carries_the_version_of_durable_payloads_only() {
+        use skein_model::geom::Vec2;
+        use skein_model::mission::MissionIntent;
+        use skein_model::msg::{PatrolArea, RelayPlan};
+
+        let (pos, t, r) = (chain(), flat(), spec());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        let intent = MissionIntent {
+            version: 7,
+            ..MissionIntent::default()
+        };
+        let area = PatrolArea {
+            center: Vec2::ZERO,
+            radius: 1.0,
+        };
+        let payloads = [
+            Payload::Intent(intent),
+            Payload::PatrolArea { area, seq: 42 },
+            msg(1, Dest::Broadcast).payload,
+            Payload::RelayPlan(RelayPlan {
+                seq: 3,
+                release: vec![2],
+            }),
+        ];
+        for (seq, payload) in payloads.into_iter().enumerate() {
+            c.send(Message {
+                seq: seq as u32,
+                payload,
+                ..msg(1, Dest::Broadcast)
+            });
+        }
+        let (mut inboxes, mut sent, mut log) = (vec![Vec::new(); 4], Vec::new(), Vec::new());
+        c.deliver_observed(
+            &air(&pos, &t, &r, 9),
+            &mut inboxes,
+            &mut sent,
+            Some(&mut log),
+        );
+        let of = |k: PayloadKind| log.iter().filter(move |d| d.kind == k).collect::<Vec<_>>();
+        for (kind, version) in [
+            (PayloadKind::Intent, Some(7)),
+            (PayloadKind::PatrolArea, Some(42)),
+            (PayloadKind::Heartbeat, None),
+            (PayloadKind::RelayPlan, Some(3)),
+        ] {
+            let entries = of(kind);
+            assert_eq!(entries.len(), 3, "{kind:?}: one per receiver");
+            assert!(entries.iter().all(|d| d.version == version), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn every_payload_kind_counts_in_the_class_it_names() {
+        assert_eq!(PayloadKind::RelayPlan.class(), "coordination");
+        for kind in [
+            PayloadKind::Heartbeat,
+            PayloadKind::RadioHeartbeat,
+            PayloadKind::PatrolArea,
+            PayloadKind::TrackReport,
+            PayloadKind::Coverage,
+            PayloadKind::CoverageSlice,
+            PayloadKind::Allocation,
+            PayloadKind::Intent,
+            PayloadKind::RelayPlan,
+        ] {
+            let mut classes = DeliveryClasses::default();
+            classes.for_kind(kind).sent = 1;
+            let json = serde_json::to_value(&classes).unwrap();
+            assert_eq!(json[kind.class()]["sent"], 1, "{kind:?}");
+        }
     }
 
     #[test]

@@ -62,6 +62,9 @@ pub struct LocalView<'a> {
     pub dt: f64,
     pub id: NodeId,
     pub nav: NavState,
+    /// Whether this drone's own flight controller's terrain guard acted during this tick's flight (step 2): own state,
+    /// as `nav` is, never world truth about anything else.
+    pub guarded: bool,
     /// Messages delivered to this drone this tick.
     pub inbox: &'a [Message],
     /// This drone's own detections this tick, in position order (spec §6.1).
@@ -254,6 +257,9 @@ pub struct StationView<'a> {
     /// engine's links, components or cuts.
     pub radio: &'a RadioParams,
     pub radio_observation: Option<&'a RadioObservation>,
+    /// The station's own antenna height above the ground, m, mast or not (M2 spec §10; M2a's R7 deferred it to its first
+    /// user, the climbers' own-link check, §7.3).
+    pub antenna_m: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

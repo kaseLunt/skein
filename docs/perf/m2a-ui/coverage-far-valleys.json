@@ -9,6 +9,7 @@
     90.0
   ],
   "margin_db": 2.0,
+  "jammed": false,
   "search_agl": 250.0,
   "drone_tx_dbm": 27.0,
   "cell_m": 100.0,
@@ -46,21 +47,27 @@
       "agl_m": 150.0,
       "cells": 256,
       "base_share": 0.0,
-      "mast_share": 1.0
+      "mast_share": 1.0,
+      "best_base_db": -17.612783485852304,
+      "best_mast_db": 10.483379793482726
     },
     {
       "area": "Far valley",
       "agl_m": 250.0,
       "cells": 256,
       "base_share": 0.0,
-      "mast_share": 1.0
+      "mast_share": 1.0,
+      "best_base_db": -16.643224597148787,
+      "best_mast_db": 10.482608706600772
     },
     {
       "area": "Far valley",
       "agl_m": 350.0,
       "cells": 256,
       "base_share": 0.0,
-      "mast_share": 1.0
+      "mast_share": 1.0,
+      "best_base_db": -15.991373112138831,
+      "best_mast_db": 10.477936311687614
     }
   ],
   "pairs": []

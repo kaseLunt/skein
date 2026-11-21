@@ -49,7 +49,10 @@ While a step's scene is simulated to its start, three to nine seconds, the card 
 the status strip reads a run that has barely begun, which a caption's figures would contradict.
 
 Wording rules: plain sentences, no jargon a newcomer would not know, every figure from a committed measurement.
-Nothing claims what is not built (the climb to relay and the order landing after a heal arrive with v0.2).
+Nothing claims what is not built, and nothing denies what is: v0.2's engine sends an instruction again until every
+drone has it and, in Stranded, climbs to relay, while the console shows neither yet. About says exactly that, and a
+unit test holds the sentence to its premises (the two gates' baselines, the one scenario that sets the climb, and a
+contract that carries no receipt and no climb). Stranded is in no step and not on the closing card.
 
 A caption may change the view as well as the words: the lens, the Comms layer or the selection, for "then Truth"
 and "then select a drone". What the visitor changed is left alone unless a caption changes that same thing.

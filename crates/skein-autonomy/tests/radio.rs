@@ -23,6 +23,10 @@ fn hb(from: u32, tick: u64) -> Message {
             activity: Activity::Patrol,
             held: None,
             heard_station: Some(tick),
+            intent_version: 0,
+            climbed: false,
+            value: 0.0,
+            guarded: false,
         }),
     }
 }

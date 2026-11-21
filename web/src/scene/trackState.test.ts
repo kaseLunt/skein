@@ -298,7 +298,7 @@ test('under View as the age steps on the newer frame too, in the map and the car
   const own = (seq: number, age: number) => ({ id: { origin: 5, seq }, e: 100 * seq, n: 0, ve: 0, vn: 0, cee: 16, cen: 0, cnn: 16, age_s: age, confirmed: true });
   const claim = (seq: number) => ({ holder: 2, slot: { track: { origin: 5, seq }, index: 0 }, bid: 1, tick: 3099 });
   const viewResult: DroneViewResult = {
-    view: { id: 2, tick: 3099, pos: { e: 0, n: -200, u: 300 }, vel: { e: 0, n: 0, u: 0 }, activity: 'Custody', tracks: [own(1, 99 * 0.1), own(2, Math.fround(9.9))], claims: [claim(1), claim(2)], intent_version: 0, intent: { version: 0, areas: [], high: [] } },
+    view: { id: 2, tick: 3099, pos: { e: 0, n: -200, u: 300 }, vel: { e: 0, n: 0, u: 0 }, activity: 'Custody', tracks: [own(1, 99 * 0.1), own(2, Math.fround(9.9))], claims: [claim(1), claim(2)], intent_version: 0, intent: { version: 0, areas: [], high: [], refresh_tick: 0 } },
     coverage: new Uint16Array(0),
   };
   const [prev, curr] = [frameOf(3099, [], []), frameOf(3100, [], [])];
