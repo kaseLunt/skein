@@ -6,8 +6,9 @@
 // - Stranded, seeds 1–100, with the operator's order: the time to reconnect in both arms and the
 //   order's landing, from the two committed baselines (skein check-reconnect), which this script
 //   reads and does not run;
-// - Stranded at the fleet's default altitudes, the same 100 seeds and order: how often the team is
-//   cut off again, from that arm's committed reading (--altitudes default; reported, not gated);
+// - Stranded at the fleet's default altitudes, the same 100 seeds and order, with the climb and with
+//   no help: how often the team is cut off again, from those arms' committed readings
+//   (--altitudes default; reported, not gated);
 // - Cut Off, 34 seeds: the order's delivery after the heal, from docs/perf/m2c/check-intent.json.
 // Stranded has no jammer, so it has no `--jammers off` arm (docs/perf/m2c/stranded-design.md).
 // The reading is printed from the figures, and the script stops rather than print one whose
@@ -35,6 +36,7 @@ const SEEDS = 20;
 const RC = 'docs/perf/m2c/check-reconnect.json';
 const RC_NONE = 'docs/perf/m2c/check-reconnect-none.json';
 const RC_DEFAULT = 'docs/perf/m2c/check-reconnect-default-altitudes.json';
+const RC_DEFAULT_NONE = 'docs/perf/m2c/check-reconnect-default-altitudes-none.json';
 const INTENT = 'docs/perf/m2c/check-intent.json';
 
 // Each runs its seeds on every core, so one at a time.
@@ -47,7 +49,7 @@ for (const [c, arm] of [[climb, undefined], [none, 'helpers none']]) {
 const whole = (c) => c.seeds.map((s) => ({ seed: s.seed, value: s.custody_fraction }));
 const delta = paired(whole(climb), whole(none));
 
-const [rc, rn, rd, ci] = [read(RC), read(RC_NONE), read(RC_DEFAULT), read(INTENT)];
+const [rc, rn, rd, rdn, ci] = [read(RC), read(RC_NONE), read(RC_DEFAULT), read(RC_DEFAULT_NONE), read(INTENT)];
 const n = rc.seeds.length;
 if (rc.arm !== null || rn.arm !== 'helpers none' || rn.seeds.length !== n) fail('the two baselines are not the climb and no-help arms of the same seeds');
 // Paired: the same seeds, the same order, made at the same tick, and the same cut before any drone climbs.
@@ -57,6 +59,16 @@ if (rd.arm !== 'default altitudes' || rd.seeds.length !== n || !rd.seeds.every((
   fail('the default-altitude reading is not that arm of the same seeds and order');
 }
 if (rd.no_episode !== 0 || rd.censored !== 0 || !(rd.later_cut_seeds > 0)) fail('the default-altitude arm is not cut off, healed and cut off again');
+// Its no-help arm: the same seeds and order, and the same first cut.
+if (rdn.arm !== 'helpers none, default altitudes' || rdn.seeds.length !== n || !rdn.seeds.every((s, i) => s.seed === rd.seeds[i].seed && s.episode_start_s === rd.seeds[i].episode_start_s)) {
+  fail('the default-altitude no-help reading is not that arm of the same seeds, order and first cut');
+}
+const heard = (c) => c.seeds.filter((s) => s.reconnect_s !== null).length;
+// Seeds of the climb arm heard again with no climbed drone carrying the heal, and seeds cut off again in whose run no
+// climber came down: off 150 m a low drone's passing link heals a cut, and ends, with no help.
+const unaided = rd.seeds.filter((s) => s.credited.length === 0).length;
+const noDescent = rd.seeds.filter((s) => s.later_cuts > 0 && s.exercised.descents === 0).length;
+if (!(rdn.custody_mean < rd.custody_mean) || rdn.exercised.climbs !== 0) fail('the default-altitude no-help arm climbs, or keeps as much custody as the climb');
 const laterCuts = (c) => c.seeds.reduce((sum, s) => sum + s.later_cuts, 0);
 const orderS = rc.seeds[0].order_s;
 if (orderS === null || !rc.seeds.every((s) => s.order_s === orderS)) fail('the order is not made at one tick in every seed');
@@ -115,10 +127,13 @@ const arms = {
     exercised: { climb: rc.exercised, no_help: rn.exercised },
     at_the_default_altitudes: {
       about:
-        `The climb arm at the fleet's default search and observation altitudes (--altitudes default), from ${RC_DEFAULT}: ` +
-        'reported, not gated.',
-      reconnect: { ...arm(rd), later_cuts: laterCuts(rd) },
-      exercised: rd.exercised,
+        `Both arms at the fleet's default search and observation altitudes (--altitudes default), from ${RC_DEFAULT} ` +
+        `and ${RC_DEFAULT_NONE}: reported, not gated.`,
+      reconnect: {
+        climb: { heard_again: heard(rd), ...arm(rd), later_cuts: laterCuts(rd), heals_no_climbed_drone_carries: unaided, later_cut_seeds_with_no_descent: noDescent },
+        no_help: { heard_again: heard(rdn), ...arm(rdn), later_cuts: laterCuts(rdn) },
+      },
+      exercised: { climb: rd.exercised, no_help: rdn.exercised },
     },
   },
   cut_off_34_seeds: {
@@ -142,10 +157,14 @@ const arms = {
     `the cut, ${afterHeal.median_s} s after the heal at the median and ${afterHeal.max_s} s at the most. With no ` +
     `help it lands in ${landNone.seeds} of the ${n} seeds, where it reached every drone as the team went out, and ` +
     `in the other ${n - landNone.seeds} never. That is Stranded as written, at 150 m, where the station releases no ` +
-    `climber (${rc.exercised.descents} descents). At the fleet's default altitudes the same ${n} seeds are all cut off ` +
-    `and heard again (median ${rd.median_s} s), but there the station releases climbers, ${rd.exercised.descents} ` +
-    `descents, and ${rd.later_cut_seeds} seeds are cut off again for 5 s or more, ${laterCuts(rd)} times in all. On Cut ` +
-    `Off, over ${ci.seeds.length} seeds, the order reaches ` +
+    `climber (${rc.exercised.descents} descents). At the fleet's default altitudes a low drone's link to the station ` +
+    `comes and goes, and the same ${n} seeds read otherwise. With the climb all are cut off and heard again (median ` +
+    `${rd.median_s} s), ${unaided} of them with no climbed drone carrying the heal; the station releases climbers there, ` +
+    `${rd.exercised.descents} descents, and ${rd.later_cut_seeds} seeds are cut off again for 5 s or more, ` +
+    `${laterCuts(rd)} times in all (in ${noDescent} of those seeds no climber came down). With no help ${heard(rdn)} are ` +
+    `heard again, after ${rdn.median_s} s at the median, and ${rdn.later_cut_seeds} are cut off again; custody is ` +
+    `${f3(rdn.custody_mean)} against the climb's ${f3(rd.custody_mean)}. On Cut Off, over ${ci.seeds.length} seeds, ` +
+    `the order reaches ` +
     `every cut-off drone ${ci.p90_s} s after the heal at the p90 (${ci.max_s} s at the most) against a bound of ` +
     `${ci.bound_s} s. That figure is the script's: its cut ends on a tick the station re-broadcasts on. Off that ` +
     `phase the order arrives by a teammate's re-send, later than one tick and inside one 10 s re-broadcast period ` +

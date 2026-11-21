@@ -771,7 +771,10 @@ heard climbed again before that keeps the served set, pre-climb altitude and lev
   only when its checks, the trigger with them, have passed on six release turns in a row (*proposed*),
   50 s from the first to the sixth. A turn on which a check fails, or on which the helper is no
   candidate, starts its count again. Every candidate is checked on every turn, and the first in order
-  to have passed six is listed, one a turn.
+  to have passed six is listed, one a turn. A listing does not start the others' counts again: a
+  second helper that has also passed its six, and passes again without the first, is listed on the
+  next turn, 10 s after it. So on Cut Off with the climb on, a seed's climbers, six or so, are listed
+  10 s apart, the first 60 s after the heal and the last at 110 s (20 seeds).
   - Each check reads one tick's lists and reports, where the trigger asks its members for 10 s. A low
     drone of a team behind terrain links to the station for some seconds as it flies, and at the first
     passing turn the station released every relay on one such link. Over 100 seeds of Stranded at the
@@ -808,7 +811,10 @@ hold are there to stop drones oscillating in task or climbed state. They do not 
 no seed of 100 is cut off again. At the fleet's default altitudes the station still releases
 climbers on a low drone's link that lasts its 50 s: 50 descents over 100 seeds with the operator's
 order, and the team is cut off again for 5 s or more in 40 of them, 51 times in all
-(`docs/perf/m2c/check-reconnect-default-altitudes.json`; 31 seeds without the order). A property
+(`docs/perf/m2c/check-reconnect-default-altitudes.json`; 31 seeds without the order). Not every one
+of those is a release's doing: off 150 m a passing link also heals a cut with no help, and in 3 of
+the 40 seeds no climber came down in the run. With no help the same seeds are cut off again in 98
+(`check-reconnect-default-altitudes-none.json`). A property
 test is to check it on worlds that include parallel relays and a relay
 beside a climbed drone (§13). It does not exist yet: it is due with the relay tasks, M2e (amended
 2026-11-20, from "A property test checks it").
