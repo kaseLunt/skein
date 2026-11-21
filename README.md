@@ -109,10 +109,12 @@ Every figure below comes from a file or a command in this repository.
 | Custody changes hands only when it must | following the vehicle cut custody transfers by 69.6 % (3,921 to 1,193 over 20 seeds) | [keep-station.json](docs/perf/m2a/keep-station.json) |
 | A cut-off group is noticed, and noticed back | marked out of contact 4.9 s after the cut and heard 0.9 s after it ends, on 20 of 20 seeds | `skein check-contact --scenario scenarios/cut-off.json --seeds 20` · [check-contact.json](docs/perf/m2a/check-contact.json) |
 | The mast restores a shadowed team | all six drones heard within 1.0 s of the raise, on 20 of 20 seeds | `skein check-mast --scenario scenarios/far-valleys.json --seeds 20` · [check-mast.json](docs/perf/m2a-ui/check-mast.json) |
-| Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 177,148 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2b/check-interference.json) |
-| Native and browser builds agree | identical state digests on every tick, 10 of 10 cases | `bash tools/parity/parity.sh` |
-| The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
-| It is tested | 742 Rust tests, 1,457 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 177,148 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2c/check-interference.json) |
+| A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 18.7 s at the median and 23.1 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
+| An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 3.6 s after the heal at the median and 7.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
+| Native and browser builds agree | identical state digests on every tick, 12 of 12 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
+| The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
+| It is tested | 744 Rust tests, 1,457 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Limits
 
@@ -123,8 +125,12 @@ Every figure below comes from a file or a command in this repository.
 - **Tracking.** Vehicles that pass close together can swap identities, and the filter is
   overconfident while a vehicle is turning.
 - **Radio.** No fading, shadowing, medium access or capacity limits, and one diffraction edge.
-- **Not built yet.** Drones climbing to relay around terrain, operator orders re-sent after a
-  partition heals, and a measured comparison against a central controller.
+- **Heal is in the engine, not yet on the console.** Orders are re-sent until every drone holds
+  them, and a team cut off by terrain climbs to relay. Only the Stranded scenario turns the climb
+  on, and the console does not yet mark a climbed drone or show who has received an order. At the
+  fleet's default altitudes a climbing team is still cut off again in 40 of 100 seeds
+  ([release note](docs/releases/m2c-heal.md)).
+- **Not built yet.** A measured comparison against a central controller.
 
 The [roadmap](docs/roadmap.md) says what comes next.
 

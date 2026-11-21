@@ -1245,7 +1245,11 @@ gates, and the list below says where each part now lands. Nothing else in this s
   footprint.
 - *Headline:* "Place a jammer live: links fail, drones fall silent, and the team outlines the region."
 
-**M2c Heal** (was M2b's delivery half, and M2d's climb).
+**M2c Heal** (was M2b's delivery half, and M2d's climb). *Engine part done (2026-11-21;
+[release note](../releases/m2c-heal.md)): intent delivery on Cut Off within 0.1 s of the heal on 34 of 34
+seeds; on Stranded the team heard again in 18.7 s at the median and 23.1 s at the p90 on 100 of 100 seeds,
+none cut off again, and none heard again with no help. Stranded is one team behind terrain with no jammer
+and one fleet group ([design note](../perf/m2c/stranded-design.md)). The UI part follows.*
 - *Engine:*
   - the version rule, intent anti-entropy with the re-send backoff (D17), the 10 s re-broadcast and
     receipt;
