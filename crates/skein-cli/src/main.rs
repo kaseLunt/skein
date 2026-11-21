@@ -39,7 +39,7 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
 const ARM_FLAGS: [&str; 6] = ["channel", "mast", "cuts", "jammers", "helpers", "altitudes"];
@@ -863,6 +863,39 @@ mod tests {
         assert_eq!(err.0, "--max-median and --max-p90 go together");
     }
 
+    /// `--max-median` bounds the median and `--max-p90` the p90, not the other way round. Stranded cut short at 70 s,
+    /// seeds 1 and 2: heard again after 12.9 s and 22.9 s, so the median is 12.9 s and the p90 22.9 s.
+    #[test]
+    fn check_reconnect_holds_the_median_to_max_median_and_the_p90_to_max_p90() {
+        let dir = World::new("skein-cli-reconnect-bounds");
+        let mut json = committed_json("stranded");
+        json["duration_s"] = 70.0.into();
+        let scenario = dir.join("stranded-70-s.json");
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = |median: &str, p90: &str| {
+            cli(&args(&[
+                "check-reconnect",
+                "--scenario",
+                path,
+                "--seeds",
+                "2",
+                "--max-median",
+                median,
+                "--max-p90",
+                p90,
+            ]))
+        };
+        assert!(check("13", "23").is_ok());
+        let err = check("12", "23").unwrap_err();
+        assert!(
+            err.0
+                .starts_with("time to reconnect failed: median Some(12.9) s, p90 Some(22.9) s"),
+            "{err}"
+        );
+        assert!(check("13", "22").is_err());
+    }
+
     #[test]
     fn custody_series_writes_the_series_and_its_chart() {
         let dir = World::new("skein-cli-series");
@@ -975,9 +1008,14 @@ mod tests {
 
     /// Far Valleys' scenario with its tiles by absolute path, so a copy runs from a scratch directory.
     fn far_valleys_json() -> serde_json::Value {
+        committed_json("far-valleys")
+    }
+
+    /// A committed scenario's JSON, its terrain and roads as absolute paths, so that an edited copy loads from anywhere.
+    fn committed_json(name: &str) -> serde_json::Value {
         let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
         let mut json: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(scenarios.join("far-valleys.json")).unwrap(),
+            &std::fs::read_to_string(scenarios.join(format!("{name}.json"))).unwrap(),
         )
         .unwrap();
         for key in ["terrain", "roads"] {

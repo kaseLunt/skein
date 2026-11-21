@@ -2729,6 +2729,29 @@ fn export_run_replays_an_input_log() {
     assert_ne!(with, export("without.jsonl", &[]));
 }
 
+/// A run that is censored beside one that reconnects, through the gate itself: Stranded cut short at 50 s. Seed 1 is cut
+/// off at 24.9 s and heard again 12.9 s later; seed 2 is cut off at 38.8 s and is still cut off when the run ends. The
+/// censored run sorts last among the two, so the median is seed 1's time and there is no p90, and no bound to gate on.
+#[test]
+fn check_reconnect_ranks_a_censored_run_last_among_its_seeds() {
+    use skein_cli::check_reconnect;
+    let mut b = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    b.scenario.duration_s = 50.0;
+    b.validate().expect("a valid world");
+    let c = check_reconnect(&Arc::new(b), &[], 2, None).unwrap();
+    assert_eq!(
+        c.seeds
+            .iter()
+            .map(|s| (s.episode_start_s, s.reconnect_s))
+            .collect::<Vec<_>>(),
+        vec![(Some(24.9), Some(12.9)), (Some(38.8), None)]
+    );
+    assert_eq!((c.no_episode, c.censored), (0, 1));
+    assert_eq!((c.median_s, c.p90_s), (Some(12.9), None));
+    assert_eq!((c.bounds.median_s, c.bounds.p90_s), (None, None));
+    assert!(!c.passed);
+}
+
 /// The default-altitudes arm flies a scenario at the fleet's default search and observation altitudes and changes
 /// nothing else: Stranded, written for 150 m, flies at 250 m and at 150, 250 and 350 m, and a scenario that sets no
 /// altitude is the scenario as written.

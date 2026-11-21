@@ -1258,3 +1258,30 @@ fn a_turn_on_which_the_trigger_fails_starts_the_count_again_too() {
         [(1400, [5, 5], vec![]), (1500, [6, 6], vec![1])]
     );
 }
+
+/// A station asked for no passing turn still needs one (`StationBrain::release_after` takes at least one): no helper is
+/// listed on a turn its checks fail.
+#[test]
+fn a_station_asked_for_no_passing_turn_still_needs_one() {
+    let w = world();
+    // Drone 3 at -40 dBm: no link into it is predicted, so neither climber passes a turn.
+    let p = Parallel {
+        noise_3: -40.0,
+        ..Parallel::default()
+    };
+    let mut asked_for_none = StationBrain::default().release_after(0);
+    let plans = parallel_with(&w, &mut asked_for_none, 1000, &p);
+    assert!(plans.is_empty(), "{plans:?}");
+    // Where the checks pass, it lists as a station asked for one turn does.
+    let none = parallel(
+        &w,
+        &mut StationBrain::default().release_after(0),
+        600,
+        -102.0,
+    );
+    assert_eq!(none, parallel(&w, &mut station(), 600, -102.0));
+    assert_eq!(
+        none.first().map(|(t, p)| (*t, p.release.clone())),
+        Some((500, vec![1]))
+    );
+}

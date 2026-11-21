@@ -128,9 +128,10 @@ impl StationBrain {
     }
 
     /// This station, listing a helper for release after `turns` passing turns in a row where the built one waits for
-    /// `release::RELEASE_PASS_TURNS`. For tests of the release checks themselves, each of which one turn decides.
+    /// `release::RELEASE_PASS_TURNS`. For tests of the release checks themselves, each of which one turn decides. At
+    /// least one: with none a helper would be listed on a turn its checks fail.
     pub fn release_after(mut self, turns: u32) -> Self {
-        self.releases.pass_turns = turns;
+        self.releases.pass_turns = turns.max(1);
         self
     }
 
