@@ -3637,11 +3637,19 @@ mod tests {
     /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
     /// load it.
     fn committed(name: &str) -> Arc<ScenarioBundle> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        bundle_at(&format!("scenarios/{name}.json"))
+    }
+
+    /// The scenario file at `path` in the repository, its terrain and roads read from beside it.
+    fn bundle_at(path: &str) -> Arc<ScenarioBundle> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path);
+        let dir = path.parent().unwrap();
         let read = |p: &std::path::Path| {
             std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
         };
-        let scenario_json = read(&dir.join(format!("{name}.json")));
+        let scenario_json = read(&path);
         let scenario = crate::scenario::Scenario::from_json(&scenario_json).unwrap();
         let header_path = dir.join(&scenario.terrain);
         let header_json = read(&header_path);
@@ -4794,6 +4802,66 @@ mod tests {
                 .any(|h| h.down.is_some()),
             "not vacuous: listed at its sixth turn and on its way down within the ticks compared"
         );
+    }
+
+    /// The parity case that reaches a release (`tools/parity/cases.txt`, `stranded-default-altitudes`): Stranded at the
+    /// fleet's default altitudes, where the station does release climbers. `run-wasm.mjs` resumes every case from a
+    /// snapshot at half its ticks, and this case is there for that resume to fall while a released climber is on its way
+    /// down: the listing, the plan and the descent's start before it, the levelling-off after. As built: drone 4 is listed
+    /// at tick 4,300, hears the plan and starts down at 4,301, is at 320 m and sinking at the resume, tick 4,500, and is
+    /// counted down at 4,527. If the engine moves the run off that, the case no longer compares native and WASM on a
+    /// release, and this test says so: choose a seed again from
+    /// `docs/perf/m2c/check-reconnect-default-altitudes.json`.
+    #[test]
+    fn the_default_altitudes_parity_case_resumes_with_a_released_climber_on_its_way_down() {
+        use crate::channel::{Outcome, PayloadKind};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
+        let case: Vec<&str> = cases
+            .lines()
+            .find(|l| l.starts_with("stranded-default-altitudes "))
+            .expect("the case is listed")
+            .split_whitespace()
+            .collect();
+        let (seed, ticks): (u64, u64) = (case[2].parse().unwrap(), case[3].parse().unwrap());
+        let b = bundle_at(case[1]);
+        assert_eq!(ticks, b.duration_ticks());
+        let inputs: Vec<ScheduledInput> =
+            serde_json::from_str(&std::fs::read_to_string(root.join(case[4])).unwrap()).unwrap();
+        let mut s = scheduled(&b, seed, &inputs);
+        s.set_delivery_log(true);
+        let releases = |s: &Sim| s.state.station.releases().clone();
+        // Before the resume: the station lists a climber, the climber hears the plan, and it starts down.
+        let (mut listed, mut heard, mut down) = (None, None, None);
+        while s.tick() < ticks / 2 {
+            s.step();
+            let t = s.tick();
+            listed = listed.or(releases(&s).released().first().map(|&id| (t, id)));
+            let Some((_, id)) = listed else { continue };
+            let plan = |d: &crate::channel::Delivery| {
+                d.kind == PayloadKind::RelayPlan && d.to == id && d.outcome == Outcome::Delivered
+            };
+            heard = heard.or(s.deliveries().iter().any(plan).then_some(t));
+            down = down.or(s.drone(id).unwrap().brain.climb().is_none().then_some(t));
+        }
+        let (listed, id) = listed.expect("a climber is listed before the resume");
+        let (heard, down) = (
+            heard.expect("it hears the plan"),
+            down.expect("it starts down"),
+        );
+        assert!(listed < heard && heard <= down && down < ticks / 2);
+        // At the resume: no longer listed, a helper still, its descent noted and not over, and the drone sinking.
+        assert!(releases(&s).released().is_empty());
+        let descent = releases(&s).helpers()[&id].down.expect("on its way down");
+        assert!(descent.from > down && s.tick() < descent.by);
+        assert!(s.drone(id).unwrap().kin.vel.u < -1.0, "still sinking");
+        // Restored from there, as the WASM runner does, the run goes on tick for tick through the levelling-off.
+        assert_resumes(&mut s, &b, seed, 100);
+        assert!(
+            !releases(&s).helpers().contains_key(&id),
+            "counted down within 10 s of the resume"
+        );
+        assert!(s.drone(id).unwrap().kin.vel.u > -1.0, "level");
     }
 
     /// The relay gives up a slot in flight (§7.4). Drone 5 holds a slot when it is cut off, and climbs holding it. The

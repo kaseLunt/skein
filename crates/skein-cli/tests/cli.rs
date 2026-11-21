@@ -138,14 +138,62 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
         tick_of(s.mast.unwrap().up_at_s) > 0,
         "Far Valleys raises its mast during the run"
     );
-    // Every committed scenario has its case.
-    let mut listed: Vec<String> = cases.iter().map(|c| c[1].clone()).collect();
+    // Every committed scenario has its case. The other cases run fixtures: a committed scenario varied to reach a path
+    // none of them runs, kept under tools/parity so that it is no world of the app's.
+    let (fixtures, mut listed): (Vec<String>, Vec<String>) = cases
+        .iter()
+        .map(|c| c[1].clone())
+        .partition(|path| path.starts_with("tools/parity/fixtures/"));
     listed.sort();
     let committed: Vec<String> = files_in("scenarios", ".json")
         .into_iter()
         .map(|n| format!("scenarios/{n}"))
         .collect();
     assert_eq!(listed, committed);
+    assert_eq!(
+        fixtures,
+        vec![PARITY_FIXTURE.to_owned()],
+        "the one fixture, and its file is listed"
+    );
+    assert_eq!(
+        files_in("tools/parity/fixtures", ".json"),
+        vec!["stranded-default-altitudes.json".to_owned()]
+    );
+}
+
+const PARITY_FIXTURE: &str = "tools/parity/fixtures/stranded-default-altitudes.json";
+
+/// The parity fixture is the committed Stranded with its altitudes left to the fleet's defaults, and nothing else: its
+/// file is `scenarios/stranded.json` without the `drone` block, its terrain and roads named from where it lies, and
+/// loaded it is that scenario's default-altitudes arm. The parity runners take a scenario file and no arm, so the arm
+/// is written out; this holds the copy to its source.
+#[test]
+fn the_parity_fixture_is_stranded_at_the_default_altitudes_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json("scenarios/stranded.json");
+    expected
+        .as_object_mut()
+        .unwrap()
+        .remove("drone")
+        .expect("Stranded sets its own altitudes");
+    for key in ["terrain", "roads"] {
+        expected[key] = format!("../../../scenarios/{}", expected[key].as_str().unwrap()).into();
+    }
+    assert_eq!(json(PARITY_FIXTURE), expected);
+    let arm = Arm {
+        default_altitudes: true,
+        ..Arm::default()
+    };
+    let stranded = load_bundle(&repo().join("scenarios/stranded.json")).unwrap();
+    let fixture = load_bundle(&repo().join(PARITY_FIXTURE)).unwrap();
+    let mut at_defaults = arm.apply(&stranded).unwrap().scenario;
+    (at_defaults.terrain, at_defaults.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, at_defaults);
 }
 
 #[test]

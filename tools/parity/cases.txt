@@ -1,4 +1,10 @@
-# name scenario seed ticks inputs (every committed scenario, over its full duration)
+# name scenario seed ticks inputs
+# Every committed scenario, over its full duration. Then the fixtures under tools/parity/fixtures: a committed scenario
+# varied to reach a path none of them runs, also over its full duration, and no world of the app's.
+# - stranded-default-altitudes: Stranded without its `drone` block, so at the fleet's default altitudes, where the
+#   station releases climbers. On seed 91 with the operator's order, drone 4 is listed for release at tick 4,300, hears
+#   the plan and starts down at 4,301, and the station counts it down at 4,527: run-wasm.mjs's resume, at tick 4,500,
+#   falls in its descent. A second release, drone 5's, comes at 7,600.
 test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
 straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road-parity.json
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json
@@ -10,3 +16,4 @@ cut-off scenarios/cut-off.json 1 7200 scenarios/inputs/cut-off-parity.json
 far-valleys scenarios/far-valleys.json 1 9600 scenarios/inputs/far-valleys-parity.json
 valley-watch-contested scenarios/valley-watch-contested.json 1 12000 scenarios/inputs/valley-watch-contested-parity.json
 stranded scenarios/stranded.json 1 9000 scenarios/inputs/stranded-parity.json
+stranded-default-altitudes tools/parity/fixtures/stranded-default-altitudes.json 91 9000 scenarios/inputs/stranded-order.json
