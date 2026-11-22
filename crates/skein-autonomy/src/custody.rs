@@ -13,11 +13,11 @@ use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
 use crate::climb::{Climb, Stranded, Teammate};
 use crate::contact::{Own, StationContact, heartbeat};
-use crate::forecast::forecast;
 use crate::intent::IntentSync;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::RadioState;
+use crate::score::Scoring;
 use crate::search::{Coverage, best_cells, cell_of, slice_index};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
@@ -297,16 +297,21 @@ impl CustodyBrain {
         }
     }
 
+    /// What this drone scores a bid from (`score.rs`): the public map and parameters in its view, and its own copy of
+    /// the operator's intent.
+    fn scoring<'a>(&'a self, view: &'a LocalView<'_>) -> Scoring<'a> {
+        Scoring {
+            planner: Planner::of(view),
+            roads: view.map.roads,
+            areas: &view.mission.areas,
+            intent: self.sync.intent(),
+        }
+    }
+
     /// The priority of track `t` and how many slots it has, by this drone's own copy of the
     /// operator's intent and its own estimate of the track (`track_priority`).
     fn priority(&self, view: &LocalView<'_>, t: &Track) -> (f64, u8) {
-        track_priority(
-            self.sync.intent(),
-            &view.mission.areas,
-            view.custody,
-            t.id,
-            t.est.pos(),
-        )
+        self.scoring(view).priority(t.id, t.est.pos())
     }
 
     /// Whether `slot`'s index no longer fits the track's current slot count (spec §6.5): a track
@@ -324,20 +329,14 @@ impl CustodyBrain {
     }
 
     /// The forecast path of track `t` (spec §6.6).
-    fn path(view: &LocalView<'_>, t: &Track) -> Vec<Vec2> {
-        let mut path = Vec::new();
-        forecast(
-            view.map.roads,
-            t.est.pos(),
-            t.est.vel(),
-            view.custody.sample_times(),
-            &mut path,
-        );
-        path
+    fn path(&self, view: &LocalView<'_>, t: &Track) -> Vec<Vec2> {
+        self.scoring(view).path(t.est.pos(), t.est.vel())
     }
 
     /// This drone's bid for watching track `t` in `slot`, when it exceeds `floor`: the best
-    /// observation point and the score breakdown (spec §6.5).
+    /// observation point and the score breakdown (spec §6.5), from where it is and by its own
+    /// estimate of the track. The score itself is `Scoring::bid`, which the station's central
+    /// allocation shares.
     fn bid(
         &self,
         view: &LocalView<'_>,
@@ -346,23 +345,15 @@ impl CustodyBrain {
         floor: f64,
         holder: bool,
     ) -> Option<(ObsPoint, Alternative)> {
-        let (priority, _) = self.priority(view, t);
-        let continuity = if holder { view.custody.continuity } else { 0.0 };
-        let scale = priority * (1.0 + continuity);
-        let path = Self::path(view, t);
-        let (point, visibility, travel) =
-            Planner::of(view).best_point(view.nav.pos, &path, floor / scale)?;
-        Some((
-            point,
-            Alternative::Hold {
-                slot,
-                priority,
-                visibility,
-                travel,
-                continuity,
-                score: scale * visibility * travel,
-            },
-        ))
+        self.scoring(view).bid(
+            view.nav.pos,
+            t.id,
+            t.est.pos(),
+            t.est.vel(),
+            slot,
+            floor,
+            holder,
+        )
     }
 
     /// Whether this drone's own sensor updated `t` within the last second: only then does
@@ -398,13 +389,13 @@ impl CustodyBrain {
     /// Confirmed tracks within bidding reach, nearest first (ties by identity).
     fn reachable(&self, view: &LocalView<'_>) -> Vec<(f64, &Track)> {
         let here = view.nav.pos.horiz();
+        let scoring = self.scoring(view);
         let mut tracks: Vec<(f64, &Track)> = self
             .perception
             .tracks()
             .iter()
             .filter(|t| t.is_confirmed())
-            .map(|t| ((t.est.pos() - here).norm(), t))
-            .filter(|(d, _)| *d <= view.custody.bid_radius_m)
+            .filter_map(|t| scoring.reach(here, t.est.pos()).map(|d| (d, t)))
             .collect();
         tracks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
         tracks
@@ -524,7 +515,7 @@ impl CustodyBrain {
                     // it is watching the vehicle, it keeps watching until the new custodian
                     // reports (make-before-break); if not, it lets go at once.
                     Some(w) if w.holder != me && bid <= w.bid * (1.0 + c.hysteresis) => {
-                        let path = Self::path(view, &t);
+                        let path = self.path(view, &t);
                         let los = los_loss_s(
                             view.sensor,
                             view.map.terrain,
