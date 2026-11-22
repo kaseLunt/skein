@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 490" width="720" height="490" role="img" font-family="IBM Plex Sans, Arial, sans-serif" font-size="12" fill="#1f2933">
+<!-- The first reading, of two arms, as first measured: written by tools/metrics/why-decentralized.mjs at commit 37aa722, before a ring of ordered moves was carried out at once (900512a) and before the baseline was run on 60 seeds. It is kept as measured, and no command regenerates it. The reading that replaces it is sweep.json, drawn as sweep.svg. -->
 <title>Custody against disruption · decentralized team and central controller</title>
 <rect width="720" height="490" fill="#ffffff"/>
 <text x="64" y="22" font-size="14" font-weight="600">Custody against disruption · decentralized team and central controller</text>
