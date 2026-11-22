@@ -49,10 +49,14 @@ demo is built around:
 - The station calls a climbed drone the relay when it hears it directly. The drone's own rule
   also asks that it hear a teammate, which the station does not read: a lone climbed drone would
   read RELAY in the picture and not under View as.
-- A heard drone's card still reads that drone's live record for its task and its reasons. Only
-  its climb, its radio section and its last report are the station's.
-- On the committed scenarios no drone's terrain-clearance guard ever acts, so the log's guard
-  line, which now comes from a heartbeat's flag, is exercised by tests alone.
+- A heard drone's card reads that drone's live record for its task, its reasons and its own
+  account of a climb. On that card the chip, the chevron, the line that begins "At the station",
+  the radio section and the last report are the station's.
+- In the committed summaries no drone's terrain-clearance guard acts (`clearance_interventions`
+  is 0 in every scenario's summary under `docs/metrics`), so the log's guard line, which now comes from a
+  heartbeat's flag, is exercised by tests alone.
+- An order that changes nothing, applied on the same tick as one that does, reads the other's
+  receipt: the log does not say which inputs made an intent version.
 
 ## Not planned for now
 

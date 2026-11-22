@@ -122,13 +122,16 @@ message and no saved state changed, and no committed digest moved.
 - **A climbed drone is marked** with a chevron above its frame, from the `climbed` flag of its last heartbeat.
 - **The relay is named.** A drone that reports the climb and that the station hears directly reads RELAY on its
   label, its row and its card. The picture learns of a climb only when it hears the climber: on Stranded's seed 1
-  the drone climbs at 29.0 s and the picture marks it at 37.8 s (`crates/skein-engine/src/sim/heal_console_tests.rs`).
+  the drone climbs at 29.0 s and the picture marks it at 37.8 s. The tour's last step reads both off the running
+  app (`web/src/guide/figures.ts`), and an engine test holds their order
+  (`crates/skein-engine/src/sim/heal_console_tests.rs`).
 - **View as** gives the drone's own account: when it climbed, and whether it is the relay by its own rule.
 - **An order says who has it**: "received by n of m", from the versions the drones report holding. On seed 1 the
   order given during the cut reads received by 0 of 6 while the team is out, and by all 6 once it is heard again.
 - **The operator's log names a terrain-clearance guard from the heartbeat's flag**, not from the truth, which closes
-  the one truth read the boundary review found in the log. No committed scenario has a guard act, so its proof is
-  the engine's tests.
+  the one truth read the boundary review found in the log. The log is kept beside the simulation and is not part of
+  its saved state or digest, so no digest moves. In the committed summaries no guard acts (`clearance_interventions`
+  is 0 in every scenario's summary under `docs/metrics`), so the line's proof is the engine's tests.
 - **The tour's last step is Stranded**: cut off, a climb the operator's picture cannot yet see, the relay, the order
   received by all six, and three of three vehicles held.
 
