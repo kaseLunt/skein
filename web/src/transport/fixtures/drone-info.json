@@ -120,5 +120,12 @@
       },
       "number": 39
     }
-  ]
+  ],
+  "climb": {
+    "tick": 2900,
+    "rank": 1,
+    "heard": 6
+  },
+  "relay": false,
+  "teammates": 3
 }

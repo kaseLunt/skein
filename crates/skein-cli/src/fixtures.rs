@@ -332,6 +332,13 @@ fn drone_info() -> DroneInfo {
             track: T,
             number: 39,
         }],
+        climb: Some(Climb {
+            tick: 2900,
+            rank: 1,
+            heard: 6,
+        }),
+        relay: false,
+        teammates: 3,
     }
 }
 

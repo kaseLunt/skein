@@ -251,6 +251,12 @@ export interface DroneInfo {
   footprint: number[];
   /** Each of its own tracks that links to an operator track, with that track's station number (F38). */
   numbers: { track: TrackId; number: number }[];
+  /** Its own climb, while climbed (`skein_autonomy::climb::Climb`): the drone's own state, as its record is. */
+  climb?: Climb | null;
+  /** Whether it is its team's relay by its own rule. */
+  relay?: boolean;
+  /** The teammates it heard within the last 5 s. */
+  teammates?: number;
 }
 
 /** Mirrors `skein_engine::query::ViewTrack`. */
@@ -306,7 +312,10 @@ export interface DroneView {
   teammates?: number;
 }
 
-/** Mirrors `skein_autonomy::climb::Climb`: a drone's own record of its climb (M2 spec §7.4). */
+/**
+ * Mirrors `skein_autonomy::climb::Climb`: a drone's own record of its climb (M2 spec §7.4). `tick`, when; `rank`, how many
+ * of the drones it heard had climbed already; `heard`, the drones it heard then, itself among them.
+ */
 export interface Climb {
   tick: number;
   rank: number;

@@ -205,6 +205,9 @@ fn stranded_the_picture_learns_of_the_climb_from_a_heartbeat_after_the_drone_kno
             // View as: the drone's own account is its brain's, field for field.
             let v = s.drone_view(d.id).unwrap();
             assert_eq!((v.climb, v.relay, v.teammates), own, "D{} at {t}", d.id);
+            // And so is the drone's own record's query, which a heard drone's card reads (M2 D12).
+            let info = s.drone_info(d.id).unwrap();
+            assert_eq!((info.climb, info.relay, info.teammates), own, "D{}", d.id);
             let code = codes.get(&d.id).copied().unwrap_or(0);
             // The picture's column is the station's reading of its own fleet entry, and the card's.
             if let Some(e) = s.station_fleet().get(&d.id) {

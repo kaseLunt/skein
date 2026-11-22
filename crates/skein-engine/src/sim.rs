@@ -1768,6 +1768,13 @@ pub struct DroneInfo {
     /// Station knowledge, not the drone's: for the Picture and Truth lenses only, never under View
     /// as, where the drone's own names stand (M1.5b pre-flight M16).
     pub numbers: Vec<TrackNumber>,
+    /// Its own climb (M2 spec §7.4), while climbed: when, the teammates already climbed then, and the drones it heard,
+    /// itself among them. The drone's own state, as its record is: View as and, by D12, a heard drone's card read it.
+    pub climb: Option<Climb>,
+    /// Whether it is its team's relay now, by its own rule (`Stranded::relay`).
+    pub relay: bool,
+    /// The teammates it heard within the last 5 s.
+    pub teammates: u32,
 }
 
 /// A drone's own track and the station number of the operator track it links to.
@@ -1973,6 +1980,9 @@ impl Sim {
                     })
                 })
                 .collect(),
+            climb: d.brain.climb(),
+            relay: (d.brain.custody()).is_some_and(|c| c.relay(self.state.tick)),
+            teammates: (d.brain.custody()).map_or(0, |c| c.teammates().len() as u32),
         })
     }
 
