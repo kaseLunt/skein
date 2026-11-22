@@ -4,7 +4,7 @@
   "valley_watch_radio_seed_1": {
     "mast_up": {
       "arm": "as written",
-      "final_digest": "02cf3a0abb6fb6a0c97a919c8fe9de8abb01c906ea4b3b4162c33d557f575061",
+      "final_digest": "76ff1c29d9af2348cdf84a816c5aa598fd57b01088abadcbb789511532fc4026",
       "custody": 0.8792222222222223,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
@@ -67,7 +67,7 @@
     },
     "mast_off": {
       "arm": "mast off",
-      "final_digest": "63f97fee23a98fb6510961f77bc1c75f1f74f425034bdb8778ac629902b5f3b1",
+      "final_digest": "3eb9584ed54882632f42aaab0dbeef9b00571c9f54a86bc823be5f822728de20",
       "custody": 0.8792083333333335,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
@@ -293,7 +293,7 @@
   "cut_off_seed_1": {
     "ideal": {
       "arm": "ideal",
-      "final_digest": "c74917c912cae658b497c4c5bb5c43bd99d5e6e03b097030cfc17bab9673524c",
+      "final_digest": "9ebd2391815679c9195668d8a58c3e6a0b2c960fa9d841714ad6a2a76c2e5378",
       "custody": 0.8067708333333332,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
@@ -321,7 +321,7 @@
     },
     "radio_no_cut": {
       "arm": "cuts off",
-      "final_digest": "a17bb2d14ef02412a98365eabb136952bef81c58d9e138c66181a6cfebbbd02b",
+      "final_digest": "5f597ef11f9e6040b2069871ab93ba29182529984ab263509bd942fb74153c3a",
       "custody": 0.8068634259259259,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
@@ -384,7 +384,7 @@
     },
     "radio_with_cut": {
       "arm": "as written",
-      "final_digest": "a0a2e3892bc48b152dd46ebc9c2baa50995a7fe433919d58d7d693dcfeea6888",
+      "final_digest": "1ca8cbc34f1021ae132681cc155cd024933280a3b7d98e832872bcda2da63392",
       "custody": 0.7915625,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
@@ -447,7 +447,7 @@
     },
     "radio_with_cut_mast_off": {
       "arm": "mast off",
-      "final_digest": "fc9139bf725e892d8e771cb745ad2f92bda7163eb9e32bd18b2e4f1575680a6d",
+      "final_digest": "b8a94440802a2bf583f46d740aee03e25fcc2f398b035b883d539f09f2b43fa0",
       "custody": 0.7915625,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
