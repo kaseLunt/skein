@@ -43,7 +43,9 @@
       4243
     ],
     "radio": null,
-    "deaf": false
+    "deaf": false,
+    "climbed": false,
+    "relay": false
   },
   {
     "id": 5,
@@ -92,6 +94,8 @@
       4243
     ],
     "radio": null,
-    "deaf": false
+    "deaf": false,
+    "climbed": true,
+    "relay": true
   }
 ]

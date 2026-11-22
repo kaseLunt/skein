@@ -3,7 +3,7 @@ import type { ContextTerrain } from '../scene/contextRing';
 import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
 import { type Frame, TRACK, TRACK_STRIDE, type TrailLayer, carryRadio } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo, TrackId } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, RecordedInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
@@ -11,7 +11,7 @@ import { LAYER_DEFAULTS, type LayerToggle } from '../ui/layerToggles';
 import { cardInSlot } from '../ui/layout';
 import type { SlotPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
-import type { OrderRecord } from '../ui/orders';
+import { type OrderRecord, replayedOrders } from '../ui/orders';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { lensName, numberIndex } from '../ui/trackNames';
@@ -301,7 +301,8 @@ export interface SkeinState {
    * A new session, started at `epochMs` (UTC, ms): by default the moment it starts, or the URL's `?epoch=` (`sessionEpoch`);
    * `epochIgnored` when the URL's was refused.
    */
-  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number, epochIgnored?: boolean): void;
+  /** `replay` is the session's replayed input log (`?inputs=`): its operator inputs are the orders it starts with (`replayedOrders`). */
+  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number, epochIgnored?: boolean, replay?: readonly RecordedInput[]): void;
   setError(message: string): void;
   play(): void;
   pause(): void;
@@ -633,7 +634,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   epochMs: 0,
   epochIgnored: false,
-  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) => {
+  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false, replay = []) => {
+    // The replayed log's orders, each under an id no pending entry has had: the worker has them scheduled already.
+    const orders = replayedOrders(replay, get().pendingSeq);
     // The drape belongs to its tile: kept for a session on the same tile, else freed, its textures and the decoded bitmaps
     // they keep for a context restore (the store owns them).
     const was = get().imagery;
@@ -642,7 +645,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       for (const t of was.textures) t.dispose();
       closeImages(was.textures.map((t) => t.image));
     }
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders: [], drawing: false, tool: 'select', landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, stationInfo: null, pending: [], orders, pendingSeq: get().pendingSeq + orders.length, drawing: false, tool: 'select', landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
   },
   setError: (message) => set({ error: message }),
   play: () => {

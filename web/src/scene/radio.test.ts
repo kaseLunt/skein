@@ -8,7 +8,7 @@ import { decodeRadioReport } from '../transport/decode';
 const node: RadioNode = { id: 1, noise_dbm: -88, measured_tick: 80, window_start_tick: 60, jammed: true, deaf: false, heard_station: 80, neighbors: [] };
 test('Picture classification ignore poisoned world layers and source sites', () => {
     const frame = { radio: { tick: 100, grid: { cols: 2, rows: 2, cell_m: 500 }, raised: [0], nodes: [node], links: [0, 1, 14, 20, 7] }, radioLinks: new Float32Array([99, 100, 999, 999, 3]) } as unknown as Frame;
-    const contact = new Float32Array([1, 0, 3, 4, 7, 1, 0]);
+    const contact = new Float32Array([1, 0, 3, 4, 7, 1, 0, 0]);
     frame.radioLinks!.fill(NaN);
     frame.drones = new Float32Array([NaN]);
     frame.vehicles = new Float32Array([NaN]);

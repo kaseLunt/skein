@@ -11,7 +11,7 @@ demo is built around:
 | 1 | **Held at a glance.** A professional console on real terrain; a newcomer can say how many vehicles are held and where the team is working | Built |
 | 2 | **Hand off before losing sight.** A custodian that predicts losing sight of its vehicle is outbid first and keeps watching until its successor reports, so the vehicle stays held. A custodian that can follow its vehicle keeps it, so such transfers are few | Built |
 | 3 | **Jammed and cut off, still working.** Links fail, drones fall silent and age, and the cut-off drones carry on with the intent they hold | Built |
-| 4 | **Relay and heal.** Reach is restored and a pending operator order lands | The station's mast: built. Drones climbing to relay, and the order landing: built in the engine (v0.2), not yet shown on the console |
+| 4 | **Relay and heal.** Reach is restored and a pending operator order lands | The station's mast: built. Drones climbing to relay, and the order landing: built (v0.2), and shown on the console as the tour's last step: the climbed drone marked, the relay named and the order's receipt counted, each from what the station has heard ([design note](specs/2026-11-21-heal-console.md)) |
 | 5 | **Why, and against what.** Any drone says why it chose what it did, and the team is measured against a central controller | "Why?": built. The comparison: v0.3 |
 
 ## Releases
@@ -19,7 +19,7 @@ demo is built around:
 | Release | What it adds | State |
 |---|---|---|
 | **v0.1 Public cut** | Everything built so far, with a guided tour of the five moments, an About panel and this documentation | Built; not yet published |
-| **v0.2 Heal** | The station re-sends intent until every drone has it. A stranded team's drones climb to relay over terrain, the mesh heals, and the operator's pending order lands. A 34-seed gate on order delivery and a 100-seed gate on reconnection | Engine built ([release note](releases/m2c-heal.md)); the console's part is next |
+| **v0.2 Heal** | The station re-sends intent until every drone has it. A stranded team's drones climb to relay over terrain, the mesh heals, and the operator's pending order lands. A 34-seed gate on order delivery and a 100-seed gate on reconnection | Engine built ([release note](releases/m2c-heal.md)); the console's part built ([design note](specs/2026-11-21-heal-console.md)): the chevron, the relay's name, the order's receipt and the tour's last step. The alert queue's rows for a healed team and a receipt badge on the map wait |
 | **v0.3 Why decentralized** | The same scenarios run under a central controller with a fallback, and a chart of custody against the share of time the network is disrupted, over many seeds | Planned |
 | **v0.4 Command** | The operator draws intent, sets how much the team decides for itself, and answers the questions drones escalate | Planned |
 
@@ -32,7 +32,7 @@ demo is built around:
 | M1.5 Console | A full-bleed tactical map, lists, cards, an alert queue, orders, a legend, imagery and an MGRS grid | [release note](releases/m1-5d.md) · [study note](study/m1-5-c2-frame.md) |
 | M2a Radio | A terrain-blocked radio mesh, partitions, silent drones shown as last heard, and a mast that restores a shadowed team | [engine](releases/m2a-radio-engine.md) · [console](releases/m2a-ui.md) · [study note](study/m2a-radio.md) |
 | M2b Jamming | Interference that degrades links, drones that classify what their own radios measure, and a measured interference region | [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md) |
-| M2c Heal, the engine | Orders re-sent until every drone holds them; a team cut off by terrain climbs, one drone hovers as its relay, and the station lets climbers down only while the team stays whole; the Stranded scenario and two more gates | [release note](releases/m2c-heal.md) · [design note](perf/m2c/stranded-design.md) · [boundary review](perf/m2c/boundary-review.md) |
+| M2c Heal, the engine | Orders re-sent until every drone holds them; a team cut off by terrain climbs, one drone hovers as its relay, and the station lets climbers down only while the team stays whole; the Stranded scenario and two more gates | [release note](releases/m2c-heal.md) · [study note](study/m2c-heal.md) · [design note](perf/m2c/stranded-design.md) · [boundary review](perf/m2c/boundary-review.md) |
 
 ## Known rough edges
 
@@ -46,9 +46,17 @@ demo is built around:
 - The 3D view shows little relief: the terrain reads as a nearly flat sheet.
 - The exercise panel's Place 1 W and Place 10 W do not say what they place, a source of
   interference.
-- The console shows a climbed drone that relays for its team as a drone with no task.
-- The operator's log reports a drone's terrain-clearance guard on the tick it acts. The station
-  could know that only from the drone's next heartbeat.
+- The station calls a climbed drone the relay when it hears it directly. The drone's own rule
+  also asks that it hear a teammate, which the station does not read: a lone climbed drone would
+  read RELAY in the picture and not under View as.
+- A heard drone's card reads that drone's live record for its task, its reasons and its own
+  account of a climb. On that card the chip, the chevron, the line that begins "At the station",
+  the radio section and the last report are the station's.
+- In the committed summaries no drone's terrain-clearance guard acts (`clearance_interventions`
+  is 0 in every scenario's summary under `docs/metrics`), so the log's guard line, which now comes from a
+  heartbeat's flag, is exercised by tests alone.
+- An order that changes nothing, applied on the same tick as one that does, reads the other's
+  receipt: the log does not say which inputs made an intent version.
 
 ## Not planned for now
 

@@ -905,7 +905,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   // TRACK_STRIDE: origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number.
   expect(seen.floats).toBeGreaterThan(0);
   expect(seen.floats % TRACK_STRIDE).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121, contact: 7, radioLink: 5, mesh: 5 });
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121, contact: 8, radioLink: 5, mesh: 5 });
   await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
@@ -7298,7 +7298,7 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
     page.evaluate(() => {
       const c = window.__skeinStore.getState().curr!.contact;
       const ids: number[] = [];
-      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) ids.push(c[o]);
+      for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) ids.push(c[o]);
       return ids;
     });
   const cut = Array.from({ length: 15 }, (_, i) => 36 + i);
@@ -7513,7 +7513,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
     });
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   // Truth's drone ghosts (Task 10): one at each silent drone's true position, all 15, and their error lines. At this fit's
-  // middle tier no `TRUE POSITION` label: each drone is grouped, and its group's `15 OUT` stands for it (design batch Q9).
+  // middle tier each drone is grouped, and its group's `15 OUT` stands for it (design batch Q9): no `TRUE POSITION`
+  // label but the selected drone's, which follows its drone's own label, shown for a selection at every tier, and reads
+  // its true height beside the words (the heal console: a climb the station has not heard of shows there).
   const ghosts = () =>
     page.evaluate((kind) => {
       const m = window.__skeinMarks;
@@ -7524,7 +7526,7 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect.poll(ghosts, FRAME_WAIT).toEqual(cut);
   expect(await page.evaluate(() => window.__skeinSceneStats.errorLineSegments), 'error lines drawn').toBeGreaterThan(0);
   await expect(page.getByTestId('labels')).toHaveAttribute('data-tier', 'mid');
-  await expect(page.locator('.label:not([hidden])', { hasText: /TRUE POSITION/ })).toHaveCount(0);
+  await expect(page.locator('.label:not([hidden])', { hasText: /TRUE POSITION/ })).toHaveText([/^D36TRUE POSITION · \d+ M AGL$/]);
   // The layer off: the outline back in the same frame as the links leave. On again, with nothing selected no link draws, a
   // broken one least of all (Q12: every drone here has a healthy two-way link, and no row is one-way; a cut link draws only
   // at the selection), so the links and the broken halves above were D36's (the frame step reads the selection: Task 11's

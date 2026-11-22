@@ -9,7 +9,7 @@ import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneStat
 import type { Activity, DroneInfo, RadioReport, SessionInfo, TerrainHeader } from '../transport/types';
 import { CardActions, CardHead, CardSection, CardTable, type Fact, Facts } from './Card';
 import { agoFact, altitudeFact, droneSummary, fromGsText, motionText, positionFact } from './cardText';
-import { ageClock } from './labels';
+import { RELAY_WORD, ageClock } from './labels';
 import { formatClock } from './format';
 import { ChosenEarlierIcon, ChosenIcon, CenterOnIcon } from './icons';
 import { appliedAreas, areaSources, stageAreas } from './intent';
@@ -19,7 +19,7 @@ import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { CLAIMED_CAPTION, type WhyRow, agoText, areaAt, choiceOf, claimedByText, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { radioCardData, radioFacts, rosterCard, stationCard } from './stationCard';
+import { RELAY_REASON, RELAY_TASK, climbHead, climbReasons, climbSummary, ownClimb, radioCardData, radioFacts, rosterCard, stationCard, stationClimbLine } from './stationCard';
 import { SymbolGlyph } from './SymbolGlyph';
 import { droneCardNames, ownName } from './trackNames';
 import { shallowEqual, useSampled } from './useSampled';
@@ -57,9 +57,13 @@ export interface DroneCard {
   fresh: string;
   summary: string;
   facts: Fact[];
-  /** WHY: the reason for its last change, and how long ago. */
+  /** WHY: the reason for its last change, and how long ago. The relay's: that it holds its place, and since its climb. */
   reason: string;
   since: string;
+  /** WHY's sentences for a climbed drone, from its own state (`climbReasons`): why it climbed, and for the relay why it holds. */
+  why: string[];
+  /** It is its team's relay by its own rule: it weighs no option, so the card shows none. */
+  relay: boolean;
   /** WHY's options (`whyRows`): its choice first, then the rest best first; those another drone claims, as it knows, apart. */
   options: WhyRow[];
   held: WhyRow[];
@@ -91,6 +95,9 @@ function reportAge(curr: Frame | null, id: number): number | null {
  * - The Task fact reads the one holder rule (`holders.ts`) over the station's links in Picture and Truth, in the Drones list's
  *   words; under View as, the drone's own record names it.
  * - The report's age is the station's fleet picture's: shown in Picture and Truth, never under View as.
+ * - A climbed drone's own account leads (heal console design; D12: the card of a heard drone is its own record): the relay's
+ *   summary, Task and WHY say that it is the relay and why, with no option it will not take; a climbed drone that is not the
+ *   relay leads its summary with the climb. The station's reading of the climb is not read here (`stationClimbLine`).
  */
 export function droneCard(info: DroneInfo, s: DroneCardStore, session: DroneCardSession): DroneCard {
   const r = info.record;
@@ -111,25 +118,30 @@ export function droneCard(info: DroneInfo, s: DroneCardStore, session: DroneCard
   const ground = Math.hypot(info.vel.e, info.vel.n);
   const heading = (Math.atan2(info.vel.e, info.vel.n) * 180) / Math.PI;
   const frame = utmFrameOf(session.terrain.header);
+  const own = ownClimb(info);
+  const summary = droneSummary(r, hz, session.forecast_s, name);
   const facts: Fact[] = [
     positionFact(info.pos.e, info.pos.n, frame, s.coordFormat),
     { label: 'Altitude', value: altitudeFact(info.agl, info.pos.u) },
     { label: 'Speed', value: speed.title === null ? motionText(ground, heading) : speed.text, title: speed.title ?? undefined, testId: 'speed' },
-    { label: 'Task', value: taskText(droneState(ACTIVITY_CODE[r.activity]), holds) },
+    { label: 'Task', value: own?.relay ? RELAY_TASK : taskText(droneState(ACTIVITY_CODE[r.activity]), holds) },
     { label: 'From GS', value: fromGsText(session.scenario.ground_station, info.pos) },
     viewing ? { label: 'Last report', value: '—', title: STATION_ONLY } : { label: 'Last report', value: age === null ? '—' : agoFact(age) },
   ];
   return {
     activity: r.activity,
     fresh: viewing ? 'its own record, at the time shown' : age === null ? 'no report yet' : `report ${agoFact(age)}`,
-    summary: droneSummary(r, hz, session.forecast_s, name),
+    summary: own === null ? summary : own.relay ? climbSummary(own, hz) : `${climbSummary(own, hz)} ${summary}`,
     facts,
-    reason: reasonText(r.reason, r.activity, name),
-    since: `${agoText((tick - r.last_change_tick) / hz)} (${formatClock(r.last_change_tick, hz)})`,
-    options,
-    held,
+    reason: own?.relay ? RELAY_REASON : reasonText(r.reason, r.activity, name),
+    since: own?.relay ? `climbed ${agoText((tick - own.climb.tick) / hz)} (${formatClock(own.climb.tick, hz)})` : `${agoText((tick - r.last_change_tick) / hz)} (${formatClock(r.last_change_tick, hz)})`,
+    why: own === null ? [] : climbReasons(own),
+    relay: own?.relay ?? false,
+    // The relay bids for nothing: its record's options are ones it will not take, and no round chose one.
+    options: own?.relay ? [] : options,
+    held: own?.relay ? [] : held,
     current: choice.current,
-    note: choice.note,
+    note: own?.relay ? null : choice.note,
     best: Math.max(1e-9, ...r.alternatives.map(scoreOf)),
     claims: r.claims.map((c) => `${c.slot ? slotName(c.slot, name) : 'no slot'} → D${c.holder} · bid ${c.bid.toFixed(2)}`),
   };
@@ -229,16 +241,23 @@ function HeardCard({ id }: { id: number }) {
   const viewing = lens === 'view';
   const viewingThis = viewing && viewDrone === id;
   const radio = radioCardData(lens, id, sampled.curr?.tick ?? 0, sampled.station, sampled.viewResult?.view);
+  // Its climb as the map shows it in this lens (heal console design, items 2 and 3): the chip and the glyph's chevron are
+  // the station's reading in Picture and Truth (its last heartbeat's flag and the station's own radio), the drone's own
+  // under View as. The station's reading in words stands under the drone's own account, by name.
+  const shownAt = sampled.curr?.tick ?? 0;
+  const head = climbHead(lens, id, shownAt, sampled.station, ownClimb(info));
+  const atStation = stationClimbLine(lens, id, shownAt, sampled.station, info.climb != null);
   const rows = (list: WhyRow[]) => list.map((row) => <OptionRow key={row.index} row={row} current={card.current} best={card.best} factors={open} />);
   return (
     <>
       <CardHead
-        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]))} ink="friendly" size={28} />}
+        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), false, false, head.climbed)} ink="friendly" size={28} />}
         name={`D${id}`}
         eyebrow={EYEBROW}
         chips={
-          <span className={`chip ${card.activity.toLowerCase()}`} data-testid="activity">
-            {CHIP[card.activity]}
+          // The relay's chip stands where another drone's reads CUSTODY or SEARCH.
+          <span className={`chip ${head.relay ? 'relay' : card.activity.toLowerCase()}`} data-testid="activity">
+            {head.relay ? RELAY_WORD : CHIP[card.activity]}
           </span>
         }
         fresh={card.fresh}
@@ -246,30 +265,47 @@ function HeardCard({ id }: { id: number }) {
       <p className="card-summary" data-testid="summary">
         {card.summary}
       </p>
+      {atStation && (
+        <p className="card-note muted" data-testid="station-climb">
+          {atStation}
+        </p>
+      )}
       <Facts facts={card.facts} />
       <CardSection
         title="Why"
         action={
-          <button type="button" className="btn quiet" aria-expanded={open} aria-controls="why-options" data-testid="show-factors" onClick={() => toggleFactors('drone')}>
-            {open ? 'Hide factors' : 'Show factors'}
-          </button>
+          // The relay weighs no option: nothing to show factors for.
+          card.relay ? undefined : (
+            <button type="button" className="btn quiet" aria-expanded={open} aria-controls="why-options" data-testid="show-factors" onClick={() => toggleFactors('drone')}>
+              {open ? 'Hide factors' : 'Show factors'}
+            </button>
+          )
         }
       >
         <p data-testid="reason">
           {card.reason} <span className="muted">· {card.since}</span>
         </p>
-        <p className="muted small">Options weighed at its latest allocation round (once a second): its choice, then the rest best first</p>
-        <div id="why-options" data-testid="alternatives">
-          <ol className="alternatives">{rows(card.options)}</ol>
-          {card.held.length > 0 && (
-            <>
-              <p className="muted small held-caption" data-testid="held-options">
-                {CLAIMED_CAPTION}
-              </p>
-              <ol className="alternatives held">{rows(card.held)}</ol>
-            </>
-          )}
-        </div>
+        {card.why.map((sentence) => (
+          <p key={sentence} data-testid="climb-why">
+            {sentence}
+          </p>
+        ))}
+        {!card.relay && (
+          <>
+            <p className="muted small">Options weighed at its latest allocation round (once a second): its choice, then the rest best first</p>
+            <div id="why-options" data-testid="alternatives">
+              <ol className="alternatives">{rows(card.options)}</ol>
+              {card.held.length > 0 && (
+                <>
+                  <p className="muted small held-caption" data-testid="held-options">
+                    {CLAIMED_CAPTION}
+                  </p>
+                  <ol className="alternatives held">{rows(card.held)}</ol>
+                </>
+              )}
+            </div>
+          </>
+        )}
         {card.note && (
           <p className="note" data-testid="choice-note">
             {card.note}
@@ -365,7 +401,7 @@ function SilentCard({ id }: { id: number }) {
   return (
     <>
       <CardHead
-        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), true)} ink="friendly-silent" size={28} />}
+        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), true, false, card.climbed)} ink="friendly-silent" size={28} />}
         name={`D${id}`}
         eyebrow={EYEBROW}
         chips={

@@ -170,6 +170,9 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         { id: 'drone', label: 'Drone: friend air', caption: 'filled holding custody · hollow searching · a center dot idle', swatch: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' }, toggle: null },
         { id: 'handover', label: 'Handing over', caption: 'the north-west badge', swatch: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' }, toggle: null },
+        // The climb (heal console design, items 1 and 2), in the lens's own source: the station's reading of a heartbeat and
+        // of its own radio, or under View as the drone's own state.
+        { id: 'climbed', label: 'Climbed', caption: CLIMBED_CAPTIONS[ctx.lens === 'view' ? 'view' : 'station'], swatch: { kind: 'glyph', cell: droneCell('search', false, false, true), ink: 'friendly' }, toggle: null },
         // What a group badge counts (cold visitor #3; Task 12a item 7): the drones the label layer gives no label, inside one
         // `BADGE_BUCKET_PX` square of the screen, by task as `badgeText` writes them, shown from `BADGE_MIN` (labels.ts). The
         // head is a badge in the map's own words and the caption names every task word, so each form a badge takes reads
@@ -254,6 +257,15 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
   if (ctx.lens === 'view') groups.push({ id: 'view', title: 'View as', rows: [{ id: 'coverage', label: coverageLegend(ctx.viewDrone), swatch: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() }, toggle: null }] });
   return groups;
 }
+
+/**
+ * The climbed row's caption by where the lens reads it: the chevron above the frame, and `RELAY` on the label of the one the
+ * station hears directly.
+ */
+export const CLIMBED_CAPTIONS = {
+  station: 'the chevron above the frame, by its last heartbeat; RELAY while the station also hears it directly',
+  view: 'the chevron above the frame, by its own state; RELAY while it is its team’s relay by its own rule',
+} as const;
 
 /**
  * Every abbreviation and code the view shows, defined (1472H §5.17.14.2.7): the Layers panel's foot. Each example is

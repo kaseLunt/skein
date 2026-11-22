@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { startFlags, startParams } from '../startParams';
+import { replayInputs, startFlags, startParams } from '../startParams';
 import { STEPS } from './steps';
 import { START_PARAMS, bareVisit, scenarioUrl, settledUrl, stepUrl, tourStep, withoutTour } from './url';
 
@@ -23,7 +23,23 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
     expect(stepUrl(2, root)).toBe('/?scenario=/valley-watch.json&seed=9&at=262&tour=2');
     expect(stepUrl(3, root)).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=288&comms=1&tour=3');
     expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=255&tour=4');
-    expect(stepUrl(5, root)).toBe('/?scenario=/far-valleys.json&seed=1&at=466&tour=5');
+    // Step 5 carries its order, the scenario's own input log, as the `inputs` parameter reads it: JSON, percent-encoded.
+    const five = stepUrl(5, root);
+    expect([five.startsWith('/?scenario=/stranded.json&seed=1&at=17&inputs=%5B%7B%22tick%22%3A280%2C%22input%22%3A%7B%22AddWatchArea%22'), five.endsWith('&tour=5'), /[\s"[\]{}]/.test(five)]).toEqual([true, true, false]);
+  });
+
+  test('a step’s input log is in its address, and the session reads from it the log the step names: the order is replayed, and a tour page without it is set right', () => {
+    const search = stepUrl(5, root).slice(1);
+    expect(replayInputs(search)).toEqual(STEPS[4].inputs);
+    expect(STEPS.slice(0, 4).map((_, i) => replayInputs(stepUrl(i + 1, root).slice(1)))).toEqual([[], [], [], []]);
+    // The address as the step writes it holds its scene; one whose log was dropped or edited does not.
+    expect(settledUrl({ pathname: '/', search })).toBeNull();
+    const without = new URLSearchParams(search);
+    without.delete('inputs');
+    expect(settledUrl({ pathname: '/', search: `?${without}` })).toBe(stepUrl(5, root));
+    without.set('inputs', '[]');
+    expect(settledUrl({ pathname: '/', search: `?${without}` })).toBe(stepUrl(5, root));
+    expect(settledUrl({ pathname: '/', search: '?tour=5&lookahead=0' })).toBe(stepUrl(5, { pathname: '/', search: '?lookahead=0' }));
   });
 
   test('the session a step’s URL starts is the step’s: the scenario, the seed, the second, the lens and the Comms layer, paused there until the tour plays', () => {
@@ -85,7 +101,9 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   });
 
   test('Exit leaves the URL at the scene: `tour` gone, the rest as it was', () => {
-    expect(withoutTour({ pathname: '/', search: '?scenario=/far-valleys.json&seed=1&at=466&tour=5&lookahead=0' })).toBe('/?scenario=/far-valleys.json&seed=1&at=466&lookahead=0');
+    expect(withoutTour({ pathname: '/', search: '?scenario=/cut-off.json&seed=1&at=255&tour=4&lookahead=0' })).toBe('/?scenario=/cut-off.json&seed=1&at=255&lookahead=0');
+    // Step 5's share link keeps its order: the same run, with no card.
+    expect(replayInputs(withoutTour({ pathname: '/', search: stepUrl(5, root).slice(1) }).slice(1))).toEqual(STEPS[4].inputs);
     expect(withoutTour({ pathname: '/', search: '?tour=5' })).toBe('/');
     expect(withoutTour(root)).toBe('/');
   });

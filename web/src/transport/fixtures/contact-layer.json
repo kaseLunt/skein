@@ -1,4 +1,523 @@
 {
+  "climb": {
+    "contact": [
+      1.0,
+      0.0,
+      3.0,
+      6.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      2.0,
+      0.0,
+      3.0,
+      3.0,
+      3.0,
+      1.0,
+      0.0,
+      0.0,
+      3.0,
+      0.0,
+      3.0,
+      3.0,
+      2.0,
+      1.0,
+      0.0,
+      0.0,
+      4.0,
+      0.0,
+      3.0,
+      5.0,
+      3.0,
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      4.0,
+      5.0,
+      3.0,
+      2.0,
+      0.0,
+      2.0,
+      6.0,
+      0.0,
+      3.0,
+      6.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0
+    ],
+    "station": [
+      {
+        "activity": "Custody",
+        "climbed": false,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 790,
+        "held": {
+          "handover": false,
+          "pos": {
+            "e": 1943.5961368522837,
+            "n": 1501.059819745599
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 6,
+              "seq": 1
+            }
+          }
+        },
+        "held_track": {
+          "origin": 6,
+          "seq": 1
+        },
+        "id": 1,
+        "picture_pos": {
+          "e": 2001.384062682066,
+          "n": 1710.2200296491405,
+          "u": 650.0
+        },
+        "pos": {
+          "e": 2001.384062682066,
+          "n": 1710.2200296491405,
+          "u": 650.0
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 799,
+          "neighbors": [
+            {
+              "heard_tick": 791,
+              "node": 0,
+              "received_dbm": -53.59756458891281
+            },
+            {
+              "heard_tick": 799,
+              "node": 2,
+              "received_dbm": -59.99580624943707
+            },
+            {
+              "heard_tick": 798,
+              "node": 3,
+              "received_dbm": -55.026866843993844
+            },
+            {
+              "heard_tick": 797,
+              "node": 4,
+              "received_dbm": -60.91413819174993
+            }
+          ],
+          "noise_dbm": -105.0,
+          "window_start_tick": 779
+        },
+        "relay": false,
+        "reported_tick": 799,
+        "tick": 806,
+        "vel": {
+          "e": 0.0,
+          "n": 0.0,
+          "u": 0.0
+        }
+      },
+      {
+        "activity": "Custody",
+        "climbed": false,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 790,
+        "held": {
+          "handover": false,
+          "pos": {
+            "e": 2466.7743216493013,
+            "n": 1499.9564593188775
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 3,
+              "seq": 3
+            }
+          }
+        },
+        "held_track": {
+          "origin": 3,
+          "seq": 3
+        },
+        "id": 2,
+        "picture_pos": {
+          "e": 1974.2176168189294,
+          "n": 1416.4599032608253,
+          "u": 650.0
+        },
+        "pos": {
+          "e": 1974.2176168189294,
+          "n": 1416.4599032608253,
+          "u": 650.0
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 798,
+          "neighbors": [
+            {
+              "heard_tick": 791,
+              "node": 0,
+              "received_dbm": -55.3273146868467
+            },
+            {
+              "heard_tick": 795,
+              "node": 1,
+              "received_dbm": -58.208352073032664
+            },
+            {
+              "heard_tick": 798,
+              "node": 3,
+              "received_dbm": -52.038943497042006
+            },
+            {
+              "heard_tick": 797,
+              "node": 4,
+              "received_dbm": -63.90901509017213
+            }
+          ],
+          "noise_dbm": -104.0,
+          "window_start_tick": 778
+        },
+        "relay": false,
+        "reported_tick": 798,
+        "tick": 806,
+        "vel": {
+          "e": 0.0,
+          "n": 0.0,
+          "u": 0.0
+        }
+      },
+      {
+        "activity": "Custody",
+        "climbed": false,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 790,
+        "held": {
+          "handover": false,
+          "pos": {
+            "e": 2176.085389547502,
+            "n": 1499.6414725157222
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 3,
+              "seq": 2
+            }
+          }
+        },
+        "held_track": {
+          "origin": 3,
+          "seq": 2
+        },
+        "id": 3,
+        "picture_pos": {
+          "e": 2107.593911795845,
+          "n": 1467.581775107205,
+          "u": 650.0
+        },
+        "pos": {
+          "e": 2107.593911795845,
+          "n": 1467.581775107205,
+          "u": 650.0
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 797,
+          "neighbors": [
+            {
+              "heard_tick": 791,
+              "node": 0,
+              "received_dbm": -56.46739686116317
+            },
+            {
+              "heard_tick": 795,
+              "node": 1,
+              "received_dbm": -54.60742196504515
+            },
+            {
+              "heard_tick": 794,
+              "node": 2,
+              "received_dbm": -57.193905137136
+            },
+            {
+              "heard_tick": 797,
+              "node": 4,
+              "received_dbm": -66.42748563529156
+            }
+          ],
+          "noise_dbm": -105.0,
+          "window_start_tick": 777
+        },
+        "relay": false,
+        "reported_tick": 797,
+        "tick": 806,
+        "vel": {
+          "e": 0.0,
+          "n": 0.0,
+          "u": 0.0
+        }
+      },
+      {
+        "activity": "Custody",
+        "climbed": false,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 790,
+        "held": {
+          "handover": false,
+          "pos": {
+            "e": 1497.8577425785481,
+            "n": 1666.1004935684139
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 5,
+              "seq": 3
+            }
+          }
+        },
+        "held_track": {
+          "origin": 5,
+          "seq": 3
+        },
+        "id": 4,
+        "picture_pos": {
+          "e": 1564.04717216615,
+          "n": 1743.9817080747941,
+          "u": 650.0
+        },
+        "pos": {
+          "e": 1564.04717216615,
+          "n": 1733.9817080747941,
+          "u": 650.0
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 796,
+          "neighbors": [
+            {
+              "heard_tick": 791,
+              "node": 0,
+              "received_dbm": -48.24525290197463
+            },
+            {
+              "heard_tick": 795,
+              "node": 1,
+              "received_dbm": -59.59641688916311
+            },
+            {
+              "heard_tick": 794,
+              "node": 2,
+              "received_dbm": -66.93429348280482
+            },
+            {
+              "heard_tick": 793,
+              "node": 3,
+              "received_dbm": -65.81373498388207
+            }
+          ],
+          "noise_dbm": -104.0,
+          "window_start_tick": 776
+        },
+        "relay": false,
+        "reported_tick": 796,
+        "tick": 806,
+        "vel": {
+          "e": 0.0,
+          "n": 10.0,
+          "u": 0.0
+        }
+      },
+      {
+        "activity": "Handover",
+        "climbed": true,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 800,
+        "held": {
+          "handover": true,
+          "pos": {
+            "e": 1493.7830436215434,
+            "n": 1673.3182411771998
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 5,
+              "seq": 3
+            }
+          }
+        },
+        "held_track": {
+          "origin": 5,
+          "seq": 3
+        },
+        "id": 5,
+        "picture_pos": {
+          "e": 1781.9861945159248,
+          "n": 1738.1211778740203,
+          "u": 799.9999949075395
+        },
+        "pos": {
+          "e": 1781.9861945159248,
+          "n": 1736.1211778740203,
+          "u": 799.9999946246251
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 805,
+          "neighbors": [
+            {
+              "heard_tick": 801,
+              "node": 0,
+              "received_dbm": -48.70516154876266
+            },
+            {
+              "heard_tick": 805,
+              "node": 1,
+              "received_dbm": -56.6318769855972
+            },
+            {
+              "heard_tick": 804,
+              "node": 2,
+              "received_dbm": -58.55413178363274
+            },
+            {
+              "heard_tick": 803,
+              "node": 3,
+              "received_dbm": -62.07208503465796
+            },
+            {
+              "heard_tick": 802,
+              "node": 4,
+              "received_dbm": -58.001122740418275
+            },
+            {
+              "heard_tick": 805,
+              "node": 6,
+              "received_dbm": -62.13211400780184
+            }
+          ],
+          "noise_dbm": -103.0,
+          "window_start_tick": 785
+        },
+        "relay": true,
+        "reported_tick": 805,
+        "tick": 806,
+        "vel": {
+          "e": 0.0,
+          "n": 20.0,
+          "u": 2.829144705174258e-6
+        }
+      },
+      {
+        "activity": "Custody",
+        "climbed": false,
+        "contact": "Heard",
+        "deaf": false,
+        "footprint": [],
+        "group": null,
+        "heard_station": 800,
+        "held": {
+          "handover": false,
+          "pos": {
+            "e": 1948.698701356733,
+            "n": 1498.153181815275
+          },
+          "slot": {
+            "index": 0,
+            "track": {
+              "origin": 6,
+              "seq": 1
+            }
+          }
+        },
+        "held_track": {
+          "origin": 6,
+          "seq": 1
+        },
+        "id": 6,
+        "picture_pos": {
+          "e": 2018.50048275362,
+          "n": 1442.1405346165134,
+          "u": 650.0
+        },
+        "pos": {
+          "e": 2017.50048275362,
+          "n": 1442.1405346165134,
+          "u": 650.0
+        },
+        "radio": {
+          "jammed": false,
+          "measured_tick": 804,
+          "neighbors": [
+            {
+              "heard_tick": 801,
+              "node": 0,
+              "received_dbm": -51.31939139981451
+            },
+            {
+              "heard_tick": 800,
+              "node": 1,
+              "received_dbm": -58.108450590892105
+            },
+            {
+              "heard_tick": 804,
+              "node": 2,
+              "received_dbm": -43.28031201908331
+            },
+            {
+              "heard_tick": 803,
+              "node": 3,
+              "received_dbm": -47.66222657081178
+            },
+            {
+              "heard_tick": 802,
+              "node": 4,
+              "received_dbm": -65.7136934437198
+            },
+            {
+              "heard_tick": 801,
+              "node": 5,
+              "received_dbm": -61.7090686301533
+            }
+          ],
+          "noise_dbm": -104.0,
+          "window_start_tick": 784
+        },
+        "relay": false,
+        "reported_tick": 804,
+        "tick": 806,
+        "vel": {
+          "e": 5.0,
+          "n": 0.0,
+          "u": 0.0
+        }
+      }
+    ],
+    "tick": 806
+  },
   "contact": [
     1.0,
     1.0,
@@ -7,12 +526,14 @@
     -1.0,
     0.0,
     1.0,
+    0.0,
     2.0,
     0.0,
     3.0,
     4.0,
     0.0,
     1.0,
+    0.0,
     0.0,
     3.0,
     0.0,
@@ -21,12 +542,14 @@
     44.0,
     1.0,
     0.0,
+    0.0,
     4.0,
     0.0,
     3.0,
     6.0,
     0.0,
     1.0,
+    0.0,
     0.0,
     5.0,
     0.0,
@@ -35,13 +558,15 @@
     12.0,
     1.0,
     0.0,
+    0.0,
     6.0,
     1.0,
     3.0,
     -1.0,
     -1.0,
     1.0,
-    6.0
+    6.0,
+    0.0
   ],
   "mesh": [
     4.0,
@@ -53,6 +578,7 @@
   "station": [
     {
       "activity": "Search",
+      "climbed": false,
       "contact": "Silent",
       "deaf": false,
       "footprint": [],
@@ -109,6 +635,7 @@
         "noise_dbm": -102.0,
         "window_start_tick": 169
       },
+      "relay": false,
       "reported_tick": 189,
       "tick": 300,
       "vel": {
@@ -119,6 +646,7 @@
     },
     {
       "activity": "Custody",
+      "climbed": false,
       "contact": "Heard",
       "deaf": false,
       "footprint": [],
@@ -181,6 +709,7 @@
         "noise_dbm": -105.0,
         "window_start_tick": 278
       },
+      "relay": false,
       "reported_tick": 298,
       "tick": 300,
       "vel": {
@@ -191,6 +720,7 @@
     },
     {
       "activity": "Custody",
+      "climbed": false,
       "contact": "Heard",
       "deaf": false,
       "footprint": [],
@@ -253,6 +783,7 @@
         "noise_dbm": -103.0,
         "window_start_tick": 277
       },
+      "relay": false,
       "reported_tick": 297,
       "tick": 300,
       "vel": {
@@ -263,6 +794,7 @@
     },
     {
       "activity": "Custody",
+      "climbed": false,
       "contact": "Heard",
       "deaf": false,
       "footprint": [],
@@ -320,6 +852,7 @@
         "noise_dbm": -103.0,
         "window_start_tick": 276
       },
+      "relay": false,
       "reported_tick": 296,
       "tick": 300,
       "vel": {
@@ -330,6 +863,7 @@
     },
     {
       "activity": "Custody",
+      "climbed": false,
       "contact": "Heard",
       "deaf": false,
       "footprint": [],
@@ -387,6 +921,7 @@
         "noise_dbm": -103.0,
         "window_start_tick": 275
       },
+      "relay": false,
       "reported_tick": 295,
       "tick": 300,
       "vel": {
@@ -397,6 +932,7 @@
     },
     {
       "activity": "Custody",
+      "climbed": false,
       "contact": "Silent",
       "deaf": false,
       "footprint": [],
@@ -466,6 +1002,7 @@
         "noise_dbm": -105.0,
         "window_start_tick": 174
       },
+      "relay": false,
       "reported_tick": 194,
       "tick": 300,
       "vel": {

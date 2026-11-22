@@ -1,8 +1,8 @@
 # M2c Heal: the engine (v0.2, part one)
 
 A team that loses its ground station now gets back in touch by itself, and an order the operator gave while it was
-out lands when it is heard again. This note covers the engine and its measurements. The console's part, which shows a
-climbed drone, the relay and an order's receipt, comes next.
+out lands when it is heard again. This note covers the engine and its measurements; the console's part, added after it, is the section
+"On the console" below.
 
 [Design](../specs/2026-09-28-m2-contested-design.md) (§4, §7.2 to §7.4) ·
 [Plan](../plans/2026-10-21-m2c-heal-engine.md) ·
@@ -33,7 +33,7 @@ $S check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-
 - **Search memory is shared in slices.** Each drone gossips a sixtieth of its coverage grid a second, so two sides of
   a healed cut agree on what has been searched within a minute.
 - **A cut-off team climbs.** A drone that has been without the station for 10 s, and ranks lowest among the teammates
-  it hears by the value of what it is doing, climbs to the ceiling. Every further 20 s the next-lowest follows, up to
+  it hears, searchers before custodians and then by the value of what each is doing, climbs to the ceiling. Every further 20 s the next-lowest follows, up to
   half the drones it hears. A drone counts itself without the station when it has not heard it, and also when the station's
   heartbeats name none of its side (`crates/skein-autonomy/src/climb.rs`).
 - **The climber becomes the relay.** A climbed drone that the station's heartbeat names hovers where it is, keeps no
@@ -76,8 +76,8 @@ The commits named carry the figures in their messages.
   team then lost its link. Five causes were fixed (`11ac26c` to `1a764fb`), among them a released drone forgotten the
   tick it started down and link predictions under the noise floor.
 - **The climber wandered off.** With the release fixed, the team's last link was still lost 25 times in 100 seeds
-  after its first heal, and in 23 of them the one climbed drone held a custody slot and had followed its vehicle out
-  of reach. The relay rule above ended that: no loss in 100 seeds (`817bb8c`).
+  after its first heal. In 23 of them the one climbed drone held a custody slot, and in 22 it had followed its vehicle
+  out of reach. The relay rule above ended that: no loss in 100 seeds (`817bb8c`).
 - **The first review** found that "released until it is back down" could last the whole run, 47 of 61 released drones
   in one scenario, and that a drone in that state hid the drones depending on it from the release check (`8a9f5d3`).
   It also showed that a new field could be left out of a snapshot with every test passing, because the digest hashes
@@ -95,7 +95,7 @@ The commits named carry the figures in their messages.
 ## Limits
 
 - **"Never cut off again" holds at Stranded's 150 m.** At the fleet's default altitudes the team is still cut off
-  again in 40 of 100 seeds with the order and 31 without, down from 89 before the hold. The climb still earns its
+  again in 31 of 100 seeds without the order, down from 89 before the hold, and in 40 with it. The climb still earns its
   place there: custody 0.94 against 0.29 with no help
   ([default altitudes](../perf/m2c/check-reconnect-default-altitudes.json),
   [and with no help](../perf/m2c/check-reconnect-default-altitudes-none.json)).
@@ -108,11 +108,34 @@ The commits named carry the figures in their messages.
   Off with the climb on.
 - **The timings were taken on a busy machine**, with M2b's engine run beside them as the control.
 - **CI runs the gates against their bounds; it does not regenerate the committed 100-seed readings.**
-- **The console does not yet show any of this specially.** A relay reads as a drone with no task.
+- **A heard drone's card is the drone's own record** (M2 D12), the relay's reasons included. The mark, the RELAY tag,
+  the lists and the receipt are the station's.
 
 The design note's own list of limits is longer and more exact.
 
+## On the console
+
+Added 2026-11-22 ([design](../specs/2026-11-21-heal-console.md)). Everything the operator's picture shows of the heal
+comes from what the ground station has: the heartbeats it received and its own radio's neighbor table. No decision, no
+message and no saved state changed, and no committed digest moved.
+
+- **A climbed drone is marked** with a chevron above its frame, from the `climbed` flag of its last heartbeat.
+- **The relay is named.** A drone that reports the climb and that the station hears directly reads RELAY on its
+  label, its row and its card. The picture learns of a climb only when it hears the climber: on Stranded's seed 1
+  the drone climbs at 29.0 s and the picture marks it at 37.8 s. The tour's last step reads both off the running
+  app (`web/src/guide/figures.ts`), and an engine test holds their order
+  (`crates/skein-engine/src/sim/heal_console_tests.rs`).
+- **View as** gives the drone's own account: when it climbed, and whether it is the relay by its own rule.
+- **An order says who has it**: "received by n of m", from the versions the drones report holding. On seed 1 the
+  order given during the cut reads received by 0 of 6 while the team is out, and by all 6 once it is heard again.
+- **The operator's log names a terrain-clearance guard from the heartbeat's flag**, not from the truth, which closes
+  the one truth read the boundary review found in the log. The log is kept beside the simulation and is not part of
+  its saved state or digest, so no digest moves. In the committed summaries no guard acts (`clearance_interventions`
+  is 0 in every scenario's summary under `docs/metrics`), so the line's proof is the engine's tests.
+- **The tour's last step is Stranded**: cut off, a climb the operator's picture cannot yet see, the relay, the order
+  received by all six, and three of three vehicles held.
+
 ## Next
 
-The console's part: a mark for a climbed drone, the relay as an activity with its reason, the order's receipt, and
-Stranded as a step of the tour.
+In the engine: a floor so that the last climber of a group is not released, relay tasks planned by the station, and
+an airtime budget. None of the three is built.

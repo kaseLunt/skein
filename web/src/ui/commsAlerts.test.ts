@@ -10,7 +10,7 @@ import { REGAIN_BATCH_S, jammingEntries, commsEntries, commsExtra, dronesName } 
 describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
   test('one attention row per group silent 30 s or more, from 30 s after its newest heartbeat; one back-in-contact row per batch', () => {
     // Drone 1 heard; drones 2 and 3 a group (newest heartbeat 42 s old); drone 4 alone, 12 s.
-    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2, 4, 1, 2, -1, -1, 0, 4]);
+    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0, 3, 1, 2, -1, -1, 0, 2, 0, 4, 1, 2, -1, -1, 0, 4, 0]);
     const fleet = new Float32Array([1, 0, 0, 300, 0.2, 2, 100, 100, 300, 61, 3, 300, 200, 300, 42, 4, 900, 900, 300, 12]);
     const events: SimEvent[] = [
       { tick: 3000, kind: { ContactRegained: { drone: 7, last: 2000 } } },
@@ -32,7 +32,7 @@ describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
   });
 
   test("a lone drone's row goes to its point, never a box of no size; no Go to is ever an infinite box", () => {
-    const contact = new Float32Array([4, 1, 2, -1, -1, 0, 4]);
+    const contact = new Float32Array([4, 1, 2, -1, -1, 0, 4, 0]);
     const fleet = new Float32Array([4, 900, 900, 300, 31]);
     const [row] = commsEntries([], contact, fleet, 3600, 10);
     expect([row.name, row.go]).toEqual(['D4', { kind: 'point', e: 900, n: 900 }]);
@@ -44,7 +44,7 @@ describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
 
   test("M1.5c's queue takes them as entries from outside the log (S7): the attention row counted, the info row not; acknowledged by key@onset", () => {
     onTestFinished(() => useStore.setState({ acks: new Map(), events: [], pending: [], horizon: 0 }));
-    const contact = new Float32Array([2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
+    const contact = new Float32Array([2, 1, 3, -1, -1, 1, 2, 0, 3, 1, 2, -1, -1, 0, 2, 0]);
     const fleet = new Float32Array([2, 100, 100, 300, 61, 3, 300, 200, 300, 42]);
     // The regain 70 s before the landed tick, clear of the queue's 60 s keep (`KEEP_S`) on either side of its comparison.
     const extra = commsEntries([{ tick: 2900, kind: { ContactRegained: { drone: 7, last: 2000 } } }], contact, fleet, 3600, 10);
@@ -65,7 +65,7 @@ describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
   });
 
   test("the rows now (`commsExtra`) are the landed frame's at the landed tick, one array until what they read changes, and none before a frame lands", () => {
-    const contact = new Float32Array([2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
+    const contact = new Float32Array([2, 1, 3, -1, -1, 1, 2, 0, 3, 1, 2, -1, -1, 0, 2, 0]);
     const fleet = new Float32Array([2, 100, 100, 300, 61, 3, 300, 200, 300, 42]);
     const events: SimEvent[] = [{ tick: 3000, kind: { ContactRegained: { drone: 7, last: 2000 } } }];
     const landedFrame = { tick: 3590, contact, fleet } as unknown as Frame;
@@ -111,7 +111,7 @@ describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
  */
 function frameOf(rows: [id: number, group: number, age: number][]): { contact: Float32Array; fleet: Float32Array } {
   return {
-    contact: new Float32Array(rows.flatMap(([id, group]) => [id, group === 0 ? 0 : 1, 2, -1, -1, 0, group])),
+    contact: new Float32Array(rows.flatMap(([id, group]) => [id, group === 0 ? 0 : 1, 2, -1, -1, 0, group, 0])),
     fleet: new Float32Array(rows.flatMap(([id, , age]) => [id, 100 * id, 100 * id, 300, age])),
   };
 }

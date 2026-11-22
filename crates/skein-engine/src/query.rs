@@ -5,8 +5,10 @@
 
 use crate::DT;
 use crate::evaluator::{CUSTODY_GATE, CUSTODY_RULE, CustodyRule};
+use crate::frame::StationClimb;
 use crate::sim::{Sim, TRACK_STALE_S};
 use serde::Serialize;
+pub use skein_autonomy::climb::Climb;
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
@@ -59,6 +61,14 @@ pub struct DroneView {
     pub radio: Option<RadioReport>,
     pub deaf: bool,
     pub heard_station: Option<u64>,
+    /// Its own climb (M2 spec §7.4; heal console design, item 3): when it climbed, its rank among those not yet
+    /// climbed and how many drones it heard then; `None` while it is not climbed, and for a patrol brain.
+    pub climb: Option<Climb>,
+    /// Whether it is its team's relay now, by its own rule (`Stranded::relay`): climbed, hearing a teammate, and named
+    /// by a station heartbeat it heard within the last 10 s.
+    pub relay: bool,
+    /// The teammates it heard within the last 5 s, as its climb ranks them: with none, it is no relay whoever names it.
+    pub teammates: u32,
 }
 
 /// The grid cells a sensor at `pos` could observe a vehicle at now, in cell order: range,
@@ -88,6 +98,9 @@ pub fn footprint(sensor: &SensorParams, terrain: &Terrain, grid: &CellGrid, pos:
 /// - `heard_station`: the `sent_tick` of the newest station message the drone had heard.
 /// - `footprint`: the cells its sensor could observe from `picture_pos`, in cell order: the
 ///   footprint drawn at the station's position for it (main spec §7.4, M2 spec §9, D12).
+/// - `climbed`: whether its last heartbeat reported it climbed; `relay`: whether, besides, the station
+///   hears it and the station's own radio lists it (`Sim::station_climb`, CONTACT's `climb` column).
+///   The station's reading, not the drone's own rule, which also asks that it hear a teammate.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct StationDroneInfo {
     pub id: NodeId,
@@ -105,6 +118,8 @@ pub struct StationDroneInfo {
     pub footprint: Vec<u32>,
     pub radio: Option<RadioReport>,
     pub deaf: bool,
+    pub climbed: bool,
+    pub relay: bool,
 }
 
 /// The sensor limits the footprint is cut by (`skein_model::sensor::observable`): the operator
@@ -187,6 +202,7 @@ impl Sim {
             })
             .collect();
         let intent = d.brain.intent().clone();
+        let custody = d.brain.custody();
         Some(DroneView {
             id,
             tick: now,
@@ -202,6 +218,9 @@ impl Sim {
             deaf: d.brain.radio_report().is_some()
                 && now.saturating_sub(d.brain.heard_station().unwrap_or(0))
                     > 10 * u64::from(crate::TICK_HZ),
+            climb: d.brain.climb(),
+            relay: custody.is_some_and(|c| c.relay(now)),
+            teammates: custody.map_or(0, |c| c.teammates().len() as u32),
         })
     }
 
@@ -212,6 +231,7 @@ impl Sim {
         let e = *self.station_fleet().get(&id)?;
         let (b, now) = (self.bundle(), self.tick());
         let at = self.picture_position(&e);
+        let climb = self.station_climb(id, &e);
         Some(StationDroneInfo {
             id,
             tick: now,
@@ -230,6 +250,8 @@ impl Sim {
             deaf: self.state.station.fleet_radio(id).is_some()
                 && e.contact(now, self.contact_ticks()) == Contact::Heard
                 && e.deaf(now, 10 * u64::from(crate::TICK_HZ)),
+            climbed: climb != StationClimb::NotClimbed,
+            relay: climb == StationClimb::Relay,
         })
     }
 

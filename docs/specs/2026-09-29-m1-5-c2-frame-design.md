@@ -306,7 +306,7 @@ geometry are dashed.
 | Fill | Filled (0.35): holds a slot, including during a handover · hollow: searching · hollow with a center dot: idle | M1 |
 | North-west badge (role) | Handover: two opposed half-arrows · relay: an `R` mark | M1.5 · M2e |
 | North-east badge (comms) | No contact: a broken ring · degraded: a wave with a bar | M2a · M2b |
-| Altitude | Stalk and figure; climbed adds an open up-chevron before the figure | M1 · M2c |
+| Altitude | Stalk and figure; climbed adds an open up-chevron. *As built (heal console, 2026-11-21):* above the frame, in the symbol's own cell, so the mark stands at every zoom and does not wait on a label | M1 · M2c |
 | Label line 2 | `180 M AGL` (`HANDOVER · 180 M AGL` while handing over) · `LAST 0:42` · `DEAF 0:14` · `JAMMED` | M1 · M2a · M2b |
 | Tone | The friendly hue at 0.78 luminance while silent (OD22) | M2a |
 | Halo ring · emphasis | Selection · focus and context (symbols 40 %; text ≥ 4.5:1) | M1 |

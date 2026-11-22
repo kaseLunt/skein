@@ -21,6 +21,7 @@ import { FRESH_S } from '../scene/trackState';
 import {
   ACTIVITY_CODE,
   CONTACT,
+  CLIMB_CODE,
   CONTACT_CODE,
   CONTACT_STRIDE,
   HELD_KIND,
@@ -85,6 +86,8 @@ const contactLayer = (raw: unknown) => {
     return v;
   };
   const numbers = (key: string) => (r[key] as unknown[]).map((v, i) => number(v, `${key}[${i}]`));
+  // The second run (heal console): a climbed drone the station reads as the relay, its rows beside its cards.
+  const climb = r.climb as Record<string, unknown>;
   return {
     tick: number(r.tick, 'tick'),
     tick_hz: number(r.tick_hz, 'tick_hz'),
@@ -92,6 +95,11 @@ const contactLayer = (raw: unknown) => {
     contact: numbers('contact'),
     mesh: numbers('mesh'),
     station: (r.station as unknown[]).map((v, i) => decodeStationDrone(v, `contact-layer.station[${i}]`)),
+    climb: {
+      tick: number(climb.tick, 'climb.tick'),
+      contact: (climb.contact as unknown[]).map((v, i) => number(v, `climb.contact[${i}]`)),
+      station: (climb.station as unknown[]).map((v, i) => decodeStationDrone(v, `contact-layer.climb.station[${i}]`)),
+    },
   };
 };
 
@@ -253,24 +261,27 @@ describe('the engine contract', () => {
 });
 
 describe('the M2a frame layers (M2a Task 12)', () => {
-  test("the web app's code tables are the engine's: contact, both held kinds, the radio flags", () => {
+  test("the web app's code tables are the engine's: contact, both held kinds, the climb, the radio flags", () => {
     expect(fixture('frame-codes.json')).toStrictEqual({
       contact: { ...CONTACT_CODE },
       held_kind: { ...HELD_KIND },
       link_kind: { ...LINK_KIND },
+      climb: { ...CLIMB_CODE },
       radio_flags: { ab_up: RADIO_FLAG.abUp, ba_up: RADIO_FLAG.baUp, weak: RADIO_FLAG.weak, cut: RADIO_FLAG.cut, bridge: RADIO_FLAG.bridge },
     });
   });
 
-  test("the station's card decodes with its 15 keys, a silent drone's slot by its report alone", () => {
+  test("the station's card decodes with its 17 keys, a silent drone's slot by its report alone, a heard one the relay", () => {
     const [silent, heard] = (fixture('station-drone.json') as unknown[]).map((v) => decodeStationDrone(v));
-    expect(Object.keys(silent).sort()).toEqual(['activity', 'contact', 'deaf', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'radio', 'reported_tick', 'tick', 'vel']);
+    expect(Object.keys(silent).sort()).toEqual(['activity', 'climbed', 'contact', 'deaf', 'footprint', 'group', 'heard_station', 'held', 'held_track', 'id', 'picture_pos', 'pos', 'radio', 'relay', 'reported_tick', 'tick', 'vel']);
+    // Its climb as the station reads it (heal console design, items 1 and 2): the heard one reported it and is the relay.
+    expect([silent.climbed, silent.relay, heard.climbed, heard.relay]).toEqual([false, false, true, true]);
     expect([silent.contact, silent.group, silent.held_track, silent.held?.slot.track]).toEqual(['Silent', 36, null, { origin: 12, seq: 3 }]);
     expect([heard.contact, heard.group, heard.held_track, heard.held?.handover]).toEqual(['Heard', null, { origin: 12, seq: 3 }, true]);
   });
 
-  test("the web's STRIDES list the three layers at 7, 5 and 5 floats a row (the engine's report: the wasm test, the smoke test)", () => {
-    expect([STRIDES.contact, STRIDES.radioLink, STRIDES.mesh]).toEqual([7, 5, 5]);
+  test("the web's STRIDES list the three layers at 8, 5 and 5 floats a row (the engine's report: the wasm test, the smoke test)", () => {
+    expect([STRIDES.contact, STRIDES.radioLink, STRIDES.mesh]).toEqual([8, 5, 5]);
   });
 
   test("CONTACT's and MESH's columns, read by frame.ts's offsets, are the station's: each against its drone's card or what the rows count (Task 4 review m-5)", () => {
@@ -281,7 +292,7 @@ describe('the M2a frame layers (M2a Task 12)', () => {
     const rows = Array.from({ length: contact.length / CONTACT_STRIDE }, (_, i) => contact.subarray(i * CONTACT_STRIDE, (i + 1) * CONTACT_STRIDE));
     expect([contact.length % CONTACT_STRIDE, mesh.length, rows.length]).toEqual([0, MESH_STRIDE, f.station.length]);
     // Each CONTACT column against its drone's card, field by name.
-    const read = (r: Float32Array) => ({ id: r[CONTACT.id], contact: r[CONTACT.contact], activity: r[CONTACT.activity], heldOrigin: r[CONTACT.heldOrigin], heldSeq: r[CONTACT.heldSeq], heldKind: r[CONTACT.heldKind], group: r[CONTACT.group] });
+    const read = (r: Float32Array) => ({ id: r[CONTACT.id], contact: r[CONTACT.contact], activity: r[CONTACT.activity], heldOrigin: r[CONTACT.heldOrigin], heldSeq: r[CONTACT.heldSeq], heldKind: r[CONTACT.heldKind], group: r[CONTACT.group], climb: r[CONTACT.climb] });
     const card = (c: StationDroneInfo) => ({
       id: c.id,
       contact: c.contact === 'Heard' ? CONTACT_CODE.heard : CONTACT_CODE.silent,
@@ -290,8 +301,16 @@ describe('the M2a frame layers (M2a Task 12)', () => {
       heldSeq: c.held_track?.seq ?? -1,
       heldKind: c.held === null ? HELD_KIND.none : c.held.handover ? HELD_KIND.handover : HELD_KIND.custody,
       group: c.group ?? 0,
+      climb: c.relay ? CLIMB_CODE.relay : c.climbed ? CLIMB_CODE.climbed : CLIMB_CODE.none,
     });
     expect(rows.map(read)).toEqual(f.station.map(card));
+    // The climb column, read where a drone has climbed (the second run): each row against its card, and the premise that
+    // the run holds a relay and drones that are none, so a column read from another place fails.
+    const climbed = Float32Array.from(f.climb.contact);
+    const climbRows = Array.from({ length: climbed.length / CONTACT_STRIDE }, (_, i) => climbed.subarray(i * CONTACT_STRIDE, (i + 1) * CONTACT_STRIDE));
+    expect(climbRows.map(read)).toEqual(f.climb.station.map(card));
+    expect([...new Set(climbRows.map((r) => r[CONTACT.climb]))].sort()).toEqual([CLIMB_CODE.none, CLIMB_CODE.relay]);
+    expect(f.climb.station.filter((c) => c.relay).map((c) => [c.contact, c.climbed])).toEqual([['Heard', true]]);
     // Each MESH column against a count from the rows and the cards, and the antenna against the world's setting. Every
     // drone of the fleet has been heard, so each has a row and N is the rows' count.
     const silent = f.station.filter((c) => c.contact === 'Silent');

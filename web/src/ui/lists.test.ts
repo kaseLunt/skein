@@ -254,7 +254,7 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
   test('Out of contact comes first: each silent drone by group, how long since heard and what it was doing; then each drone never heard, NO REPORT, with nothing to fly to (OD28)', () => {
     const c = cache([]);
     setFleet(c, [[1, 100, 100, 400, 0.3], [2, 900, 900, 400, 42], [3, 950, 950, 300, 12]], [250, 250, 150], [0, 0, 0]);
-    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0, 3, 1, 2, -1, -1, 0, 2, 0]);
     c.contactCount = 3;
     c.mesh.set([1, 5, 1, 42, 2]);
     const m = droneModel(c, [], 1000, 10, 'picture');
@@ -264,9 +264,9 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     // so the row's width goes to the age and the activity (the final review's F-6: `last 0:42 · was holding` cut short).
     expect(out.rows.map((r) => `${r.name} ${r.chip ?? r.status} ${r.attention}`)).toEqual(['D2 0:42 · holding true', 'D3 0:12 · searching false', 'D4 NO REPORT false', 'D5 NO REPORT false']);
     // The other two activity words, D2 handing over and D3 idle when last heard.
-    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 4, -1, -1, 1, 2, 3, 1, 0, -1, -1, 0, 2]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 4, -1, -1, 1, 2, 0, 3, 1, 0, -1, -1, 0, 2, 0]);
     expect(droneModel(c, [], 1000, 10, 'picture').groups[0].rows.slice(0, 2).map((r) => r.status)).toEqual(['0:42 · handing over', '0:12 · idle']);
-    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2, 3, 1, 2, -1, -1, 0, 2]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0, 3, 1, 2, -1, -1, 0, 2, 0]);
     expect(out.rows.map((r) => r.icon)).toEqual([
       { cell: droneCell('custody', true), ink: 'friendly-silent' },
       { cell: droneCell('search', true), ink: 'friendly-silent' },
@@ -289,7 +289,7 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     setFleet(c, [[2, 900, 900, 400, 30], [3, 950, 950, 300, 29.9], [7, 100, 100, 400, 50]], [250, 150, 250], [0, 0, 0]);
     // D2 and D3 silent in the group labeled 2, D7 silent in the group labeled 7 listed after them though its row is first
     // here; D1, D4 to D6 and D8 never heard.
-    c.contact.set([7, 1, 2, -1, -1, 0, 7, 3, 1, 2, -1, -1, 0, 2, 2, 1, 2, -1, -1, 0, 2]);
+    c.contact.set([7, 1, 2, -1, -1, 0, 7, 0, 3, 1, 2, -1, -1, 0, 2, 0, 2, 1, 2, -1, -1, 0, 2, 0]);
     c.fleet.set([7, 100, 100, 400, 50, 3, 950, 950, 300, 29.9, 2, 900, 900, 400, 30]);
     c.mesh.set([0, 8, 2, 50, 2]);
     const out = droneModel(c, [], 1000, 10, 'picture').groups[0];
@@ -312,7 +312,7 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
   });
 
   test('only a drone the station never heard has no position to center on, and only outside View as (OD28)', () => {
-    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    const contact = new Float32Array([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0]);
     const at = (id: number, lens: Lens) => noPosition({ kind: 'drone', id }, lens, contact);
     expect([at(4, 'picture'), at(4, 'truth'), at(2, 'picture'), at(1, 'truth'), at(4, 'view'), noPosition(null, 'picture', contact)]).toEqual([true, true, false, false, false, false]);
     // The one contact-by-lens rule beneath it, the cards', the footprint's and the live query's: the station's outside

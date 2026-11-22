@@ -107,6 +107,8 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     sources: { kind: 'glyph', cell: cellOf('jammer-ghost'), ink: 'truth' },
     sourceFootprint: { kind: 'hatch', color: SOURCE_FOOTPRINT_STYLE.color, widthPx: SOURCE_FOOTPRINT_STYLE.widthPx, opacity: SOURCE_FOOTPRINT_STYLE.opacity, diagonal: SOURCE_FOOTPRINT_DIAGONAL },
     degraded: { kind: 'glyph', cell: droneCell('custody', false, 'plain'), ink: 'friendly' },
+    // A searching drone with the chevron above its frame, as the map draws a climbed one (heal console design, item 1).
+    climbed: { kind: 'glyph', cell: droneCell('search', false, false, true), ink: 'friendly' },
     coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
   };
   expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
@@ -254,8 +256,8 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   ]);
   expect([BADGE_MIN, badgeText(0, BADGE_MIN)]).toEqual([3, '3 SEARCHING']);
   expect(BADGE_BUCKET_PX).toBeGreaterThan(0);
-  // In the Picture group with the drones it stands for, after their two rows.
-  expect(layerGroups({ lens: 'picture', viewDrone: null })[1].rows.slice(0, 3).map((x) => x.id)).toEqual(['drone', 'handover', 'badge']);
+  // In the Picture group with the drones it stands for, after their three rows (the climb is the heal console's).
+  expect(layerGroups({ lens: 'picture', viewDrone: null })[1].rows.slice(0, 4).map((x) => x.id)).toEqual(['drone', 'handover', 'climbed', 'badge']);
   // Nothing on the map is named as a weapon would name it (the content boundary), M2a's rows among them.
   const all = [...rows('truth').values(), ...rows('view').values()];
   expect(['droneSilent', 'groupOut', 'mast', 'droneGhost'].filter((id) => !all.some((x) => x.id === id))).toEqual([]);

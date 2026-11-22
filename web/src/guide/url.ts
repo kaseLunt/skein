@@ -39,7 +39,11 @@ export function bareVisit(search: string): boolean {
   return START_PARAMS.every((p) => !q.has(p));
 }
 
-/** A step's scene as the start parameters the URL carries: the lens and the Comms layer only when not the defaults. */
+/**
+ * A step's scene as the start parameters the URL carries: the lens and the Comms layer only when not the defaults, and the
+ * step's input log, where it has one, as the `inputs` parameter reads it (`replayInputs`): JSON, so the same address
+ * without `tour` replays the same run.
+ */
 function sceneParams(step: Step): [string, string][] {
   return [
     ['scenario', step.scenario],
@@ -47,6 +51,7 @@ function sceneParams(step: Step): [string, string][] {
     ['at', String(step.start)],
     ...(step.lens === 'truth' ? ([['lens', 'truth']] as [string, string][]) : []),
     ...(step.comms ? ([['comms', '1']] as [string, string][]) : []),
+    ...(step.inputs ? ([['inputs', JSON.stringify(step.inputs)]] as [string, string][]) : []),
   ];
 }
 
@@ -79,7 +84,7 @@ export function withoutTour(page: Page): string {
   return `${pagePath(page)}${query([...new URLSearchParams(page.search)].filter(([k]) => k !== 'tour'))}`;
 }
 
-/** Whether the URL holds step `n`'s scene as `stepUrl` writes it: the same scenario, seed, second, lens and Comms layer. */
+/** Whether the URL holds step `n`'s scene as `stepUrl` writes it: the same scenario, seed, second, lens, Comms layer and input log. */
 function holdsScene(n: number, search: string): boolean {
   const q = new URLSearchParams(search);
   const want = new Map(sceneParams(STEPS[n - 1]));

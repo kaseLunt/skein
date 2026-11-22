@@ -4,6 +4,8 @@ import { DISMISSED_KEY } from '../src/guide/dismissal';
 import { RUN_FIGURES, type RunFigure, figureTicks } from '../src/guide/figures';
 import { SOURCE_URL } from '../src/guide/links';
 import { STEPS, TOUR_MINUTES, captionIndex, rateOf, tourSeconds, viewAt } from '../src/guide/steps';
+import { DRONE_CLIMBED, DRONE_RELAY, DRONE_SILENT } from '../src/scene/marks';
+import { droneCell } from '../src/scene/symbolGeometry';
 import { stepUrl } from '../src/guide/url';
 import type { useStore } from '../src/state/store';
 import { bannerCovered, ciTimeout, mutedText, symbolsUnder } from './frame';
@@ -17,7 +19,7 @@ import { bannerCovered, ciTimeout, mutedText, symbolsUnder } from './frame';
 type Win = {
   __skeinStore: typeof useStore;
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; num: Float64Array; x: Float32Array; y: Float32Array; visible: Uint8Array };
+  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; b: Float64Array; cell: Uint8Array; num: Float64Array; x: Float32Array; y: Float32Array; visible: Uint8Array };
   __skeinSceneStats: { measuredRegionSegments: number };
   __skeinView: { mpp: number };
   __shown?: { is: string | null; text: string; seeking: boolean; tick: number | null; custody: string | null }[];
@@ -116,6 +118,8 @@ function shown(page: Page, f: RunFigure) {
   if (r.at === 'mesh') return expect(page.getByTestId('mesh')).toHaveText(f.shows, { timeout: 20_000 });
   if (r.at === 'summary') return expect(page.getByTestId('panel').locator('.card-summary')).toContainText(f.shows, { timeout: 20_000 });
   if (r.at === 'reason') return expect(page.getByTestId('reason')).toContainText(f.shows, { timeout: 20_000 });
+  // The Orders panel's newest card's count of who holds its order.
+  if (r.at === 'order') return expect(page.getByTestId('order-receipt').first()).toHaveText(f.shows, { timeout: 20_000 });
   // The row's own state, whole: `held · D28` is not `held · D28 D47`.
   if (r.at === 'row') return expect(page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: new RegExp(`^${r.track}$`) }) }).locator('.status')).toHaveText(f.shows, { timeout: 20_000 });
   // The measured region's hatching, drawn: the cells themselves, whose label the solver may leave out.
@@ -358,9 +362,9 @@ test.describe('a first visit', () => {
   });
 
   test('the tour: Take the tour opens step 1, and each of the five steps loads its scene, shows its first caption, sets its speed, lens, Comms layer and selection, and plays; every figure its captions give is on the page at the caption’s first tick and its last; its captions set the view as simulated time reaches them; Next and Back go step by step, Finish shows the closing card, and the card shown again keeps the lens the visitor took', { tag: '@heavy' }, async ({ page }) => {
-    // Eight page loads, seven of them a step and its seek into its scene, 23 seeks to the ticks the run's figures are
-    // read at, and one order given: 76.4, 73.9 and 78.3 s over three runs on one worker (82.9 s before the order, with
-    // another job loading the machine; 5.1 min on PR #15's runner).
+    // Nine page loads, seven of them a step and its seek into its scene, 25 seeks to the ticks the run's figures are
+    // read at, and one order given, in a scene of its own (82.9 s was the slowest of three runs with eight loads and
+    // 23 seeks; 5.1 min on PR #15's runner).
     test.setTimeout(ciTimeout(82_900));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -463,28 +467,65 @@ test.describe('a first visit', () => {
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
     await page.getByTestId('guide-next').click();
 
-    // Step 5: Reach restored, and why. Six out before the raise, six held after it, then D3 and its card.
+    // Step 5: Cut off by terrain, back by itself. The order's line with the team out, the climb in Truth, the relay in
+    // the picture, the team's vehicles found at 8×, and D3's card. Its address carries the order, and the Orders panel
+    // is open to show its line.
     await loaded(5);
     await expect(page.getByTestId('guide-next')).toHaveText('Finish');
+    await expect(page.getByTestId('orders-panel')).toBeVisible();
     read.push(await runFigures(page, 5));
-    await caption(5, 2);
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:3');
+    // The caption that plays faster sets the speed, and the last sets it back: read standing on each one's first tick.
+    await caption(5, 4);
+    expect((await view(page)).rate).toBe(rateOf(8));
+    await caption(5, 5);
+    expect((await view(page)).rate).toBe(rateOf(1));
+    // Where the step ends, by premise: the first tick with the lost track's square gone from the map, the count at
+    // 3/3 held there and still half a minute on (it stands from T+01:29.5 to about T+02:31, then dips for ten seconds
+    // while one vehicle is lost and found again). The tick before, the square is still drawn.
+    const last = Math.round(STEPS[4].captions[5].at * 10);
+    const lost = page.locator('.label:not([hidden])', { hasText: /LOST/ });
+    await standAt(page, last - 1);
+    await expect(lost).toHaveCount(1, { timeout: 20_000 });
+    await standAt(page, last + 300);
+    await expect(page.getByTestId('custody')).toHaveText('3/3 held', { timeout: 20_000 });
+    await standAt(page, last);
+    await expect(lost).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByTestId('custody')).toHaveText('3/3 held', { timeout: 20_000 });
+    // The relay's card (M2 D12: a heard drone's card is its own record). Its own account leads: the summary, Task and
+    // WHY say it is the relay and why, with no option it will not take; the chip and the line under the summary are
+    // the station's reading, by name.
+    const relay = page.getByTestId('panel');
+    await expect(relay).toHaveAttribute('data-selected', 'drone:3');
+    await expect(relay.getByTestId('activity')).toHaveText('RELAY');
+    await expect(relay.locator('.card-summary')).toHaveText('Relay for its team since it climbed at T+00:29: the station’s heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it.', { timeout: 20_000 });
+    await expect(relay.getByTestId('station-climb')).toHaveText('At the station: its last heartbeat reported the climb and the station hears it directly, so the map names it RELAY.', { timeout: 20_000 });
+    await expect(relay).toContainText('relay · holding its place');
+    await expect(relay.getByTestId('reason')).toContainText('Holding its place as the relay · climbed ');
+    await expect(relay.getByTestId('climb-why')).toHaveText([
+      'Why it climbed: 10 s or more had passed without the station, and of the 6 drones it heard, itself among them, it ranked lowest: searchers before custodians, then by the value of the task.',
+      'Why it holds its place: a station heartbeat it heard in the last 10 s names it and it hears 5 teammates, so it is the relay: their reports reach the station through it, and it bids for no vehicle.',
+    ]);
+    await expect(relay.getByTestId('alternatives')).toHaveCount(0);
+    await expect(relay.getByTestId('choice-note')).toHaveCount(0);
     // The focus stays in the guide's card through the guide's own selection: on Play, the run being paused.
     await expect(page.getByTestId('guide-play')).toBeFocused();
     // How many ticks each step's figures were read at: every caption's first and last that a figure names.
     console.log(JSON.stringify({ scene: 'run figures', ticks: read }));
-    expect(read).toEqual([4, 8, 2, 4, 5]);
+    expect(read).toEqual([4, 8, 2, 4, 9]);
 
-    // The last caption asks for the 3 key. The visitor takes it, collapses the card and shows it again: the lens stays
-    // the one they took, and D3 stays selected (the card shown again sets nothing a caption did not just change).
-    await caption(5, 3);
+    // View as D3: the same account, the drone's own, and no line from the station. The visitor collapses the card and
+    // shows it again: the lens stays the one they took, and D3 stays selected (the card shown again sets nothing a
+    // caption did not just change).
     await page.keyboard.press('3');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+    await expect(relay.locator('.card-summary')).toContainText('Relay for its team since it climbed at T+00:29', { timeout: 20_000 });
+    await expect(relay.getByTestId('activity')).toHaveText('RELAY');
+    await expect(relay.getByTestId('station-climb')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(card(page)).toHaveCount(0);
     await page.keyboard.press('g');
     await expect(card(page)).toHaveAttribute('data-mode', 'step');
-    await expect(page.getByTestId('guide-caption')).toHaveText(STEPS[4].captions[3].text);
+    await expect(page.getByTestId('guide-caption')).toHaveText(STEPS[4].captions[5].text);
     expect([(await view(page)).lens, (await view(page)).select]).toEqual(['view', 'D3']);
     await page.keyboard.press('1');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
@@ -504,6 +545,7 @@ test.describe('a first visit', () => {
       ['Valley Watch, with interference', '/?scenario=/valley-watch-contested.json&seed=1&lookahead=0'],
       ['Cut Off', '/?scenario=/cut-off.json&seed=1&lookahead=0'],
       ['Far Valleys', '/?scenario=/far-valleys.json&seed=1&lookahead=0'],
+      ['Stranded', '/?scenario=/stranded.json&seed=1&lookahead=0'],
       ['Crossing', '/?scenario=/crossing.json&seed=1&lookahead=0'],
       ['Ridge Handoff', '/?scenario=/ridge-handoff.json&seed=1&lookahead=0'],
     ]);
@@ -522,7 +564,12 @@ test.describe('a first visit', () => {
     expect(await address(page)).toBe(stepUrl(5, page0, false));
     await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:3');
     // The order the closing card invites, as it says: a vehicle's card, Set high priority. Sent through the ground
-    // station, pending while the run is paused, then the vehicle has two custody slots, one of them filled.
+    // station, pending while the run is paused, then the vehicle has two custody slots, one of them filled. Given in
+    // Far Valleys, one of the closing card's scenes, after its mast is up, where D3 holds T003 alone: Stranded's three
+    // vehicles are not yet tracked at the step's last caption.
+    await page.goto('/?scenario=/far-valleys.json&seed=1&at=507.5&lookahead=0');
+    await started(page);
+    await standAt(page, 5075);
     await page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: /^T003$/ }) }).click();
     const order = page.getByTestId('panel');
     await expect(order.locator('.card-summary')).toContainText('now by D3', { timeout: 20_000 });
@@ -675,7 +722,7 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
   expect(errors).toEqual([]);
 });
 
-test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the handover’s two drones and its vehicle, and the far valley’s six drones, their vehicles, the station and its MAST label, stand inside the stage, clear of the guide’s card and of the stage’s controls', async ({ page }) => {
+test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the handover’s two drones and its vehicle, and the stranded team’s six drones with the labels its captions read, stand inside the stage, clear of the guide’s card and of the stage’s controls; the climbed chevron is on the relay alone, and only once the station has heard of the climb', async ({ page }) => {
   // Six page loads, three of the fifty-drone scene, at three window sizes, and the closing card at each: 36.3, 33.7 and
   // 31.6 s over three runs on one worker.
   test.setTimeout(ciTimeout(36_300));
@@ -683,7 +730,15 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
   page.on('pageerror', (e) => errors.push(e.message));
   const sizes = [[1600, 900], [1920, 1080], [1366, 630]] as const;
   const apart: number[] = [];
-  const closer: number[] = [];
+  const closeIn: number[] = [];
+  /** Each drone's mark as the map draws it: its atlas cell and its flags. */
+  const drawn = () =>
+    page.evaluate(() => {
+      const m = (window as unknown as Win).__skeinMarks;
+      const out: Record<string, [number, number]> = {};
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1) out[`D${m.a[i]}`] = [m.cell[i], m.b[i]];
+      return out;
+    });
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     // Step 2, stood on its first tick and on the hold's: D47, D28 and T018, and the map drawn close in.
@@ -698,38 +753,51 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
     // Close in: D47 and D28, 700 m apart on the ground, stand well over 120 px apart (35 to 61 px on the whole map).
     const at = (await framed(page, want2)).at;
     apart.push(Math.round(Math.hypot(at.D47[0] - at.D28[0], at.D47[1] - at.D28[1])));
-    // Step 5, before the raise and after it: every drone, track and the station drawn, and the mast's label.
+    // Step 5, close in on the stranded team: in contact as it opens, cut off at the hold, in Truth with D3's card open
+    // (which narrows the stage, or takes the list's place on the laptop), heard again with the relay named, and at the
+    // last caption, the vehicles found, with D3's card again. All six drones stand inside the stage each time, with the label the caption reads.
     await page.goto('/?tour=5&lookahead=0');
     await playing(page, 5);
-    for (const tick of [STEPS[4].start * 10, 4830]) {
+    const [c1, c2, c3, , c4] = STEPS[4].captions.slice(1).map((c) => Math.round(c.at * 10));
+    const scenes: [number, string[], string | null][] = [
+      [STEPS[4].start * 10, [], null],
+      [c1, ['6 OUT'], null],
+      [c2 + 50, ['TRUE POSITION · ', ' · 160 M AGL'], 'drone:3'],
+      [c3, ['RELAY · '], null],
+      [c4, ['RELAY · '], 'drone:3'],
+    ];
+    for (const [tick, labels, selected] of scenes) {
       await standAt(page, tick);
-      const want5 = { drones: tick === 4830 ? [1, 2, 3, 4, 5, 6] : [], labels: tick === 4830 ? ['MAST 90 M'] : ['6 OUT'], all: true };
-      await expect.poll(async () => (await framed(page, want5)).problems, { message: `step 5 at ${width} × ${height}, tick ${tick}`, timeout: 30_000 }).toEqual([]);
-    }
-    const wide = (await page.evaluate(() => (window as unknown as Win).__skeinView.mpp));
-    // With D3 selected the map is framed on the far valley alone: its card narrows the stage (or takes the list's place
-    // on the laptop), and the six drones, their vehicles and the ground D3's camera sees, 1.4 km round it, stand whole
-    // between the two cards. At the caption's first tick and at the step's last caption.
-    for (const tick of [Math.round(STEPS[4].captions[2].at * 10), Math.round(STEPS[4].captions[3].at * 10) + 50]) {
-      await standAt(page, tick);
-      await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:3');
-      await expect.poll(async () => (await framed(page, { drones: [1, 2, 3, 4, 5, 6], labels: [], all: 'vehicles', ring: { drone: 3, m: 1400 } })).problems, { message: `step 5 with D3's card at ${width} × ${height}, tick ${tick}`, timeout: 30_000 }).toEqual([]);
+      // The guide's own selection, or none: the inspector stays on the page, hidden, with nothing selected.
+      await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', selected ?? 'none');
+      await expect.poll(async () => (await framed(page, { drones: [1, 2, 3, 4, 5, 6], labels, all: 'vehicles' })).problems, { message: `step 5 at ${width} × ${height}, tick ${tick}`, timeout: 30_000 }).toEqual([]);
     }
     expect(await placement(page), `step 5 at ${width} × ${height}`).toEqual([]);
+    // The chevron, by the map's own marks. On the last tick before the station hears D3 the picture marks no climb,
+    // though D3 has been climbing for 8.8 s: its cell is the silent searcher's. On the next it is the climbed cell, with
+    // RELAY, and no other drone carries either.
+    const climb = DRONE_CLIMBED | DRONE_RELAY;
+    await standAt(page, c3 - 1);
+    await expect.poll(async () => Object.values(await drawn()).map(([, flags]) => flags & climb), { message: `no climb in the picture at ${width} × ${height}`, timeout: 20_000 }).toEqual([0, 0, 0, 0, 0, 0]);
+    expect((await drawn()).D3).toEqual([droneCell('search', true), expect.any(Number)]);
+    expect((await drawn()).D3[1] & DRONE_SILENT).toBe(DRONE_SILENT);
+    await standAt(page, c3);
+    await expect.poll(async () => (await drawn()).D3, { message: `the relay at ${width} × ${height}`, timeout: 20_000 }).toEqual([droneCell('search', false, false, true), climb]);
+    expect(Object.entries(await drawn()).filter(([, [, flags]]) => (flags & climb) !== 0).map(([name]) => name)).toEqual(['D3']);
+    await standAt(page, c4);
+    closeIn.push(Math.round((await page.evaluate(() => (window as unknown as Win).__skeinView.mpp)) * 10) / 10);
     // The closing card, the tallest, stands whole at this size too: its actions are in reach without scrolling.
-    const mpp = await page.evaluate(() => (window as unknown as Win).__skeinView.mpp);
     await page.getByTestId('guide-next').click();
     await expect(card(page)).toHaveAttribute('data-mode', 'closing');
     await expect(card(page).getByRole('button', { name: 'Explore' })).toBeInViewport({ ratio: 1 });
     expect(await placement(page), `the closing card at ${width} × ${height}`).toEqual([]);
     await page.getByTestId('guide-back').click();
     await expect(card(page)).toHaveAttribute('data-mode', 'step');
-    // Closer in than the step's own frame, which holds the station 6 km away.
-    closer.push(Math.round((wide / mpp) * 100) / 100);
   }
-  console.log(JSON.stringify({ scene: 'framed', d47ToD28Px: apart, valleyCloserBy: closer }));
+  console.log(JSON.stringify({ scene: 'framed', d47ToD28Px: apart, strandedMetresPerPx: closeIn }));
   expect(apart.every((px) => px > 120), String(apart)).toBe(true);
-  expect(closer.every((x) => x > 1.3), String(closer)).toBe(true);
+  // Close in: under 5 m a pixel, where every drone's label carries its height, the figure the Truth caption reads.
+  expect(closeIn.every((mpp) => mpp < 5), String(closeIn)).toBe(true);
   expect(errors).toEqual([]);
 });
 

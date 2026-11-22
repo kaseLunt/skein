@@ -178,7 +178,7 @@ test('an order applied at a tick after the one shown is not at the station yet; 
 
 test('the chips name each state (F30): REFUSED outlined in the attention ink, every other state and AHEAD a filled neutral chip', () => {
   expect(ORDER_CHIP).toEqual({ sent: 'SENT', 'at-station': 'AT STATION', refused: 'REFUSED', ended: 'ENDED' });
-  const card = (patch: Partial<OrderCard>): OrderCard => ({ id: 1, title: 'Watch area · Ridge watch · P1', state: 'sent', past: '', detail: null, ahead: false, go: null, target: 'Watch area · Ridge watch · P1', ...patch });
+  const card = (patch: Partial<OrderCard>): OrderCard => ({ id: 1, title: 'Watch area · Ridge watch · P1', state: 'sent', past: '', detail: null, receipt: null, ahead: false, go: null, target: 'Watch area · Ridge watch · P1', ...patch });
   const chip = (c: OrderCard) => {
     const m = /<span class="([^"]*)" data-testid="order-chip">([^<]*)<\/span>/.exec(renderToStaticMarkup(createElement(OrderCardView, { c })));
     return m ? [m[2], m[1]] : null;

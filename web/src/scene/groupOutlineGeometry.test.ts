@@ -31,7 +31,7 @@ function cache(rows: [number, number, number, number, 0 | 1, number][]) {
   const c = newFrameCache();
   rows.forEach(([id, e, n, age, silent, group], i) => {
     c.fleet.set([id, e, n, 300, age], i * FLEET_STRIDE);
-    c.contact.set([id, silent, 3, -1, -1, 1, group], i * 7);
+    c.contact.set([id, silent, 3, -1, -1, 1, group, 0], i * 8);
   });
   c.fleetCount = c.contactCount = rows.length;
   return c;
@@ -46,7 +46,7 @@ function groups(members: Point[][], heard: Point[] = []): Frame {
   let i = 0;
   const row = (e: number, n: number, u: number, silent: number, group: number) => {
     c.fleet.set([i + 1, e, n, u, 30], i * FLEET_STRIDE);
-    c.contact.set([i + 1, silent, 3, -1, -1, 0, group], i * 7);
+    c.contact.set([i + 1, silent, 3, -1, -1, 0, group, 0], i * 8);
     i++;
   };
   members.forEach((g, k) => g.forEach(([e, n]) => row(e, n, 100 * (k + 1), 1, k + 1)));

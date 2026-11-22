@@ -221,7 +221,7 @@ async function silentCentre(page: Page): Promise<{ x: number; y: number } | null
     const w = window as unknown as Win;
     const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
     const silent = new Set<number>();
-    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) silent.add(c[o]);
     let [x, y, n] = [0, 0, 0];
     for (let i = 0; i < m.count; i++) {
       if (m.kind[i] !== kind || !m.visible[i] || !silent.has(m.a[i])) continue;
@@ -1138,8 +1138,10 @@ test('@readability the slot maps as drawn: each live condition changes its sprit
   // Every live atlas condition with a base: the drone's custody, idle, handover, no contact (M2a: the NE broken ring, in
   // the mark channel) and degraded (M2b: jammed or deaf); the track's held, needs attention and high; the untracked ghost; the station's mast up (M2a Task 8:
   // the mast in its NE slot, in the frame's ink). Exact, so a condition the maps lose fails here.
-  expect(sprites.map((s) => s.name)).toHaveLength(10);
+  expect(sprites.map((s) => s.name)).toHaveLength(11);
   expect(sprites.map((s) => s.name)).toContain('drone: no contact');
+  // The climbed chevron (heal console): its pixels in its own slot, above the frame, and nowhere else.
+  expect(sprites.map((s) => s.name)).toContain('drone: climbed');
   expect(sprites.map((s) => s.name)).toContain('drone: degraded');
   expect(sprites.map((s) => s.name)).toContain('station: mast up');
   for (const s of sprites) {

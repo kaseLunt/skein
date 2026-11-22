@@ -220,6 +220,10 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum EventKind {
     OperatorInput(OperatorInput),
+    /// `drone`'s terrain guard acted, as the station learned it (heal console design, item 5): a heartbeat it received
+    /// on this tick carries the guard flag (`Heartbeat.guarded`, set when the guard acted since the drone's heartbeat
+    /// before). From the station's fleet entries alone: the tick the guard acted on is world truth, which the log does
+    /// not read, and a guard whose heartbeat is lost is never named.
     ClearanceGuard {
         drone: NodeId,
     },
@@ -312,6 +316,15 @@ pub enum EventKind {
         drone: NodeId,
         e: f64,
         n: f64,
+    },
+    /// Who holds intent version `version`, as the station knows it (heal console design, item 4): `received` of the
+    /// scenario's `fleet` drones last reported a version at or above it (`Sim::receipt`, from heartbeats alone). Logged
+    /// on the tick the station makes the version, and again on each tick the count changes, so the newest at or before
+    /// a tick is the receipt at that tick. An order's version is the one made on the tick the station applied it.
+    IntentReceipt {
+        version: u32,
+        received: u32,
+        fleet: u32,
     },
 }
 
@@ -474,7 +487,8 @@ pub struct Sim {
     /// from the state at the end of `load_snapshot`, so a restored run emits what a straight run does. Outside the state.
     conditions: BTreeMap<u32, TrackCondition>,
     /// Each drone's contact and newest heartbeat's sent tick at the end of the latest tick, ids 1..=N, by the station's
-    /// rule (`contact_into`): the contact events' "before", and the clearance guard's contact as a tick begins.
+    /// rule (`contact_into`): the contact events' "before", and the tick against which a heartbeat is new to the
+    /// station (the clearance guard's, read from its flag).
     /// Recomputed from the state in `load_snapshot`; `(false, None)` for each drone before the first tick. Presentation,
     /// outside the state and the digest.
     contact_before: Vec<(bool, Option<u64>)>,
@@ -491,6 +505,12 @@ pub struct Sim {
     degraded_before: Vec<bool>,
     degraded_now: Vec<bool>,
     region_raised_before: bool,
+    /// Each intent version's receipt count at the end of the latest tick (`receipts_into`), version `i + 1` at index
+    /// `i`: the receipt events' "before". A cache of the state, rebuilt in `load_snapshot`; empty before the first order.
+    /// Presentation, outside the state and the digest.
+    receipts_before: Vec<u32>,
+    /// Scratch for this tick's receipts in `display_events`, swapped with `receipts_before`.
+    receipts_now: Vec<u32>,
     /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
     positions: Vec<Vec3>,
     /// Derived receiver levels and physical transmitters; rebuilt after restore, never hashed.
@@ -616,6 +636,8 @@ impl Sim {
             degraded_before: vec![false; n],
             degraded_now: vec![false; n],
             region_raised_before: false,
+            receipts_before: Vec::new(),
+            receipts_now: Vec::new(),
             positions: Vec::new(),
             ni_dbm: Vec::with_capacity(n + 1),
             truth_interference: std::cell::RefCell::new(None),
@@ -985,25 +1007,15 @@ impl Sim {
         for d in &mut st.drones {
             d.guarded = kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT);
             if d.guarded {
+                // The metric, world truth in the state, counts every guard. The operator's log names none here: it
+                // learns of a guard from the drone's next heartbeat (`display_events`; heal console design, item 5).
                 st.metrics.clearance_interventions += 1;
-                // Test only: every guard, before the filter below.
+                // Test only: every guard, on the tick it acted.
                 #[cfg(test)]
                 self.unfiltered_guards.push(Event {
                     tick: t,
                     kind: EventKind::ClearanceGuard { drone: d.id },
                 });
-                // The operator's log names a guard only on a drone the station hears as the tick begins (U10); the
-                // metric, world truth in the state, counts every one.
-                if self
-                    .contact_before
-                    .get(d.id as usize - 1)
-                    .is_some_and(|c| c.0)
-                {
-                    self.events.push(Event {
-                        tick: t,
-                        kind: EventKind::ClearanceGuard { drone: d.id },
-                    });
-                }
             }
         }
 
@@ -1238,6 +1250,13 @@ impl Sim {
         self.display_events(t);
     }
 
+    /// Each intent version's receipt count now, versions 1 to the station's, into `out` (reused): `Sim::receipt`'s
+    /// `received`, the one count the receipt events and the order's card read. Nothing while no order has been given.
+    fn receipts_into(&self, out: &mut Vec<u32>) {
+        out.clear();
+        out.extend((1..=self.state.station.intent().version).map(|v| self.receipt(v).received));
+    }
+
     /// Each drone's contact and newest heartbeat's sent tick, by the station's rule, ids 1..=N, into
     /// `out` (reused: no allocation per tick).
     fn contact_into(&self, out: &mut Vec<(bool, Option<u64>)>) {
@@ -1264,6 +1283,8 @@ impl Sim {
         self.custody_into(&mut custody);
         let mut degraded = std::mem::take(&mut self.degraded_now);
         self.degraded_into(&custody, &mut degraded);
+        let mut receipts = std::mem::take(&mut self.receipts_now);
+        self.receipts_into(&mut receipts);
         let raised = self
             .state
             .station
@@ -1344,6 +1365,29 @@ impl Sim {
                 }),
                 (false, true, Some(last)) => push(EventKind::ContactRegained { drone, last }),
                 _ => {}
+            }
+        }
+        // A clearance guard, as the station learned it (heal console design, item 5): a heartbeat received on this tick
+        // (the fleet entry's sent tick moved since the tick before) that carries the guard flag. The station's fleet
+        // entries alone: `kinematics::step`'s answer in step 2 is truth, counted in the metric and never logged.
+        for (i, (&(_, before), &(_, reported))) in
+            self.contact_before.iter().zip(&contact).enumerate()
+        {
+            let drone = i as NodeId + 1;
+            if reported != before && station.fleet().get(&drone).is_some_and(|e| e.guarded) {
+                push(EventKind::ClearanceGuard { drone });
+            }
+        }
+        // An order's receipt (heal console design, item 4): each intent version's count by `Sim::receipt`, on the tick
+        // the station makes the version (no count before) and on each tick the count moves. Heartbeats alone.
+        let fleet = self.bundle.scenario.fleet.count();
+        for (i, &received) in receipts.iter().enumerate() {
+            if self.receipts_before.get(i) != Some(&received) {
+                push(EventKind::IntentReceipt {
+                    version: i as u32 + 1,
+                    received,
+                    fleet,
+                });
             }
         }
         for (i, (&was, &is)) in self.degraded_before.iter().zip(&degraded).enumerate() {
@@ -1462,6 +1506,7 @@ impl Sim {
         self.contact_now = std::mem::replace(&mut self.contact_before, contact);
         self.custody_now = std::mem::replace(&mut self.custody_before, custody);
         self.degraded_now = std::mem::replace(&mut self.degraded_before, degraded);
+        self.receipts_now = std::mem::replace(&mut self.receipts_before, receipts);
         self.region_raised_before = raised.is_some();
     }
 
@@ -1723,6 +1768,13 @@ pub struct DroneInfo {
     /// Station knowledge, not the drone's: for the Picture and Truth lenses only, never under View
     /// as, where the drone's own names stand (M1.5b pre-flight M16).
     pub numbers: Vec<TrackNumber>,
+    /// Its own climb (M2 spec §7.4), while climbed: when, the teammates already climbed then, and the drones it heard,
+    /// itself among them. The drone's own state, as its record is: View as and, by D12, a heard drone's card read it.
+    pub climb: Option<Climb>,
+    /// Whether it is its team's relay now, by its own rule (`Stranded::relay`).
+    pub relay: bool,
+    /// The teammates it heard within the last 5 s.
+    pub teammates: u32,
 }
 
 /// A drone's own track and the station number of the operator track it links to.
@@ -1889,6 +1941,10 @@ impl Sim {
         let mut degraded = Vec::new();
         self.degraded_into(&self.custody_before, &mut degraded);
         self.degraded_before = degraded;
+        // The receipt events' "before", from the restored station (heal console design, item 4).
+        let mut receipts = Vec::new();
+        self.receipts_into(&mut receipts);
+        self.receipts_before = receipts;
         self.region_raised_before = self
             .state
             .station
@@ -1924,6 +1980,9 @@ impl Sim {
                     })
                 })
                 .collect(),
+            climb: d.brain.climb(),
+            relay: (d.brain.custody()).is_some_and(|c| c.relay(self.state.tick)),
+            teammates: (d.brain.custody()).map_or(0, |c| c.teammates().len() as u32),
         })
     }
 
@@ -3636,7 +3695,7 @@ mod tests {
 
     /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
     /// load it.
-    fn committed(name: &str) -> Arc<ScenarioBundle> {
+    pub(super) fn committed(name: &str) -> Arc<ScenarioBundle> {
         bundle_at(&format!("scenarios/{name}.json"))
     }
 
@@ -5445,16 +5504,15 @@ mod tests {
             sim.tick()
         );
         // While the station does not hear them, the operator's log names neither a take nor a guard of theirs: a take only
-        // from the station's custody picture (above), which links a silent drone to nothing; a guard by the contact as its
-        // tick began (the truth step logs it before the station step), so a guard on the tick a drone falls silent is still
-        // heard.
+        // from the station's custody picture (above), which links a silent drone to nothing; a guard only from a heartbeat
+        // received on its tick (`heal_console_tests`), so its drone is heard on that tick.
         let silent = |d: NodeId, t: u64| {
             lost.iter().any(|l| l.1 == d && t >= l.0) && !back.iter().any(|b| b.1 == d && t >= b.0)
         };
         for e in &log {
             match e.kind {
                 EventKind::Custody { drone, .. } => assert!(!silent(drone, e.tick), "{e:?}"),
-                EventKind::ClearanceGuard { drone } => assert!(!silent(drone, e.tick - 1), "{e:?}"),
+                EventKind::ClearanceGuard { drone } => assert!(!silent(drone, e.tick), "{e:?}"),
                 _ => {}
             }
         }
@@ -5511,64 +5569,6 @@ mod tests {
                 .collect();
             assert!(after.is_empty(), "{contact_s} s: {after:?}");
         }
-    }
-
-    #[test]
-    fn the_log_names_a_guard_only_on_a_drone_the_station_heard_as_its_tick_began() {
-        // Test Ridges on the radio channel, drones 1–3 cut from 20 s to 50 s, launched 1 m above the ground and climbing at
-        // most 0.2 m/s: the guard lifts drones before the station first hears them, while it hears them, and while it has
-        // lost the cut ones. The test-only record holds every lift the metric counts; the operator's log names exactly those
-        // whose drone the station heard at the end of the tick before, the contact as the tick began (`contact_before`, U10).
-        let mut b = test_ridges_bundle();
-        b.scenario.drone.search_agl = 1.0;
-        b.scenario.drone.max_climb = 0.2;
-        b.scenario.channel = ChannelKind::Radio;
-        b.scenario.link_cuts = vec![cut(vec![1, 2, 3], 20.0, 50.0)];
-        let mut s = Sim::new(Arc::new(b), 1);
-        let n = s.drones().len();
-        // The station's contact with each drone at the end of the tick before, and whether it had heard it by then.
-        let (mut before, mut ever) = (vec![false; n], vec![false; n]);
-        // The recorded lifts on a drone never heard, heard, and heard and then lost, as each tick began.
-        let mut lifts = [0usize; 3];
-        for _ in 0..700 {
-            s.step();
-            let recorded = s.drain_unfiltered_guards();
-            let mut heard = Vec::new();
-            for e in recorded {
-                let EventKind::ClearanceGuard { drone } = e.kind else {
-                    panic!("{e:?} in the guard record");
-                };
-                let i = drone as usize - 1;
-                lifts[if before[i] {
-                    1
-                } else if ever[i] {
-                    2
-                } else {
-                    0
-                }] += 1;
-                if before[i] {
-                    heard.push(e);
-                }
-            }
-            let logged: Vec<Event> = (s.drain_events().into_iter())
-                .filter(|e| matches!(e.kind, EventKind::ClearanceGuard { .. }))
-                .collect();
-            assert_eq!(logged, heard, "the guards logged at tick {}", s.tick());
-            before = s.station_contact().map(|c| c.heard).collect();
-            for (e, &h) in ever.iter_mut().zip(&before) {
-                *e |= h;
-            }
-        }
-        // The check can fail each way: lifts the log must leave out on drones never heard and on drones heard and then
-        // lost, and lifts it must name. The record holds every lift the metric counts.
-        assert!(
-            lifts.iter().all(|&k| k > 0),
-            "lifts on drones never heard, heard, heard and then lost: {lifts:?}"
-        );
-        assert_eq!(
-            lifts.iter().sum::<usize>() as u64,
-            s.metrics().clearance_interventions
-        );
     }
 
     #[test]
@@ -6721,5 +6721,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod heal_console_tests;
 #[cfg(test)]
 mod radio_event_tests;

@@ -154,7 +154,7 @@ describe('the custody figure', () => {
 /** CONTACT rows of heard drones 1, 2, … last heard doing `codes`, in order. */
 const heardDoing = (...codes: number[]) => {
   const contact = new Float32Array(codes.length * CONTACT_STRIDE);
-  codes.forEach((c, i) => contact.set([i + 1, 0, c, -1, -1, 0, 0], i * CONTACT_STRIDE));
+  codes.forEach((c, i) => contact.set([i + 1, 0, c, -1, -1, 0, 0, 0], i * CONTACT_STRIDE));
   return contact;
 };
 
@@ -180,7 +180,7 @@ describe('the fleet bar', () => {
 });
 
 test("the fleet bar counts each drone the station has heard by its last-heard activity; a never-heard drone is in no segment (U11)", () => {
-  const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 2, 1, 4, -1, -1, 2, 2, 3, 0, 2, -1, -1, 0, 0]);
+  const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 0, 2, 1, 4, -1, -1, 2, 2, 0, 3, 0, 2, -1, -1, 0, 0, 0]);
   expect(fleetCounts(contact)).toEqual({ custody: 1, handover: 1, search: 1, idle: 0 });
 });
 

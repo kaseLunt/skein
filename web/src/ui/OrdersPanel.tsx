@@ -179,7 +179,8 @@ export function OrdersPanel() {
  * An order's card (design §4.10; notes §4.1): its title and Go to, named for where it goes (`target`: after a merge, the
  * survivor); its state's chip, `REFUSED` outlined in the attention ink and every other state a filled neutral chip on the
  * raised ground, with the states before it in muted words beside it; then the refusal's words, what ended it, or the merge it
- * followed. One sent after the tick shown reads `AHEAD`, muted with its card. One a jump showed pulses once (`onset`).
+ * followed; then who holds it (`received by 4 of 6`). One sent after the tick shown reads `AHEAD`, muted with its card. One a
+ * jump showed pulses once (`onset`).
  */
 export function OrderCardView({ c, onset = false }: { c: OrderCard; onset?: boolean }) {
   const tone = !c.ahead && c.state === 'refused' ? 'chip attention' : 'chip neutral filled';
@@ -199,6 +200,12 @@ export function OrderCardView({ c, onset = false }: { c: OrderCard; onset?: bool
         {c.past && <span className="past muted">{c.past}</span>}
       </div>
       {c.detail && <div className="detail">{c.detail}</div>}
+      {/* Who holds it, by the station's count of the versions its heartbeats report (heal console design, item 4). */}
+      {c.receipt && (
+        <div className="receipt" data-testid="order-receipt">
+          {c.receipt}
+        </div>
+      )}
     </li>
   );
 }

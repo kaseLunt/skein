@@ -235,6 +235,12 @@ function record(v: unknown, p: string): DecisionRecord {
   };
 }
 
+/** A drone's own record of its climb (`Climb`): the drone query's and the drone view's. */
+const climb = (v: unknown, p: string) => {
+  const c = obj(v, p);
+  return { tick: num(c.tick, `${p}.tick`), rank: num(c.rank, `${p}.rank`), heard: num(c.heard, `${p}.heard`) };
+};
+
 export function decodeDroneInfo(v: unknown, p = 'drone'): DroneInfo {
   const o = obj(v, p);
   const c = opt(o.command, `${p}.command`, (x, q) => {
@@ -254,6 +260,9 @@ export function decodeDroneInfo(v: unknown, p = 'drone'): DroneInfo {
       const n = obj(x, q);
       return { track: trackId(n.track, `${q}.track`), number: num(n.number, `${q}.number`) };
     }),
+    climb: opt(o.climb, `${p}.climb`, climb),
+    relay: bool(o.relay, `${p}.relay`),
+    teammates: num(o.teammates, `${p}.teammates`),
   };
 }
 
@@ -289,6 +298,9 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
     radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
     deaf: bool(o.deaf, `${p}.deaf`),
     heard_station: opt(o.heard_station, `${p}.heard_station`, num),
+    climb: opt(o.climb, `${p}.climb`, climb),
+    relay: bool(o.relay, `${p}.relay`),
+    teammates: num(o.teammates, `${p}.teammates`),
   };
 }
 
@@ -316,6 +328,8 @@ export function decodeStationDrone(v: unknown, p = 'station'): StationDroneInfo 
     footprint: arr(o.footprint, `${p}.footprint`, num),
     radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
     deaf: bool(o.deaf, `${p}.deaf`),
+    climbed: bool(o.climbed, `${p}.climbed`),
+    relay: bool(o.relay, `${p}.relay`),
   };
 }
 
@@ -357,6 +371,7 @@ export const EVENT_KINDS = [
   'ContactRegained',
   'DegradedCustodian',
   'InterferenceMeasured',
+  'IntentReceipt',
 ] as const;
 
 const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
@@ -430,6 +445,8 @@ function eventKind(v: unknown, p: string): SimEventKind {
       return { InterferenceMeasured: { drone: num(o.drone, `${p}.${name}.drone`), e: num(o.e, `${p}.${name}.e`), n: num(o.n, `${p}.${name}.n`) } };
     case 'ContactRegained':
       return { ContactRegained: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
+    case 'IntentReceipt':
+      return { IntentReceipt: { version: num(o.version, `${p}.${name}.version`), received: num(o.received, `${p}.${name}.received`), fleet: num(o.fleet, `${p}.${name}.fleet`) } };
     default:
       return fail(p, `one of ${EVENT_KINDS.join(', ')}`, v);
   }

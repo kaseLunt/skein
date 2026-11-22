@@ -232,7 +232,16 @@ export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = f
   if ('ContactRegained' in k) return `D${k.ContactRegained.drone} back in contact`;
   if ('DegradedCustodian' in k) return `D${k.DegradedCustodian.drone} ${k.DegradedCustodian.active ? 'degraded sole custodian' : 'custodian degradation cleared'}`;
   if ('InterferenceMeasured' in k) return `Interference first measured by D${k.InterferenceMeasured.drone}`;
+  if ('IntentReceipt' in k) return `Order ${receiptText(k.IntentReceipt)}`;
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
+}
+
+/**
+ * An order's receipt in words (heal console design, item 4): `received by 4 of 6`, and `received by all 6` when every drone
+ * of the fleet reports holding it. The station's count from heartbeats (`Sim::receipt`); the one form the orders log reads.
+ */
+export function receiptText(r: { received: number; fleet: number }): string {
+  return r.received >= r.fleet ? `received by all ${r.fleet}` : `received by ${r.received} of ${r.fleet}`;
 }
 
 /** The marked events at one tick of the strip, in log order: one mark, one button, one jump. */

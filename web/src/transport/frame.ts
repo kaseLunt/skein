@@ -74,20 +74,27 @@ export function droneState(code: number): DroneState {
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
 /** Floats per row of the M2a layers (`skein_engine::frame`): CONTACT, RADIO_LINK and MESH. */
-export const CONTACT_STRIDE = 7; // id, contact, activity, held_origin, held_seq, held_kind, group
+export const CONTACT_STRIDE = 8; // id, contact, activity, held_origin, held_seq, held_kind, group, climb
 export const RADIO_LINK_STRIDE = 5; // a, b, sinr_ab, sinr_ba, flags (truth)
 export const MESH_STRIDE = 5; // heard, fleet, groups_out, longest_silent_s, station_antenna_m
 
 /**
  * The station's knowledge of each drone it has heard, one row per fleet row in the same order (M2 §9). `heldOrigin` and
  * `heldSeq` name the operator track its last heartbeat's slot matched, only while heard (−1 otherwise); `heldKind` is
- * the slot as reported, heard or silent; `group` a silent drone's display group, labeled by its lowest member (0 heard).
+ * the slot as reported, heard or silent; `group` a silent drone's display group, labeled by its lowest member (0 heard);
+ * `climb` its climb as the station reads it (`CLIMB_CODE`): what its last heartbeat reported, and whether the station's own
+ * radio lists it. Under View as the one row is the viewed drone's own (`updateViewFrame`).
  */
-export const CONTACT = { id: 0, contact: 1, activity: 2, heldOrigin: 3, heldSeq: 4, heldKind: 5, group: 6 } as const;
+export const CONTACT = { id: 0, contact: 1, activity: 2, heldOrigin: 3, heldSeq: 4, heldKind: 5, group: 6, climb: 7 } as const;
 /** `CONTACT.contact` (`station::Contact`), pinned by `frame-codes.json`. */
 export const CONTACT_CODE = { heard: 0, silent: 1 } as const;
 /** `CONTACT.heldKind`, pinned by `frame-codes.json`: not the custody-link `kind`, which codes the same states 0 and 1. */
 export const HELD_KIND = { none: 0, custody: 1, handover: 2 } as const;
+/**
+ * `CONTACT.climb` (`skein_engine::frame::StationClimb`), pinned by `frame-codes.json`: `climbed`, its last heartbeat said
+ * so; `relay`, besides, the station hears it and the station's own radio lists it, so its team is heard through it.
+ */
+export const CLIMB_CODE = { none: 0, climbed: 1, relay: 2 } as const;
 /** `LINK.kind`, pinned by the same fixture. */
 export const LINK_KIND = { custody: 0, handover: 1 } as const;
 /** One true radio link, `a < b` by node id (0 the station): the Truth lens only (M2 D1). */

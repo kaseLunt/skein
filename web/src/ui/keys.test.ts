@@ -288,7 +288,7 @@ describe('every key means one thing (design §5, F36)', () => {
       flight.asked = null;
     });
     // The station hears D3 (its CONTACT row): a drone with a position to center on.
-    useStore.setState({ selection: null, lens: 'picture', curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
+    useStore.setState({ selection: null, lens: 'picture', curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0, 0]) } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'fit' });
     useStore.setState({ selection: { kind: 'drone', id: 3 } });
@@ -303,7 +303,7 @@ describe('every key means one thing (design §5, F36)', () => {
     });
     flight.asked = null;
     // CONTACT holds D3 alone: D4 has no row, so the station never heard it.
-    useStore.setState({ selection: { kind: 'drone', id: 4 }, lens: 'picture', toast: null, curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0]) } });
+    useStore.setState({ selection: { kind: 'drone', id: 4 }, lens: 'picture', toast: null, curr: { ...frameWith(100, false), contact: new Float32Array([3, 0, 2, -1, -1, 0, 0, 0]) } });
     press('f');
     expect([useStore.getState().toast, flight.asked]).toEqual(['D4: no position reported', null]);
     // Under View as the viewed drone knows itself: its own record has a position.

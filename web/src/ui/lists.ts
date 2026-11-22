@@ -7,8 +7,8 @@ import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
 import type { Hover, Lens, Selection } from '../state/store';
-import { lensContact, rowActivity, rowGroup, rowSilent } from '../scene/contact';
-import { CONTACT_STRIDE, type DroneState, FLEET, FLEET_STRIDE, MESH, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import { lensContact, rowActivity, rowClimb, rowGroup, rowSilent } from '../scene/contact';
+import { CLIMB_CODE, CONTACT_STRIDE, type DroneState, FLEET, FLEET_STRIDE, MESH, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
 import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from './alerts';
 import type { ShownArea } from './intent';
@@ -246,6 +246,17 @@ export function heldName(links: Float32Array, tracks: Float32Array, trackCount: 
   return trackName(holding, t < 0 ? null : tracks[t * TRACK_STRIDE + TRACK.number]);
 }
 
+/**
+ * A drone's status with its climb (heal console design, items 1 and 2), by the frame's CONTACT code: the relay reads `relay`,
+ * and its task after it only while it still reports a slot (a relay holds its place: `relay · handing over T039`, never
+ * `relay · searching`); a climbed drone that is not the relay reads `climbed · searching`. The station's reading in Picture
+ * and Truth; under View as, the drone's own.
+ */
+export function climbStatus(climb: number, state: DroneState, task: string): string {
+  if (climb === CLIMB_CODE.relay) return state === 'custody' || state === 'handover' ? `relay · ${task}` : 'relay';
+  return climb === CLIMB_CODE.climbed ? `climbed · ${task}` : task;
+}
+
 /** A clearance-guard event this recent, s, puts a drone under Needs attention (design §4.8). */
 export const GUARD_WINDOW_S = 60;
 
@@ -269,13 +280,14 @@ const LAST_ACTIVITY: Readonly<Record<DroneState, string>> = { custody: 'holding'
  * The Drones list (design §4.8, F23) from the display frame the lens filled: Out of contact first (M2a, design §4.8: each
  * silent drone by its display group, then id, with how long since the station heard it and what it was doing; then,
  * outside View as, each drone the station never heard, a `NO REPORT` row with nothing to fly to, OD28), then Needs
- * attention (a clearance guard in the last `GUARD_WINDOW_S`), Custody (holding or handing over), Searching, Idle; each
- * drone's task and its height above the ground. The task names the track the drone's link reaches by the one holder rule
+ * attention (a clearance guard in the last `GUARD_WINDOW_S`), Relay (a climbed drone the station hears directly:
+ * `climbStatus`), Custody (holding or handing over), Searching, Idle; each drone's task and its height above the ground. The task names the track the drone's link reaches by the one holder rule
  * (`holdingOf`), by the frame's station number, or by its own identity where the frame has none: under View as always,
  * since the View-as frame numbers nothing (M16). Under View as the frame holds the viewed drone alone, heard, so the list
  * is its own record: its place, activity and claim from its query; no teammate, whose place is the station's knowledge,
- * and no `NO REPORT` row, the station's knowledge too. `events` is the operator's log, whose guards come from the world's
- * kinematics: the list slot passes none under View as, since the drone's query holds no guard (`modelOf`, review I-1).
+ * and no `NO REPORT` row, the station's knowledge too. `events` is the operator's log, whose guards are the ones the
+ * station's heartbeats reported: the list slot passes none under View as, since the drone's query holds no guard (`modelOf`,
+ * review I-1).
  * The count is N, MESH's fleet, never-heard drones in it (the display frame's fleet rows before a MESH row, and under View
  * as, whose MESH row is zeros).
  */
@@ -286,14 +298,17 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const { tick: at, kind } = events[i];
     if (at <= tick && 'ClearanceGuard' in kind && !guards.has(kind.ClearanceGuard.drone)) guards.set(kind.ClearanceGuard.drone, at);
   }
-  const groups: Record<'attention' | DroneState, ListRow[]> = { attention: [], custody: [], handover: [], search: [], idle: [] };
+  const groups: Record<'attention' | 'relay' | DroneState, ListRow[]> = { attention: [], relay: [], custody: [], handover: [], search: [], idle: [] };
   const out: { group: number; id: number; row: ListRow }[] = [];
   for (let i = 0; i < c.fleetCount; i++) {
     const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
     // Its activity is the station's last-heard one (its CONTACT row), classed as the map's symbol classes it; under View as,
     // the query's.
     const state = droneState(rowActivity(c, i));
-    const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
+    // Its climb by its CONTACT row (the chevron on its icon, and `relay` in its status): never read from the drone.
+    const climb = rowClimb(c, i);
+    const climbed = climb !== CLIMB_CODE.none;
+    const task = climbStatus(climb, state, taskText(state, heldName(c.links, c.tracks, c.trackCount, id)));
     const guard = guards.get(id);
     // The guard's age in the lists' clock form, `guard 0:05 · holding T039`, as `unheld 0:12` and `stale 0:12` read (Q6).
     const condition = radioCondition(id, c.contact, c.radioNodes);
@@ -301,7 +316,7 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     // Amber and the attention group only where a held track depends on it (M2 §9); the status names the condition regardless.
     const attends = degraded && custodyDependsOn(id, c.links);
     const status = degraded ? `${condition.toUpperCase()} · ${task}` : guard === undefined ? task : `guard ${ageClock((tick - guard) / hz)} · ${task}`;
-    const icon = { cell: droneCell(state), ink: 'friendly' as const };
+    const icon = { cell: droneCell(state, false, false, climbed), ink: 'friendly' as const };
     const select = { kind: 'drone' as const, id };
     const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined || attends, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
     // Out of contact (M2 §9): its silent tone and badge, as the map draws it; how long since the station heard it and what
@@ -309,10 +324,10 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     // and it flies there as any drone row does.
     if (rowSilent(c, i)) {
       const age = c.fleet[i * FLEET_STRIDE + FLEET.age];
-      out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true), ink: 'friendly-silent' }, status: `${ageClock(age)} · ${LAST_ACTIVITY[state]}`, attention: age >= MESH_ATTENTION_S } });
+      out.push({ group: rowGroup(c, i), id, row: { ...row, icon: { cell: droneCell(state, true, false, climbed), ink: 'friendly-silent' }, status: `${ageClock(age)} · ${LAST_ACTIVITY[state]}`, attention: age >= MESH_ATTENTION_S } });
       continue;
     }
-    groups[guard !== undefined || attends ? 'attention' : state].push(row);
+    groups[guard !== undefined || attends ? 'attention' : climb === CLIMB_CODE.relay ? 'relay' : state].push(row);
   }
   // The drones the station never heard (OD28), by id, by the one rule (`listedNeverHeard`): named only once MESH counts one
   // silent, so a run's first seconds list no `NO REPORT` row (pre-flight L-15). None under View as: the station's knowledge.
@@ -328,6 +343,7 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
   const list = [
     { id: 'out', title: 'Out of contact', rows: [...out.map((o) => o.row), ...roster] },
     { id: 'attention', title: 'Needs attention', rows: groups.attention },
+    { id: 'relay', title: 'Relay', rows: groups.relay },
     { id: 'custody', title: 'Custody', rows: [...groups.custody, ...groups.handover].sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true })) },
     { id: 'search', title: 'Searching', rows: groups.search },
     { id: 'idle', title: 'Idle', rows: groups.idle },

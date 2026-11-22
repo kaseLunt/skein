@@ -62,7 +62,7 @@ function silentDroneFrame(): FrameCache {
   c.droneCount = 3;
   c.fleet.set([1, 12, 0, 400, 0.2, 2, 300, 300, 380, 42]);
   c.fleetCount = 2;
-  c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+  c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0]);
   c.contactCount = 2;
   return c;
 }
@@ -75,7 +75,7 @@ describe("Truth's drone error lines (U1)", () => {
     c.droneCount = 3;
     c.fleet.set([1, 12, 0, 400, 0.2, 2, 300, 300, 400, 42]);
     c.fleetCount = 2;
-    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0]);
     c.contactCount = 2;
     const full = new Float32Array(60);
     const n = droneErrorLinesInto(full, new Float32Array(60), new Float32Array(6), { full: 0, dim: 0, selected: 0 }, c, newFocus());
@@ -106,7 +106,7 @@ describe("Truth's drone error lines (U1)", () => {
     const c = silentDroneFrame();
     // Drone 1's rows dropped: silent drone 2 sits in fleet and CONTACT row 0.
     c.fleet.set([2, 300, 300, 380, 42]);
-    c.contact.set([2, 1, 3, -1, -1, 1, 2]);
+    c.contact.set([2, 1, 3, -1, -1, 1, 2, 0]);
     c.fleetCount = c.contactCount = 1;
     const full = new Float32Array(60);
     expect(droneErrorLinesInto(full, new Float32Array(60), new Float32Array(6), { full: 0, dim: 0, selected: 0 }, c, newFocus())).toEqual({ full: 1, dim: 0, selected: 0 });

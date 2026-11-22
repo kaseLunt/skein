@@ -15,7 +15,7 @@ import { rememberDismissed } from './dismissal';
 import { SOURCE_URL } from './links';
 import { CARD_GAP_PX, areaEdges, cardSide, frameGoal, freeRect } from './place';
 import { lastStep, useGuide } from './state';
-import { type Ground, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, viewChanges } from './steps';
+import { type Ground, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, speedAt, viewAt, viewChanges } from './steps';
 import { scenarioUrl, stepUrl } from './url';
 
 /*
@@ -60,8 +60,10 @@ function useTourStart(n: number | null): boolean {
 
 /**
  * The view follows the captions while the card shows (`viewChanges`): the step's whole view at its first showing on the
- * page, once the step has begun, then what each new caption changes, and nothing the visitor changed meanwhile. The
- * map's frame follows them too, where a caption names another ground (`frameAt`). A caption marked `hold` pauses the run
+ * page, with the list slot's panel where the step names one, once the step has begun, then what each new caption
+ * changes, and nothing the visitor changed meanwhile. The
+ * map's frame follows them too, where a caption names another ground (`frameAt`), and the speed, where one names
+ * another (`speedAt`). A caption marked `hold` pauses the run
  * as playback reaches it and stands it on the caption's own tick (`holdTick`): the pause reaches the worker a frame or
  * more after the tick drawn, and the moment held can be half a second long.
  */
@@ -72,13 +74,21 @@ function useCaptionView(step: Step, index: number, begun: boolean): void {
     once.shown = index;
     const s = useStore.getState();
     const to = viewChanges(step, from, index);
+    // The step's panel, at its first showing alone: a panel the visitor opens or closes after that is theirs.
+    if (from === null && step.panel !== undefined && s.listPanel !== step.panel) s.setListPanel(step.panel);
     if (to.lens !== undefined && s.lens !== to.lens) s.setLens(to.lens);
     if (to.comms !== undefined && s.layers.comms !== to.comms) s.toggleLayer('comms');
     // The frame at this caption: flown to where it differs from the last one's, and again once a selection of the
     // guide's own has opened its card, which changes the stage the frame is fitted to.
     const frame = () => frameNow(step, index);
     if (to.select !== undefined && to.select !== null && !sameSelection(to.select, s.selection)) select(to.select, frame);
+    // A caption that names no selection where the one before named one closes that card, if it is still the one the
+    // guide opened (a selection the visitor made since stays), and frames the stage it leaves.
+    else if (to.select === null && from !== null && viewAt(step, from).select !== null && sameSelection(viewAt(step, from).select!, s.selection)) deselect(frame);
     else if (from !== null && frameAt(step, from) !== frameAt(step, index)) frame();
+    // The speed, where this caption plays at another than the last one did (`speedAt`): a rate the visitor chose stays
+    // until a caption changes it.
+    if (from !== null && speedAt(step, from) !== speedAt(step, index)) s.setRate(rateOf(speedAt(step, index)));
     // Playback that reached it, never a seek the visitor made past it.
     const hold = holdTick(step, from, index, s.playing && s.seekTo === null, s.session?.tickHz ?? 10);
     if (hold !== null) {
@@ -100,6 +110,12 @@ function select(selection: Selection, after: () => void): void {
     if (at instanceof HTMLElement && at.isConnected) focusQuietly(at);
     after();
   });
+}
+
+/** Close the card the guide's own selection opened, then do `after`, once the stage has its room back. */
+function deselect(after: () => void): void {
+  useStore.getState().select(null);
+  setTimeout(after);
 }
 
 /** Go to step `n`: a page load, as the app starts one session per load. */
@@ -355,6 +371,7 @@ const SCENES: readonly { scenario: string; name: string }[] = [
   { scenario: '/valley-watch-contested.json', name: 'Valley Watch, with interference' },
   { scenario: '/cut-off.json', name: 'Cut Off' },
   { scenario: '/far-valleys.json', name: 'Far Valleys' },
+  { scenario: '/stranded.json', name: 'Stranded' },
   { scenario: '/crossing.json', name: 'Crossing' },
   { scenario: '/ridge-handoff.json', name: 'Ridge Handoff' },
 ];

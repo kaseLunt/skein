@@ -409,9 +409,9 @@ mod tests {
 
     #[test]
     fn only_groups_of_two_or_more_count_as_out() {
-        // CONTACT rows, `id, contact, activity, held_origin, held_seq, held_kind, group`: drones 1, 2 and 4 silent in
-        // group 1, drone 5 silent alone in group 5, drone 3 heard.
-        let row = |id: f32, silent: f32, group: f32| [id, silent, 0.0, -1.0, -1.0, 0.0, group];
+        // CONTACT rows, `id, contact, activity, held_origin, held_seq, held_kind, group, climb`: drones 1, 2 and 4 silent
+        // in group 1, drone 5 silent alone in group 5, drone 3 heard; none climbed.
+        let row = |id: f32, silent: f32, group: f32| [id, silent, 0.0, -1.0, -1.0, 0.0, group, 0.0];
         let mut rows = vec![
             row(1.0, 1.0, 1.0),
             row(2.0, 1.0, 1.0),

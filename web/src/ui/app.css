@@ -324,6 +324,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .order-card .chip.filled { border-color: var(--panel-raised); background: var(--panel-raised); }
 .order-card .past { font-size: 12px; line-height: 16px; }
 .order-card .detail { overflow-wrap: anywhere; }
+.order-card .receipt { font-size: 12px; line-height: 16px; }
 .order-card .muted, .order-card.ahead, .order-card.ahead .chip.filled { color: var(--muted); }
 /*
  * The Layers panel (design §4.11, F31), the legend, in the list slot: the lists' head, body and sticky group heads; a row
@@ -403,6 +404,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .card-head .eyebrow, .card-head .fresh { grid-column: 2 / -1; margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
 .card-head .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
 .panel .card-summary { margin: 16px 0 0; }
+.panel .card-note { margin: 8px 0 0; }
 /* A silent drone's card's banner (M2 §9, D12): the words in the text ink; the amber edge is the cue (ruling 6 keeps severity inks off words). */
 .card-banner { margin: 16px 0 0; padding: 8px; border-left: var(--line-rule) solid var(--attention); background: var(--panel-raised); }
 .facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 16px 0 0; }

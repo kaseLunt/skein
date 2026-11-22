@@ -1,4 +1,9 @@
 {
+  "climb": {
+    "climbed": 1,
+    "none": 0,
+    "relay": 2
+  },
   "contact": {
     "heard": 0,
     "silent": 1

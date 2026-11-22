@@ -251,5 +251,15 @@
         "n": 654.0
       }
     }
+  },
+  {
+    "tick": 3019,
+    "kind": {
+      "IntentReceipt": {
+        "version": 2,
+        "received": 31,
+        "fleet": 50
+      }
+    }
   }
 ]

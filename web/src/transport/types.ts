@@ -251,6 +251,12 @@ export interface DroneInfo {
   footprint: number[];
   /** Each of its own tracks that links to an operator track, with that track's station number (F38). */
   numbers: { track: TrackId; number: number }[];
+  /** Its own climb, while climbed (`skein_autonomy::climb::Climb`): the drone's own state, as its record is. */
+  climb?: Climb | null;
+  /** Whether it is its team's relay by its own rule. */
+  relay?: boolean;
+  /** The teammates it heard within the last 5 s. */
+  teammates?: number;
 }
 
 /** Mirrors `skein_engine::query::ViewTrack`. */
@@ -298,6 +304,22 @@ export interface DroneView {
   radio?: RadioReport | null;
   deaf?: boolean;
   heard_station?: number | null;
+  /** Its own climb (`skein_autonomy::climb::Climb`): when, its rank among those not yet climbed, the drones it heard then; null while not climbed. */
+  climb?: Climb | null;
+  /** Whether it is its team's relay by its own rule: climbed, hearing a teammate, named by a station heartbeat in the last 10 s. */
+  relay?: boolean;
+  /** The teammates it heard within the last 5 s. */
+  teammates?: number;
+}
+
+/**
+ * Mirrors `skein_autonomy::climb::Climb`: a drone's own record of its climb (M2 spec §7.4). `tick`, when; `rank`, how many
+ * of the drones it heard had climbed already; `heard`, the drones it heard then, itself among them.
+ */
+export interface Climb {
+  tick: number;
+  rank: number;
+  heard: number;
 }
 
 /** Mirrors `skein_model::msg::Held`: the slot a drone reports holding or handing over, and its own estimate of the track. */
@@ -329,6 +351,10 @@ export interface StationDroneInfo {
   footprint: number[];
   radio: RadioReport | null;
   deaf: boolean;
+  /** Its last heartbeat reported it climbed. */
+  climbed: boolean;
+  /** Besides, the station hears it and the station's own radio lists it: the relay, by the station's reading (CONTACT's `climb`). */
+  relay: boolean;
 }
 
 /** A drone's view and its coverage grid: seconds since each cell was observed (65535: never). */
@@ -377,7 +403,12 @@ export type SimEventKind =
   | { ContactRegained: { drone: number; last: number } }
   /** Station-observed onset/clear, with no emitter information. */
   | { DegradedCustodian: { drone: number; active: boolean } }
-  | { InterferenceMeasured: { drone: number; e: number; n: number } };
+  | { InterferenceMeasured: { drone: number; e: number; n: number } }
+  /**
+   * `received` of the scenario's `fleet` drones last reported holding intent version `version` or a later one
+   * (`Sim::receipt`): logged on the tick the station makes the version and on each tick the count moves.
+   */
+  | { IntentReceipt: { version: number; received: number; fleet: number } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {
