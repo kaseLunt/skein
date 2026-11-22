@@ -702,7 +702,7 @@ describe('writeSymbols', () => {
     c.droneCount = 3;
     c.fleet.set([1, 12, 0, 400, 0.2, 2, 300, 300, 400, 42]);
     c.fleetCount = 2;
-    c.contact.set([1, 0, 3, -1, -1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    c.contact.set([1, 0, 3, -1, -1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0]);
     c.contactCount = 2;
     // MESH counts a drone silent (42 s), so a drone with no CONTACT row is shown never heard (`namesNeverHeard`; OD28, L-15).
     c.mesh.set([1, 3, 1, 42, 0]);
@@ -741,7 +741,7 @@ describe('writeSymbols', () => {
     // By the drone's id, never its row: drone 1 never heard, 2 heard and 3 silent in fleet rows 0 and 1, so ghosts for 1 and 3.
     c.droneCount = 3;
     c.fleet.set([2, 500, 500, 400, 0.2, 3, 300, 300, 400, 42]);
-    c.contact.set([2, 0, 3, -1, -1, 1, 0, 3, 1, 3, -1, -1, 1, 3]);
+    c.contact.set([2, 0, 3, -1, -1, 1, 0, 0, 3, 1, 3, -1, -1, 1, 3, 0]);
     expect(draw().map((g) => g.id)).toEqual([1, 3]);
     // Never picked, nor drawn under the pointer: a click on drone 1's ghost, on the stage, selects nothing.
     const k = markOf(MARK.droneGhost);

@@ -118,9 +118,15 @@ export function ghostLabel(vehicle: number, untracked = false): LabelText {
   return { line1: `V${vehicle + 1}`, mono: true, line2: untracked ? 'NOT IN PICTURE' : '', tone: 'truth', priority: untracked ? PRIORITY.untracked : PRIORITY.ghost };
 }
 
-/** A drone ghost's label (U1): its id, `TRUE POSITION` (a map amplifier, C14), in the truth gray at the lowest priority, as a vehicle ghost's. */
-export function droneGhostLabel(id: number): LabelText {
-  return { line1: `D${id}`, mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost };
+/**
+ * A drone ghost's label (U1): its id, `TRUE POSITION` (a map amplifier, C14), in the truth gray at the lowest priority, as a
+ * vehicle ghost's. The selected drone's (`aglM`, its true height above the ground, m; null otherwise) adds the altitude
+ * amplifier, `TRUE POSITION · 240 M AGL`, at the selection's rank, so it stands beside the drone's own label, whose figure is
+ * the station's: where the two differ, the station does not know it (a climb it has not heard of).
+ */
+export function droneGhostLabel(id: number, aglM: number | null = null): LabelText {
+  if (aglM === null) return { line1: `D${id}`, mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost };
+  return { line1: `D${id}`, mono: true, line2: `TRUE POSITION · ${altitudeAmplifier(aglM)}`, tone: 'truth', priority: PRIORITY.selected };
 }
 
 /**
@@ -156,6 +162,11 @@ export function altitudeText(aglM: number): string {
 
 /** Line 2's word for a silent drone's age: a map amplifier, so upper case (2525D §5.3.6; M1.5c's C14). */
 export const LAST_WORD = 'LAST';
+/**
+ * Line 2's word for the relay (heal console design, item 2): a climbed drone the station hears directly, by the station's
+ * reading (CONTACT's `climb`; under View as, the drone's own rule). A map amplifier, so upper case.
+ */
+export const RELAY_WORD = 'RELAY';
 
 /**
  * A drone's label, or `null` when its tier leaves it to a badge: at the far tier every drone is
@@ -165,8 +176,11 @@ export const LAST_WORD = 'LAST';
  * A drone the station does not hear (`silentS`, its heartbeat age, s; null while heard) reads `LAST 0:42` in the attention
  * ink at the alert priority, labeled at the middle tier unless `grouped` (its group's label stands for it); `grouped`, at
  * the near tier, at `PRIORITY.grouped`, just below the alert, which its group's label carries.
+ * The relay (`relay`: heard, climbed and listed by the station's own radio) reads `RELAY`, in the text ink at a custodian's
+ * rank, labeled at the middle tier as a custodian is: it is the drone its team is heard through. Silence and a degraded
+ * radio come first, as the more urgent words.
  */
-export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false, condition: 'deaf' | 'jammed' | null = null, deafS: number | null = 0, depends = false): LabelText | null {
+export function droneLabel(id: number, activity: number, aglM: number, tier: Tier, silentS: number | null = null, grouped = false, condition: 'deaf' | 'jammed' | null = null, deafS: number | null = 0, depends = false, relay = false): LabelText | null {
   const line1 = `D${id}`;
   if (silentS !== null) {
     // Out of contact (M2 §9, OD22): `LAST 0:42`, the attention ink, the alert priority. In a group, the middle tier leaves it
@@ -186,8 +200,11 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
     const earned = state === 'handover' ? PRIORITY.alert : holding ? PRIORITY.held : PRIORITY.search;
     return { line1, mono: true, line2: tier === 'near' ? `${amplifier} · ${altitudeAmplifier(aglM)}` : amplifier, tone: depends ? 'attention' : 'plain', priority: depends ? PRIORITY.alert : earned };
   }
-  if (tier === 'far' || (tier === 'mid' && !holding)) return null;
+  if (tier === 'far' || (tier === 'mid' && !holding && !relay)) return null;
   const altitude = tier === 'near' ? altitudeAmplifier(aglM) : '';
+  if (relay && state !== 'handover') {
+    return { line1, mono: true, line2: altitude ? `${RELAY_WORD} · ${altitude}` : RELAY_WORD, tone: 'plain', priority: PRIORITY.held };
+  }
   if (state === 'handover') {
     return { line1, mono: true, line2: altitude ? `HANDOVER · ${altitude}` : 'HANDOVER', tone: 'plain', priority: PRIORITY.alert };
   }

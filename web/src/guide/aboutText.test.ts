@@ -72,24 +72,25 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([says('Imagery (the B key)'), shortcutFor('b', false)?.label]).toEqual([true, 'Relief or Imagery']);
   });
 
-  test('what the engine does and the console does not show yet is said so, by premise: instructions sent again until every drone has them, and the climb to relay, in the one scenario that sets it', () => {
-    expect(says('In the engine, and not yet on this console: the ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals; and in one scenario, Stranded, cut-off drones climb to relay for the others. The console does not show who has received an instruction, or mark a drone that has climbed.')).toBe(true);
+  test('instructions sent again until every drone has them, the climb to relay in the one scenario that sets it, and the console saying of both what the station has heard, each by premise', () => {
+    expect(says('The ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals. Only one scenario, Stranded, has cut-off drones climb to relay for the others; elsewhere a cut-off team waits for the break to end. What the console says of a climb, of the relay and of who has received an instruction is what the ground station has heard, so it trails what the drones themselves know.')).toBe(true);
     // In the engine: the two gates' committed baselines pass, each on its scenario.
     const intent = json('docs/perf/m2c/check-intent.json') as { scenario: string; passed: boolean; within_design_share: number };
     const reconnect = json('docs/perf/m2c/check-reconnect.json') as { scenario: string; passed: boolean; no_episode: number };
     expect([intent.scenario.startsWith('Cut Off'), intent.passed, intent.within_design_share]).toEqual([true, true, 1]);
     expect([reconnect.scenario.startsWith('Stranded'), reconnect.passed, reconnect.no_episode]).toEqual([true, true, 0]);
-    // "In one scenario, Stranded": the climb is a scenario's choice, and one committed scenario makes it. The guide
-    // offers that scenario nowhere, the console not yet showing what happens in it.
+    // "Only one scenario, Stranded": the climb is a scenario's choice, and one committed scenario makes it.
     const climbs = readdirSync(join(ROOT, 'scenarios')).filter((f) => f.endsWith('.json') && (json(`scenarios/${f}`) as { custody?: { helpers?: string } }).custody?.helpers === 'climb');
     expect(climbs).toEqual(['stranded.json']);
-    const guide = readFileSync(join(HERE, 'Guide.tsx'), 'utf8');
-    expect([STEPS.some((s) => s.scenario === '/stranded.json'), guide.includes('stranded')]).toEqual([false, false]);
-    // "Not yet on this console": the contract the console decodes carries no receipt of an instruction and no climb.
-    // When either arrives there, this sentence is due a rewrite, and this line says so.
+    // "What the console says … is what the ground station has heard": the contract the console decodes carries the
+    // station's reading of a climb and its count of who holds an instruction, and the console's code reads them.
     const contract = readFileSync(join(HERE, '../transport/types.ts'), 'utf8');
-    expect([/climbed/.test(contract), /receipt|received_by|RelayPlan/.test(contract)]).toEqual([false, false]);
-    expect(said.some((s) => /not built yet/i.test(s))).toBe(false);
+    expect([/climbed: boolean/.test(contract), /IntentReceipt: \{ version: number; received: number; fleet: number \}/.test(contract)]).toEqual([true, true]);
+    const reads = (file: string, what: RegExp) => what.test(readFileSync(join(HERE, '..', file), 'utf8'));
+    expect([reads('scene/Symbols.tsx', /rowClimb\(c, i\)/), reads('ui/orders.ts', /'IntentReceipt' in e\.kind/), reads('ui/stationCard.ts', /station\.climbed/)]).toEqual([true, true, true]);
+    // "So it trails what the drones themselves know": the engine's test of it, on Stranded, by name.
+    expect(text('crates/skein-engine/src/sim/heal_console_tests.rs')).toContain('fn stranded_the_picture_learns_of_the_climb_from_a_heartbeat_after_the_drone_knows_it()');
+    expect(said.some((s) => /not built yet|not yet on this console/i.test(s))).toBe(false);
   });
 
   test('the words: the scale figure is a native build’s, the vehicles are of unknown affiliation, and every character is one Plex Sans draws', () => {

@@ -13,7 +13,7 @@ import { groupRelated } from '../scene/groupOutlineGeometry';
 import { drawsMeasuredRegion } from '../scene/InterferenceLayer';
 import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
-import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_RELAY, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_MARKS, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { interferenceClusters } from '../scene/radio';
 import { sceneStats } from '../scene/sceneStats';
@@ -512,7 +512,7 @@ export function collectLabels(
       const textKey = -(key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0) + flags * TEXT_DRONE_FLAGS);
       let text = st.cache.get(textKey);
       if (text === undefined) {
-        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, Number.isNaN(m.num[k]) ? null : m.num[k], (flags & DRONE_DEPENDS) !== 0);
+        text = droneLabel(a, activity, m.value[k], textTier, silentS, (flags & DRONE_GROUPED) !== 0, (flags & DRONE_JAMMED) !== 0 ? 'jammed' : (flags & DRONE_DEAF) !== 0 ? 'deaf' : null, Number.isNaN(m.num[k]) ? null : m.num[k], (flags & DRONE_DEPENDS) !== 0, (flags & DRONE_RELAY) !== 0);
         st.cache.set(textKey, text);
       }
       // Related through the display frame's links: the station's in Picture and Truth
@@ -583,12 +583,17 @@ export function collectLabels(
       // untracked vehicles (`untracked`). Never dimmed, as a vehicle ghost's name; a click on it selects nothing (`labelTarget`).
       // It follows its drone's label rule (design batch Q9): none at the middle tier while the drone is grouped (the mark's
       // `b`, `DRONE_GROUPED`), where its group's `4 OUT` stands for it as it does for the drone's own label.
-      if (tier === 'far' || (tier === 'mid' && (m.b[k] & DRONE_GROUPED) !== 0)) continue;
+      // The selected drone's ghost is labeled at every tier, with its true height above the ground (the mark's `value`),
+      // at the selection's rank: the figure the station's own label for the drone cannot know. Its words under a key of
+      // their own, so the plain label's are never served for it; the figure keeps the figures' 1 Hz.
+      const picked = selection !== null && selection.kind === 'drone' && selection.id === a;
+      if (!picked && (tier === 'far' || (tier === 'mid' && (m.b[k] & DRONE_GROUPED) !== 0))) continue;
       const key = KEY.droneGhost + a;
-      let text = st.cache.get(key);
+      const textKey = picked ? -(key + TEXT_SELECTED) : key;
+      let text = st.cache.get(textKey);
       if (!text) {
-        text = droneGhostLabel(a);
-        st.cache.set(key, text);
+        text = droneGhostLabel(a, picked ? m.value[k] : null);
+        st.cache.set(textKey, text);
       }
       addFor(st, key, text, text.priority, x, y, own, false);
     } else if (kind === MARK.lost) {

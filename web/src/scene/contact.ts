@@ -1,5 +1,5 @@
 import type { Lens } from '../state/store';
-import { CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE } from '../transport/frame';
+import { CLIMB_CODE, CONTACT, CONTACT_CODE, CONTACT_STRIDE, FLEET, FLEET_STRIDE } from '../transport/frame';
 
 /*
  * The station's knowledge of each drone the display frame holds: CONTACT, one row per fleet row (M2 §9; departure 5
@@ -23,6 +23,15 @@ export function rowActivity(c: ContactLayer, i: number): number {
 /** Whether the station does not hear fleet row `i`'s drone, by its contact rule. */
 export function rowSilent(c: ContactLayer, i: number): boolean {
   return i < c.contactCount && c.contact[i * CONTACT_STRIDE + CONTACT.contact] === CONTACT_CODE.silent;
+}
+
+/**
+ * Fleet row `i`'s climb (`CLIMB_CODE`): none, climbed, or the relay. In Picture and Truth the station's reading: what the
+ * drone's last heartbeat reported, and for the relay that the station also hears it and its own radio lists it. Under View
+ * as, the viewed drone's own (`updateViewFrame`). None for a row the frame has no CONTACT for.
+ */
+export function rowClimb(c: ContactLayer, i: number): number {
+  return i < c.contactCount ? c.contact[i * CONTACT_STRIDE + CONTACT.climb] : CLIMB_CODE.none;
 }
 
 /** Fleet row `i`'s display group while silent (its lowest member's id); 0 while heard. */

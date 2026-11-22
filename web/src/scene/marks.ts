@@ -48,6 +48,9 @@ export const DRONE_GROUPED = 2;
 export const DRONE_DEAF = 4;
 export const DRONE_JAMMED = 8;
 export const DRONE_DEPENDS = 16;
+/** Its last heartbeat reported it climbed (the chevron), and it is the relay by the station's reading (`RELAY` on its label): CONTACT's `climb`. */
+export const DRONE_CLIMBED = 32;
+export const DRONE_RELAY = 64;
 
 /** Buffers for `MAX_MARKS` marks, allocated once. */
 export function newMarks() {

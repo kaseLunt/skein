@@ -1,16 +1,19 @@
 import { boxOf } from '../scene/flight';
 import type { SkeinState } from '../state/store';
-import type { OperatorInput, SimEvent, TrackId } from '../transport/types';
+import type { OperatorInput, RecordedInput, SimEvent, TrackId } from '../transport/types';
 import type { AlertGo } from './alerts';
 import { formatClock } from './format';
 import { sameInput } from './intent';
 import { priorityLabel } from './priority';
 import { refusalText } from './refusal';
+import { receiptText } from './timelineMath';
 import { type NumberIndex, lensName, numberIndex } from './trackNames';
 
 /*
- * The orders log (design §4.10, F30; C12): one card per operator input sent this session, from the store's record joined to
- * the event log at the tick shown. Pure. M2b adds receipts (`RECEIVED 31/50`, `DONE`), M3 acceptance and drafts.
+ * The orders log (design §4.10, F30; C12): one card per operator input sent this session, or carried in the session's
+ * replayed input log, from the store's record joined to the event log at the tick shown. Pure. Each order the station made
+ * an intent version for says who holds it (heal console design, item 4: `received by 4 of 6`). M3 adds acceptance and
+ * drafts.
  */
 
 /** An operator input sent this session and what became of it (the store's `orders`). */
@@ -38,6 +41,12 @@ export interface OrderCard {
   past: string;
   /** The refusal's words, what ended it, or the merge its high priority followed into a survivor; null otherwise. */
   detail: string | null;
+  /**
+   * Who holds it at the tick shown, as the station knows from heartbeats (`receiptAt`, `receiptText`): `received by 4 of 6`,
+   * `received by all 6`. Null before the station applies it, for a refusal, and for an input the station made no intent
+   * version for (a patrol area, or one that changed nothing).
+   */
+  receipt: string | null;
   /** Sent after the tick shown (after a seek back): muted, `AHEAD`. */
   ahead: boolean;
   go: AlertGo | null;
@@ -97,6 +106,39 @@ export function orderOf(orders: readonly OrderRecord[], input: OperatorInput, ti
   return orders.find((o) => appliedAs(o, input, tick))?.id ?? null;
 }
 
+/**
+ * The receipt at `tick` of the intent version the station made on the tick it applied an order, `appliedAt` (heal console
+ * design, item 4): the log's newest `IntentReceipt` of that version at or before `tick`. The engine logs a version's first
+ * receipt on the tick the station makes it, and one more each time its count moves, so the version an order made is the one
+ * whose first receipt in the log is at `appliedAt`; an input that made none there has no receipt, null. Station knowledge:
+ * the count is `Sim::receipt`'s, from heartbeats.
+ */
+export function receiptAt(events: readonly SimEvent[], appliedAt: number, tick: number): { version: number; received: number; fleet: number } | null {
+  const seen = new Set<number>();
+  let made: number | null = null;
+  let latest: { version: number; received: number; fleet: number } | null = null;
+  for (const e of events) {
+    if (e.tick > tick) break;
+    if (!('IntentReceipt' in e.kind)) continue;
+    const r = e.kind.IntentReceipt;
+    if (!seen.has(r.version)) {
+      seen.add(r.version);
+      if (e.tick === appliedAt) made = r.version;
+    }
+    if (r.version === made) latest = r;
+  }
+  return latest;
+}
+
+/**
+ * The orders a session starts with (heal console design, the tour): each operator input of its replayed log (`?inputs=`), as
+ * an order sent the tick before the one it is scheduled for, the gap a live order has. Before then its card reads `AHEAD`,
+ * as an order ahead of the tick shown does. Exercise entries are no orders. Ids follow `after`, the store's `pendingSeq`.
+ */
+export function replayedOrders(log: readonly RecordedInput[], after: number): OrderRecord[] {
+  return log.flatMap((r) => ('input' in r ? [r] : [])).map((r, i) => ({ id: after + i + 1, input: r.input, sent: r.tick - 1, tick: r.tick, refused: null }));
+}
+
 /** What a card still SENT says beside its chip while paused (Task 12d B2): nothing reaches the station until play. */
 export const APPLIES_ON_PLAY = 'applies on play';
 
@@ -133,7 +175,8 @@ function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: nu
   const waiting = state === 'sent' && !ahead && paused ? APPLIES_ON_PLAY : '';
   const past = [state !== 'sent' ? `sent ${formatClock(o.sent, hz)}` : waiting, state === 'ended' ? `at station ${formatClock(appliedAt!, hz)}` : ''].filter((x) => x !== '').join(' · ');
   const detail = o.refused !== null ? refusalText(o.refused, name) : (end?.why ?? high?.merged ?? null);
-  return { id: o.id, title, state, past, detail, ahead, go, target };
+  const held = appliedAt === null ? null : receiptAt(events, appliedAt, tick);
+  return { id: o.id, title, state, past, detail, receipt: held === null ? null : receiptText(held), ahead, go, target };
 }
 
 /**

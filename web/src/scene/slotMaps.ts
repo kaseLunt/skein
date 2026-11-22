@@ -6,15 +6,15 @@ import { BADGE_NE, BADGE_NW, BADGE_PX, BOX_PX, EXTENTS, HALO_PX, SIDC, SYMBOLS, 
  * change and the value each condition owns there. No slot value has two owners; no symbol is dashed (dashed means planned:
  * previews and pending orders only); a condition a later milestone adds is reserved here, with no cell, until it is drawn
  * (S5: the drone's "no contact", "silent" and "last heard" are live from M2a Task 6, the broken ring at the NE anchor in its
- * own cells; the station's "mast up" from M2a Task 8, the mast at its NE anchor). `slotMaps.test.ts` checks the geometry;
- * `slotSprites` the pixels.
+ * own cells; the station's "mast up" from M2a Task 8, the mast at its NE anchor; the drone's "climbed", the chevron in its top
+ * slot, and the relay's `RELAY`, from the heal console). `slotMaps.test.ts` checks the geometry; `slotSprites` the pixels.
  */
 
 /** The milestone a condition comes with: live from M1, M1.5 or M2a, or reserved for a later slice (M2's; `'M1.5d'` joins only under the Task 12 contingency). */
 export type Since = 'M1' | 'M1.5' | 'M2a' | 'M2b' | 'M2c' | 'M2e';
 /** Where a slot is drawn: in the atlas cell (`cell` against `base` shows it), the instance's tint, the label, or a line layer. */
 export type DrawnBy = 'atlas' | 'tint' | 'label' | 'layer';
-export type Slot = 'fill' | 'frame' | 'nw' | 'ne' | 'mark' | 'outer' | 'ink' | 'tone' | 'altitude' | 'line2' | 'leader' | 'ellipse' | 'trail' | 'ring';
+export type Slot = 'fill' | 'frame' | 'nw' | 'ne' | 'top' | 'mark' | 'outer' | 'ink' | 'tone' | 'altitude' | 'line2' | 'leader' | 'ellipse' | 'trail' | 'ring';
 
 export interface Condition {
   /** What it means, in the legend's words. */
@@ -55,7 +55,10 @@ export const SLOT_MAPS: SlotMap[] = [
       { name: 'no contact', slot: 'ne', value: 'broken ring', ...live('M2a', 'atlas', droneCell('search', true), droneCell('search')) },
       { name: 'degraded', slot: 'ne', value: 'wave with a bar', ...live('M2b', 'atlas', droneCell('search', false, 'plain'), droneCell('search')) },
       { name: 'silent', slot: 'tone', value: 'friendly at 0.78 luminance', ...live('M2a', 'tint') },
-      { name: 'climbed', slot: 'altitude', value: 'open up-chevron', ...reserved('M2c', 'label') },
+      // As built (heal console design, item 1): above the frame, in the atlas, so the mark stands with the symbol at every
+      // zoom and never waits on a label; design §4.5 had reserved it before the altitude figure.
+      { name: 'climbed', slot: 'top', value: 'open up-chevron', ...live('M2c', 'atlas', droneCell('search', false, false, true), droneCell('search')) },
+      { name: 'relay (climbed, heard directly)', slot: 'line2', value: 'RELAY', ...live('M2c', 'label') },
       { name: 'altitude', slot: 'line2', value: '180 M AGL', ...live('M1', 'label') },
       { name: 'last heard', slot: 'line2', value: 'LAST 0:42', ...live('M2a', 'label') },
       { name: 'deaf', slot: 'line2', value: 'DEAF 0:14', ...live('M2b', 'label') },
@@ -114,7 +117,7 @@ const C = BOX_PX / 2;
 
 /**
  * The box a slot's ink lies in, CSS px within the cell (y down), for `cell` against `base`: a badge's box with its stroke;
- * for the mark, the space above the base's frame; for the fill and the frame, the outline's ink in either cell (its first
+ * for the mark, and for a drone's top slot (the climbed chevron, in the frame's ink), the space above the base's frame; for the fill and the frame, the outline's ink in either cell (its first
  * shape with its stroke: the mark keeps its own slot); the whole cell for the outer frame. The test checks the geometry
  * inside it, `slotSprites` the pixels inside and out.
  */
@@ -123,7 +126,7 @@ export function slotBox(slot: Slot, cell: number, base: number): [number, number
   if (slot === 'nw') return [BADGE_NW[0] - h, BADGE_NW[1] - h, BADGE_NW[0] + h, BADGE_NW[1] + h];
   if (slot === 'ne') return [BADGE_NE[0] - h, BADGE_NE[1] - h, BADGE_NE[0] + h, BADGE_NE[1] + h];
   if (slot === 'outer') return [0, 0, BOX_PX, BOX_PX];
-  if (slot === 'mark') return [C - 5, 0, C + 5, C + EXTENTS[base * 4 + 1] + HALO_PX];
+  if (slot === 'mark' || slot === 'top') return [C - 5, 0, C + 5, C + EXTENTS[base * 4 + 1] + HALO_PX];
   // The outline's ink: its points widened by half its stroke. Not `EXTENTS`, which would take in a track's attention mark.
   const ink = (k: number) => {
     const { points, width } = SYMBOLS[k].shapes[0];

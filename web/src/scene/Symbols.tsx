@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import {
+  CLIMB_CODE,
   CONTACT,
   CONTACT_STRIDE,
   DRONE,
@@ -24,14 +25,14 @@ import { type StageRect, stageBounds } from '../ui/layout';
 import { namesNeverHeard } from '../ui/meshText';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
-import { MAX_GROUPS, rowActivity, rowSilent } from './contact';
+import { MAX_GROUPS, rowActivity, rowClimb, rowSilent } from './contact';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
 import { LABEL_LIFT_PX, groundOffsetInto, labeledGroup } from './groupOutlineGeometry';
 import { custodiansInto, custodyDependsOn, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { DRONE_CLIMBED, DRONE_DEAF, DRONE_JAMMED, DRONE_DEPENDS, DRONE_GROUPED, DRONE_RELAY, DRONE_SILENT, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
 import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
@@ -277,7 +278,8 @@ export function writeSymbols(
   // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one. A drone
   // with no CONTACT row is shown never heard only once MESH counts one silent, by the Drones list's rule (`namesNeverHeard`;
   // OD28, L-15): in a run's first seconds every drone is merely not heard yet. The mark carries the drone's `DRONE_GROUPED`
-  // in `b`, as the drone's own mark does, so its label follows the drone's (design batch Q9).
+  // in `b`, as the drone's own mark does, so its label follows the drone's (design batch Q9), and its true height above the
+  // ground in `value`, which the selected drone's ghost reads (`droneGhostLabel`).
   if (c.droneCount > 0) {
     const never = namesNeverHeard(c.mesh);
     s.contactById.fill(NO_ROW, 0, c.droneCount + 1);
@@ -290,7 +292,7 @@ export function writeSymbols(
       const row = s.contactById[id];
       if (row === HEARD_ROW || (row === NO_ROW && !never)) continue;
       const o = d * DRONE_STRIDE;
-      w.put(c.drones[o + DRONE.e], c.drones[o + DRONE.u], -c.drones[o + DRONE.n], CELL.droneGhost, s.truth, focusAlpha(f, droneRelated(f, id)), MARK.droneGhost, id, row === GROUPED_ROW ? DRONE_GROUPED : 0);
+      w.put(c.drones[o + DRONE.e], c.drones[o + DRONE.u], -c.drones[o + DRONE.n], CELL.droneGhost, s.truth, focusAlpha(f, droneRelated(f, id)), MARK.droneGhost, id, row === GROUPED_ROW ? DRONE_GROUPED : 0, 0, c.droneAgl[d]);
     }
   }
   // The ground station, in every lens: its position is public mission data
@@ -362,8 +364,12 @@ export function writeSymbols(
     const radio = silent ? undefined : c.radioNodes.find((node) => node.id === id);
     const degraded = radio?.jammed || radio?.deaf;
     const depends = degraded && custodyDependsOn(id, c.links);
-    const cell = droneCell(droneState(activity), silent, degraded ? depends ? 'attention' : 'plain' : false);
-    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0) | (radio?.deaf ? DRONE_DEAF : 0) | (radio?.jammed ? DRONE_JAMMED : 0) | (depends ? DRONE_DEPENDS : 0);
+    // Its climb by the frame's CONTACT code (heal console design, items 1 and 2): the station's reading of its last
+    // heartbeat and of its own radio; under View as, the viewed drone's own. The chevron while climbed; `RELAY` on its label
+    // while it is the relay (`DRONE_RELAY`).
+    const climb = rowClimb(c, i);
+    const cell = droneCell(droneState(activity), silent, degraded ? depends ? 'attention' : 'plain' : false, climb !== CLIMB_CODE.none);
+    const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0) | (radio?.deaf ? DRONE_DEAF : 0) | (radio?.jammed ? DRONE_JAMMED : 0) | (depends ? DRONE_DEPENDS : 0) | (climb !== CLIMB_CODE.none ? DRONE_CLIMBED : 0) | (climb === CLIMB_CODE.relay ? DRONE_RELAY : 0);
     const alpha = focusAlpha(f, droneRelated(f, id));
     const e = c.fleet[o + FLEET.e];
     const n = c.fleet[o + FLEET.n];
@@ -437,7 +443,7 @@ export function writeSymbols(
     const radio = silent ? undefined : c.radioNodes.find((node) => node.id === id);
     const degraded = radio?.jammed || radio?.deaf;
     const tone = degraded ? custodyDependsOn(id, c.links) ? 'attention' : 'plain' : false;
-    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent, tone), silent ? s.silent : s.friendly, 1, 0);
+    w.put(at.x, at.y, at.z, droneCell(droneState(rowActivity(c, row)), silent, tone, rowClimb(c, row) !== CLIMB_CODE.none), silent ? s.silent : s.friendly, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);

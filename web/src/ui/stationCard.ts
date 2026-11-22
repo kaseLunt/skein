@@ -17,6 +17,8 @@ import { lensName } from './trackNames';
 
 export interface StationCard {
   activity: Activity;
+  /** Its last heartbeat reported it climbed: the chevron on its glyph, and `CLIMBED_SILENT_NOTE` after its summary. */
+  climbed: boolean;
   banner: string;
   summary: string;
   facts: Fact[];
@@ -62,6 +64,51 @@ export function radioFacts(info: Pick<StationDroneInfo, 'heard_station' | 'radio
   ];
 }
 
+/** A drone's climb as its card says it (heal console design, items 2 and 3): the chip, and one plain sentence; null with no climb to say. */
+export interface ClimbCard {
+  relay: boolean;
+  note: string;
+}
+
+/**
+ * The station's reading, for Picture and Truth: what its last heartbeat reported and what the station's own radio hears
+ * (`StationDroneInfo.climbed`, `relay`). It says nothing the drone did not report: why it climbed is the drone's.
+ */
+export const RELAY_NOTE = 'Relay: it reported that it climbed, the station hears it directly, and it holds its place so that its team keeps its link to the station.';
+export const CLIMBED_NOTE = 'It reported that it climbed. The station does not hear it directly, so it is not the relay: its reports arrive through a teammate.';
+/** A silent drone's, in the past tense, as its card is. */
+export const CLIMBED_SILENT_NOTE = 'Its last heartbeat reported that it had climbed.';
+
+/** How long a relay stays one without a station heartbeat that names it, s (`skein_autonomy::climb::RELAY_LAPSE_TICKS`, 100 ticks). */
+const RELAY_LAPSE_S = 10;
+
+/**
+ * The drone's own account, for View as (`DroneView.climb`, `relay`, `teammates`, its own state): when it climbed, and
+ * whether it is the relay by its own rule, which asks that it hear a teammate and that a station heartbeat named it within
+ * `RELAY_LAPSE_S`. Each sentence is one branch of that rule.
+ */
+export function ownClimbNote(view: Pick<DroneView, 'climb' | 'relay' | 'teammates'>, hz: number): string | null {
+  if (!view.climb) return null;
+  const at = `It climbed at ${formatClock(view.climb.tick, hz)}.`;
+  const n = view.teammates ?? 0;
+  if (view.relay) return `${at} It is its team’s relay: the station’s heartbeat names it and it hears ${n} teammate${n === 1 ? '' : 's'}, so it holds its position.`;
+  if (n === 0) return `${at} It is not the relay: it hears no teammate to relay for, so it carries on with its task.`;
+  return `${at} It is not the relay: no station heartbeat it heard in the last ${RELAY_LAPSE_S} s names it, so it carries on with its task.`;
+}
+
+/**
+ * The climb a drone's card shows in `lens`: the station's reading of it in Picture and Truth, its own account under View as.
+ * As the Radio section's (`radioCardData`), a missing View-as answer stays empty and never falls back to the station's.
+ */
+export function climbCardData(lens: 'picture' | 'truth' | 'view', id: number, tick: number, station: StationDroneInfo | null, own: DroneView | undefined, hz: number): ClimbCard | null {
+  if (lens === 'view') {
+    const note = own?.id === id && own.tick <= tick ? ownClimbNote(own, hz) : null;
+    return note === null ? null : { relay: own?.relay ?? false, note };
+  }
+  if (station?.id !== id || station.tick > tick || !station.climbed) return null;
+  return { relay: station.relay, note: station.relay ? RELAY_NOTE : CLIMBED_NOTE };
+}
+
 /** A missing View-as answer stays empty; it never falls back to station knowledge. */
 export function radioCardData(lens: 'picture' | 'truth' | 'view', id: number, tick: number, station: StationDroneInfo | null, own: DroneView | undefined): { radio: RadioReport | null; heard_station: number | null; deaf: boolean } | null {
   const data = lens === 'view' ? own?.id === id && own.tick <= tick ? own : null : station?.id === id && station.tick <= tick ? station : null;
@@ -81,8 +128,9 @@ export function stationCard(info: StationDroneInfo, s: { coordFormat: CoordForma
   const heardGs = info.heard_station === null ? 'never' : formatClock(info.heard_station, hz);
   return {
     activity: info.activity,
+    climbed: info.climbed,
     banner: stationBanner(info, hz),
-    summary: `When last heard, at ${formatClock(info.reported_tick, hz)}, it was ${taskOf(info)}. It had heard the station at ${heardGs}.`,
+    summary: `When last heard, at ${formatClock(info.reported_tick, hz)}, it was ${taskOf(info)}. It had heard the station at ${heardGs}.${info.climbed ? ` ${CLIMBED_SILENT_NOTE}` : ''}`,
     facts: [
       positionFact(info.pos.e, info.pos.n, frame, s.coordFormat),
       { label: 'Altitude', value: altitudeFact(info.pos.u - ground, info.pos.u) },

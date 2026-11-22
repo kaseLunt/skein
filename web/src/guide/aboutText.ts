@@ -29,9 +29,10 @@ export const LIMITS: readonly string[] = [
   'The radio model is simple: loss over distance and over one terrain edge, with no fading and no limit on how much a link can carry.',
   'The tracker can merge or swap two vehicles that pass close together, and is overconfident while a vehicle turns.',
   'The measured interference region shows where radios suffer. It never locates the source.',
-  // The engine has both since v0.2 (docs/perf/m2c/check-intent.json, check-reconnect.json; `custody.helpers` is `climb`
-  // in scenarios/stranded.json alone). The console draws neither yet: its contract carries no receipt and no climb.
-  'In the engine, and not yet on this console: the ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals; and in one scenario, Stranded, cut-off drones climb to relay for the others. The console does not show who has received an instruction, or mark a drone that has climbed.',
+  // docs/perf/m2c/check-intent.json, check-reconnect.json; `custody.helpers` is `climb` in scenarios/stranded.json alone.
+  // The console's part (docs/specs/2026-11-21-heal-console.md) reads the station's heartbeats and its own radio, so it
+  // trails the drones: `sim/heal_console_tests.rs` has the picture mark Stranded's climb after the drone has climbed.
+  'The ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals. Only one scenario, Stranded, has cut-off drones climb to relay for the others; elsewhere a cut-off team waits for the break to end. What the console says of a climb, of the relay and of who has received an instruction is what the ground station has heard, so it trails what the drones themselves know.',
   // docs/perf/m2b/scale-200.json: 18.906 ms a tick at 200 drones, natively; the 3 ms is the design's tick budget.
   'The scenes here fly 50 drones or fewer. At 200, one step of the simulation takes 18.9 ms in a native build, against a budget of 3 ms; larger teams are future work.',
 ];

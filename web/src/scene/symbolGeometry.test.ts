@@ -72,18 +72,22 @@ describe('symbols (spec §9 rule 2)', () => {
         // The ghosts' frames have their own widths, a drone's ghost the vehicle ghost's (M2a); a high-priority track's second
         // frame is its outer one; a drone's badge strokes are lighter than its frame.
         // The station's mast (M2a) is its one path past the installation's shapes, a badge stroke at the NE anchor.
+        // A climbed cell (heal console) is its drone cell with the chevron last, a badge stroke; the rest by the cell's own name.
+        const name = spec.name.replace(/-climbed$/, '');
         const role =
-          spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
+          name !== spec.name && i === spec.shapes.length - 1 ? 'badge'
+          : spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'
           : spec.name === 'ghost' || spec.name === 'drone-ghost' || spec.name === 'jammer-ghost' ? 'symbolGhost'
           : spec.name === 'ghost-untracked' ? 'symbolGhostUntracked'
           : spec.name.includes('-high') && i === 1 ? 'symbolHighFrame'
-          : spec.name.includes('-degraded-plain') && i >= SYMBOLS[droneCell(spec.name.slice(6).split('-')[0] as 'search' | 'custody' | 'handover' | 'idle')].shapes.length ? 'badge'
-          : spec.name.startsWith('drone-handover') && i > 0 ? 'badge'
+          : name.endsWith('-degraded-plain') && i >= SYMBOLS[droneCell(name.slice(6).split('-')[0] as 'search' | 'custody' | 'handover' | 'idle')].shapes.length ? 'badge'
+          : name.startsWith('drone-handover') && i > 0 ? 'badge'
           : 'symbolStroke';
         expect(s.width, `${spec.name} shape ${i}`).toBe(LINE_PX[role]);
       });
       // The no-contact badge is a badge stroke in the mark channel (M2a); the triangle stays `symbolStroke`.
-      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(spec.name.endsWith('-silent') || spec.name.endsWith('-degraded-attention') ? LINE_PX.badge : LINE_PX.symbolStroke);
+      const cell = spec.name.replace(/-climbed$/, '');
+      for (const s of spec.attention) expect(s.width, `${spec.name} attention`).toBe(cell.endsWith('-silent') || cell.endsWith('-degraded-attention') ? LINE_PX.badge : LINE_PX.symbolStroke);
     }
     expect([STROKE_PX, HALO_PX]).toEqual([LINE_PX.symbolStroke, LINE_PX.symbolHalo]);
     // The badge's and the untracked ghost's widths (design §4.5; S5: M2a reuses the badge's, never redefines it).
@@ -629,5 +633,7 @@ test("the atlas strokes an open shape with round ends and a closed one with butt
   // the halo's; the silent cells' four arches and two half-arrows, the same; and their four no-contact rings, an attention
   // mark, stroked in the halo's pass and its own (M2a); the station's mast, one open path, in the frame's pass and the
   // halo's (M2a Task 8); and the drone ghost's arch, the same (M2a Task 10).
-  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1 + 1 + 8 + 4 + 8));
+  // The climbed cells (heal console), every drone cell again with its chevron: sixteen arches, the four handover cells' two
+  // half-arrows, the four silent cells' rings, the eight degraded cells' waves, and sixteen chevrons, each in two passes.
+  expect(want.filter((c) => !c).length).toBe(2 * (4 + 2 + 4 + 2 + 4 + 1 + 1 + 1 + 8 + 4 + 8) + 2 * (16 + 8 + 4 + 8 + 16));
 });

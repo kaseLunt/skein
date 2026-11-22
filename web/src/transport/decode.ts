@@ -289,6 +289,12 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
     radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
     deaf: bool(o.deaf, `${p}.deaf`),
     heard_station: opt(o.heard_station, `${p}.heard_station`, num),
+    climb: opt(o.climb, `${p}.climb`, (x, q) => {
+      const c = obj(x, q);
+      return { tick: num(c.tick, `${q}.tick`), rank: num(c.rank, `${q}.rank`), heard: num(c.heard, `${q}.heard`) };
+    }),
+    relay: bool(o.relay, `${p}.relay`),
+    teammates: num(o.teammates, `${p}.teammates`),
   };
 }
 
@@ -316,6 +322,8 @@ export function decodeStationDrone(v: unknown, p = 'station'): StationDroneInfo 
     footprint: arr(o.footprint, `${p}.footprint`, num),
     radio: opt(o.radio, `${p}.radio`, decodeRadioReport),
     deaf: bool(o.deaf, `${p}.deaf`),
+    climbed: bool(o.climbed, `${p}.climbed`),
+    relay: bool(o.relay, `${p}.relay`),
   };
 }
 
@@ -357,6 +365,7 @@ export const EVENT_KINDS = [
   'ContactRegained',
   'DegradedCustodian',
   'InterferenceMeasured',
+  'IntentReceipt',
 ] as const;
 
 const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
@@ -430,6 +439,8 @@ function eventKind(v: unknown, p: string): SimEventKind {
       return { InterferenceMeasured: { drone: num(o.drone, `${p}.${name}.drone`), e: num(o.e, `${p}.${name}.e`), n: num(o.n, `${p}.${name}.n`) } };
     case 'ContactRegained':
       return { ContactRegained: { drone: num(o.drone, `${p}.${name}.drone`), last: num(o.last, `${p}.${name}.last`) } };
+    case 'IntentReceipt':
+      return { IntentReceipt: { version: num(o.version, `${p}.${name}.version`), received: num(o.received, `${p}.${name}.received`), fleet: num(o.fleet, `${p}.${name}.fleet`) } };
     default:
       return fail(p, `one of ${EVENT_KINDS.join(', ')}`, v);
   }

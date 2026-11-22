@@ -523,7 +523,7 @@ const regained = (tick: number, drone: number, last: number) => ev(tick, { Conta
  */
 function commsFrame(rows: [id: number, group: number, age: number][]): { contact: Float32Array; fleet: Float32Array } {
   return {
-    contact: new Float32Array(rows.flatMap(([id, group]) => [id, group === 0 ? 0 : 1, 2, -1, -1, 0, group])),
+    contact: new Float32Array(rows.flatMap(([id, group]) => [id, group === 0 ? 0 : 1, 2, -1, -1, 0, group, 0])),
     fleet: new Float32Array(rows.flatMap(([id, , age]) => [id, 100 * id, 100 * id, 300, age])),
   };
 }

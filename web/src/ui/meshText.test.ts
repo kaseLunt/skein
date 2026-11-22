@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { MESH_ATTENTION_S, listedNeverHeard, meshReadout, namesNeverHeard, neverHeard } from './meshText';
 
-const contact = (ids: number[]) => new Float32Array(ids.flatMap((id) => [id, 0, 2, -1, -1, 0, 0]));
+const contact = (ids: number[]) => new Float32Array(ids.flatMap((id) => [id, 0, 2, -1, -1, 0, 0, 0]));
 
 describe('the Mesh readout (design §6, M2 §9, U9)', () => {
   test('heard over N, with the groups out; the groups only when there are any', () => {

@@ -77,7 +77,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       for (const c of m.conditions) {
         // M2a's rows are live, every one: the drone's three (Task 6) and the station's `mast up` (Task 8), each atlas row
         // with its cell.
-        const live = c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a' || c.since === 'M2b';
+        // M2c's two are the heal console's: the climbed chevron, in the atlas, and the relay's word on the label.
+        const live = c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a' || c.since === 'M2b' || c.since === 'M2c';
         expect(live || c.cell === null, `${m.symbol}: ${c.name}`).toBe(true);
         if (live && c.drawnBy === 'atlas') expect(c.cell, `${m.symbol}: ${c.name}`).not.toBeNull();
       }
@@ -87,6 +88,9 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     expect(drone.find((c) => c.name === 'degraded')).toMatchObject({ cell: droneCell('search', false, 'plain'), base: droneCell('search') });
     expect(drone.find((c) => c.name === 'no contact')).toMatchObject({ slot: 'ne', value: 'broken ring', since: 'M2a', cell: droneCell('search', true), base: droneCell('search') });
     expect(drone.filter((c) => c.since === 'M2a').map((c) => c.name).sort()).toEqual(['last heard', 'no contact', 'silent']);
+    // The heal console's: the chevron above the frame, read against the plain searcher, and `RELAY` on the label.
+    expect(drone.find((c) => c.name === 'climbed')).toMatchObject({ slot: 'top', value: 'open up-chevron', since: 'M2c', drawnBy: 'atlas', cell: droneCell('search', false, false, true), base: droneCell('search') });
+    expect(drone.filter((c) => c.since === 'M2c').map((c) => [c.name, c.slot, c.drawnBy])).toEqual([['climbed', 'top', 'atlas'], ['relay (climbed, heard directly)', 'line2', 'label']]);
     // The station's own: its mast in the NE slot, read against the plain station (U12; S5).
     expect(SLOT_MAPS.find((m) => m.symbol === 'station')!.conditions.find((c) => c.name === 'mast up')).toMatchObject({ slot: 'ne', since: 'M2a', cell: cellOf('ground-station-mast'), base: cellOf('ground-station') });
   });
@@ -153,7 +157,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['drone', 'no contact', 'ne', 'broken ring', 'M2a', 'atlas'],
       ['drone', 'degraded', 'ne', 'wave with a bar', 'M2b', 'atlas'],
       ['drone', 'silent', 'tone', 'friendly at 0.78 luminance', 'M2a', 'tint'],
-      ['drone', 'climbed', 'altitude', 'open up-chevron', 'M2c', 'label'],
+      ['drone', 'climbed', 'top', 'open up-chevron', 'M2c', 'atlas'],
+      ['drone', 'relay (climbed, heard directly)', 'line2', 'RELAY', 'M2c', 'label'],
       ['drone', 'last heard', 'line2', 'LAST 0:42', 'M2a', 'label'],
       ['drone', 'deaf', 'line2', 'DEAF 0:14', 'M2b', 'label'],
       ['drone', 'jammed', 'line2', 'JAMMED', 'M2b', 'label'],
@@ -171,6 +176,7 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['drone: handing over', 'nw', 'drone-handover', 'drone-custody'],
       ['drone: no contact', 'ne', 'drone-search-silent', 'drone-search'],
       ['drone: degraded', 'ne', 'drone-search-degraded-plain', 'drone-search'],
+      ['drone: climbed', 'top', 'drone-search-climbed', 'drone-search'],
       ['track: unheld', 'fill', 'track-unheld-mark', null],
       ['track: held (custody)', 'fill', 'track-held-mark', 'track-unheld-mark'],
       ['track: needs attention', 'mark', 'track-held-mark', 'track-held'],
@@ -181,8 +187,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
       ['station: mast up', 'ne', 'ground-station-mast', 'ground-station'],
       ['lost: lost track', 'frame', 'lost', null],
     ]);
-    // Ten against a base: the readability suite's sprite check counts the same nine.
-    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(10);
+    // Eleven against a base, the climbed chevron the newest: the readability suite's sprite check reads each.
+    expect(drawn.filter((d) => d[3] !== null)).toHaveLength(11);
   });
 
   test("each slot's box: the badges' at their anchors, the mark above the frame, the fill on the outline's ink alone; no two of a symbol's slots overlap", () => {
@@ -201,10 +207,13 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     close(slotBox('outer', held, held), [0, 0, BOX_PX, BOX_PX], 'outer');
     // The badges, the mark and the fill each keep their own ground (edges may touch); the outer frame rings them all.
     const overlap = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    // The top slot (the climbed chevron): 5 px each side of the center, from the cell's top down to the arch's ink.
+    close(slotBox('top', droneCell('search', false, false, true), search), [19, 0, 29, 14.5], 'top');
     const drone: [string, number[]][] = [
       ['drone fill', slotBox('fill', custody, search)],
       ['drone nw', slotBox('nw', handover, custody)],
       ['drone ne', slotBox('ne', search, search)],
+      ['drone top', slotBox('top', droneCell('search', false, false, true), search)],
     ];
     const track: [string, number[]][] = [
       ['track fill', slotBox('fill', heldMark, unheldMark)],
@@ -255,6 +264,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     const value = (symbol: SlotMap['symbol'], name: string) => SLOT_MAPS.find((m) => m.symbol === symbol)!.conditions.find((c) => c.name === name && c.slot === 'line2')!.value;
     expect(value('drone', 'handing over')).toBe(droneLabel(12, ACTIVITY_CODE.Handover, 180, 'mid')!.line2);
     expect(value('drone', 'altitude')).toBe(altitudeAmplifier(180));
+    // The relay at the middle tier, where a searcher has no label: its word alone (heal console design, item 2).
+    expect(value('drone', 'relay (climbed, heard directly)')).toBe(droneLabel(12, ACTIVITY_CODE.Search, 300, 'mid', null, false, null, 0, false, true)!.line2);
     // A silent drone at the middle tier, heard 42 s ago (M2a: drawn now).
     expect(value('drone', 'last heard')).toBe(droneLabel(12, ACTIVITY_CODE.Search, 180, 'mid', 42.9)!.line2);
     expect(value('track', 'unheld')).toBe(trackLabel(39, 12, 3, 0, false, false).line2);

@@ -88,8 +88,8 @@ describe('updateFrameCache', () => {
     const c = newFrameCache();
     const fleet = new Float32Array([1, 20, 0, 300, 0, 2, 40, 0, 300, 0]);
     // Drone 1 heard searching, then heard in custody of the operator track 7.1; drone 2 heard, then silent in group 2.
-    const prev = frame(10, { fleet, contact: new Float32Array([1, 0, 2, -1, -1, 0, 0, 2, 0, 2, -1, -1, 0, 0]), mesh: new Float32Array([2, 3, 0, 0, 2]) });
-    const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 2, 1, 3, -1, -1, 1, 2]);
+    const prev = frame(10, { fleet, contact: new Float32Array([1, 0, 2, -1, -1, 0, 0, 0, 2, 0, 2, -1, -1, 0, 0, 0]), mesh: new Float32Array([2, 3, 0, 0, 2]) });
+    const contact = new Float32Array([1, 0, 3, 7, 1, 1, 0, 0, 2, 1, 3, -1, -1, 1, 2, 0]);
     const curr = frame(11, { fleet, contact, mesh: new Float32Array([1, 3, 1, 4.5, 2]) });
     updateFrameCache(c, prev, curr, 0.5, terrain);
     expect(c.contactCount).toBe(2);

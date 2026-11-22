@@ -74,7 +74,7 @@ test("the fleet bar's counts are the station's: each heard drone's last-heard ac
   // and never D3, which is in no segment.
   const { Custody, Handover, Search } = ACTIVITY_CODE;
   const drones = new Float32Array(3 * DRONE_STRIDE).map((_, i) => (i % DRONE_STRIDE === DRONE.activity ? Custody : 0));
-  const contact = new Float32Array([1, 0, Search, -1, -1, 0, 0, 2, 0, Handover, -1, -1, 2, 0]);
+  const contact = new Float32Array([1, 0, Search, -1, -1, 0, 0, 0, 2, 0, Handover, -1, -1, 2, 0, 0]);
   useStore.setState({ curr: { ...unheldFrame(), drones, contact }, session: { drones: 3, tickHz: 10 } as SessionInfo });
   const f = readFigures(newMessageHistory(), 0);
   expect([f.custody, f.handover, f.search, f.idle]).toEqual([0, 1, 1, 0]);
@@ -98,7 +98,7 @@ test('one clock: the tick useClockTick returns is the one T+, the DTG and its to
 
 test("the Mesh readout is the operator's in every lens: the engine frame's MESH row and CONTACT, never the display frame's, whose MESH row is zeros under View as (Lenses; M2a Task 8)", () => {
   // 46 of 50 heard, one group out, the longest silent 42 s, so amber; a CONTACT row for every drone but the last four.
-  const contact = new Float32Array(Array.from({ length: 46 }, (_, i) => [i + 1, 0, 2, -1, -1, 0, 0]).flat());
+  const contact = new Float32Array(Array.from({ length: 46 }, (_, i) => [i + 1, 0, 2, -1, -1, 0, 0, 0]).flat());
   const mesh = new Float32Array([46, 50, 1, 42, 90]);
   const want = {
     meshText: 'Mesh 46/50 · 1 group out',

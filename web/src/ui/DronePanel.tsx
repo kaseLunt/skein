@@ -9,7 +9,7 @@ import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneStat
 import type { Activity, DroneInfo, RadioReport, SessionInfo, TerrainHeader } from '../transport/types';
 import { CardActions, CardHead, CardSection, CardTable, type Fact, Facts } from './Card';
 import { agoFact, altitudeFact, droneSummary, fromGsText, motionText, positionFact } from './cardText';
-import { ageClock } from './labels';
+import { RELAY_WORD, ageClock } from './labels';
 import { formatClock } from './format';
 import { ChosenEarlierIcon, ChosenIcon, CenterOnIcon } from './icons';
 import { appliedAreas, areaSources, stageAreas } from './intent';
@@ -19,7 +19,7 @@ import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { CLAIMED_CAPTION, type WhyRow, agoText, areaAt, choiceOf, claimedByText, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { radioCardData, radioFacts, rosterCard, stationCard } from './stationCard';
+import { climbCardData, radioCardData, radioFacts, rosterCard, stationCard } from './stationCard';
 import { SymbolGlyph } from './SymbolGlyph';
 import { droneCardNames, ownName } from './trackNames';
 import { shallowEqual, useSampled } from './useSampled';
@@ -229,16 +229,20 @@ function HeardCard({ id }: { id: number }) {
   const viewing = lens === 'view';
   const viewingThis = viewing && viewDrone === id;
   const radio = radioCardData(lens, id, sampled.curr?.tick ?? 0, sampled.station, sampled.viewResult?.view);
+  // Its climb (heal console design, items 2 and 3): in Picture and Truth the station's reading (its last heartbeat's flag
+  // and the station's own radio), never this card's live record; under View as, the drone's own account.
+  const climb = climbCardData(lens, id, sampled.curr?.tick ?? 0, sampled.station, sampled.viewResult?.view, session.tickHz);
   const rows = (list: WhyRow[]) => list.map((row) => <OptionRow key={row.index} row={row} current={card.current} best={card.best} factors={open} />);
   return (
     <>
       <CardHead
-        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]))} ink="friendly" size={28} />}
+        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), false, false, climb !== null)} ink="friendly" size={28} />}
         name={`D${id}`}
         eyebrow={EYEBROW}
         chips={
-          <span className={`chip ${card.activity.toLowerCase()}`} data-testid="activity">
-            {CHIP[card.activity]}
+          // The relay's chip stands where another drone's reads CUSTODY or SEARCH.
+          <span className={`chip ${climb?.relay ? 'relay' : card.activity.toLowerCase()}`} data-testid="activity">
+            {climb?.relay ? RELAY_WORD : CHIP[card.activity]}
           </span>
         }
         fresh={card.fresh}
@@ -246,6 +250,11 @@ function HeardCard({ id }: { id: number }) {
       <p className="card-summary" data-testid="summary">
         {card.summary}
       </p>
+      {climb && (
+        <p className="card-note" data-testid="climb-note">
+          {climb.note}
+        </p>
+      )}
       <Facts facts={card.facts} />
       <CardSection
         title="Why"
@@ -365,7 +374,7 @@ function SilentCard({ id }: { id: number }) {
   return (
     <>
       <CardHead
-        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), true)} ink="friendly-silent" size={28} />}
+        glyph={<SymbolGlyph cell={droneCell(droneState(ACTIVITY_CODE[card.activity]), true, false, card.climbed)} ink="friendly-silent" size={28} />}
         name={`D${id}`}
         eyebrow={EYEBROW}
         chips={

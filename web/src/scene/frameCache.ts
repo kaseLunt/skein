@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { type Lens, type SkeinState, useStore } from '../state/store';
 import {
+  CLIMB_CODE,
   CONTACT,
   CONTACT_CODE,
   CONTACT_STRIDE,
@@ -85,6 +86,11 @@ export function newFrameCache() {
      * no layer recomputes it.
      */
     fleetAgl: new Float32Array(MAX_DRONES),
+    /**
+     * Truth alone: each drone's true height above the ground under it, m, indexed like `drones`. World truth, which only
+     * the Truth lens's display frame fills (`displayFrame`): the selected drone's ghost reads it beside `TRUE POSITION`.
+     */
+    droneAgl: new Float32Array(MAX_DRONES),
     /** The operator picture, in identity order. Under View as, the viewed drone's own tracks. */
     tracks: new Float32Array(MAX_TRACKS * TRACK_STRIDE),
     trackCount: 0,
@@ -221,6 +227,10 @@ function updateViewFrame(
   c.contact[CONTACT.heldSeq] = -1;
   c.contact[CONTACT.heldKind] = HELD_KIND.none;
   c.contact[CONTACT.group] = 0;
+  // Its climb is its own (heal console design, item 3): whether it is climbed, and the relay by its own rule, from its
+  // query; never the station's reading of it.
+  const own = v.source?.view;
+  c.contact[CONTACT.climb] = own?.relay ? CLIMB_CODE.relay : own?.climb ? CLIMB_CODE.climbed : CLIMB_CODE.none;
   c.mesh.fill(0);
   if (v.fleetCount > 0 && v.id >= 1 && v.id <= MAX_DRONES) {
     const e = v.fleet[FLEET.e];
@@ -283,6 +293,13 @@ export function displayFrame(
     if (s.lens !== 'truth') {
       c.vehicleCount = 0;
       c.droneCount = 0;
+    } else {
+      // Truth keeps the drone layer for its ghosts, and each one's true height above the ground for its ghost's label.
+      const { header, heights } = session.terrain;
+      for (let d = 0; d < c.droneCount; d++) {
+        const o = d * DRONE_STRIDE;
+        c.droneAgl[d] = c.drones[o + DRONE.u] - heightAt(header, heights, c.drones[o + DRONE.e], c.drones[o + DRONE.n]);
+      }
     }
   }
   // One radio source per lens: true rows in Truth, receiver reports in Picture, none under View as.

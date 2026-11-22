@@ -235,16 +235,54 @@ function mastBadge(): Shape[] {
   return [shape([[x, y + 5], ...ring], { closed: false, width: LINE_PX.badge })];
 }
 
+/** How far the climbed chevron's ink reaches each side of the frame's center line, CSS px: a badge's width (design §4.5: at least 10 px). */
+const CHEVRON_HALF_PX = BADGE_PX / 2;
+/** Its apex and its feet above the anchor, CSS px: the feet's ink ends 2.75 px above the arch's, so the two never read as one shape. */
+const CHEVRON_APEX_UP_PX = 17;
+const CHEVRON_FEET_UP_PX = 13;
+
+/**
+ * The climbed chevron (heal console design, item 1; the top slot): an open up-chevron above the frame, between the two badge
+ * anchors, in the frame's ink at the badge stroke. A state, not an alert, so never the attention ink. Its ink is `BADGE_PX`
+ * across: the points stand half the stroke inside.
+ */
+function climbedChevron(): Shape[] {
+  const half = CHEVRON_HALF_PX - LINE_PX.badge / 2;
+  return [
+    shape(
+      [
+        [C - half, C - CHEVRON_FEET_UP_PX],
+        [C, C - CHEVRON_APEX_UP_PX],
+        [C + half, C - CHEVRON_FEET_UP_PX],
+      ],
+      { closed: false, width: LINE_PX.badge },
+    ),
+  ];
+}
+
 // Drone states (spec §7.4 activity, `droneState`): the fill and the NW badge carry them; the stroke is always solid (TR1).
 // A patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started. A drone the station
 // does not hear (M2a, OD22) keeps its state's frame, fill and NW badge and carries the no-contact badge at the NE anchor.
-function drone(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false): SymbolSpec {
+// A climbed drone (its last heartbeat said so; under View as, its own state) carries the chevron above its frame, whatever
+// else it shows.
+function drone(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false, climbed = false): SymbolSpec {
   const shapes = [shape(archPoints(), { closed: false, fill: state === 'custody' || state === 'handover' ? HELD_FILL : 0 })];
   if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
   if (state === 'handover') shapes.push(...handoverBadge());
   if (degraded === 'plain') shapes.push(...degradedBadge());
-  return { name: `drone-${state}${silent ? '-silent' : degraded ? `-degraded-${degraded}` : ''}`, shapes, attention: silent ? noContactBadge() : degraded === 'attention' ? degradedBadge() : [], halo: true, backed: true, sidc: SIDC.drone };
+  if (climbed) shapes.push(...climbedChevron());
+  const name = `drone-${state}${silent ? '-silent' : degraded ? `-degraded-${degraded}` : ''}${climbed ? '-climbed' : ''}`;
+  return { name, shapes, attention: silent ? noContactBadge() : degraded === 'attention' ? degradedBadge() : [], halo: true, backed: true, sidc: SIDC.drone };
 }
+
+/** A drone cell's comms variant, in the order the climbed cells are appended: heard, silent, degraded plain, degraded and depended on. */
+const VARIANTS = [
+  [false, false],
+  [true, false],
+  [false, 'plain'],
+  [false, 'attention'],
+] as const;
+const STATES = ['search', 'custody', 'handover', 'idle'] as const;
 
 /** A track: held (any custody link), high priority, and the attention mark (`needsMark`). Age is its ink, never its shape (OD22). */
 function track(held: boolean, high: boolean, mark: boolean): SymbolSpec {
@@ -303,6 +341,9 @@ export const SYMBOLS: SymbolSpec[] = [
   // M2b appends after every M2a cell. A source is evaluator geometry, never a 2525 entity.
   { name: 'jammer-ghost', shapes: [shape(rect(C-6,C-6,C+6,C+6), { width: LINE_PX.symbolGhost }), shape([[C,C-6],[C,C-10],[C+3,C-10]], { closed: false, width: LINE_PX.symbolGhost })], attention: [], halo: true, backed: false, sidc: null },
   ...(['search','custody','handover','idle'] as const).flatMap((state) => (['plain','attention'] as const).map((tone) => drone(state, false, tone))),
+  // The heal console's cells append after every M2b cell: each drone cell again with the climbed chevron, by state and then
+  // by comms variant (`VARIANTS`).
+  ...STATES.flatMap((state) => VARIANTS.map(([silent, degraded]) => drone(state, silent, degraded, true))),
 ];
 
 /**
@@ -358,10 +399,17 @@ const SILENT_CELLS: Record<DroneState, number> = {
   idle: cellOf('drone-idle-silent'),
 };
 
-/** The atlas cell of a drone in state `state`, silent with the no-contact badge. */
 const DEGRADED_CELLS = Object.fromEntries((['search', 'custody', 'handover', 'idle'] as const).map((state) => [state, { plain: cellOf(`drone-${state}-degraded-plain`), attention: cellOf(`drone-${state}-degraded-attention`) }])) as Record<DroneState, Record<'plain' | 'attention', number>>;
 
-export function droneCell(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false): number {
+/** Each state's climbed cells by comms variant (`VARIANTS`' order), looked up once. */
+const CLIMBED_CELLS = Object.fromEntries(STATES.map((state) => [state, VARIANTS.map(([silent, degraded]) => cellOf(`drone-${state}${silent ? '-silent' : degraded ? `-degraded-${degraded}` : ''}-climbed`))])) as Record<DroneState, number[]>;
+
+/**
+ * The atlas cell of a drone in state `state`: silent with the no-contact badge, or degraded with its badge (the attention ink
+ * where custody depends on it), and `climbed` with the chevron above its frame.
+ */
+export function droneCell(state: DroneState, silent = false, degraded: false | 'plain' | 'attention' = false, climbed = false): number {
+  if (climbed) return CLIMBED_CELLS[state][silent ? 1 : degraded === 'plain' ? 2 : degraded === 'attention' ? 3 : 0];
   return silent ? SILENT_CELLS[state] : degraded ? DEGRADED_CELLS[state][degraded] : DRONE_CELLS[state];
 }
 

@@ -69,10 +69,12 @@ export function App() {
       const { scenario, seed } = startParams();
       // The file the `scenario` value names, under the app's base on this site; a value that names another place is
       // refused here, before anything is fetched, and shown as any failed load is.
+      // The address's input log, read once: the worker schedules it, and its orders open the Orders panel's record.
+      const replay = replayInputs();
       transport
         .start(scenarioFileUrl(scenario), seed, (st) => {
           if (active) setStage(st);
-        }, replayInputs())
+        }, replay)
         .then((s) => {
           if (!active) return;
           const expected = new URLSearchParams(window.location.search).get('engine');
@@ -80,7 +82,7 @@ export function App() {
           // The session's UTC start, where the strip's DTG counts from (C11): now, or the URL's `?epoch=` for tests,
           // captures and share links; one refused is said in the DTG's tooltip.
           const epoch = sessionEpoch(window.location.search, Date.now());
-          useStore.getState().setSession(transport, s, epoch.epochMs, epoch.ignored);
+          useStore.getState().setSession(transport, s, epoch.epochMs, epoch.ignored, replay);
           // The URL's start flags (U14), once, over the session's defaults: Truth, the Comms layer, and a second to seek to (a
           // seek past the end clamps), where the run stays paused until Space or Play; the probe plays from it (`startFlags`).
           const f = startFlags();
