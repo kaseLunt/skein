@@ -160,6 +160,25 @@ impl Run {
     }
 }
 
+/// Drone `from`'s allocation gossip holding one claim.
+fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
+    Message {
+        from,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Allocation {
+            claims: vec![Claim {
+                holder: from,
+                slot: Some(s),
+                bid,
+                tick: sent_tick,
+            }],
+            search: None,
+        },
+    }
+}
+
 // Drone 1's allocation rounds fall on ticks 9, 19, 29, ...
 
 #[test]
@@ -371,6 +390,49 @@ fn ten_seconds_after_the_last_assignment_a_drone_allocates_by_the_auction_again(
             )
         );
     }
+}
+
+#[test]
+fn an_order_that_lapses_mid_hand_over_leaves_the_hand_over_to_the_auction() {
+    // The station gave the slot to drone 2 at tick 25 and is not heard again: the order lapses after tick 125, with
+    // drone 1 still handing over. From its next round the auction's winners settle the hand-over.
+    //
+    // Drone 2's claim on the slot stands (it gossips it each second): the hand-over goes on, on the same clock.
+    let mut r = Run::custodian();
+    r.hear(26, order(25, &[(OWN, 2, vehicle(25))], &[1]));
+    for k in 27..=29 + 300 {
+        if k % 10 == 5 {
+            r.hear(k, claim_msg(2, k - 1, OWN, 10.0));
+        } else {
+            r.watch(k, k);
+        }
+        if (29..29 + 300).contains(&k) {
+            assert_eq!(r.brain.order(k).is_some(), k <= 125, "tick {k}");
+            assert!(
+                matches!(r.brain.duty(), Duty::Handover { to: 2, until, .. } if until == 29 + 300),
+                "tick {k}: {:?}",
+                r.brain.duty()
+            );
+        }
+    }
+    assert_eq!(r.out.record.reason, Reason::HandoverTimedOut { to: 2 });
+    // No claim on the slot (the successor is out of hearing): the first round after the lapse takes the slot back.
+    let mut r = Run::custodian();
+    r.hear(26, order(25, &[(OWN, 2, vehicle(25))], &[1]));
+    r.watch(27, 128);
+    assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
+    r.watch(129, 129);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
+    assert_eq!(
+        (r.out.record.reason, r.out.record.last_change_tick),
+        (
+            Reason::Won {
+                slot: OWN,
+                from: None
+            },
+            129
+        )
+    );
 }
 
 #[test]

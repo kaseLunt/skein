@@ -5,6 +5,7 @@
 use super::tests::{assert_resumes, bundle_at, committed, scheduled};
 use super::*;
 use crate::channel::{Outcome, PayloadKind};
+use crate::scenario::LinkCut;
 use skein_autonomy::central::ORDER_LIVE_TICKS;
 use skein_model::params::Allocation;
 
@@ -228,4 +229,95 @@ fn the_central_parity_case_resumes_mid_cut_with_the_cut_drones_fallen_back() {
     );
     assert_resumes(&mut s, &b, seed, to + 50 - ticks / 2);
     assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+}
+
+/// Cut Off's world with its cut replaced by one that names the station alone, over the early window (`CUT_FROM`,
+/// `CUT_TO`): the third family of the study, "the station lost to everyone".
+fn station_lost(allocation: Allocation) -> Arc<ScenarioBundle> {
+    let mut b = (*committed("cut-off")).clone();
+    b.scenario.link_cuts = vec![LinkCut {
+        nodes: vec![GROUND_STATION],
+        from_s: CUT_FROM as f64 * DT,
+        to_s: CUT_TO as f64 * DT,
+    }];
+    b.scenario.custody.allocation = allocation;
+    b.validate().unwrap();
+    Arc::new(b)
+}
+
+/// The cut script can already say "the station lost to every drone, the team's own links untouched": a cut takes down
+/// every link with exactly one end among its nodes, and node 0 is the station. Shown on Cut Off's world against the
+/// same run with no cut: on the cut's first tick every link with the station is cut and no other link differs, and
+/// through the cut nothing passes between the station and a drone while the drones go on hearing each other.
+#[test]
+fn a_cut_that_names_the_station_alone_takes_it_from_every_drone_and_no_drone_from_another() {
+    let mut whole = (*committed("cut-off")).clone();
+    whole.scenario.link_cuts.clear();
+    whole.validate().unwrap();
+    let (mut cut, mut whole) = (
+        Sim::new(station_lost(Allocation::Auction), 1),
+        Sim::new(Arc::new(whole), 1),
+    );
+    cut.set_delivery_log(true);
+    // One run until the cut.
+    while cut.tick() < CUT_FROM - 1 {
+        cut.step();
+        whole.step();
+        assert_eq!(cut.digest(), whole.digest(), "tick {}", cut.tick());
+    }
+    let heard_before = cut.metrics().station_received;
+    cut.step();
+    whole.step();
+    let nodes = cut.drones().len() + 1;
+    let (a, b) = (
+        cut.radio().expect("a radio world").links(),
+        whole.radio().expect("a radio world").links(),
+    );
+    let (mut station_links, mut team_links) = (0, 0);
+    for i in 1..nodes {
+        assert!(a.cut(0, i) && !a.linked(0, i), "the station and D{i}");
+        assert!(
+            !a.directed(0, i) && !a.directed(i, 0),
+            "the station and D{i}"
+        );
+        station_links += usize::from(b.linked(0, i));
+        for j in 1..nodes {
+            assert!(!a.cut(i, j), "D{i} and D{j}");
+            assert_eq!(a.linked(i, j), b.linked(i, j), "D{i} and D{j}");
+            assert_eq!(a.directed(i, j), b.directed(i, j), "D{i} and D{j}");
+            team_links += usize::from(i < j && a.linked(i, j));
+        }
+    }
+    // Not vacuous: uncut, the station has links, and the team has its own.
+    assert!(station_links >= 10, "{station_links} station links");
+    assert!(team_links >= 50, "{team_links} team links");
+    // Through the cut: nothing either way between the station and a drone, and the team's messages arrive.
+    let (mut to_station, mut from_station, mut within_team) = (0u64, 0u64, 0u64);
+    while cut.tick() < CUT_TO - 1 {
+        cut.step();
+        for d in cut.deliveries() {
+            if d.sent_tick < CUT_FROM {
+                continue;
+            }
+            match (d.from == GROUND_STATION, d.to == GROUND_STATION) {
+                (false, false) => within_team += u64::from(d.outcome == Outcome::Delivered),
+                (station_sent, _) => {
+                    assert_ne!(d.outcome, Outcome::Delivered, "{d:?}");
+                    *(if station_sent {
+                        &mut from_station
+                    } else {
+                        &mut to_station
+                    }) += 1;
+                }
+            }
+        }
+    }
+    assert!(to_station > 1000 && from_station > 1000);
+    assert!(within_team > 100_000, "{within_team} delivered in the team");
+    assert_eq!(cut.metrics().station_received, heard_before);
+    // The cut over, the station hears the fleet again.
+    while cut.tick() < CUT_TO + 50 {
+        cut.step();
+    }
+    assert!(cut.metrics().station_received > heard_before + 100);
 }
