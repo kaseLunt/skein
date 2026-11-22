@@ -5,7 +5,8 @@ equations, the tuning, the measured results, and where each piece breaks. This o
 as merged, `main` at `9659fc8`; line numbers in code links are that commit's. The
 [release note](../releases/m2c-heal.md) lists the evidence and the
 [M2 spec](../specs/2026-09-28-m2-contested-design.md) holds the design (§4, §7.2 to §7.4, §11, §13). The console's
-part is not built: the console does not yet show a climbed drone, the relay or an order's receipt.
+part came after this note was first written: it marks a climbed drone, names the relay and counts an order's receipt,
+each from what the station has received (release note, "On the console"). This note is about the engine.
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in §12 aloud before
 reading the answers. If you can't explain a number in §9, reread the section that produced it. This note builds on
@@ -511,7 +512,7 @@ still not compared between the builds. The lesson: a gate that is never loosened
 | Twelve of the area's cells are not healed at 400 m | `coverage-stranded.json`; no relay held over one in 100 seeds (`stranded-design.md`) | A planner; not built |
 | No capacity limit | Slices doubled coverage traffic (`c28f05c`) | Spec §4.4's airtime budget; not built |
 | No test that the release rules never oscillate | Spec §7.3: "It does not exist yet" | The property test, due with relay tasks |
-| The operator's log names a terrain guard from truth | `boundary-review.md`, m1, open | The heartbeat's guard flag, with the console's part |
+| A heard drone's card is the drone's own record, its reasons included | M2 D12; `web/src/guide/aboutText.ts` states it | Reasons sent over the radio; not built |
 
 ## 12. Questions to be able to answer
 
@@ -593,8 +594,8 @@ At the default altitudes 40 of 100 seeds are cut off again with the order and 31
 better arm there: heard again in 13.8 s at the median against 91.9 s, cut off again in 40 seeds against 98, custody
 0.941 against 0.292. The gate is not run there.
 
-**14. What would you build next?** The console's part first: a mark for a climbed drone, the relay as an activity
-with its reason, and the order's receipt (release note, "Next"). Then, in the engine: the floor "the last climber of a
+**14. What would you build next?** The console's part came first, and is built: a mark for a climbed drone, the relay
+named from the station's own reading, and the order's receipt (release note, "On the console"). Then, in the engine: the floor "the last climber of a
 group stays", which the 40 seeds point at; relay tasks planned by the station, so that a relay is placed and a second
 one can be shed; the airtime budget, since slices and re-sends cost no capacity today; and the comparison against a
 central controller. None of those four is built.

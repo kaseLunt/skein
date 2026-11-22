@@ -1,8 +1,8 @@
 # M2c Heal: the engine (v0.2, part one)
 
 A team that loses its ground station now gets back in touch by itself, and an order the operator gave while it was
-out lands when it is heard again. This note covers the engine and its measurements. The console's part, which shows a
-climbed drone, the relay and an order's receipt, comes next.
+out lands when it is heard again. This note covers the engine and its measurements; the console's part, added after it, is the section
+"On the console" below.
 
 [Design](../specs/2026-09-28-m2-contested-design.md) (§4, §7.2 to §7.4) ·
 [Plan](../plans/2026-10-21-m2c-heal-engine.md) ·
@@ -108,11 +108,31 @@ The commits named carry the figures in their messages.
   Off with the climb on.
 - **The timings were taken on a busy machine**, with M2b's engine run beside them as the control.
 - **CI runs the gates against their bounds; it does not regenerate the committed 100-seed readings.**
-- **The console does not yet show any of this specially.** A relay reads as a drone with no task.
+- **A heard drone's card is the drone's own record** (M2 D12), the relay's reasons included. The mark, the RELAY tag,
+  the lists and the receipt are the station's.
 
 The design note's own list of limits is longer and more exact.
 
+## On the console
+
+Added 2026-11-22 ([design](../specs/2026-11-21-heal-console.md)). Everything the operator's picture shows of the heal
+comes from what the ground station has: the heartbeats it received and its own radio's neighbor table. No decision, no
+message and no saved state changed, and no committed digest moved.
+
+- **A climbed drone is marked** with a chevron above its frame, from the `climbed` flag of its last heartbeat.
+- **The relay is named.** A drone that reports the climb and that the station hears directly reads RELAY on its
+  label, its row and its card. The picture learns of a climb only when it hears the climber: on Stranded's seed 1
+  the drone climbs at 29.0 s and the picture marks it at 37.8 s (`crates/skein-engine/src/sim/heal_console_tests.rs`).
+- **View as** gives the drone's own account: when it climbed, and whether it is the relay by its own rule.
+- **An order says who has it**: "received by n of m", from the versions the drones report holding. On seed 1 the
+  order given during the cut reads received by 0 of 6 while the team is out, and by all 6 once it is heard again.
+- **The operator's log names a terrain-clearance guard from the heartbeat's flag**, not from the truth, which closes
+  the one truth read the boundary review found in the log. No committed scenario has a guard act, so its proof is
+  the engine's tests.
+- **The tour's last step is Stranded**: cut off, a climb the operator's picture cannot yet see, the relay, the order
+  received by all six, and three of three vehicles held.
+
 ## Next
 
-The console's part: a mark for a climbed drone, the relay as an activity with its reason, the order's receipt, and
-Stranded as a step of the tour.
+In the engine: a floor so that the last climber of a group is not released, relay tasks planned by the station, and
+an airtime budget. None of the three is built.

@@ -118,7 +118,7 @@ Every figure below comes from a file or a command in this repository.
 | An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 3.6 s after the heal at the median and 7.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
 | Native and browser builds agree | identical state digests on every tick, 12 of 12 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
-| It is tested | 744 Rust tests, 1,457 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 749 Rust tests, 1,476 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Limits
 
