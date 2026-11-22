@@ -87,3 +87,66 @@ and mixed fleets. The M2 spec describes them; they wait.
 
 If no regime is found where the decentralized team holds more, that is the finding. It is published with its chart,
 the README's claim is reworded to what was measured, and the question becomes what the central arm's fallback buys.
+
+## Addendum: the first result, and what is added because of it
+
+Written after the two-arm sweep was read and before anything below was built or run.
+
+**The first result.** The lines do not cross. The central arm holds more custody than the decentralized team at every
+one of the ten steps, by 0.003 to 0.008 over the run (`docs/perf/why-decentralized/sweep.json`). By the section above
+that is the finding, and it stays the headline whatever follows.
+
+**What it cannot say.** The central arm's fallback is the decentralized brain. The sweep compared the auction alone
+with the auction plus a controller, so it shows what the controller adds, not what the decentralized brain is for.
+Two things were not measured:
+
+1. the controller without the fallback, the arm that says what the fallback buys;
+2. the station lost to the whole team. Cut Off takes 15 of 50 drones, and the sweep varied for how long, not how many.
+
+And the measure looks one way only. Custody by the M1 rule is read from the operator's picture, and a drone the
+station cannot hear adds nothing to it under any arm. What a cut-off drone does during a cut shows in that measure
+only once the cut has ended.
+
+**These are additions made after a result that did not come out as hoped.** That is when a study goes looking for the
+measure that flatters it, so: each addition is defined here before it is run; the first result is not replaced or
+moved from the top; every arm is reported by every measure at every step, whichever way it comes out; and none of
+rules 1 to 7 above is relaxed.
+
+### A third arm: the controller alone
+
+`custody.fallback: auction | none`, read only under `allocation: central`. `auction` is the arm already measured.
+With `none`, a drone that has no live order:
+
+- keeps the slot it was last given for as long as it holds that slot's track, and flies it as before;
+- searches once that track is dropped, or if its last order gave it no slot;
+- makes no bid and takes no slot until an assignment names it again, and then follows it as the central arm does.
+
+Nothing else differs from the central arm: the station's round, the message, the 10 s life of an order, the
+hand-over while orders are live. It is meant as the fair form of a team that only a controller coordinates: a drone
+goes on with the task it was given and with its own search, and does not coordinate with the others by itself.
+
+### A third family: the station lost to everyone
+
+Cut Off with its cut replaced by one between the station and every drone, the team's own links untouched, from 300 s
+for d = 0, 60, 120, 240 and 360 s of the 720 s run, built by the study tool like the others. It is run only if the
+scenario's cut script can already say it: no engine change is made for it. If it cannot, that is reported and the
+family is left out.
+
+### Two more measures
+
+- **After the window**: custody by the M1 rule over the 60 s that follow the window's end, where the run has them,
+  from the same custody per 10 s, with the six values given.
+- **Watched by the team**: the M1 rule read from the drones' own tracks in place of the operator's picture. A vehicle
+  is watched while some drone's track holds it inside the same gate with a measurement no older than the same 5 s.
+  The evaluator's, against the truth, as custody is. It is what the team is doing whether or not anyone hears it.
+
+### What is reported
+
+For each step of each family, on seeds 1 to 60: each of the three arms by each of the four measures (over the run,
+inside the window, after it, watched by the team), and two paired differences with their standard errors: the
+decentralized team against the central arm, as before, and the controller alone against the central arm, which is
+what the fallback buys.
+
+**What would count as what.** If the controller alone holds as much as the central arm by every measure, the fallback
+buys nothing in these scenes, and that is said. If it holds less, how much and by which measure is the answer to what
+the decentralized brain is for here. Neither outcome changes the first result.
