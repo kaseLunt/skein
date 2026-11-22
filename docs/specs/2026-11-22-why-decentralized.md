@@ -43,7 +43,8 @@ As the M2 spec has it, with what it left open settled here.
 6. Nothing is tuned for one arm after its results are seen. The arm's constants are fixed before the sweep is run, and
    a change to any of them runs both arms again.
 7. The central arm is given no help it would not have: its broadcast costs bytes like any message, and it is lost
-   where a link is down.
+   where a link is down. (The bytes are counted, but the radio model puts no limit on what a link carries, so a long
+   assignment is as likely to arrive as a short claim. A real link would be less kind to it.)
 
 ## The sweep
 
@@ -56,8 +57,11 @@ Disruption is scripted, so its share of the run can be set.
 
 - Each point runs both arms on seeds 1 to 20, paired by seed. More seeds where the paired difference is within two
   standard errors of zero and the point matters to where the lines cross.
-- Custody is the evaluator's, against the truth, by the M1 rule: the share of vehicle-ticks held. Both arms are judged
-  by the same measure, and not by the station's picture, which the central arm would flatter.
+- Custody is the evaluator's, by the M1 rule: the share of vehicle-ticks in which the operator's picture holds the
+  vehicle, checked against the truth. Both arms are judged by the same measure. (This bullet first said the measure
+  was "not the station's picture, which the central arm would flatter". That was wrong. The operator's picture is the
+  station's tracks, so the measure reads what the station knows, and the review of the first result found that it
+  does favour the central arm. The second addendum puts a measure from the drones' own tracks beside it.)
 - A study tool writes each step's scenario from the committed one, changing only the window, runs both arms and writes
   one committed file of readings and one chart. No scenario file is added to the app.
 - Reported per point: custody in each arm, the paired difference with its standard error, the message bytes per
@@ -90,7 +94,9 @@ the README's claim is reworded to what was measured, and the question becomes wh
 
 ## Addendum: the first result, and what is added because of it
 
-Written after the two-arm sweep was read and before anything below was built or run.
+Written after the two-arm sweep was read and before anything below was built or run. Its third family, its 60 s
+after the window and its list of what is reported were replaced by the second addendum before any of it was run. The
+rest stands.
 
 **The first result.** The lines do not cross. The central arm holds more custody than the decentralized team at every
 one of the ten steps, by 0.003 to 0.008 over the run (`docs/perf/why-decentralized/sweep.json`). By the section above
@@ -150,3 +156,99 @@ what the fallback buys.
 **What would count as what.** If the controller alone holds as much as the central arm by every measure, the fallback
 buys nothing in these scenes, and that is said. If it holds less, how much and by which measure is the answer to what
 the decentralized brain is for here. Neither outcome changes the first result.
+
+## Second addendum: after the review, and still before any of this is run
+
+The review of the first result reproduced its numbers and found three things wrong in what was said about them. It
+also read the first addendum. Both change the plan. When this was written the controller alone had been built and
+tested, and no custody figure of it, and no figure by the team's measure in any study run, had been computed or read.
+
+### What the review changes in the first result
+
+- **The check of the baseline was too small to see what it was looking for.** On 20 seeds the two arms were not told
+  apart on the ideal channel. On 60 the central arm leads there too, by about 0.003, as much as with the radio on. Its
+  lead is an effect of how the work is assigned, there with a perfect network, and not of disruption. The rule "20
+  seeds, then 60 where it is close" is dropped: everything is run on seeds 1 to 60, the baseline included.
+- **The scripted disruption costs either arm little**: under one point of custody for half a run with 15 of 50 drones
+  cut, a tenth of a point for interference over three quarters of a run. "No regime was found" is partly because no
+  regime of real loss was tried. Each arm's loss against its own undisturbed step, and how the gap between arms moves
+  with it, go into the readings, and a family is added that varies how many drones lose the station.
+- **A flaw in the central arm, to its cost, is fixed before anything is run again.** When an order moves drones in a
+  ring, each to a slot another of them holds, every one waits for a successor that is itself waiting, for the whole
+  30 s of the hand-over. The rule now: a drone that sees it is in such a ring leaves for its new slot on that round. In
+  every other case the hand-over is as it was. It is decided from what a drone already has, or from a mark the station
+  sets from its heartbeats, and never by making the assignment less than exact. Every arm is run again.
+
+### Four arms
+
+The three arms with a controller share the station's round, the message and the 10 s life of an order. They differ
+only in what a drone does with no live order.
+
+| Arm | `custody` options | With no live order, a drone |
+|---|---|---|
+| Decentralized | `allocation: auction` | runs the auction. There are no orders |
+| Central | `central`, `fallback: auction` | runs the auction. The arm of the first result |
+| Central, each for itself | `central`, `fallback: solo` | takes the slot it scores highest and keeps it while it holds the track. It reads no teammate's claim and sends none, so nothing is outbid and nothing is handed over |
+| Controller alone | `central`, `fallback: none` | keeps the slot it was last given while it holds the track, then searches. It takes no slot until an order names it |
+
+The third arm is new here. The first addendum's arms could not tell a drone's own initiative from the team's
+coordination: a drone of the controller alone ignores a vehicle it flies over, so its distance from the central arm
+would measure any initiative at all, and not the auction. The arm between them separates the two.
+
+In every arm the drones share tracks and divide the search as before. The 10 s is one constant for the three: under
+the controller alone it leads to waiting where under the central arm it leads to the auction, so the share of
+drone-seconds spent with no live order is reported for each arm at each step.
+
+### Three families
+
+The two of the first result, unchanged, and in place of the first addendum's third:
+
+| Family | What is disrupted | Steps |
+|---|---|---|
+| How many lose the station | Cut Off's world with one cut of 240 s from 300 s that puts k of the 50 drones on the far side, the highest ids first. The drones on one side keep their links to each other | k = 0, 15 (Cut Off at 240 s, a step of the first family), 30, 45, 50 (the station alone on its side) |
+
+### The measures, and the one a claim rests on
+
+- **Primary, for every question: custody in the operator's picture, against the truth, over the whole run.** The M1
+  rule, the project's measure since M1 and the one the first result was read by. It is what an operator can use.
+- Beside it, as description:
+  - the same inside the window, and from the window's end to the end of the run, with each arm's mean custody per
+    10 s kept for every step so that the return after a cut can be drawn;
+  - **watched by the team**: the same rule (gate, 5 s) on each drone's own confirmed tracks, a vehicle counted while
+    any drone's holds it, sampled once a second. It tells what the team is doing while nobody hears it. It is custody
+    nobody can use until the link is back, and one of fifty track lists passes a gate more easily than one fused
+    picture, so its level is never set against the picture's: only arm against arm;
+  - the share of drone-seconds with no live order, and the bytes.
+
+### The questions, each with its one contrast
+
+1. **Does the decentralized team hold more than the central arm as disruption grows?** Decentralized minus central.
+   Asked first, and answered by the first result: no, at no step. It is run again after the fix, and the first
+   reading is kept in the repository beside the new one.
+2. **What does a drone's own initiative buy when no order reaches it?** Each for itself minus the controller alone.
+3. **What does coordinating among themselves buy beyond that?** Central minus each for itself.
+
+For 2 and 3 the claim rests on the primary measure at the four steps of the third family with k above zero.
+Everything else is description. Four arms, three families and several measures make some hundreds of cells, and some
+will pass two standard errors by chance: no claim is made from a single cell outside those named here.
+
+### What holds by construction, and what is open
+
+By construction:
+- inside a window, a vehicle that only cut-off drones see is not in the operator's picture, under any arm;
+- with every order arriving, the three controller arms are the same brain: at k = 0 and on the ideal channel they can
+  differ only in the rare lapse;
+- the controller alone cannot take up a vehicle its cut-off drones lose until an order arrives, so there it does as
+  well as the others or worse. How much worse, and for how long after the cut, is the measurement;
+- with the station lost to every drone, the central arm is the decentralized team after a wait of 10 s.
+
+Open:
+- whether the auction holds more than every drone for itself, at this density of 50 drones to 12 vehicles;
+- how much the controller alone loses, and how fast custody in the picture returns after a cut under each arm;
+- whether the gap of question 1 moves with how many drones are cut.
+
+### What is reported
+
+For each step of each family and for the ideal channel, on seeds 1 to 60: all four arms by every measure above; the
+three contrasts with their standard errors; each arm's loss against its own family's undisturbed step; and how each
+contrast moves against that step. Whichever way each comes out.
