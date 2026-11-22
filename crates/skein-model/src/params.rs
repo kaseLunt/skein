@@ -387,14 +387,19 @@ impl Allocation {
 }
 
 /// What a drone does under the central allocation when no assignment of the station's is live for it (the design
-/// note's addendum): fall back to the auction, the arm first measured; or go on alone with the slot it was last given
-/// and its own search, coordinating with no teammate. Read only under `Allocation::Central`.
+/// note's addenda). Read only under `Allocation::Central`.
+/// - `Auction`: it falls back to the auction, the arm first measured.
+/// - `Solo`: each for itself. It takes the slot it scores highest and keeps it while it holds the track; it reads no
+///   teammate's claim and sends none, so nothing is outbid and no hand-over is begun.
+/// - `None`: the controller alone. It goes on with the slot it was last given and its own search, and takes no slot
+///   until an order names it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fallback {
     #[default]
     Auction,
     None,
+    Solo,
 }
 
 impl Fallback {
@@ -453,6 +458,11 @@ impl CustodyParams {
     /// fallback. Under the auction allocation `fallback` is not read.
     pub fn alone_without_orders(&self) -> bool {
         self.allocation == Allocation::Central && self.fallback == Fallback::None
+    }
+
+    /// Whether a drone with no live assignment is each for itself: the central allocation with the `solo` fallback.
+    pub fn solo_without_orders(&self) -> bool {
+        self.allocation == Allocation::Central && self.fallback == Fallback::Solo
     }
 }
 
@@ -655,6 +665,15 @@ mod tests {
         // Under the auction there are no orders to be without: the option is not read.
         let unread: CustodyParams = serde_json::from_str(r#"{"fallback":"none"}"#).unwrap();
         assert!(!unread.alone_without_orders());
+        // Each for itself: its own option, read under central alone, and neither of the others.
+        let solo: CustodyParams =
+            serde_json::from_str(r#"{"allocation":"central","fallback":"solo"}"#).unwrap();
+        assert_eq!(solo.fallback, Fallback::Solo);
+        assert!(solo.solo_without_orders() && !solo.alone_without_orders());
+        assert!(!alone.solo_without_orders() && !central.solo_without_orders());
+        assert_eq!(serde_json::to_value(&solo).unwrap()["fallback"], "solo");
+        let unread: CustodyParams = serde_json::from_str(r#"{"fallback":"solo"}"#).unwrap();
+        assert!(!unread.solo_without_orders());
         assert!(serde_json::from_str::<CustodyParams>(r#"{"fallback":"search"}"#).is_err());
     }
 

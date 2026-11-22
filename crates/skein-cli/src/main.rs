@@ -39,7 +39,7 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central] [--fallback auction|none]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central] [--fallback auction|none|solo]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
 const ARM_FLAGS: [&str; 8] = [
@@ -166,9 +166,10 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
             None => None,
             Some("auction") => Some(Fallback::Auction),
             Some("none") => Some(Fallback::None),
+            Some("solo") => Some(Fallback::Solo),
             Some(v) => {
                 return Err(CliError(format!(
-                    "--fallback takes auction or none, found {v}"
+                    "--fallback takes auction, none or solo, found {v}"
                 )));
             }
         },
@@ -758,9 +759,15 @@ mod tests {
             pick(&["--fallback", "auction"]).unwrap().fallback,
             Some(Fallback::Auction)
         );
+        let solo = pick(&["--allocation", "central", "--fallback", "solo"]).unwrap();
+        assert_eq!(solo.fallback, Some(Fallback::Solo));
+        assert_eq!(
+            solo.name().as_deref(),
+            Some("allocation central, fallback solo")
+        );
         assert_eq!(
             err(&["--fallback", "search"]),
-            "--fallback takes auction or none, found search"
+            "--fallback takes auction, none or solo, found search"
         );
         // What the team watched is asked of `run` alone, and only by `true`.
         let err = cli(&args(&[

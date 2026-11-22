@@ -25,7 +25,7 @@ export const SIMULATED: readonly [string, string][] = [
 /** The limits (docs/releases/m2b-jamming.md "Limits", m2a-radio-engine.md and m2a-ui.md "Honest limits"). */
 export const LIMITS: readonly string[] = [
   // tools/parity/cases.txt: native and WebAssembly digests agree on each of its cases.
-  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 14 of 14 test cases. It has not been compared with real radios or field data.',
+  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 15 of 15 test cases. It has not been compared with real radios or field data.',
   'The radio model is simple: loss over distance and over one terrain edge, with no fading and no limit on how much a link can carry.',
   'The tracker can merge or swap two vehicles that pass close together, and is overconfident while a vehicle turns.',
   'The measured interference region shows where radios suffer. It never locates the source.',

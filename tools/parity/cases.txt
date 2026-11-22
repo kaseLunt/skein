@@ -12,6 +12,9 @@
 # - cut-off-controller-alone: the same with `custody.fallback` set to `none`, the note's addendum's third arm: a drone
 #   with no live order keeps the slot it was last given and makes no bid. The round's branch for it is one case 13 never
 #   takes. At the resume, tick 3,600, the 15 cut drones have been without a live order for 50 s.
+# - cut-off-each-for-itself: the same with `custody.fallback` set to `solo`, the second addendum's arm between the two:
+#   a drone with no live order takes the slot it scores highest, reads no claim and gossips none. Another branch of
+#   the round, and the one gossip with no claim in it. At the resume the 15 cut drones are each for itself.
 test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
 straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road-parity.json
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json
@@ -26,3 +29,4 @@ stranded scenarios/stranded.json 1 9000 scenarios/inputs/stranded-parity.json
 stranded-default-altitudes tools/parity/fixtures/stranded-default-altitudes.json 91 9000 scenarios/inputs/stranded-order.json
 cut-off-central tools/parity/fixtures/cut-off-central.json 1 7200 scenarios/inputs/cut-off-parity.json
 cut-off-controller-alone tools/parity/fixtures/cut-off-controller-alone.json 1 7200 scenarios/inputs/cut-off-parity.json
+cut-off-each-for-itself tools/parity/fixtures/cut-off-each-for-itself.json 1 7200 scenarios/inputs/cut-off-parity.json

@@ -135,7 +135,7 @@ pub fn read_inputs(
 /// - `allocation` sets who allocates custody, `custody.allocation`: the central comparison arm, or the auction on a
 ///   scenario written for that arm (design note `2026-11-22-why-decentralized`).
 /// - `fallback` sets what a drone does under the central allocation with no live assignment, `custody.fallback`: the
-///   auction, or nothing of the team's (the controller-alone arm of the note's addendum).
+///   auction, each for itself, or nothing of its own (the arms of the note's addenda).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -211,6 +211,7 @@ impl Arm {
             ),
             (self.fallback == Some(Fallback::Auction), "fallback auction"),
             (self.fallback == Some(Fallback::None), "fallback none"),
+            (self.fallback == Some(Fallback::Solo), "fallback solo"),
         ];
         let parts: Vec<&str> = on
             .into_iter()

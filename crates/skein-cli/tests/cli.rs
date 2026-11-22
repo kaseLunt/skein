@@ -155,15 +155,17 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
         vec![
             PARITY_FIXTURE.to_owned(),
             CENTRAL_PARITY_FIXTURE.to_owned(),
-            ALONE_PARITY_FIXTURE.to_owned()
+            ALONE_PARITY_FIXTURE.to_owned(),
+            SOLO_PARITY_FIXTURE.to_owned()
         ],
-        "the three fixtures, and each file is listed"
+        "the four fixtures, and each file is listed"
     );
     assert_eq!(
         files_in("tools/parity/fixtures", ".json"),
         vec![
             "cut-off-central.json".to_owned(),
             "cut-off-controller-alone.json".to_owned(),
+            "cut-off-each-for-itself.json".to_owned(),
             "stranded-default-altitudes.json".to_owned()
         ]
     );
@@ -295,6 +297,38 @@ fn the_controller_alone_parity_fixture_is_cut_off_under_that_arm_and_nothing_els
     .unwrap()
     .scenario;
     assert_eq!(back, central.scenario);
+}
+
+const SOLO_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-each-for-itself.json";
+
+/// The each-for-itself arm's parity fixture is the central arm's with `custody.fallback` set to `solo`, and nothing
+/// else: loaded, it is Cut Off's `--allocation central --fallback solo` arm.
+#[test]
+fn the_each_for_itself_parity_fixture_is_cut_off_under_that_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json(CENTRAL_PARITY_FIXTURE);
+    expected["custody"]["fallback"] = "solo".into();
+    assert_eq!(json(SOLO_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        fallback: Some(Fallback::Solo),
+        ..Arm::default()
+    };
+    assert_eq!(
+        arm.name().as_deref(),
+        Some("allocation central, fallback solo")
+    );
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(SOLO_PARITY_FIXTURE)).unwrap();
+    assert!(fixture.scenario.custody.solo_without_orders());
+    let mut solo = arm.apply(&cut_off).unwrap().scenario;
+    (solo.terrain, solo.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, solo);
 }
 
 /// No committed scenario selects the central arm or the controller alone: they are comparisons, reached by an arm flag

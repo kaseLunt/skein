@@ -15,6 +15,10 @@
 //! nothing else: it keeps the slot it was last given while it holds that slot's track, lets a hand-over it had begun
 //! run its course, searches otherwise, and makes no bid. It coordinates with no teammate by itself.
 //!
+//! In the arm between the two (`custody.fallback: solo`: each for itself) a drone with no live order has its own
+//! initiative and no coordination: it takes the slot it scores highest, whoever else holds it, and keeps it while it
+//! holds the track. It reads no teammate's claim and gossips none, so it is never outbid and begins no hand-over.
+//!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
 //! first and give it the custodian's identity). Everyone else stays quiet.
@@ -542,6 +546,9 @@ impl CustodyBrain {
         // holds a track of that identity, and is forgotten for good once it does not; nothing below settles a slot
         // against a teammate or bids.
         let alone = order.is_none() && c.alone_without_orders();
+        // Each for itself, with no live order: a slot it holds is kept as the drone alone keeps one, and with none it
+        // takes the one it scores highest. No claim is read, and none is gossiped.
+        let solo = order.is_none() && c.solo_without_orders();
         if alone
             && let Some(last) = &mut self.order
             && let Some((given, _)) = last.mine
@@ -573,8 +580,11 @@ impl CustodyBrain {
             Duty::Search { .. } => {}
             // An order: the station counts a track's slots, so a slot it gave this drone is not retired by the drone's own
             // count.
+            // Each for itself, a slot is kept while the track is held, however the drone came by it.
             Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
-                if mine.is_none_or(|(s, _)| s != slot) && self.slot_retired(view, slot) =>
+                if !solo
+                    && mine.is_none_or(|(s, _)| s != slot)
+                    && self.slot_retired(view, slot) =>
             {
                 self.duty = SEARCHING;
                 self.change(view.tick, Reason::SlotRetired { slot });
@@ -595,8 +605,9 @@ impl CustodyBrain {
                 );
             }
             // Alone: the slot it holds is the one it was last given (a slot given to another or to nobody was handed
-            // over or let go within a round of that order), and it keeps it, whatever any teammate claims.
-            Duty::Custody { slot, point } if alone => {
+            // over or let go within a round of that order), and it keeps it, whatever any teammate claims. Each for
+            // itself: the slot it holds, given or taken, likewise.
+            Duty::Custody { slot, point } if alone || solo => {
                 let (_, point, bid, alt) = self.rebid(view, slot, point, true);
                 held = alt;
                 self.duty = Duty::Custody { slot, point };
@@ -604,13 +615,14 @@ impl CustodyBrain {
                 my_claim.bid = if relay { 0.0 } else { bid };
             }
             // Alone: a hand-over begun under a live order runs its course, to the successor that order named: it ends
-            // on that drone's report or at its 30 s (`check_duty`), and the slot is not taken back.
+            // on that drone's report or at its 30 s (`check_duty`), and the slot is not taken back. Each for itself: the
+            // same, and once it is over the drone is free to take what it scores highest.
             Duty::Handover {
                 slot,
                 point,
                 to,
                 until,
-            } if alone => {
+            } if alone || solo => {
                 let (_, point, _, alt) = self.rebid(view, slot, point, false);
                 held = alt;
                 self.duty = Duty::Handover {
@@ -723,6 +735,8 @@ impl CustodyBrain {
                     self.take_ordered(view, slot, &winners, &mut bids)
                 }
                 (None, None) if alone => None,
+                // Each for itself: the slot it scores highest, whoever holds it.
+                (None, _) if solo => self.take_for_itself(view, &mut bids),
                 // The auction: bid, and claim the best slot this drone can win.
                 (None, _) => self.bid_for_slot(view, &winners, &mut bids),
                 // An order: the slot the station gave it, if it can watch it; if not it flies there (`transit`).
@@ -765,13 +779,19 @@ impl CustodyBrain {
                     .copied();
             }
         }
-        self.claims.merge(my_claim);
+        // Each for itself, a drone claims nothing: its gossip carries its search goal and no claim, its own or another's.
+        if !solo {
+            self.claims.merge(my_claim);
+        }
         self.explain(view, &winners, chosen, &bids, &cells);
         let winners = self.claims.winners(view.tick, lease);
         self.record.claims = winners.values().copied().collect();
         let mut claims = self.record.claims.clone();
         if !claims.iter().any(|w| w.holder == me) {
             claims.push(my_claim);
+        }
+        if solo {
+            claims.clear();
         }
         let search = match self.duty {
             Duty::Search {
@@ -796,6 +816,33 @@ impl CustodyBrain {
                 los_loss_s: None,
             },
         );
+    }
+
+    /// Each for itself (`custody.fallback: solo`), with no live order and no slot: take the slot this drone scores
+    /// highest, by its own bid as in the auction (`bid`), among the first slots of the confirmed tracks within its
+    /// reach, nearest first. Whoever else holds that slot: no claim is read, so nothing is too dear to take and two drones
+    /// may hold one slot. Returns the slot taken, its score and its `Alternative`.
+    fn take_for_itself(
+        &mut self,
+        view: &LocalView<'_>,
+        scored: &mut Vec<Alternative>,
+    ) -> Option<(SlotId, f64, Alternative)> {
+        let mut best: Option<(SlotId, ObsPoint, Alternative)> = None;
+        for (_, t) in self.reachable(view) {
+            let slot = SlotId {
+                track: t.id,
+                index: 0,
+            };
+            let floor = best.as_ref().map_or(0.0, |b| b.2.score());
+            if let Some((point, alt)) = self.bid(view, t, slot, floor, false) {
+                scored.push(alt);
+                best = Some((slot, point, alt));
+            }
+        }
+        let (slot, point, alt) = best?;
+        self.duty = Duty::Custody { slot, point };
+        self.change(view.tick, Reason::Won { slot, from: None });
+        Some((slot, alt.score(), alt))
     }
 
     /// Under an order, without a slot: take `slot`, which the station gave this drone, if it holds a confirmed track of
