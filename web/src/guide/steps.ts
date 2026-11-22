@@ -22,6 +22,8 @@ import type { SlotPanel } from '../ui/lists';
  *   north of the station, in the tile's top right corner, so the map is framed on them. The team is out from 24.9 s, the
  *   order is made at 28.0 s, D3 climbs at 29.0 s, the station hears it again at 37.8 s and the last of the six at 39.6 s,
  *   and the station's count of the order is whole at 41.0 s. Seventeen seconds, so it plays at 1× and holds on the order.
+ *   Then the team finds its three vehicles, 3/3 held for good from 89.5 s: that stretch has nothing to read, so one
+ *   caption plays it at 8× (`Caption.speed`), and the step ends on the count at 92.8 s, at 1× again.
  *   The climb is shown in Truth while the picture cannot know of it: the selected drone's ghost reads its true height
  *   beside the station's label for it, which stands at its last report's. The order is the scenario's own input log,
  *   carried in the step's address (`inputs`), and the Orders panel is open to show its line (`panel`).
@@ -48,6 +50,8 @@ export interface Caption extends Partial<StepView> {
   hold?: boolean;
   /** The ground the map is framed on from this caption on, in place of the step's (`frameAt`). */
   frame?: Ground;
+  /** The speed the run plays at from this caption on, in place of the step's (`speedAt`): a stretch with nothing to read is played faster. */
+  speed?: Step['speed'];
 }
 
 /** A rectangle of ground, ENU m: what a step frames the map on. */
@@ -192,7 +196,7 @@ export const STEPS: readonly Step[] = [
     title: 'Cut off by terrain, back by itself',
     scenario: '/stranded.json',
     seed: 1,
-    start: 14,
+    start: 17,
     lens: 'picture',
     comms: false,
     select: null,
@@ -201,15 +205,22 @@ export const STEPS: readonly Step[] = [
     panel: 'orders',
     frame: { e0: 8700, n0: 8050, e1: 10230, n1: 9900 },
     captions: [
-      { at: 14, text: 'Six drones search a valley about 4 km north of the ground station, behind a ridge. Within seconds the ridge blocks every radio link to the station: watch Mesh, at the top, count them out.' },
+      { at: 17, text: 'Six drones search a valley about 4 km north of the ground station, behind a ridge that is about to block every radio link: watch Mesh.' },
       // docs/perf/m2c/check-reconnect.json, seed 1: the team out from 24.9 s, the order made at 28.0 s.
-      { at: 28, hold: true, text: 'Cut off: Mesh 0/6 · 1 group out, each drone ringed where last heard, under 6 OUT. An order has just gone out: its line, on the left, reads received by 0 of 6.' },
-      // D3 climbs at 29.0 s, by its own rule: 10 s without the station. The station's label for it is its last report's.
-      { at: 29, lens: 'truth', select: D3, text: 'Truth, D3 selected: it is climbing, on its own. Its true height rises; the station’s label reads 160 M AGL.' },
+      { at: 28, hold: true, text: 'Cut off: Mesh 0/6 · 1 group out, each drone ringed where last heard: 6 OUT. An order goes out; its line on the left reads received by 0 of 6.' },
+      // D3 climbs at 29.0 s, by its own rule: 10 s without the station. Its true height reads 150 M AGL then, under the
+      // station's last report of it, and 230 M AGL by the tick before the station hears it.
+      { at: 29, lens: 'truth', select: D3, text: 'Truth, D3 selected: it climbs on its own. Watch its true height pass the station’s last reading, 160 M AGL.' },
       // The station hears D3 again at 37.8 s, the last of the six at 39.6 s; its count of the order is whole at 41.0 s.
       // Nothing selected, so at the laptop's size the Orders panel is back in its slot, where a card would stand.
-      { at: 37.8, lens: 'picture', select: null, text: 'The operator’s picture again: the station hears D3. The chevron above its frame says it climbed, RELAY that the station hears it directly. The other five return through it; the order’s line counts up to received by all 6.' },
-      { at: 52.8, select: D3, text: 'Mesh 6/6. D3 is selected: its card reads RELAY, and says it holds its place so that its team keeps its link. Press 3 for D3’s own account; 1 returns to the operator’s picture.' },
+      { at: 37.8, lens: 'picture', select: null, text: 'The operator’s picture: the station hears D3, marked with a chevron and named RELAY. The other five return through it; the order’s line counts up to received by all 6.' },
+      // The team finds its vehicles: 1/3 held from 53.5 s, 3/3 first at 63.0 s and for good from 89.5 s. Played at 8×,
+      // five seconds of the visitor's time, to the tick the lost track's square leaves the map (928), a minute after its drop.
+      // The vehicles are north-west of the team, up to the tile's edge: the map is framed further north from here, with
+      // D3, which stays where it climbed, still in it.
+      { at: 49.8, speed: 8, frame: { e0: 8500, n0: 8600, e1: 10200, n1: 10240 }, text: 'Faster now. Red T001: a vehicle glimpsed at launch, lost.' },
+      // docs/perf/m2c/check-reconnect-none.json: with no climb, none of 100 seeds is heard again.
+      { at: 92.8, speed: 1, select: D3, text: '3/3 held: every vehicle watched. The station can show it because each report reaches it through D3: its card says why it holds its place. With no climb the team is never heard again, in 100 of 100 runs.' },
     ],
   },
 ];
@@ -267,6 +278,12 @@ export function holdTick(step: Step, from: number | null, to: number, playing: b
   return null;
 }
 
+/** The speed the run plays at during caption `index`: the last caption's up to it that names one, else the step's. */
+export function speedAt(step: Step, index: number): Step['speed'] {
+  for (let i = Math.min(index, step.captions.length - 1); i >= 0; i--) if (step.captions[i].speed !== undefined) return step.captions[i].speed!;
+  return step.speed;
+}
+
 /** The store's rate for a step's speed: 1× is the first of `RATES`, each next one double. */
 export function rateOf(speed: Step['speed']): number {
   return RATES[Math.log2(speed)];
@@ -274,15 +291,15 @@ export function rateOf(speed: Step['speed']): number {
 
 /**
  * How long a caption takes to read, s of real time: its words at three a second, and two seconds to find it and look
- * back at the map. Every caption but a step's last is on screen at least this long at the step's speed (`steps.test.ts`).
+ * back at the map. Every caption but a step's last is on screen at least this long at the speed it plays at (`steps.test.ts`).
  */
 export function readingSeconds(text: string): number {
   return text.trim().split(/\s+/).length / 3 + 2;
 }
 
-/** How long the tour's scripted playback runs, s: each step from its start to its last caption, at its speed. */
+/** How long the tour's scripted playback runs, s: each step from its start to its last caption, each caption's stretch at its speed (`speedAt`). */
 export function scriptedSeconds(steps: readonly Step[] = STEPS): number {
-  return steps.reduce((sum, s) => sum + (s.captions[s.captions.length - 1].at - s.start) / s.speed, 0);
+  return steps.reduce((sum, s) => sum + s.captions.slice(1).reduce((t, c, i) => t + (c.at - (i === 0 ? s.start : s.captions[i].at)) / speedAt(s, i), 0), 0);
 }
 
 /**

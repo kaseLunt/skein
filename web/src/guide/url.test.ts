@@ -25,7 +25,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
     expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=255&tour=4');
     // Step 5 carries its order, the scenario's own input log, as the `inputs` parameter reads it: JSON, percent-encoded.
     const five = stepUrl(5, root);
-    expect([five.startsWith('/?scenario=/stranded.json&seed=1&at=14&inputs=%5B%7B%22tick%22%3A280%2C%22input%22%3A%7B%22AddWatchArea%22'), five.endsWith('&tour=5'), /[\s"[\]{}]/.test(five)]).toEqual([true, true, false]);
+    expect([five.startsWith('/?scenario=/stranded.json&seed=1&at=17&inputs=%5B%7B%22tick%22%3A280%2C%22input%22%3A%7B%22AddWatchArea%22'), five.endsWith('&tour=5'), /[\s"[\]{}]/.test(five)]).toEqual([true, true, false]);
   });
 
   test('a step’s input log is in its address, and the session reads from it the log the step names: the order is replayed, and a tour page without it is set right', () => {

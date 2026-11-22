@@ -27,6 +27,11 @@ no message, brain or decision changes.
 4. **An order says who has it.** Each line of the orders log reads "received by n of m", from the versions the drones
    report holding, and "received by all m" when they all do. While a team is cut off the count stands still; when it
    is heard again the count completes.
+The relay on the map, its label and its row is the station's reading, while View as shows the drone's own, which also
+needs a teammate in hearing: where the two differ, each is shown under its own name. A heard drone's card follows M2's
+D12 and reads the drone's own record, so its summary, its Task and its WHY give the drone's own account of its climb,
+and the station's reading stands beside it in one line.
+
 5. **The log's clearance guard comes from the heartbeat.** The operator's log names a drone's terrain guard when a
    heartbeat carrying the flag arrives, not on the tick the guard acts. This closes the one truth read the boundary
    review found in the log (`docs/perf/m2c/boundary-review.md`, m1).

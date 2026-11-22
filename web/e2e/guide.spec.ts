@@ -118,8 +118,7 @@ function shown(page: Page, f: RunFigure) {
   if (r.at === 'mesh') return expect(page.getByTestId('mesh')).toHaveText(f.shows, { timeout: 20_000 });
   if (r.at === 'summary') return expect(page.getByTestId('panel').locator('.card-summary')).toContainText(f.shows, { timeout: 20_000 });
   if (r.at === 'reason') return expect(page.getByTestId('reason')).toContainText(f.shows, { timeout: 20_000 });
-  // The card's sentence about its drone's climb, and the Orders panel's newest card's count of who holds its order.
-  if (r.at === 'climb') return expect(page.getByTestId('climb-note')).toContainText(f.shows, { timeout: 20_000 });
+  // The Orders panel's newest card's count of who holds its order.
   if (r.at === 'order') return expect(page.getByTestId('order-receipt').first()).toHaveText(f.shows, { timeout: 20_000 });
   // The row's own state, whole: `held · D28` is not `held · D28 D47`.
   if (r.at === 'row') return expect(page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: new RegExp(`^${r.track}$`) }) }).locator('.status')).toHaveText(f.shows, { timeout: 20_000 });
@@ -469,32 +468,64 @@ test.describe('a first visit', () => {
     await page.getByTestId('guide-next').click();
 
     // Step 5: Cut off by terrain, back by itself. The order's line with the team out, the climb in Truth, the relay in
-    // the picture, and D3's card. Its address carries the order, and the Orders panel is open to show its line.
+    // the picture, the team's vehicles found at 8×, and D3's card. Its address carries the order, and the Orders panel
+    // is open to show its line.
     await loaded(5);
     await expect(page.getByTestId('guide-next')).toHaveText('Finish');
     await expect(page.getByTestId('orders-panel')).toBeVisible();
     read.push(await runFigures(page, 5));
+    // The caption that plays faster sets the speed, and the last sets it back: read standing on each one's first tick.
     await caption(5, 4);
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:3');
-    await expect(page.getByTestId('panel').getByTestId('activity')).toHaveText('RELAY');
+    expect((await view(page)).rate).toBe(rateOf(8));
+    await caption(5, 5);
+    expect((await view(page)).rate).toBe(rateOf(1));
+    // Where the step ends, by premise: the first tick with the lost track's square gone from the map, the count at
+    // 3/3 held there and still half a minute on (it stands from T+01:29.5 to about T+02:31, then dips for ten seconds
+    // while one vehicle is lost and found again). The tick before, the square is still drawn.
+    const last = Math.round(STEPS[4].captions[5].at * 10);
+    const lost = page.locator('.label:not([hidden])', { hasText: /LOST/ });
+    await standAt(page, last - 1);
+    await expect(lost).toHaveCount(1, { timeout: 20_000 });
+    await standAt(page, last + 300);
+    await expect(page.getByTestId('custody')).toHaveText('3/3 held', { timeout: 20_000 });
+    await standAt(page, last);
+    await expect(lost).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByTestId('custody')).toHaveText('3/3 held', { timeout: 20_000 });
+    // The relay's card (M2 D12: a heard drone's card is its own record). Its own account leads: the summary, Task and
+    // WHY say it is the relay and why, with no option it will not take; the chip and the line under the summary are
+    // the station's reading, by name.
+    const relay = page.getByTestId('panel');
+    await expect(relay).toHaveAttribute('data-selected', 'drone:3');
+    await expect(relay.getByTestId('activity')).toHaveText('RELAY');
+    await expect(relay.locator('.card-summary')).toHaveText('Relay for its team since it climbed at T+00:29: the station’s heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it.', { timeout: 20_000 });
+    await expect(relay.getByTestId('station-climb')).toHaveText('At the station: its last heartbeat reported the climb and the station hears it directly, so the map names it RELAY.', { timeout: 20_000 });
+    await expect(relay).toContainText('relay · holding its place');
+    await expect(relay.getByTestId('reason')).toContainText('Holding its place as the relay · climbed ');
+    await expect(relay.getByTestId('climb-why')).toHaveText([
+      'Why it climbed: 10 s or more had passed without the station, and of the 6 drones it heard, itself among them, it ranked lowest: searchers before custodians, then by the value of the task.',
+      'Why it holds its place: a station heartbeat it heard in the last 10 s names it and it hears 5 teammates, so it is the relay: their reports reach the station through it, and it bids for no vehicle.',
+    ]);
+    await expect(relay.getByTestId('alternatives')).toHaveCount(0);
+    await expect(relay.getByTestId('choice-note')).toHaveCount(0);
     // The focus stays in the guide's card through the guide's own selection: on Play, the run being paused.
     await expect(page.getByTestId('guide-play')).toBeFocused();
     // How many ticks each step's figures were read at: every caption's first and last that a figure names.
     console.log(JSON.stringify({ scene: 'run figures', ticks: read }));
-    expect(read).toEqual([4, 8, 2, 4, 7]);
+    expect(read).toEqual([4, 8, 2, 4, 9]);
 
-    // The last caption asks for the 3 key. The visitor takes it: View as D3 gives the drone's own account of its climb,
-    // from its own state. Then they collapse the card and show it again: the lens stays the one they took, and D3 stays
-    // selected (the card shown again sets nothing a caption did not just change).
+    // View as D3: the same account, the drone's own, and no line from the station. The visitor collapses the card and
+    // shows it again: the lens stays the one they took, and D3 stays selected (the card shown again sets nothing a
+    // caption did not just change).
     await page.keyboard.press('3');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
-    await expect(page.getByTestId('climb-note')).toHaveText('It climbed at T+00:29. It is its team’s relay: the station’s heartbeat names it and it hears 5 teammates, so it holds its position.', { timeout: 20_000 });
-    await expect(page.getByTestId('panel').getByTestId('activity')).toHaveText('RELAY');
+    await expect(relay.locator('.card-summary')).toContainText('Relay for its team since it climbed at T+00:29', { timeout: 20_000 });
+    await expect(relay.getByTestId('activity')).toHaveText('RELAY');
+    await expect(relay.getByTestId('station-climb')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(card(page)).toHaveCount(0);
     await page.keyboard.press('g');
     await expect(card(page)).toHaveAttribute('data-mode', 'step');
-    await expect(page.getByTestId('guide-caption')).toHaveText(STEPS[4].captions[4].text);
+    await expect(page.getByTestId('guide-caption')).toHaveText(STEPS[4].captions[5].text);
     expect([(await view(page)).lens, (await view(page)).select]).toEqual(['view', 'D3']);
     await page.keyboard.press('1');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
@@ -724,10 +755,10 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
     apart.push(Math.round(Math.hypot(at.D47[0] - at.D28[0], at.D47[1] - at.D28[1])));
     // Step 5, close in on the stranded team: in contact as it opens, cut off at the hold, in Truth with D3's card open
     // (which narrows the stage, or takes the list's place on the laptop), heard again with the relay named, and at the
-    // last caption with D3's card again. All six drones stand inside the stage each time, with the label the caption reads.
+    // last caption, the vehicles found, with D3's card again. All six drones stand inside the stage each time, with the label the caption reads.
     await page.goto('/?tour=5&lookahead=0');
     await playing(page, 5);
-    const [c1, c2, c3, c4] = STEPS[4].captions.slice(1).map((c) => Math.round(c.at * 10));
+    const [c1, c2, c3, , c4] = STEPS[4].captions.slice(1).map((c) => Math.round(c.at * 10));
     const scenes: [number, string[], string | null][] = [
       [STEPS[4].start * 10, [], null],
       [c1, ['6 OUT'], null],

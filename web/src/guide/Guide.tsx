@@ -15,7 +15,7 @@ import { rememberDismissed } from './dismissal';
 import { SOURCE_URL } from './links';
 import { CARD_GAP_PX, areaEdges, cardSide, frameGoal, freeRect } from './place';
 import { lastStep, useGuide } from './state';
-import { type Ground, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, viewAt, viewChanges } from './steps';
+import { type Ground, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, speedAt, viewAt, viewChanges } from './steps';
 import { scenarioUrl, stepUrl } from './url';
 
 /*
@@ -62,7 +62,8 @@ function useTourStart(n: number | null): boolean {
  * The view follows the captions while the card shows (`viewChanges`): the step's whole view at its first showing on the
  * page, with the list slot's panel where the step names one, once the step has begun, then what each new caption
  * changes, and nothing the visitor changed meanwhile. The
- * map's frame follows them too, where a caption names another ground (`frameAt`). A caption marked `hold` pauses the run
+ * map's frame follows them too, where a caption names another ground (`frameAt`), and the speed, where one names
+ * another (`speedAt`). A caption marked `hold` pauses the run
  * as playback reaches it and stands it on the caption's own tick (`holdTick`): the pause reaches the worker a frame or
  * more after the tick drawn, and the moment held can be half a second long.
  */
@@ -85,6 +86,9 @@ function useCaptionView(step: Step, index: number, begun: boolean): void {
     // guide opened (a selection the visitor made since stays), and frames the stage it leaves.
     else if (to.select === null && from !== null && viewAt(step, from).select !== null && sameSelection(viewAt(step, from).select!, s.selection)) deselect(frame);
     else if (from !== null && frameAt(step, from) !== frameAt(step, index)) frame();
+    // The speed, where this caption plays at another than the last one did (`speedAt`): a rate the visitor chose stays
+    // until a caption changes it.
+    if (from !== null && speedAt(step, from) !== speedAt(step, index)) s.setRate(rateOf(speedAt(step, index)));
     // Playback that reached it, never a seek the visitor made past it.
     const hold = holdTick(step, from, index, s.playing && s.seekTo === null, s.session?.tickHz ?? 10);
     if (hold !== null) {

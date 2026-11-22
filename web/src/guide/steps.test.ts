@@ -5,9 +5,8 @@ import { describe, expect, test } from 'vitest';
 import { LINK_STYLES } from '../scene/radioLinks';
 import { RATES } from '../state/store';
 import { outsideFace } from '../ui/glyphs';
-import { shortcutFor } from '../ui/keys';
 import { RUN_FIGURES, figureTicks } from './figures';
-import { LOAD_SECONDS, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, readingSeconds, scriptedSeconds, tourSeconds, viewAt, viewChanges } from './steps';
+import { LOAD_SECONDS, STEPS, type Step, TOUR_MINUTES, captionIndex, frameAt, holdTick, rateOf, readingSeconds, scriptedSeconds, speedAt, tourSeconds, viewAt, viewChanges } from './steps';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const SCENARIOS = join(ROOT, 'scenarios');
@@ -74,9 +73,12 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     }
     // Step 2 is framed on its handover, step 5 on the stranded team; the others show the whole exercise area.
     expect(STEPS.map((s) => s.frame !== undefined)).toEqual([false, true, false, false, true]);
-    // No caption names a ground of its own: each framed step keeps its frame.
-    expect(STEPS.map((s) => s.captions.map((c) => c.frame !== undefined).indexOf(true))).toEqual([-1, -1, -1, -1, -1]);
-    expect([frameAt(STEPS[1], 0), frameAt(STEPS[1], 4), frameAt(STEPS[0], 0), frameAt(STEPS[4], 0), frameAt(STEPS[4], 4)]).toEqual([STEPS[1].frame, STEPS[1].frame, undefined, STEPS[4].frame, STEPS[4].frame]);
+    // One caption names a ground of its own: step 5's fast one, from which the map is framed further north, where the
+    // team finds its vehicles, up to the tile's edge; the order's watch area is inside it too.
+    expect(STEPS.map((s) => s.captions.map((c) => c.frame !== undefined).indexOf(true))).toEqual([-1, -1, -1, -1, 4]);
+    const north = STEPS[4].captions[4].frame!;
+    expect([frameAt(STEPS[1], 0), frameAt(STEPS[1], 4), frameAt(STEPS[0], 0), frameAt(STEPS[4], 0), frameAt(STEPS[4], 3), frameAt(STEPS[4], 4), frameAt(STEPS[4], 5)]).toEqual([STEPS[1].frame, STEPS[1].frame, undefined, STEPS[4].frame, STEPS[4].frame, north, north]);
+    expect([north.e0 >= 0, north.e1 <= tile.cols * tile.cell_m, north.n1 === tile.rows * tile.cell_m, north.n0 > STEPS[4].frame!.n0, north.e1 - north.e0 >= 1000, north.n1 - north.n0 >= 1000]).toEqual([true, true, true, true, true, true]);
     // Step 5's frame holds where the team launches and the watch area its order draws, with 300 m round each. The
     // ground station is outside it, 4 km to the south: its caption says so, and Mesh says what the station hears.
     const [team, world] = [STEPS[4].frame!, scenarioOf(STEPS[4])];
@@ -85,7 +87,7 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(inside(launch.e, launch.n, 200)).toBe(true);
     const order = STEPS[4].inputs![0];
     const polygon = 'input' in order && 'AddWatchArea' in order.input ? order.input.AddWatchArea.polygon : [];
-    expect([polygon.length, polygon.every((v) => inside(v.e, v.n, 100))]).toEqual([4, true]);
+    expect([polygon.length, polygon.every((v) => inside(v.e, v.n, 100)), polygon.every((v) => v.e > north.e0 && v.e < north.e1 && v.n > north.n0 && v.n < north.n1)]).toEqual([4, true, true]);
     const station = world.ground_station;
     expect([station.n < team.n0, Math.round(Math.hypot(launch.e - station.e, launch.n - station.n) / 1000)]).toEqual([true, 4]);
     // The step opens the Orders panel, where its order's line is read, and carries the scenario's own order.
@@ -94,7 +96,7 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(JSON.parse(JSON.stringify(STEPS[4].inputs))).toEqual(JSON.parse(readFileSync(join(SCENARIOS, 'inputs/stranded-order.json'), 'utf8')));
   });
 
-  test('every caption but a step’s last is on screen long enough to read: its words at three a second and two seconds more, at the step’s speed; a hold waits for the visitor', () => {
+  test('every caption but a step’s last is on screen long enough to read: its words at three a second and two seconds more, at the speed it plays at; a hold waits for the visitor', () => {
     expect([readingSeconds('one two three'), readingSeconds('  one two three four five six  '), readingSeconds('a · b')]).toEqual([3, 4, 3]);
     const short: string[] = [];
     let captions = 0;
@@ -102,13 +104,19 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
       step.captions.slice(0, -1).forEach((c, i) => {
         captions++;
         if (c.hold) return;
-        const shown = (step.captions[i + 1].at - c.at) / step.speed;
+        const shown = (step.captions[i + 1].at - c.at) / speedAt(step, i);
         // To a hundredth of a second: the times are tenths of simulated seconds.
         if (shown + 0.005 < readingSeconds(c.text)) short.push(`${step.title}, caption ${i}: ${shown.toFixed(1)} s for ${c.text.trim().split(/\s+/).length} words, needs ${readingSeconds(c.text).toFixed(1)} s`);
       });
     }
     expect(short).toEqual([]);
-    expect(captions).toBe(18);
+    expect(captions).toBe(19);
+    // One caption plays faster than its step: step 5's, over the stretch in which the team finds its vehicles, with
+    // nothing to read but its ten words. Every other caption plays at its step's speed, and the last one at 1× again.
+    expect(STEPS.map((s) => s.captions.map((c) => c.speed ?? null))).toEqual([[null, null, null, null], [null, null, null, null, null], [null, null, null, null], [null, null, null, null, null], [null, null, null, null, 8, 1]]);
+    expect([0, 3, 4, 5].map((i) => speedAt(STEPS[4], i))).toEqual([1, 1, 8, 1]);
+    const fast = STEPS[4].captions[4];
+    expect([fast.text.trim().split(/\s+/).length, (STEPS[4].captions[5].at - fast.at) / 8 >= readingSeconds(fast.text), (STEPS[4].captions[5].at - fast.at) / 16 >= readingSeconds(fast.text)]).toEqual([10, true, false]);
     // The rule bites: at the speeds and times the tour first shipped with, sixteen of its seventeen were short.
     const was: Step = { ...STEPS[2], speed: 2, captions: [{ ...STEPS[2].captions[0], at: 290 }, { ...STEPS[2].captions[1], at: 302.2 }] };
     expect((was.captions[1].at - was.captions[0].at) / was.speed).toBeLessThan(readingSeconds(was.captions[0].text));
@@ -150,7 +158,9 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect([gate.scenario.startsWith('Stranded'), gate.passed, scenarioOf(stranded).custody?.helpers]).toEqual([true, true, 'climb']);
     expect([run.episode_start_s, run.order_s, run.climbs, run.reconnect_s, run.all_heard_s]).toEqual([24.9, 28, [expect.objectContaining({ drone: 3, climbed_s: 29 })], 12.9, 14.7]);
     const back = Math.round((run.episode_start_s + run.reconnect_s) * 10) / 10;
-    expect(stranded.captions.map((x) => x.at)).toEqual([stranded.start, run.order_s, run.climbs[0].climbed_s, back, 52.8]);
+    // The last two are the run's own on the app, which no committed file holds: the browser test finds the last by
+    // premise (the first tick with the lost track's square gone, 3/3 held then and half a minute on).
+    expect(stranded.captions.map((x) => x.at)).toEqual([stranded.start, run.order_s, run.climbs[0].climbed_s, back, 49.8, 92.8]);
     expect([stranded.start < run.episode_start_s, stranded.inputs![0].tick, stranded.captions[2].select, stranded.captions[4].at > run.episode_start_s + run.all_heard_s]).toEqual([true, run.order_s * 10, { kind: 'drone', id: run.climbs[0].drone }, true]);
   });
 
@@ -161,10 +171,9 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     const raised = (perf('m2b/check-interference.json').seeds as { evidence: { first_active_tick: number; first_raised_tick: number } }[]).map((s) => s.evidence.first_raised_tick - s.evidence.first_active_tick);
     const north = Math.round(Math.hypot(stranded.fleet.launch_center.e - stranded.ground_station.e, stranded.fleet.launch_center.n - stranded.ground_station.n) / 1000);
     const c = cut.link_cuts![0];
-    const key = (k: string, label: string) => {
-      expect(shortcutFor(k, false)?.label, k).toBe(label);
-      return k;
-    };
+    // The arm with no climb (docs/perf/m2c/check-reconnect-none.json): no seed's team is heard again.
+    const none = perf('m2c/check-reconnect-none.json') as { scenario: string; arm: string; no_episode: number; censored: number; seeds: unknown[] };
+    expect([none.scenario.startsWith('Stranded'), none.arm, none.no_episode, none.censored, none.seeds.length]).toEqual([true, 'helpers none', 0, 100, 100]);
     /** By step and caption: the words whose figure a committed file gives, each built here from that file. */
     const sourced: Record<number, Record<number, string[]>> = {
       // scenarios/valley-watch.json: twelve vehicles.
@@ -180,10 +189,10 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
         3: [`heals at ${clock(c.to_s)}`],
         4: [`In ${contact.seeds.length} test runs`, `within ${Math.max(...contact.seeds.map((s) => s.heard_again_s))} s of the heal`],
       },
-      // scenarios/stranded.json (the launch site from the ground station, to the kilometre) and the keys.
+      // scenarios/stranded.json (the launch site from the ground station, to the kilometre) and the no-climb arm.
       4: {
         0: [`about ${north} km north of the ground station`],
-        4: [`Press ${key('3', 'View as the selected drone')} for`, `; ${key('1', 'Operator picture')} returns`],
+        5: [`With no climb the team is never heard again, in ${none.censored} of ${none.seeds.length} runs`],
       },
     };
     expect(keep.before.valley_watch_20_seeds.transfers).toBeGreaterThan(keep.after.valley_watch_20_seeds.transfers);
@@ -212,10 +221,12 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect([STEPS[0].captions[2].text.includes('the twelfth vehicle'), watch.vehicles.count]).toEqual([true, 12]);
     expect([STEPS[3].captions[0].text.startsWith('Fifty drones'), cut.fleet.count, STEPS[3].captions[0].text.includes('for two minutes'), (c.to_s - c.from_s) / 60]).toEqual([true, 50, true, 2]);
     expect([STEPS[4].captions[0].text.startsWith('Six drones'), STEPS[4].captions[3].text.includes('The other five return'), stranded.fleet.count]).toEqual([true, true, 6]);
-    // The card's sentence the last caption gives is the card's own (`RELAY_NOTE`), and its chip the label's word.
+    // What the last caption says the relay's card says is the card's own summary (`climbSummary`), and the map's word the
+    // label's. The three vehicles its count names are the scenario's.
     const cards = readFileSync(join(ROOT, 'web/src/ui/stationCard.ts'), 'utf8');
-    const says = RUN_FIGURES[4].find((f) => f.read.at === 'climb')!;
-    expect([cards.includes(says.shows), STEPS[4].captions[4].text.includes(says.says), readFileSync(join(ROOT, 'web/src/ui/labels.ts'), 'utf8').includes("RELAY_WORD = 'RELAY'")]).toEqual([true, true, true]);
+    const says = RUN_FIGURES[4].find((f) => f.read.at === 'summary')!;
+    expect([cards.includes(says.shows), STEPS[4].captions[5].text.includes(says.says), readFileSync(join(ROOT, 'web/src/ui/labels.ts'), 'utf8').includes("RELAY_WORD = 'RELAY'")]).toEqual([true, true, true]);
+    expect([STEPS[4].captions[5].text.startsWith(`${stranded.vehicles.count}/${stranded.vehicles.count} held: every vehicle watched`), stranded.vehicles.count]).toEqual([true, 3]);
     // The measured region's name in the caption is the Layers panel's and the map label's.
     const region = RUN_FIGURES[2].find((f) => f.read.at === 'region')!;
     expect([readFileSync(join(ROOT, 'web/src/ui/layers.ts'), 'utf8').includes(`label: '${region.shows}'`), readFileSync(join(ROOT, 'web/src/ui/LabelLayer.tsx'), 'utf8').includes(`line1: '${region.shows}'`), region.says.endsWith(region.shows)]).toEqual([true, true, true]);
@@ -252,6 +263,8 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
 
   test('the tour’s length is computed from the steps: each one’s load, its playback at its speed, the reading of its last caption and of a caption it holds on; the welcome, the README and the design note say that many minutes', () => {
     expect(scriptedSeconds([{ ...STEPS[0], start: 100, speed: 4, captions: [{ at: 100, text: '' }, { at: 140, text: '' }] }])).toBe(10);
+    // A caption that plays faster: 20 simulated seconds at 2×, then 40 at 8× from the caption that says so.
+    expect(scriptedSeconds([{ ...STEPS[0], start: 100, speed: 2, captions: [{ at: 100, text: '' }, { at: 120, text: '', speed: 8 }, { at: 160, text: '', speed: 1 }] }])).toBe(10 + 5);
     // One step by hand: 8 s to load, 40 simulated seconds at 4×, a held caption of six words and a last one of three.
     const one: Step = { ...STEPS[0], start: 100, speed: 4, captions: [{ at: 100, text: 'a b c' }, { at: 120, text: 'one two three four five six', hold: true }, { at: 140, text: 'x y z' }] };
     expect(tourSeconds([one], 8)).toBe(8 + 10 + 4 + 3);
@@ -261,7 +274,7 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
     expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
     // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
-    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([196, 98, 35, 5]);
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 99, 35, 5]);
     // Wherever the length is written, it is this one.
     const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TOUR_MINUTES];
     expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`[Take the ${word}-minute tour]`);
@@ -358,9 +371,9 @@ describe('the caption shown and the view it sets', () => {
     const views = (s: Step) => s.captions.map((_, i) => viewAt(s, i));
     expect(views(STEPS[2]).map((v) => `${v.lens} ${v.comms}`)).toEqual(['picture true', 'picture true', 'picture false', 'truth false']);
     expect(views(STEPS[3]).map((v) => v.lens)).toEqual(['picture', 'picture', 'truth', 'picture', 'picture']);
-    expect(views(STEPS[4]).map((v) => [v.lens, v.select?.kind === 'drone' ? v.select.id : null])).toEqual([['picture', null], ['picture', null], ['truth', 3], ['picture', null], ['picture', 3]]);
+    expect(views(STEPS[4]).map((v) => [v.lens, v.select?.kind === 'drone' ? v.select.id : null])).toEqual([['picture', null], ['picture', null], ['truth', 3], ['picture', null], ['picture', null], ['picture', 3]]);
     // The picture's caption closes the card the Truth caption opened, and the last opens it again.
-    expect([viewChanges(STEPS[4], 2, 3), viewChanges(STEPS[4], 3, 4)]).toEqual([{ lens: 'picture', select: null }, { select: { kind: 'drone', id: 3 } }]);
+    expect([viewChanges(STEPS[4], 2, 3), viewChanges(STEPS[4], 3, 4), viewChanges(STEPS[4], 4, 5)]).toEqual([{ lens: 'picture', select: null }, {}, { select: { kind: 'drone', id: 3 } }]);
     expect(views(STEPS[1]).map((v) => (v.select?.kind === 'drone' ? v.select.id : null))).toEqual([47, 47, 47, 28, 28]);
     expect(STEPS.map((s) => s.captions.map((c) => c.hold === true).indexOf(true))).toEqual([-1, 1, -1, -1, 1]);
     expect(holdTick(STEPS[4], 0, 1, true, 10)).toBe(280);

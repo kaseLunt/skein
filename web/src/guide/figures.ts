@@ -12,8 +12,8 @@ export type Readout =
   | { at: 'custody' | 'breakdown' | 'mesh' }
   /** The Tracks list's row of the track named. */
   | { at: 'row'; track: string }
-  /** The selected drone's card: its summary sentence, its WHY line, or its sentence about its climb. The card is the caption's own selection. */
-  | { at: 'summary' | 'reason' | 'climb' }
+  /** The selected drone's card: its summary sentence, or its WHY line. The card is the caption's own selection. */
+  | { at: 'summary' | 'reason' }
   /** The Orders panel's newest card: who holds the order, by the station's count. */
   | { at: 'order' }
   /** Some label on the map: a group's badge, the station's line, a drone's state. */
@@ -77,17 +77,21 @@ export const RUN_FIGURES: readonly (readonly RunFigure[])[] = [
     { caption: 4, says: 'a returning drone reports a vehicle it held while cut off', read: { at: 'row', track: 'T015' }, shows: 'held · D46' },
   ],
   // Step 5: Stranded seed 1 with its order. All six out from tick 249; the order at the station at 280; D3 heard again at
-  // 378, climbed and the relay; all six heard from 396; the station's count of the order whole from 410.
+  // 378, climbed and the relay; all six heard from 396; the station's count of the order whole from 410; 3/3 held for good
+  // from 895; the lost track's square, T001's, on the map until tick 927.
   [
     { caption: 1, says: 'Mesh 0/6 · 1 group out', read: { at: 'mesh' }, shows: 'Mesh 0/6 · 1 group out' },
     { caption: 1, says: '6 OUT', read: { at: 'label' }, shows: '6 OUT' },
     { caption: 1, says: 'received by 0 of 6', read: { at: 'order' }, shows: 'received by 0 of 6' },
-    { caption: 2, says: 'Its true height rises', read: { at: 'label' }, shows: 'TRUE POSITION · ' },
-    { caption: 2, says: 'the station’s label reads 160 M AGL', read: { at: 'label' }, shows: ' · 160 M AGL' },
+    // The true height under the station's reading as the caption opens, and past it by its last tick.
+    { caption: 2, says: 'Watch its true height pass', read: { at: 'label' }, shows: 'TRUE POSITION · 150 M AGL', when: 'first' },
+    { caption: 2, says: 'Watch its true height pass', read: { at: 'label' }, shows: 'TRUE POSITION · 230 M AGL', when: 'last' },
+    { caption: 2, says: 'the station’s last reading, 160 M AGL', read: { at: 'label' }, shows: ' · 160 M AGL' },
     { caption: 3, says: 'RELAY', read: { at: 'label' }, shows: 'RELAY · ' },
     { caption: 3, says: 'counts up to received by all 6', read: { at: 'order' }, shows: 'received by all 6', when: 'last' },
-    { caption: 4, says: 'Mesh 6/6', read: { at: 'mesh' }, shows: 'Mesh 6/6' },
-    { caption: 4, says: 'it holds its place so that its team keeps its link', read: { at: 'climb' }, shows: 'it holds its place so that its team keeps its link to the station' },
+    { caption: 4, says: 'Red T001: a vehicle glimpsed at launch, lost', read: { at: 'label' }, shows: 'T001LOST · LAST MEASURED T+00:03' },
+    { caption: 5, says: '3/3 held', read: { at: 'custody' }, shows: '3/3 held' },
+    { caption: 5, says: 'its card says why it holds its place', read: { at: 'summary' }, shows: 'so it holds its place and takes no vehicle, and the team keeps its link through it' },
   ],
 ];
 
