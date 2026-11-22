@@ -6,8 +6,10 @@ use super::tests::{assert_resumes, bundle_at, committed, scheduled};
 use super::*;
 use crate::channel::{Outcome, PayloadKind};
 use crate::scenario::LinkCut;
+use skein_autonomy::Duty;
 use skein_autonomy::central::ORDER_LIVE_TICKS;
-use skein_model::params::Allocation;
+use skein_model::params::{Allocation, Fallback};
+use skein_model::view::Reason;
 
 /// The drones Cut Off cuts from the team and the station.
 const CUT: std::ops::RangeInclusive<NodeId> = 36..=50;
@@ -18,13 +20,28 @@ const CUT_TO: u64 = 900;
 
 /// Cut Off with the cut moved (`CUT_FROM`, `CUT_TO`), under `allocation`.
 fn early_cut(allocation: Allocation) -> Arc<ScenarioBundle> {
+    early_cut_with(allocation, Fallback::Auction)
+}
+
+/// The same, with `fallback`: `Central` with `None` is the controller alone.
+fn early_cut_with(allocation: Allocation, fallback: Fallback) -> Arc<ScenarioBundle> {
     let mut b = (*committed("cut-off")).clone();
     let cut = &mut b.scenario.link_cuts[0];
     assert_eq!(cut.nodes, CUT.collect::<Vec<_>>());
     (cut.from_s, cut.to_s) = (CUT_FROM as f64 * DT, CUT_TO as f64 * DT);
-    b.scenario.custody.allocation = allocation;
+    (b.scenario.custody.allocation, b.scenario.custody.fallback) = (allocation, fallback);
     b.validate().unwrap();
     Arc::new(b)
+}
+
+/// The slots the cut drones win on the run's tick: a custody duty that began on it.
+fn cut_wins(s: &Sim) -> usize {
+    let t = s.tick();
+    s.drones()
+        .iter()
+        .filter(|d| CUT.contains(&d.id))
+        .filter(|d| d.record.last_change_tick == t && matches!(d.record.reason, Reason::Won { .. }))
+        .count()
 }
 
 /// The drones following a live order at the run's tick.
@@ -64,9 +81,13 @@ fn a_cut_off_drone_falls_back_10_s_into_the_cut_and_follows_again_after_it() {
     assert_eq!(following(&s), all, "tick {}", s.tick());
     // Through the cut no assignment reaches a cut drone: each is lost on the way, as any message is.
     let (mut lost, mut last_followed, mut named_after) = (0u64, 0u64, 0u64);
+    let mut won_on_the_auction = 0;
     while s.tick() < CUT_TO {
         s.step();
         let t = s.tick();
+        if t > CUT_FROM + ORDER_LIVE_TICKS {
+            won_on_the_auction += cut_wins(&s);
+        }
         for d in s.deliveries().iter().filter(|d| {
             d.kind == PayloadKind::Assignment && d.sent_tick >= CUT_FROM && CUT.contains(&d.to)
         }) {
@@ -112,6 +133,8 @@ fn a_cut_off_drone_falls_back_10_s_into_the_cut_and_follows_again_after_it() {
     }
     assert!(lost >= 15 * (CUT_TO - CUT_FROM) / 10 - 15, "{lost} lost");
     assert!(named_after > 0, "the station went on giving slots");
+    // Fallen back, the cut drones bid among themselves and win slots (the controller-alone arm's test has none).
+    assert!(won_on_the_auction >= 3, "{won_on_the_auction} won");
     // They followed to within a round of the 10 s: the fallback is not early.
     assert!(
         (CUT_FROM + ORDER_LIVE_TICKS - 10..=CUT_FROM + ORDER_LIVE_TICKS).contains(&last_followed),
@@ -320,4 +343,132 @@ fn a_cut_that_names_the_station_alone_takes_it_from_every_drone_and_no_drone_fro
         cut.step();
     }
     assert!(cut.metrics().station_received > heard_before + 100);
+}
+
+/// The controller alone through the cut (`custody.fallback: none`): once their orders have lapsed, 10 s into the cut,
+/// the cut drones hold only slots their last orders gave them and win none, where the auction's fallback has them
+/// bidding (the test above). Saved 15 s into the cut and restored, the run is the same tick for tick to the end of
+/// the cut and through the first orders after it: the snapshot carries each drone's last order, which alone tells
+/// such a drone what it holds. After the cut every drone follows again.
+#[test]
+fn the_controller_alone_keeps_last_given_slots_through_the_cut_wins_none_and_resumes_identically() {
+    let b = early_cut_with(Allocation::Central, Fallback::None);
+    let mut s = Sim::new(Arc::clone(&b), 1);
+    while s.tick() < CUT_FROM + 150 {
+        s.step();
+        assert!(s.tick() <= CUT_FROM + ORDER_LIVE_TICKS || cut_wins(&s) == 0);
+    }
+    let alone = |s: &Sim| {
+        let t = s.tick();
+        let (mut holding, mut searching) = (0, 0);
+        for d in s.drones().iter().filter(|d| CUT.contains(&d.id)) {
+            let c = d.brain.custody().unwrap();
+            assert!(c.order(t).is_none(), "tick {t}: D{} follows", d.id);
+            let given = c.last_order().and_then(|o| o.mine).map(|m| m.0);
+            match c.duty() {
+                Duty::Custody { slot, .. } => {
+                    assert_eq!(Some(slot), given, "tick {t}: D{}", d.id);
+                    holding += 1;
+                }
+                Duty::Handover { .. } => {}
+                Duty::Search { .. } => searching += 1,
+            }
+        }
+        (holding, searching)
+    };
+    // Not vacuous: a cut drone holds the slot it was given (on this seed one of the 15 does, a minute into the run),
+    // and the others search.
+    let (holding, searching) = alone(&s);
+    assert!(
+        holding >= 1 && searching >= 2,
+        "{holding} holding, {searching} searching"
+    );
+    let mut resumed = Sim::new(Arc::clone(&b), 1);
+    resumed.load_snapshot(&s.snapshot()).unwrap();
+    assert!(
+        resumed.state == s.state,
+        "the state restored is the one saved"
+    );
+    while s.tick() < CUT_TO - 1 {
+        s.step();
+        resumed.step();
+        assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
+        assert_eq!(cut_wins(&s), 0, "tick {}", s.tick());
+        alone(&s);
+    }
+    for _ in 0..51 {
+        s.step();
+        resumed.step();
+        assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
+    }
+    assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+}
+
+/// The parity case `cut-off-controller-alone` is there so that native and WASM are compared, and a run resumed, on the
+/// round's branch for a drone with no live order and no fallback. As built, on its seed and inputs: before the cut every
+/// drone follows the station; the 15 cut drones stop following by 310 s; from then to the resume, tick 3,600, and on to
+/// the heal they win no slot, and at the resume each holds the slot its last order gave it or none; and all 50 follow
+/// again within 5 s of the heal. If the engine moves the run off that, the case no longer does its work.
+#[test]
+#[ignore = "a full run of Cut Off under the controller-alone arm: run in release"]
+fn the_controller_alone_parity_case_resumes_mid_cut_with_the_cut_drones_alone() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
+    let case: Vec<&str> = cases
+        .lines()
+        .find(|l| l.starts_with("cut-off-controller-alone "))
+        .expect("the case is listed")
+        .split_whitespace()
+        .collect();
+    let (seed, ticks): (u64, u64) = (case[2].parse().unwrap(), case[3].parse().unwrap());
+    let b = bundle_at(case[1]);
+    assert_eq!(ticks, b.duration_ticks());
+    assert!(b.scenario.custody.alone_without_orders());
+    let cut = &b.scenario.link_cuts[0];
+    let (from, to) = ((cut.from_s / DT) as u64, (cut.to_s / DT) as u64);
+    assert_eq!((from, to, ticks / 2), (3000, 4200, 3600));
+    let inputs: Vec<ScheduledInput> =
+        serde_json::from_str(&std::fs::read_to_string(root.join(case[4])).unwrap()).unwrap();
+    let mut s = scheduled(&b, seed, &inputs);
+    let cut_following = |s: &Sim| following(s).iter().filter(|id| CUT.contains(id)).count();
+    while s.tick() < from - 1 {
+        s.step();
+    }
+    assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+    while s.tick() < ticks / 2 {
+        s.step();
+        if s.tick() > from + ORDER_LIVE_TICKS {
+            assert_eq!(
+                (cut_following(&s), cut_wins(&s)),
+                (0, 0),
+                "tick {}",
+                s.tick()
+            );
+        }
+    }
+    // The resume: each cut drone holds the slot its last order gave it, or none. Not vacuous: on this seed one of the 15
+    // still holds its slot 50 s after the orders lapsed (the others' tracks were dropped, or they were given none).
+    let mut holding = 0;
+    for d in s.drones().iter().filter(|d| CUT.contains(&d.id)) {
+        let c = d.brain.custody().unwrap();
+        if let Duty::Custody { slot, .. } = c.duty() {
+            assert_eq!(Some(slot), c.last_order().and_then(|o| o.mine).map(|m| m.0));
+            holding += 1;
+        }
+    }
+    assert!(holding >= 1, "{holding} of the cut drones hold a slot");
+    assert_eq!(following(&s).len(), 35, "tick {}", s.tick());
+    let mut resumed = Sim::new(Arc::clone(&b), seed);
+    resumed.load_snapshot(&s.snapshot()).unwrap();
+    assert!(
+        resumed.state == s.state,
+        "the state restored is the one saved"
+    );
+    while s.tick() < to + 50 {
+        s.step();
+        resumed.step();
+        assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
+        assert!(s.tick() >= to || cut_wins(&s) == 0, "tick {}", s.tick());
+    }
+    assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
 }

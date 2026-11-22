@@ -386,6 +386,23 @@ impl Allocation {
     }
 }
 
+/// What a drone does under the central allocation when no assignment of the station's is live for it (the design
+/// note's addendum): fall back to the auction, the arm first measured; or go on alone with the slot it was last given
+/// and its own search, coordinating with no teammate. Read only under `Allocation::Central`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fallback {
+    #[default]
+    Auction,
+    None,
+}
+
+impl Fallback {
+    pub fn is_auction(&self) -> bool {
+        *self == Self::Auction
+    }
+}
+
 /// Custody allocation (spec §6.5) and anticipatory handoff (§6.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -425,6 +442,18 @@ pub struct CustodyParams {
     /// Who allocates custody: the auction by default, so a scenario or an arm opts into the central comparison arm.
     #[serde(skip_serializing_if = "Allocation::is_auction")]
     pub allocation: Allocation,
+    /// Under the central allocation, what a drone with no live assignment does: the auction by default, so a scenario or
+    /// an arm opts into the controller-alone comparison arm.
+    #[serde(skip_serializing_if = "Fallback::is_auction")]
+    pub fallback: Fallback,
+}
+
+impl CustodyParams {
+    /// Whether a drone with no live assignment goes on alone (the controller-alone arm): the central allocation with no
+    /// fallback. Under the auction allocation `fallback` is not read.
+    pub fn alone_without_orders(&self) -> bool {
+        self.allocation == Allocation::Central && self.fallback == Fallback::None
+    }
 }
 
 impl Default for CustodyParams {
@@ -446,6 +475,7 @@ impl Default for CustodyParams {
             planning_margin_deg: 3.0,
             helpers: Helpers::None,
             allocation: Allocation::Auction,
+            fallback: Fallback::Auction,
         }
     }
 }
@@ -598,6 +628,34 @@ mod tests {
             "central"
         );
         assert!(serde_json::from_str::<CustodyParams>(r#"{"allocation":"station"}"#).is_err());
+    }
+
+    #[test]
+    fn custody_fallback_defaults_to_the_auction_is_written_only_when_none_and_read_only_under_central()
+     {
+        let c = CustodyParams::default();
+        assert_eq!(c.fallback, Fallback::Auction);
+        assert!(!c.alone_without_orders());
+        let json = serde_json::to_value(&c).unwrap();
+        assert!(json.get("fallback").is_none(), "{json}");
+        let alone: CustodyParams =
+            serde_json::from_str(r#"{"allocation":"central","fallback":"none"}"#).unwrap();
+        assert_eq!(alone.fallback, Fallback::None);
+        assert!(alone.alone_without_orders());
+        assert_eq!(serde_json::to_value(&alone).unwrap()["fallback"], "none");
+        // The central arm as first measured: the auction is its fallback.
+        let central: CustodyParams = serde_json::from_str(r#"{"allocation":"central"}"#).unwrap();
+        assert!(!central.alone_without_orders());
+        assert!(
+            serde_json::to_value(&central)
+                .unwrap()
+                .get("fallback")
+                .is_none()
+        );
+        // Under the auction there are no orders to be without: the option is not read.
+        let unread: CustodyParams = serde_json::from_str(r#"{"fallback":"none"}"#).unwrap();
+        assert!(!unread.alone_without_orders());
+        assert!(serde_json::from_str::<CustodyParams>(r#"{"fallback":"search"}"#).is_err());
     }
 
     #[test]

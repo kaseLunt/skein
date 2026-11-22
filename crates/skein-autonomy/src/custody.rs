@@ -10,6 +10,11 @@
 //! of the auction's winners and its own bid. Nothing else of the brain changes, and with no live order the round is the
 //! auction as below.
 //!
+//! In the controller-alone arm (`custody.fallback: none` under the central allocation; the design note's addendum) a
+//! drone with no live order does not fall back to the auction. Its last order stays in force for its own slot and for
+//! nothing else: it keeps the slot it was last given while it holds that slot's track, lets a hand-over it had begun
+//! run its course, searches otherwise, and makes no bid. It coordinates with no teammate by itself.
+//!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
 //! first and give it the custodian's identity). Everyone else stays quiet.
@@ -126,9 +131,14 @@ impl CustodyBrain {
     }
 
     /// The station's assignment this drone follows at `now` (the central arm): the newest that covers it, while it is at
-    /// most 10 s old. `None`: it allocates by the auction.
+    /// most 10 s old. `None`: it allocates by the auction, or in the controller-alone arm goes on with `last_order`.
     pub fn order(&self, now: u64) -> Option<&Order> {
         self.order.as_ref().filter(|o| o.live(now))
+    }
+
+    /// The newest assignment that covered this drone, live or not.
+    pub fn last_order(&self) -> Option<&Order> {
+        self.order.as_ref()
     }
 
     /// Where this drone flies under an order that gives it a slot it cannot watch yet (the station's report of the track
@@ -518,7 +528,23 @@ impl CustodyBrain {
         let order = self.order(view.tick).cloned();
         let ordered = order.as_ref().map(Order::winners);
         let settle = ordered.as_ref().unwrap_or(&winners);
-        let mine = order.as_ref().and_then(|o| o.mine);
+        // The controller-alone arm with no live order: the drone goes on alone. Its last order's own slot stands while it
+        // holds a track of that identity, and is forgotten for good once it does not; nothing below settles a slot
+        // against a teammate or bids.
+        let alone = order.is_none() && c.alone_without_orders();
+        if alone
+            && let Some(last) = &mut self.order
+            && let Some((given, _)) = last.mine
+            && self.perception.track(given.track).is_none()
+        {
+            last.mine = None;
+        }
+        let last_given = if alone {
+            self.order.as_ref().and_then(|o| o.mine)
+        } else {
+            None
+        };
+        let mine = order.as_ref().and_then(|o| o.mine).or(last_given);
         // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
         // zero, so any teammate's bid takes the slot by the make-before-break path below.
         let relay = self.stranded.relay(view.tick);
@@ -540,6 +566,32 @@ impl CustodyBrain {
             {
                 self.duty = SEARCHING;
                 self.change(view.tick, Reason::SlotRetired { slot });
+            }
+            // Alone: the slot it holds is the one it was last given (a slot given to another or to nobody was handed
+            // over or let go within a round of that order), and it keeps it, whatever any teammate claims.
+            Duty::Custody { slot, point } if alone => {
+                let (_, point, bid, alt) = self.rebid(view, slot, point, true);
+                held = alt;
+                self.duty = Duty::Custody { slot, point };
+                my_claim.slot = Some(slot);
+                my_claim.bid = if relay { 0.0 } else { bid };
+            }
+            // Alone: a hand-over begun under a live order runs its course, to the successor that order named: it ends
+            // on that drone's report or at its 30 s (`check_duty`), and the slot is not taken back.
+            Duty::Handover {
+                slot,
+                point,
+                to,
+                until,
+            } if alone => {
+                let (_, point, _, alt) = self.rebid(view, slot, point, false);
+                held = alt;
+                self.duty = Duty::Handover {
+                    slot,
+                    point,
+                    to,
+                    until,
+                };
             }
             Duty::Custody { slot, point } => {
                 let (t, point, bid, alt) = self.rebid(view, slot, point, true);
@@ -638,6 +690,12 @@ impl CustodyBrain {
         let mut chosen = if self.slot().is_some() { held } else { None };
         if matches!(self.duty, Duty::Search { .. }) && self.stranded.may_bid(view.tick) {
             let taken = match (&order, mine) {
+                // Alone: no bid. The slot it was last given and had not yet taken when the order lapsed (it was still
+                // handing another over, or its round had not come), if it holds that slot's track.
+                (None, Some((slot, _))) if alone => {
+                    self.take_ordered(view, slot, &winners, &mut bids)
+                }
+                (None, None) if alone => None,
                 // The auction: bid, and claim the best slot this drone can win.
                 (None, _) => self.bid_for_slot(view, &winners, &mut bids),
                 // An order: the slot the station gave it, if it can watch it; if not it flies there (`transit`).

@@ -33,7 +33,7 @@ use skein_engine::testworld::{
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, NodeId};
-use skein_model::params::{Allocation, DroneParams, Helpers, TrackingParams};
+use skein_model::params::{Allocation, DroneParams, Fallback, Helpers, TrackingParams};
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -134,6 +134,8 @@ pub fn read_inputs(
 ///   Stranded is written for 150 m, and its reading at the defaults is this arm's.
 /// - `allocation` sets who allocates custody, `custody.allocation`: the central comparison arm, or the auction on a
 ///   scenario written for that arm (design note `2026-11-22-why-decentralized`).
+/// - `fallback` sets what a drone does under the central allocation with no live assignment, `custody.fallback`: the
+///   auction, or nothing of the team's (the controller-alone arm of the note's addendum).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -144,6 +146,7 @@ pub struct Arm {
     pub helpers: Option<Helpers>,
     pub default_altitudes: bool,
     pub allocation: Option<Allocation>,
+    pub fallback: Option<Fallback>,
 }
 
 impl Arm {
@@ -178,6 +181,9 @@ impl Arm {
         if let Some(a) = self.allocation {
             s.custody.allocation = a;
         }
+        if let Some(f) = self.fallback {
+            s.custody.fallback = f;
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -203,6 +209,8 @@ impl Arm {
                 self.allocation == Some(Allocation::Central),
                 "allocation central",
             ),
+            (self.fallback == Some(Fallback::Auction), "fallback auction"),
+            (self.fallback == Some(Fallback::None), "fallback none"),
         ];
         let parts: Vec<&str> = on
             .into_iter()

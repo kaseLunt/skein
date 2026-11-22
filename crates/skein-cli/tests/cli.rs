@@ -15,7 +15,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::vehicles;
 use skein_model::geom::Vec2;
-use skein_model::params::{Allocation, Helpers};
+use skein_model::params::{Allocation, Fallback, Helpers};
 use skein_model::terrain::TerrainHeader;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -152,13 +152,18 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
     assert_eq!(listed, committed);
     assert_eq!(
         fixtures,
-        vec![PARITY_FIXTURE.to_owned(), CENTRAL_PARITY_FIXTURE.to_owned()],
-        "the two fixtures, and each file is listed"
+        vec![
+            PARITY_FIXTURE.to_owned(),
+            CENTRAL_PARITY_FIXTURE.to_owned(),
+            ALONE_PARITY_FIXTURE.to_owned()
+        ],
+        "the three fixtures, and each file is listed"
     );
     assert_eq!(
         files_in("tools/parity/fixtures", ".json"),
         vec![
             "cut-off-central.json".to_owned(),
+            "cut-off-controller-alone.json".to_owned(),
             "stranded-default-altitudes.json".to_owned()
         ]
     );
@@ -249,16 +254,63 @@ fn the_central_parity_fixture_is_cut_off_under_the_central_arm_and_nothing_else(
     assert_eq!(back, cut_off.scenario);
 }
 
-/// No committed scenario selects the central arm: it is a comparison, reached by an arm flag or a fixture alone, so no
-/// committed digest is the arm's.
+const ALONE_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-controller-alone.json";
+
+/// The controller-alone arm's parity fixture is the committed Cut Off with `custody.allocation` set to `central` and
+/// `custody.fallback` to `none`, and nothing else: loaded, it is that scenario's `--allocation central --fallback none`
+/// arm, and one option away from the central arm's fixture.
+#[test]
+fn the_controller_alone_parity_fixture_is_cut_off_under_that_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json(CENTRAL_PARITY_FIXTURE);
+    expected["custody"]["fallback"] = "none".into();
+    assert_eq!(json(ALONE_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        fallback: Some(Fallback::None),
+        ..Arm::default()
+    };
+    assert_eq!(
+        arm.name().as_deref(),
+        Some("allocation central, fallback none")
+    );
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(ALONE_PARITY_FIXTURE)).unwrap();
+    assert!(fixture.scenario.custody.alone_without_orders());
+    let mut alone = arm.apply(&cut_off).unwrap().scenario;
+    (alone.terrain, alone.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, alone);
+    // `--fallback auction` on it is the central arm's fixture.
+    let central = load_bundle(&repo().join(CENTRAL_PARITY_FIXTURE)).unwrap();
+    let back = Arm {
+        fallback: Some(Fallback::Auction),
+        ..Arm::default()
+    }
+    .apply(&fixture)
+    .unwrap()
+    .scenario;
+    assert_eq!(back, central.scenario);
+}
+
+/// No committed scenario selects the central arm or the controller alone: they are comparisons, reached by an arm flag
+/// or a fixture alone, so no committed digest is either arm's.
 #[test]
 fn no_committed_scenario_selects_the_central_arm() {
     for name in files_in("scenarios", ".json") {
         let path = repo().join("scenarios").join(&name);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("allocation"), "{name}");
+        assert!(
+            !text.contains("allocation") && !text.contains("fallback"),
+            "{name}"
+        );
         let s = Scenario::from_json(&text).unwrap();
         assert_eq!(s.custody.allocation, Allocation::Auction, "{name}");
+        assert_eq!(s.custody.fallback, Fallback::Auction, "{name}");
     }
 }
 
