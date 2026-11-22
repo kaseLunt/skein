@@ -87,7 +87,7 @@ The owner accepted the recommendation on each of the plans' ten open questions:
 - **Repository.**
   - Plan anchors (file:line) are at `m2b-web` `fa6eead`. Its content equals `main` after PR #13 (M2b) and PR #14 (the web
     fixes) merge. Re-check every anchor against `main` before Task 1; if one moved, apply the intent at the landed line.
-  - Work in the worktree `C:\Users\kasel\source\repos\skein-m2c` on branch `m2c-engine`, started at `fa6eead` before
+  - Work in the worktree `<repos>\skein-m2c` on branch `m2c-engine`, started at `fa6eead` before
     those PRs merged (owner, 2026-10-21); `main` is merged in once they land, before this part's PR. LF line endings.
   - The engine part is its own PR, merged before the UI part starts (M2c-Q10), as M2a's engine part was.
 - **Scope.** `crates/`, `scenarios/`, `tools/`, `.github/workflows/ci.yml` and `docs/`. Under `web/`:

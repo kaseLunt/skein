@@ -50,7 +50,7 @@ strip that carries the custody figure. It adds no autonomy.
 
 ## Global Constraints
 
-- **Repository.** The root is `C:\Users\kasel\source\repos\skein`. Use Git Bash, with LF line
+- **Repository.** The root is `<repos>\skein`. Use Git Bash, with LF line
   endings. Work on the branch the controller cuts from `main` after PR #5 merges.
 - **Scope.** `web/`, `tools/terrain/`, two new files in `scenarios/tiles/valley-of-fire/`, and docs.
   - No Rust changes.

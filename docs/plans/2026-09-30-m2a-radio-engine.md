@@ -88,10 +88,10 @@ via wasm-pack, and Node 22 for the WASM scripts. **No new dependency.** The SVG 
 ## Global Constraints
 
 - **Repository.**
-  - The root is `C:\Users\kasel\source\repos\skein-m2a`, a worktree on branch `m2a-engine` from
+  - The root is `<repos>\skein-m2a`, a worktree on branch `m2a-engine` from
     `main` at `68b7d7a`.
   - Use Git Bash, with LF line endings.
-  - The M1.5 UI work runs in `C:\Users\kasel\source\repos\skein` (branch `m1-5-frame`). Never touch
+  - The M1.5 UI work runs in `<repos>\skein` (branch `m1-5-frame`). Never touch
     it.
 - **Scope.** `crates/`, `scenarios/`, `tools/`, `.github/workflows/ci.yml`, `docs/` and `CLAUDE.md`.
   - **No file under `web/` changes.**
