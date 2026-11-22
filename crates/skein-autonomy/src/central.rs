@@ -27,6 +27,12 @@
 //! gave it in place of bidding. It still chooses its own observation point, hands a slot over by the same
 //! make-before-break rule, searches when it has no slot, and gossips its claim, so that the auction's table is current
 //! when it has to fall back. With no live order its round is the auction, the same code as in every other arm.
+//!
+//! **A ring of moves** is the one hand-over that is not make-before-break. An exact assignment can move drones in a
+//! ring, each to a slot another of them holds: a swap of two, or more. Every member's successor is then itself waiting
+//! to be succeeded, and by the hand-over rule all of them would wait out its 30 s. A drone that sees it is in such a
+//! ring when it hears the order (`Order::ring`: from the order and from who its claim table has on each slot) leaves
+//! for its new slot at its next round. A chain that does not close is handed over in order, as ever.
 
 use crate::assignment::{MAX_SIDE, MAX_WEIGHT, best_assignment};
 use crate::observe::Planner;
@@ -48,6 +54,13 @@ use std::collections::BTreeMap;
 /// A drone follows an assignment for this long after the station made it: 10 s (the design note; D27's 10 s, after
 /// which the station counts a drone deaf and stops assigning it).
 pub const ORDER_LIVE_TICKS: u64 = 100;
+
+/// The most drones a round counts on, and the most slots it gives: the solver takes a thousand rows and columns
+/// together (`MAX_SIDE`), half each. A scenario that selects the central allocation with a larger fleet is refused when
+/// it is loaded (`skein-engine`'s scenario validation). A picture with more slots than this gives the first of them,
+/// in slot order, and leaves the rest to no drone.
+pub const MAX_DRONES: usize = MAX_SIDE / 2;
+pub const MAX_SLOTS: usize = MAX_SIDE / 2;
 
 /// A score times this, truncated, is its weight in the assignment: scores are compared to one part in 2^32.
 const QUANTUM: f64 = 4_294_967_296.0;
@@ -73,13 +86,30 @@ pub fn assign(
     picture: &[Track],
     intent: &MissionIntent,
 ) -> Assignment {
+    assign_within(view, fleet, picture, intent, MAX_DRONES, MAX_SLOTS)
+}
+
+/// `assign`, counting on at most `most_drones` drones, the lowest ids, and giving at most `most_slots` slots, the first
+/// in slot order. A drone past the bound is in neither of the assignment's lists, as one the station does not hear.
+pub fn assign_within(
+    view: &StationView<'_>,
+    fleet: &BTreeMap<NodeId, FleetEntry>,
+    picture: &[Track],
+    intent: &MissionIntent,
+    most_drones: usize,
+    most_slots: usize,
+) -> Assignment {
+    assert!(
+        most_drones <= MAX_DRONES && most_slots <= MAX_SLOTS,
+        "{most_drones} drones and {most_slots} slots"
+    );
     let contact_ticks = TrackingParams::ticks(view.radio.contact_s, view.dt);
     // Ascending id: the fleet is keyed by it.
     let drones: Vec<(NodeId, &FleetEntry)> = fleet
         .iter()
         .filter(|(_, e)| counted(e, view.tick, contact_ticks))
         .map(|(&id, e)| (id, e))
-        .take(MAX_SIDE / 2)
+        .take(most_drones)
         .collect();
     let scoring = Scoring {
         planner: Planner::new(view.drone, view.sensor, view.custody, view.map.terrain),
@@ -95,7 +125,7 @@ pub fn assign(
             let (_, count) = scoring.priority(t.id, t.est.pos());
             (0..count).map(move |index| (SlotId { track: t.id, index }, t))
         })
-        .take(MAX_SIDE / 2)
+        .take(most_slots)
         .collect();
     let (n, m) = (drones.len(), slots.len());
     let mut weights: Vec<Option<i64>> = vec![None; n * m];
@@ -201,6 +231,36 @@ impl Order {
             .retain(|&(s, holder)| s != now && (s, holder) != (was, me));
         self.holders.push((now, me));
         self.holders.sort_by_key(|h| h.0);
+    }
+
+    /// Whether drone `me`, on the slot `held` when it hears this order, is in a ring of the order's moves: the order
+    /// gives it another slot, the drone on that slot now is given another, and so on until one is given `held`. `on`
+    /// says which drone is on each slot now, as `me`'s claim table has it. A slot with no drone on it, or a drone the
+    /// order gives no slot, ends a chain that is no ring: there the hand-over waits for each successor in turn.
+    pub fn ring(&self, me: NodeId, held: SlotId, on: &BTreeMap<SlotId, Claim>) -> bool {
+        let Some((mut slot, _)) = self.mine else {
+            return false;
+        };
+        // An order gives each drone one slot, so the walk passes each drone once at most.
+        for _ in 0..self.holders.len() {
+            if slot == held {
+                return false;
+            }
+            let Some(there) = on.get(&slot).map(|c| c.holder).filter(|&d| d != me) else {
+                return false;
+            };
+            let Some(&(next, _)) = self.holders.iter().find(|h| h.1 == there) else {
+                return false;
+            };
+            if next == held {
+                return true;
+            }
+            if next == slot {
+                return false;
+            }
+            slot = next;
+        }
+        false
     }
 
     /// Whether the drone still follows this order at `now`: through 10 s after the station made it.
@@ -431,6 +491,61 @@ mod tests {
         };
         idle.name_mine(track(4), me);
         assert_eq!(idle.holders, vec![(slot(9), other)]);
+    }
+
+    /// Who is on each slot now: (slot's track, drone) pairs.
+    fn on(now: &[(u32, NodeId)]) -> BTreeMap<SlotId, Claim> {
+        now.iter()
+            .map(|&(seq, holder)| {
+                let claim = Claim {
+                    holder,
+                    slot: Some(slot(seq)),
+                    bid: 1.0,
+                    tick: 0,
+                };
+                (slot(seq), claim)
+            })
+            .collect()
+    }
+
+    /// Drone 1's order: it is given track `mine`'s slot, and `others` are (track, drone) pairs.
+    fn moves(mine: u32, others: &[(u32, NodeId)]) -> Order {
+        let mut holders: Vec<(SlotId, NodeId)> =
+            others.iter().map(|&(seq, d)| (slot(seq), d)).collect();
+        holders.push((slot(mine), 1));
+        holders.sort_by_key(|h| h.0);
+        Order {
+            tick: 40,
+            mine: Some((slot(mine), Vec2::ZERO)),
+            holders,
+        }
+    }
+
+    #[test]
+    fn a_ring_is_an_order_whose_moves_lead_back_to_the_drones_own_slot() {
+        // Drone 1 is on track 10's slot. A swap: it is given 20, where drone 2 is, and drone 2 is given 10.
+        assert!(moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
+        // A ring of three: 1 to 20 where 2 is, 2 to 30 where 3 is, 3 to 10.
+        let three = moves(20, &[(30, 2), (10, 3)]);
+        let now = on(&[(10, 1), (20, 2), (30, 3)]);
+        assert!(three.ring(1, slot(10), &now));
+        // Every member sees it: drone 2's own copy of the same order, from its slot.
+        let mut second = three.clone();
+        second.mine = Some((slot(30), Vec2::ZERO));
+        assert!(second.ring(2, slot(20), &now));
+        // A chain that does not close: drone 3 is given 40, where nobody is. And one whose last drone is given nothing.
+        assert!(!moves(20, &[(30, 2), (40, 3), (10, 4)]).ring(1, slot(10), &now));
+        assert!(!moves(20, &[(30, 2), (10, 4)]).ring(1, slot(10), &now));
+        // Its new slot has no drone on it, or the drone on it is given nothing, or stays: a hand-over like any other.
+        assert!(!moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1)])));
+        assert!(!moves(20, &[(10, 3)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
+        // It is given the slot it is on, or no slot: no move at all.
+        assert!(!moves(10, &[(20, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
+        let mut idle = moves(20, &[(10, 2)]);
+        idle.mine = None;
+        assert!(!idle.ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
+        // The table has this drone itself on its new slot (a stale claim): no ring to wait in.
+        assert!(!moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 1)])));
     }
 
     #[test]

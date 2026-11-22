@@ -17,7 +17,7 @@ use skein_model::msg::{
 };
 use skein_model::params::{Allocation, Fallback};
 use skein_model::sensor::Detection;
-use skein_model::view::{Activity, Intents, Reason, StationIntents};
+use skein_model::view::{Activity, Alternative, Intents, Reason, StationIntents};
 
 const HERE: Vec2 = Vec2::new(1500.0, 1500.0);
 
@@ -233,6 +233,26 @@ fn a_drone_the_station_gives_no_slot_claims_none_and_takes_the_one_it_is_given()
     let (claim, _) = r.gossip().unwrap();
     assert_eq!(claim.slot, Some(OWN));
     assert!(claim.bid > 0.0 && claim.bid.is_finite());
+    // Its first claim on the slot is a newcomer's bid, with no continuity bonus; from its next round it bids as the
+    // holder, as in the auction.
+    let chosen = |r: &Run| r.out.record.alternatives[usize::from(r.out.record.chosen.unwrap())];
+    let Alternative::Hold {
+        continuity, score, ..
+    } = chosen(&r)
+    else {
+        panic!("a slot is the chosen option");
+    };
+    assert_eq!((continuity, claim.bid), (0.0, score));
+    r.watch(30, 39);
+    let Alternative::Hold {
+        continuity, score, ..
+    } = chosen(&r)
+    else {
+        panic!("a slot is the chosen option");
+    };
+    assert_eq!(continuity, r.w.custody.continuity);
+    assert_eq!(r.gossip().unwrap().0.bid, score);
+    assert!(continuity > 0.0);
 }
 
 #[test]
@@ -270,6 +290,185 @@ fn a_drone_whose_slot_goes_to_another_keeps_watching_until_that_one_reports() {
     r.hear(35, theirs);
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
     assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 });
+}
+
+/// Another vehicle's slot, 300 m north of the drone, and the station's position for its track.
+const OTHER: SlotId = SlotId {
+    track: TrackId { origin: 3, seq: 0 },
+    index: 0,
+};
+const THERE: Vec2 = Vec2::new(1500.0, 1800.0);
+
+/// Drone 1 holding the vehicle's slot, having heard at tick 26 the gossip of each of `on`: (drone, the slot it holds).
+fn custodian_among(on: &[(NodeId, SlotId)]) -> Run {
+    let mut r = Run::custodian();
+    let gossip: Vec<Message> = on.iter().map(|&(d, s)| claim_msg(d, 25, s, 1.0)).collect();
+    r.tick(26, &gossip, &[det(26, vehicle(26))]);
+    r
+}
+
+#[test]
+fn a_swap_the_station_orders_is_carried_out_at_once_and_neither_drone_waits_for_the_other() {
+    // Drone 1 holds the vehicle's slot and drone 2 another. The station gives each the other's. By the hand-over rule
+    // each would watch on until its successor reports, and its successor is the other, doing the same: 30 s of
+    // waiting, and then both gone at once. Drone 1 sees the ring when it hears the order, and leaves at its round.
+    let mut r = custodian_among(&[(2, OTHER)]);
+    r.hear(
+        27,
+        order(26, &[(OWN, 2, vehicle(26)), (OTHER, 1, THERE)], &[]),
+    );
+    r.watch(28, 28);
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
+        "not before its round"
+    );
+    r.watch(29, 29);
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert_eq!(
+        (r.out.record.reason, r.out.record.last_change_tick),
+        (
+            Reason::Won {
+                slot: OTHER,
+                from: Some(2)
+            },
+            29
+        )
+    );
+    assert_eq!(r.gossip().unwrap().0.slot, Some(OTHER));
+    // The station repeats the assignment each second, and drone 2 now gossips the slot it took: no ring is left, and
+    // the drone stays where it was sent.
+    for k in 30..=69 {
+        match k % 10 {
+            6 => r.hear(k, claim_msg(2, k - 1, OWN, 1.0)),
+            7 => r.hear(
+                k,
+                order(k - 1, &[(OWN, 2, vehicle(k - 1)), (OTHER, 1, THERE)], &[]),
+            ),
+            _ => r.watch(k, k),
+        }
+        assert!(
+            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
+            "tick {k}"
+        );
+    }
+    assert_eq!(r.out.record.last_change_tick, 29);
+}
+
+#[test]
+fn a_swap_is_seen_when_the_order_is_heard_whichever_of_the_two_moves_first() {
+    // Drone 2's round falls before drone 1's: by the time drone 1's comes, drone 2 has left its slot and gossips drone
+    // 1's. Seen then, that is any successor arriving. The ring was seen on the tick the order was heard, when both
+    // still stood on their slots, so both leave.
+    let mut r = custodian_among(&[(2, OTHER)]);
+    r.hear(
+        27,
+        order(26, &[(OWN, 2, vehicle(26)), (OTHER, 1, THERE)], &[]),
+    );
+    r.hear(28, claim_msg(2, 27, OWN, 1.0));
+    r.watch(29, 29);
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
+        "{:?}",
+        r.brain.duty()
+    );
+}
+
+#[test]
+fn a_ring_of_three_is_carried_out_at_once() {
+    // Drone 1 to drone 2's slot, drone 2 to drone 3's, drone 3 to drone 1's.
+    let third = slot(id(4, 0));
+    let mut r = custodian_among(&[(2, OTHER), (3, third)]);
+    let ring = [(OWN, 3, vehicle(26)), (OTHER, 1, THERE), (third, 2, HERE)];
+    r.hear(27, order(26, &ring, &[]));
+    r.watch(28, 29);
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert_eq!(r.out.record.last_change_tick, 29);
+}
+
+#[test]
+fn a_chain_of_moves_that_does_not_close_is_handed_over_in_order() {
+    // Drone 1 to drone 2's slot and drone 2 to a slot nobody holds, while drone 4, searching, is given drone 1's. No
+    // ring: each waits for its successor, and the first to move is the one with nobody to wait for.
+    let third = slot(id(4, 0));
+    let chain = |k: u64| {
+        order(
+            k,
+            &[(OWN, 4, vehicle(k)), (OTHER, 1, THERE), (third, 2, HERE)],
+            &[],
+        )
+    };
+    let mut r = custodian_among(&[(2, OTHER)]);
+    for k in 27..=199 {
+        match k % 10 {
+            7 => r.hear(k, chain(k - 1)),
+            _ => r.watch(k, k),
+        }
+        if k >= 29 {
+            assert!(
+                matches!(r.brain.duty(), Duty::Handover { to: 4, slot, .. } if slot == OWN),
+                "tick {k}: {:?}",
+                r.brain.duty()
+            );
+        }
+    }
+    // Drone 4 arrives and reports: the hand-over ends, and drone 1's next round takes the slot it was given.
+    r.hear(
+        200,
+        report(4, 199, OWN.track, vehicle(199), Vec2::new(10.0, 0.0)),
+    );
+    assert_eq!(r.out.record.reason, Reason::HandedOver { to: 4 });
+    for k in 201..=209 {
+        match k % 10 {
+            7 => r.hear(k, chain(k - 1)),
+            _ => r.watch(k, k),
+        }
+    }
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER));
+    // The same where the drone on its new slot is given nothing, and where the drone does not know who is on it: a
+    // hand-over like any other.
+    for (on, slots) in [
+        (
+            vec![(2, OTHER)],
+            vec![(OWN, 4, vehicle(26)), (OTHER, 1, THERE)],
+        ),
+        (vec![], vec![(OWN, 2, vehicle(26)), (OTHER, 1, THERE)]),
+    ] {
+        let mut r = custodian_among(&on);
+        r.hear(27, order(26, &slots, &[]));
+        r.watch(28, 29);
+        assert!(
+            matches!(r.brain.duty(), Duty::Handover { slot, .. } if slot == OWN),
+            "{on:?}"
+        );
+    }
+}
+
+#[test]
+fn a_drone_already_handing_over_leaves_when_a_new_order_closes_a_ring_through_it() {
+    // The station gave drone 1's slot to drone 3 and drone 1 nothing: it hands over. Before drone 3 reports the
+    // station gives the slot to drone 2 instead, and drone 2's slot to drone 1.
+    let mut r = custodian_among(&[(2, OTHER)]);
+    r.hear(27, order(26, &[(OWN, 3, vehicle(26))], &[1]));
+    r.watch(28, 36);
+    assert!(matches!(r.brain.duty(), Duty::Handover { to: 3, .. }));
+    r.hear(
+        37,
+        order(36, &[(OWN, 2, vehicle(36)), (OTHER, 1, THERE)], &[3]),
+    );
+    r.watch(38, 39);
+    assert!(
+        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
+        "{:?}",
+        r.brain.duty()
+    );
 }
 
 #[test]
@@ -1174,6 +1373,11 @@ fn round(w: &World, inbox: &[Message]) -> (Assignment, StationBrain) {
 
 /// The score of a drone at `here`, 250 m up, on `slot` of a still track at `pos`, as the shared function gives it.
 fn score(w: &World, here: Vec2, slot: SlotId, pos: Vec2, holder: bool) -> f64 {
+    score_moving(w, here, slot, pos, Vec2::ZERO, holder)
+}
+
+/// The same for a track at `pos` moving at `vel`.
+fn score_moving(w: &World, here: Vec2, slot: SlotId, pos: Vec2, vel: Vec2, holder: bool) -> f64 {
     let intent = MissionIntent::default();
     let scoring = Scoring {
         planner: Planner::new(&w.params, &w.sensor, &w.custody, &w.terrain),
@@ -1186,7 +1390,7 @@ fn score(w: &World, here: Vec2, slot: SlotId, pos: Vec2, holder: bool) -> f64 {
             here.with_up(GROUND_M + 250.0),
             slot.track,
             pos,
-            Vec2::ZERO,
+            vel,
             slot,
             0.0,
             holder,
@@ -1274,6 +1478,79 @@ fn the_station_gives_a_slot_to_the_drone_that_scores_best_on_it_from_its_last_he
         ],
     );
     assert_eq!((a.slots[0].holder, &a.idle), (1, &vec![2]));
+}
+
+#[test]
+fn the_station_scores_a_moving_track_along_its_forecast_as_a_drone_does() {
+    // A vehicle driving east at 20 m/s, a drone 300 m west of it and one 500 m east. Where the vehicle is, the western
+    // drone is the nearer; over the 20 s a bid looks ahead the vehicle comes to the eastern one. The station gives the
+    // slot by the forecast, as each drone's own bid would have it.
+    let w = central();
+    let s0 = slot(id(4, 0));
+    let (west, east) = (Vec2::new(700.0, 1500.0), Vec2::new(1500.0, 1500.0));
+    let east_at_20 = Vec2::new(20.0, 0.0);
+    let (a, s) = round(
+        &w,
+        &[
+            beat(1, 8, west).msg(),
+            beat(2, 8, east).msg(),
+            report(4, 8, id(4, 0), A, east_at_20),
+        ],
+    );
+    // The premise, by the shared score from the station's own estimate of the track: the eastern drone scores higher
+    // on the moving track, the western on the same track standing still.
+    let t = &s.picture()[0];
+    let (pos, vel) = (t.est.pos(), t.est.vel());
+    assert!((vel - east_at_20).norm() < 1.0, "{vel:?}");
+    assert!(
+        score_moving(&w, east, s0, pos, vel, false) > score_moving(&w, west, s0, pos, vel, false)
+    );
+    assert!(score(&w, west, s0, pos, false) > score(&w, east, s0, pos, false));
+    assert_eq!((a.slots[0].slot, a.slots[0].holder), (s0, 2));
+    assert_eq!(a.idle, vec![1]);
+}
+
+#[test]
+fn the_station_counts_on_no_more_drones_and_gives_no_more_slots_than_its_round_is_bounded_to() {
+    use skein_autonomy::central::{MAX_DRONES, MAX_SLOTS, assign, assign_within};
+    assert_eq!((MAX_DRONES, MAX_SLOTS), (512, 512));
+    // Three drones and two vehicles, each vehicle with a drone beside it.
+    let w = central();
+    let inbox = [
+        beat(1, 8, Vec2::new(2600.0, 2600.0)).msg(),
+        beat(2, 8, Vec2::new(1050.0, 1500.0)).msg(),
+        beat(3, 8, Vec2::new(2050.0, 1500.0)).msg(),
+        report(7, 8, id(7, 0), A, Vec2::ZERO),
+        report(7, 8, id(7, 1), B, Vec2::ZERO),
+    ];
+    let (whole, s) = round(&w, &inbox);
+    let given = |a: &Assignment| -> Vec<(u32, NodeId)> {
+        a.slots
+            .iter()
+            .map(|x| (x.slot.track.seq, x.holder))
+            .collect()
+    };
+    assert_eq!(
+        (given(&whole), whole.idle.clone()),
+        (vec![(0, 2), (1, 3)], vec![1])
+    );
+    let view = station_view(&w, 10, &[]);
+    let bounded =
+        |drones, slots| assign_within(&view, s.fleet(), s.picture(), s.intent(), drones, slots);
+    // The whole bound is the round as it is.
+    assert_eq!(assign(&view, s.fleet(), s.picture(), s.intent()), whole);
+    assert_eq!(bounded(MAX_DRONES, MAX_SLOTS), whole);
+    // Two drones: the two lowest ids are counted on, and the third is in neither list, as a drone not heard is. The
+    // second vehicle's slot goes to drone 1, the only one left for it, or to nobody if it is out of its reach.
+    let two = bounded(2, MAX_SLOTS);
+    assert!(!two.covers(3) && two.covers(1) && two.covers(2), "{two:?}");
+    assert_eq!(given(&two)[0], (0, 2));
+    // One slot: the first in slot order is given, and the drone beside the second vehicle is idle.
+    let one = bounded(MAX_DRONES, 1);
+    assert_eq!((given(&one), one.idle.clone()), (vec![(0, 2)], vec![1, 3]));
+    // Neither: nothing given, the first drone idle.
+    let none = bounded(1, 0);
+    assert_eq!((given(&none), none.idle.clone()), (vec![], vec![1]));
 }
 
 #[test]

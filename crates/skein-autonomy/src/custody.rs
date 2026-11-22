@@ -109,6 +109,10 @@ pub struct CustodyBrain {
     /// The central arm: the newest station assignment that covers this drone, live or not. `None` in every other arm,
     /// where the station sends none.
     order: Option<Order>,
+    /// The central arm: the tick of the order on hearing which this drone saw itself in a ring of ordered moves
+    /// (`Order::ring`). Under that order it leaves its slot for its new one at its round, with no successor to wait for:
+    /// its successor is waiting on a drone that waits on it.
+    ring: Option<u64>,
 }
 
 impl CustodyBrain {
@@ -127,6 +131,7 @@ impl CustodyBrain {
             guard_latch: false,
             stranded: Stranded::default(),
             order: None,
+            ring: None,
         }
     }
 
@@ -139,6 +144,11 @@ impl CustodyBrain {
     /// The newest assignment that covered this drone, live or not.
     pub fn last_order(&self) -> Option<&Order> {
         self.order.as_ref()
+    }
+
+    /// Whether the order this drone follows at `now` is one it saw move it in a ring (`Order::ring`).
+    pub fn in_ring(&self, now: u64) -> bool {
+        self.order(now).is_some_and(|o| self.ring == Some(o.tick))
     }
 
     /// Where this drone flies under an order that gives it a slot it cannot watch yet (the station's report of the track
@@ -545,6 +555,8 @@ impl CustodyBrain {
             None
         };
         let mine = order.as_ref().and_then(|o| o.mine).or(last_given);
+        // An order this drone saw move it in a ring (`decide`).
+        let ring = self.in_ring(view.tick);
         // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
         // zero, so any teammate's bid takes the slot by the make-before-break path below.
         let relay = self.stranded.relay(view.tick);
@@ -566,6 +578,21 @@ impl CustodyBrain {
             {
                 self.duty = SEARCHING;
                 self.change(view.tick, Reason::SlotRetired { slot });
+            }
+            // An order that moves this drone in a ring: its successor on this slot waits on a drone that waits on this
+            // one, so nobody would ever report. It leaves now, and takes its new slot below.
+            Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
+                if ring && mine.is_some_and(|(s, _)| s != slot) =>
+            {
+                let by = settle.get(&slot).map_or(GROUND_STATION, |w| w.holder);
+                self.duty = SEARCHING;
+                self.change(
+                    view.tick,
+                    Reason::Outbid {
+                        by,
+                        los_loss_s: None,
+                    },
+                );
             }
             // Alone: the slot it holds is the one it was last given (a slot given to another or to nobody was handed
             // over or let go within a round of that order), and it keeps it, whatever any teammate claims.
@@ -991,6 +1018,7 @@ impl DroneAutonomy for CustodyBrain {
         // The central arm: a newly heard assignment that gives this drone a slot comes with the station's report of the
         // slot's track, which the tracker fuses with the tick's other reports. The slot is on the track it fused into or
         // started, under this drone's name for it.
+        let heard_before = self.order.as_ref().map(|o| o.tick);
         let told = Order::hear(&mut self.order, view.inbox, view.id);
         self.perception.step_drone_told(view, told);
         if told.is_some()
@@ -1014,6 +1042,18 @@ impl DroneAutonomy for CustodyBrain {
         }
         self.ingest(view);
         self.rename_claims();
+        // A newly heard order: whether it moves this drone in a ring is seen now, on the tick every drone it names
+        // hears it and before any of them has moved, so that all of a ring's members see the same.
+        if let Some(order) = &self.order
+            && Some(order.tick) != heard_before
+        {
+            let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
+            let on = self.claims.winners(view.tick, lease);
+            let in_ring = self
+                .slot()
+                .is_some_and(|held| order.ring(view.id, held, &on));
+            self.ring = in_ring.then_some(order.tick);
+        }
         self.check_duty(view);
 
         if view.on_phase(TrackingParams::ticks(view.search.gossip_period_s, view.dt)) {

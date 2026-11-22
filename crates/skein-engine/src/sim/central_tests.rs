@@ -506,3 +506,67 @@ fn with_the_station_lost_the_operator_holds_nothing_and_the_team_goes_on_watchin
         );
     }
 }
+
+/// A swap in a run (the early-cut world's seed 1: the station's order of tick 620 gives two drones each other's slot).
+/// Both see the ring on the tick they hear it and within the second each holds the slot the other held, where by the
+/// hand-over rule both would have watched on for its 30 s. Saved on the tick the order is heard, before either has
+/// moved, and restored, the run is the same tick for tick: the snapshot carries what each drone saw.
+#[test]
+fn a_swap_in_a_run_is_carried_out_within_the_second_and_resumes_identically_from_before_it() {
+    let b = early_cut(Allocation::Central);
+    let mut s = Sim::new(Arc::clone(&b), 1);
+    while s.tick() < 620 {
+        s.step();
+        assert!(
+            s.drones()
+                .iter()
+                .all(|d| !d.brain.custody().unwrap().in_ring(s.tick())),
+            "tick {}",
+            s.tick()
+        );
+    }
+    let slot_of = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.custody().unwrap().slot();
+    let before: Vec<Option<skein_model::msg::SlotId>> =
+        (1..=50).map(|id| slot_of(&s, id)).collect();
+    s.step();
+    let t = s.tick();
+    let ring: Vec<NodeId> = (s.drones().iter())
+        .filter(|d| d.brain.custody().unwrap().in_ring(t))
+        .map(|d| d.id)
+        .collect();
+    assert_eq!(ring.len(), 2, "{ring:?}");
+    let was = |id: NodeId| before[id as usize - 1].expect("on a slot");
+    let given = |s: &Sim, id: NodeId| {
+        let c = s.drone(id).unwrap().brain.custody().unwrap();
+        c.order(s.tick()).unwrap().mine.unwrap().0
+    };
+    assert_ne!(was(ring[0]), was(ring[1]));
+    assert_eq!(
+        (given(&s, ring[0]), given(&s, ring[1])),
+        (was(ring[1]), was(ring[0]))
+    );
+    let mut resumed = Sim::new(Arc::clone(&b), 1);
+    resumed.load_snapshot(&s.snapshot()).unwrap();
+    assert!(
+        resumed.state == s.state,
+        "the state restored is the one saved"
+    );
+    for _ in 0..10 {
+        s.step();
+        resumed.step();
+        assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
+    }
+    // Ten ticks on, each has had its round: each holds the other's slot.
+    assert_eq!(
+        (slot_of(&s, ring[0]), slot_of(&s, ring[1])),
+        (Some(was(ring[1])), Some(was(ring[0])))
+    );
+    for id in &ring {
+        let c = s.drone(*id).unwrap().brain.custody().unwrap();
+        assert!(
+            matches!(c.duty(), Duty::Custody { .. }),
+            "D{id}: {:?}",
+            c.duty()
+        );
+    }
+}
