@@ -196,7 +196,7 @@ function groupLabelCover(page: Page): Promise<{ labels: number; members: number;
       const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
       const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
       const groupOf = new Map<number, number>();
-      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) groupOf.set(c[o], c[o + 6]);
+      for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) groupOf.set(c[o], c[o + 6]);
       const labels = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span);
       let members = 0;
       const covered: string[] = [];
@@ -248,7 +248,7 @@ function drawnOutlineReach(page: Page): Promise<{ segments: number; members: num
       const n = xy.length / 4;
       const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
       const silent = new Set<number>();
-      for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+      for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) silent.add(c[o]);
       const inside = (x: number, y: number) => {
         let odd = false;
         for (let i = 0; i < n; i++) {
@@ -446,7 +446,8 @@ test('@capture m2a-truth-comms: Cut Off at T+06:00 opened with ?lens=truth&comms
   });
   await frameAt(page, NEAR_MPP, (d36!.held.e + d36!.truth.e) / 2, (d36!.held.n + d36!.truth.n) / 2);
   expect((await layerFacts(page)).tier).toBe('near');
-  expect((await labelsOf(page, 'droneGhost')).map((l) => l.text)).toContain('D36TRUE POSITION');
+  // Its words alone, or with its true height after them where D36 is the selection (the heal console).
+  expect((await labelsOf(page, 'droneGhost')).map((l) => l.text).filter((t) => t.startsWith('D36TRUE POSITION'))).toHaveLength(1);
   console.log(`truth near: ${JSON.stringify({ stats: await stats(), layer: await layerFacts(page), ghosts: await labelsOf(page, 'droneGhost'), groups: await labelsOf(page, 'group') })}`);
   await noMemberCovered(page, 'm2a-truth-comms-near');
   await shot(page, 'm2a-truth-comms-near');
@@ -591,7 +592,7 @@ test("@capture m2a-truth-near: Cut Off at T+06:00 in Truth, Comms off, near, fra
     const w = window as unknown as Win;
     const [m, v, c] = [w.__skeinMarks, w.__skeinStage, w.__skeinStore.getState().curr!.contact];
     const silent = new Set<number>();
-    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) silent.add(c[o]);
     const ids: number[] = [];
     for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && silent.has(m.a[i]) && m.x[i] >= v.left && m.x[i] <= v.right && m.y[i] >= v.top && m.y[i] <= v.bottom) ids.push(m.a[i]);
     return ids.sort((a, b) => a - b);
@@ -627,7 +628,7 @@ test('@capture m2a-group-3d: Cut Off at T+06:00 in Picture, near, framed on the 
     const w = window as unknown as Win;
     const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
     const silent = new Set<number>();
-    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) silent.add(c[o]);
     let n = 0;
     for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.visible[i] && silent.has(m.a[i])) n++;
     return n;

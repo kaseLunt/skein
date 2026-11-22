@@ -225,7 +225,7 @@ test('a jammed station produces silent cards that ignore a poisoned live drone r
         await s.seek(250);
         const current = (window as unknown as TestWindow).__skeinStore.getState();
         const contact = current.curr!.contact!;
-        for (let o = 0; o < contact.length; o += 7) if (contact[o + 1] === 1) {
+        for (let o = 0; o < contact.length; o += 8) if (contact[o + 1] === 1) {
             current.select({ kind: 'drone', id: contact[o] });
             return contact[o];
         }

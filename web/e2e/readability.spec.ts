@@ -221,7 +221,7 @@ async function silentCentre(page: Page): Promise<{ x: number; y: number } | null
     const w = window as unknown as Win;
     const [m, c] = [w.__skeinMarks, w.__skeinStore.getState().curr!.contact];
     const silent = new Set<number>();
-    for (let o = 0; o < c.length; o += 7) if (c[o + 1] === 1) silent.add(c[o]);
+    for (let o = 0; o < c.length; o += 8) if (c[o + 1] === 1) silent.add(c[o]);
     let [x, y, n] = [0, 0, 0];
     for (let i = 0; i < m.count; i++) {
       if (m.kind[i] !== kind || !m.visible[i] || !silent.has(m.a[i])) continue;
