@@ -11,15 +11,16 @@ import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from '../scene/Symbol
 import { SYMBOLS, droneCell } from '../scene/symbolGeometry';
 import { SymbolWriter } from '../scene/symbolWriter';
 import { useStore } from '../state/store';
-import { decodeDroneView, decodeStationDrone } from '../transport/decode';
+import { decodeDroneInfo, decodeStationDrone } from '../transport/decode';
 import { ACTIVITY_CODE, CLIMB_CODE, CONTACT_STRIDE, FLEET_STRIDE } from '../transport/frame';
-import type { DroneView, OperatorInput, RecordedInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, OperatorInput, RecordedInput, SessionInfo, SimEvent, SimTransport, StationDroneInfo } from '../transport/types';
+import { droneCard } from './DronePanel';
 import { PRIORITY, RELAY_WORD, droneGhostLabel, droneLabel } from './labels';
 import { CLIMBED_CAPTIONS, layerGroups } from './layers';
 import { climbStatus, droneModel } from './lists';
 import { type OrderRecord, orderCards, receiptAt, replayedOrders } from './orders';
 import { OrderCardView } from './OrdersPanel';
-import { CLIMBED_NOTE, CLIMBED_SILENT_NOTE, RELAY_NOTE, climbCardData, ownClimbNote, stationCard } from './stationCard';
+import { CLIMBED_SILENT_NOTE, climbHead, climbReasons, climbSummary, ownClimb, stationCard, stationClimbLine } from './stationCard';
 import { describe as describeEvent, receiptText } from './timelineMath';
 
 /*
@@ -30,7 +31,6 @@ import { describe as describeEvent, receiptText } from './timelineMath';
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../transport/fixtures/${name}`, import.meta.url), 'utf8'));
 const [silent, heard] = (fixture('station-drone.json') as unknown[]).map((v) => decodeStationDrone(v));
-const own = decodeDroneView(fixture('drone-view.json'));
 
 /** A display frame of fleet rows `[id, contact, activity, climb]`, each drone 250 m above flat ground. */
 function frame(rows: [id: number, silent: number, activity: number, climb: number][]) {
@@ -108,33 +108,85 @@ describe('the climbed chevron and the relay, by the frame’s CONTACT code (item
   });
 });
 
-describe('the card says the climb from the lens’s own source (items 2 and 3)', () => {
-  // The fixtures: the station reads D5 as climbed and the relay; drone 12's own view says it climbed at tick 2900 and is the relay.
-  const station = { ...heard, tick: 3600 };
-  const view: DroneView = { ...own, id: station.id, tick: 3600 };
+describe('the card says the climb twice over, each under its own name (items 2 and 3; M2 D12)', () => {
+  // A heard drone's card is its own record (D12), so its own account of its climb leads, in every lens. The station's
+  // reading (what the map shows) stands beside it in Picture and Truth, under the station's name.
+  const record = decodeDroneInfo(fixture('drone-info.json'));
+  const climb = { tick: 290, rank: 0, heard: 6 };
+  const session = { tickHz: 10, forecast_s: 20, search: { cell_m: 100, cols: 103, rows: 103 }, scenario: { areas: [], ground_station: { e: 0, n: 0 } }, terrain: { header: { cols: 1024, rows: 1024, cell_m: 10, height_scale_m: 0.1, height_offset_m: 471 } as never } };
+  const card = (own: Pick<DroneInfo, 'climb' | 'relay' | 'teammates'>, lens: 'picture' | 'truth' | 'view' = 'picture') =>
+    droneCard({ ...record, ...own }, { lens, viewDrone: lens === 'view' ? record.id : null, viewResult: null, curr: null, events: [], pending: [], coordFormat: 'mgrs' }, session);
+  const plain = card({ climb: null, relay: false, teammates: 0 });
+  // The station's card for the same drone, at the tick the frame shows.
+  const at = (reading: { climbed: boolean; relay: boolean }): StationDroneInfo => ({ ...heard, id: record.id, tick: 400, ...reading });
+  const NAMED = 'At the station: its last heartbeat reported the climb and the station hears it directly, so the map names it RELAY.';
+  const NOT_DIRECT = 'At the station: its last heartbeat reported the climb, but the station does not hear it directly, so the map does not name it RELAY.';
+  const NOT_YET = 'At the station: no heartbeat has reported the climb yet.';
+  const WHY_CLIMBED = 'Why it climbed: 10 s or more had passed without the station, and of the 6 drones it heard, itself among them, it ranked lowest: searchers before custodians, then by the value of the task.';
+  const task = (c: ReturnType<typeof card>) => c.facts.find((f) => f.label === 'Task')!.value;
 
-  test('Picture and Truth read the station’s card alone: the relay’s sentence, a climbed drone’s, none without the flag', () => {
+  test('the relay by both readings: its own account leads the summary, Task reads relay, WHY gives the two reasons and no option; the station names it too', () => {
+    const c = card({ climb, relay: true, teammates: 5 });
+    expect(c.summary).toBe('Relay for its team since it climbed at T+00:29: the station’s heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it.');
+    expect([task(c), c.reason, c.relay]).toEqual(['relay · holding its place', 'Holding its place as the relay', true]);
+    expect(c.why).toEqual([WHY_CLIMBED, 'Why it holds its place: a station heartbeat it heard in the last 10 s names it and it hears 5 teammates, so it is the relay: their reports reach the station through it, and it bids for no vehicle.']);
+    // Its record still lists options it weighed, and they are not shown: it will take none of them.
+    expect([plain.options.length + plain.held.length > 0, c.options, c.held, c.note]).toEqual([true, [], [], null]);
+    expect(c.since.startsWith('climbed ')).toBe(true);
+    // A relay's record has no option chosen (it bids for none): its card does not say so as if a round had failed,
+    // where any other drone's card with such a record does.
+    const unchosen = { ...record, record: { ...record.record, chosen: null } };
+    const store = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: null, events: [], pending: [], coordFormat: 'mgrs' as const };
+    expect([droneCard({ ...unchosen, climb: null, relay: false, teammates: 0 }, store, session).note, droneCard({ ...unchosen, climb, relay: true, teammates: 5 }, store, session).note]).toEqual(['No option chosen this round', null]);
     for (const lens of ['picture', 'truth'] as const) {
-      expect(climbCardData(lens, station.id, 3600, station, undefined, 10)).toEqual({ relay: true, note: RELAY_NOTE });
-      expect(climbCardData(lens, station.id, 3600, { ...station, relay: false }, undefined, 10)).toEqual({ relay: false, note: CLIMBED_NOTE });
-      // The drone's own view, though it says relay, is not read: the station's card has no climb, so the card says none.
-      expect(climbCardData(lens, station.id, 3600, { ...station, climbed: false, relay: false }, view, 10)).toBeNull();
-      // Another drone's answer, or one for a later tick than the frame shown, says nothing.
-      expect([climbCardData(lens, 9, 3600, station, view, 10), climbCardData(lens, station.id, 3599, station, view, 10)]).toEqual([null, null]);
+      expect(stationClimbLine(lens, record.id, 400, at({ climbed: true, relay: true }), true)).toBe(NAMED);
+      expect(climbHead(lens, record.id, 400, at({ climbed: true, relay: true }), ownClimb({ climb, relay: true, teammates: 5 }))).toEqual({ relay: true, climbed: true });
     }
-    expect(RELAY_NOTE).toBe('Relay: it reported that it climbed, the station hears it directly, and it holds its place so that its team keeps its link to the station.');
   });
 
-  test('View as reads the drone’s own state alone, each sentence one branch of its own rule', () => {
-    expect(climbCardData('view', view.id, 3600, null, view, 10)).toEqual({ relay: true, note: 'It climbed at T+04:50. It is its team’s relay: the station’s heartbeat names it and it hears 5 teammates, so it holds its position.' });
-    // The station's reading, though it says relay, is not read: the drone's own view has no climb.
-    expect(climbCardData('view', view.id, 3600, station, { ...view, climb: null, relay: false }, 10)).toBeNull();
-    expect(climbCardData('view', view.id, 3600, station, undefined, 10)).toBeNull();
-    const climb = { tick: 2900, rank: 0, heard: 6 };
-    expect(ownClimbNote({ climb, relay: false, teammates: 0 }, 10)).toBe('It climbed at T+04:50. It is not the relay: it hears no teammate to relay for, so it carries on with its task.');
-    expect(ownClimbNote({ climb, relay: false, teammates: 2 }, 10)).toBe('It climbed at T+04:50. It is not the relay: no station heartbeat it heard in the last 10 s names it, so it carries on with its task.');
-    expect(ownClimbNote({ climb, relay: true, teammates: 1 }, 10)).toContain('it hears 1 teammate, so');
-    expect(ownClimbNote({ climb: null, relay: false, teammates: 3 }, 10)).toBeNull();
+  test('the relay by the station’s reading only (the ticks before the drone hears itself named; a climbed drone with no teammate in hearing): the card leads with the climb and says it is not the relay, by the drone’s own rule, and the station’s line and the chip say RELAY', () => {
+    const waiting = card({ climb, relay: false, teammates: 5 });
+    expect(waiting.summary).toBe(`Climbed at T+00:29, and not the relay yet: no station heartbeat it heard in the last 10 s names it. ${plain.summary}`);
+    const alone = card({ climb: { ...climb, heard: 1 }, relay: false, teammates: 0 });
+    expect(alone.summary).toBe(`Climbed at T+00:29, and not the relay: it hears no teammate to relay for. ${plain.summary}`);
+    expect(alone.why).toEqual(['Why it climbed: 10 s or more had passed without the station, and it heard no teammate, so the climb was its own to make.']);
+    // It carries on with its task: Task, the reason and the options are its record's, as any drone's.
+    expect([task(waiting), waiting.reason, waiting.relay, waiting.options, waiting.note, waiting.why]).toEqual([task(plain), plain.reason, false, plain.options, plain.note, [WHY_CLIMBED]]);
+    expect(stationClimbLine('picture', record.id, 400, at({ climbed: true, relay: true }), true)).toBe(NAMED);
+    expect(climbHead('picture', record.id, 400, at({ climbed: true, relay: true }), ownClimb({ climb, relay: false, teammates: 0 }))).toEqual({ relay: true, climbed: true });
+  });
+
+  test('the relay by the drone’s own rule only: its account says relay, and the station’s line says what the station has, which is not that; the chip follows the station', () => {
+    const c = card({ climb, relay: true, teammates: 2 });
+    expect([c.summary.startsWith('Relay for its team since it climbed at T+00:29'), task(c)]).toEqual([true, 'relay · holding its place']);
+    const own = ownClimb({ climb, relay: true, teammates: 2 });
+    expect(stationClimbLine('picture', record.id, 400, at({ climbed: true, relay: false }), true)).toBe(NOT_DIRECT);
+    expect(stationClimbLine('picture', record.id, 400, at({ climbed: false, relay: false }), true)).toBe(NOT_YET);
+    expect([climbHead('picture', record.id, 400, at({ climbed: true, relay: false }), own), climbHead('truth', record.id, 400, at({ climbed: false, relay: false }), own)]).toEqual([{ relay: false, climbed: true }, { relay: false, climbed: false }]);
+  });
+
+  test('climbed and not the relay, by both: the card leads with the climb, never with its search; a later climber’s reason counts those before it', () => {
+    const c = card({ climb: { tick: 520, rank: 1, heard: 6 }, relay: false, teammates: 4 });
+    expect(c.summary.startsWith('Climbed at T+00:52, and not the relay yet:')).toBe(true);
+    expect(c.why).toEqual(['Why it climbed: 30 s or more had passed without the station with 1 of the 6 drones it heard, itself among them, already climbed; of the rest it ranked lowest: searchers before custodians, then by the value of the task.']);
+    expect(stationClimbLine('truth', record.id, 400, at({ climbed: true, relay: false }), true)).toBe(NOT_DIRECT);
+  });
+
+  test('each account keeps to its own source: the station’s line is never the drone’s, View as shows no station line, and a drone with no climb on either side shows nothing', () => {
+    // The station's words come from the station's card alone: whether the drone itself knows a climb changes none of them.
+    expect([stationClimbLine('picture', record.id, 400, at({ climbed: true, relay: true }), false), stationClimbLine('picture', record.id, 400, at({ climbed: true, relay: false }), false)]).toEqual([NAMED, NOT_DIRECT]);
+    expect([stationClimbLine('picture', record.id, 400, at({ climbed: false, relay: false }), false), stationClimbLine('picture', record.id, 400, null, true)]).toEqual([null, null]);
+    // Another drone's answer, or one for a later tick than the frame shown, says nothing and marks nothing.
+    expect([stationClimbLine('picture', 99, 400, at({ climbed: true, relay: true }), true), stationClimbLine('picture', record.id, 399, at({ climbed: true, relay: true }), true)]).toEqual([null, null]);
+    expect(climbHead('picture', record.id, 399, at({ climbed: true, relay: true }), null)).toEqual({ relay: false, climbed: false });
+    // View as: the drone's own, whatever the station reads.
+    expect(stationClimbLine('view', record.id, 400, at({ climbed: true, relay: true }), true)).toBeNull();
+    expect([climbHead('view', record.id, 400, at({ climbed: true, relay: true }), null), climbHead('view', record.id, 400, at({ climbed: false, relay: false }), ownClimb({ climb, relay: true, teammates: 1 }))]).toEqual([{ relay: false, climbed: false }, { relay: true, climbed: true }]);
+    expect(card({ climb, relay: true, teammates: 5 }, 'view').summary).toBe(card({ climb, relay: true, teammates: 5 }).summary);
+    // No climb: the card is the drone's record as before.
+    expect([plain.why, plain.relay, plain.summary.includes('limb')]).toEqual([[], false, false]);
+    expect(climbSummary(ownClimb({ climb, relay: true, teammates: 1 })!, 10)).toContain('takes no vehicle');
+    expect(climbReasons(ownClimb({ climb, relay: true, teammates: 1 })!)[1]).toContain('it hears 1 teammate, so');
   });
 
   test('a silent drone’s card says its last heartbeat reported the climb, in the past tense, and no more', () => {

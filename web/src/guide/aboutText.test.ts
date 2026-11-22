@@ -87,13 +87,33 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const contract = readFileSync(join(HERE, '../transport/types.ts'), 'utf8');
     expect([/climbed: boolean/.test(contract), /IntentReceipt: \{ version: number; received: number; fleet: number \}/.test(contract)]).toEqual([true, true]);
     const reads = (file: string, what: RegExp) => what.test(readFileSync(join(HERE, '..', file), 'utf8'));
-    expect([reads('scene/Symbols.tsx', /rowClimb\(c, i\)/), reads('ui/orders.ts', /'IntentReceipt' in e\.kind/), reads('ui/stationCard.ts', /station\.climbed/)]).toEqual([true, true, true]);
+    expect([reads('scene/Symbols.tsx', /rowClimb\(c, i\)/), reads('ui/orders.ts', /'IntentReceipt' in e\.kind/), reads('ui/stationCard.ts', /if \(s\.climbed\) return 'At the station:/)]).toEqual([true, true, true]);
     // "So it trails what the drones themselves know": the engine's test of it, on Stranded, by name.
     expect(text('crates/skein-engine/src/sim/heal_console_tests.rs')).toContain('fn stranded_the_picture_learns_of_the_climb_from_a_heartbeat_after_the_drone_knows_it()');
     // The tour's last step is that scenario, and the closing card offers it from its start.
     const guide = readFileSync(join(HERE, 'Guide.tsx'), 'utf8');
     expect([STEPS[STEPS.length - 1].scenario, guide.includes("{ scenario: '/stranded.json', name: 'Stranded' }")]).toEqual(['/stranded.json', true]);
     expect(said.some((s) => /not built yet|not yet on this console/i.test(s))).toBe(false);
+  });
+
+  test('a heard drone’s card is the drone’s own record and the rest is the station’s: said as a limit, and held to the branch the code takes (M2 D12)', () => {
+    expect(says('While a drone is heard, its card reads the drone’s own record, its reasons included; the map, the lists, the counts and a silent drone’s card are built from what the ground station has received. Sending a drone’s reasons over the radio is not built.')).toBe(true);
+    const code = (file: string) => readFileSync(join(HERE, '..', file), 'utf8');
+    const panel = code('ui/DronePanel.tsx');
+    // The branch: the card is chosen by the station's contact with the drone; silent, the station's card; heard, the
+    // drone's own, built from the drone query's answer, where the silent one is built from the station query's.
+    expect(panel).toContain("if (contact === 'silent') return <SilentCard id={id} />;");
+    expect(panel).toContain('return <HeardCard id={id} />;');
+    expect([panel.includes('const card = droneCard(info, { ...sampled, lens, viewDrone, coordFormat }, session);'), panel.includes('info: s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null,')]).toEqual([true, true]);
+    expect([panel.includes('const card = stationCard(info, { coordFormat }, session);'), panel.includes('return { info: s.stationInfo?.id === id && answersFor(s.stationInfo.tick, s.curr) ? s.stationInfo : null };')]).toEqual([true, true]);
+    // In the engine: the drone query answers with the drone's own decision record, its reasons in it; the station query
+    // with the station's fleet entry.
+    expect(text('crates/skein-engine/src/sim.rs')).toContain('record: d.record.clone(),');
+    expect(text('crates/skein-engine/src/query.rs')).toContain('let e = *self.station_fleet().get(&id)?;');
+    // "Not built": no message type carries a decision record, a reason or the options a drone weighed.
+    expect(/\bReason\b|DecisionRecord|Alternative/.test(text('crates/skein-model/src/msg.rs'))).toBe(false);
+    // The map, the lists and the counts read the station's layers: a drone's state on them is CONTACT's.
+    expect([code('scene/contact.ts').includes("The station's knowledge of each drone the display frame holds: CONTACT"), code('ui/lists.ts').includes('const state = droneState(rowActivity(c, i));')]).toEqual([true, true]);
   });
 
   test('the words: the scale figure is a native build’s, the vehicles are of unknown affiliation, and every character is one Plex Sans draws', () => {

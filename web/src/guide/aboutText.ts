@@ -33,6 +33,10 @@ export const LIMITS: readonly string[] = [
   // The console's part (docs/specs/2026-11-21-heal-console.md) reads the station's heartbeats and its own radio, so it
   // trails the drones: `sim/heal_console_tests.rs` has the picture mark Stranded's climb after the drone has climbed.
   'The ground station sends an instruction again until every drone has it, so one given during a break reaches the cut-off drones when it heals. Only one scenario, Stranded, has cut-off drones climb to relay for the others; elsewhere a cut-off team waits for the break to end. What the console says of a climb, of the relay and of who has received an instruction is what the ground station has heard, so it trails what the drones themselves know.',
+  // M2 D12, as the code branches (`DronePanel`): a heard drone's card is `droneCard` over the drone's own record's query
+  // (`Sim::drone_info`), a silent one's `stationCard` over the station's fleet entry; the frame's FLEET, CONTACT, LINK and
+  // MESH layers are the station's. No message carries a decision record (`skein_model::msg`).
+  'While a drone is heard, its card reads the drone’s own record, its reasons included; the map, the lists, the counts and a silent drone’s card are built from what the ground station has received. Sending a drone’s reasons over the radio is not built.',
   // docs/perf/m2b/scale-200.json: 18.906 ms a tick at 200 drones, natively; the 3 ms is the design's tick budget.
   'The scenes here fly 50 drones or fewer. At 200, one step of the simulation takes 18.9 ms in a native build, against a budget of 3 ms; larger teams are future work.',
 ];
