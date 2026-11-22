@@ -237,7 +237,7 @@ test('a step has every arm by every measure: over the run, inside the window, af
   assert.equal(s.by_10s.custody.controller_alone.length, 12);
   near(s.by_10s.custody.controller_alone[2], (0.2 + 0.7) / 2);
   near(s.by_10s.watched.controller_alone[3], (0.3 + 0.7) / 2);
-  near(s.by_10s.without_live_order.controller_alone[2], 0.25);
+  assert.deepEqual(Object.keys(s.by_10s), ['custody', 'watched']);
   assert.deepEqual(s.by_seed.custody.controller_alone, [0.5, 0.7]);
   assert.deepEqual(s.by_seed.watched.decentralized, [0.8, 0.6]);
   near(s.bytes_per_drone_second.central, 10);

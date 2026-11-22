@@ -246,8 +246,7 @@ export const MEASURES = [
 ///   the run. With `undisturbed`, the family's runs at its step with no disruption, each measure carries each arm's
 ///   loss against that step over the same seconds, and how each contrast moves.
 /// - `without_live_order`: the share of drone-ticks with no live order, over the run and inside the window.
-/// - `by_10s`: each arm's mean over seeds, per 10 s, of custody, of what the team watched and of the share with no
-///   live order.
+/// - `by_10s`: each arm's mean over seeds, per 10 s, of custody and of what the team watched.
 /// - `by_seed`: custody over the run and what the team watched over the run, seed by seed, so that a sample of runs
 ///   can be checked against the file.
 export function stepFigures(runs, window, runS, undisturbed = null) {
@@ -282,7 +281,7 @@ export function stepFigures(runs, window, runS, undisturbed = null) {
     },
     bytes_per_drone_second: each((r) => r.bytes_per_drone_second),
     station_bytes_per_second: each((r) => r.station_bytes_per_second),
-    by_10s: { custody: series('custody_by_10s'), watched: series('watched_by_10s'), without_live_order: series('without_order_by_10s') },
+    by_10s: { custody: series('custody_by_10s'), watched: series('watched_by_10s') },
     by_seed: {
       custody: Object.fromEntries(ARM_NAMES.map((arm) => [arm, runs[arm].map((r) => r.custody)])),
       watched: Object.fromEntries(ARM_NAMES.map((arm) => [arm, runs[arm].map((r) => r.watched)])),
