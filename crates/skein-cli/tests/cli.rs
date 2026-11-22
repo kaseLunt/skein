@@ -1,8 +1,8 @@
 use skein_cli::{
     Arm, CONTACT_BOUND_S, base64, bench_links, bench_los, bench_steps, bench_steps_on,
     check_contact, check_custody, check_interference, custody_series, custody_svg, digest_stream,
-    export_run, handoff, load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds,
-    write_test_world,
+    export_run, handoff, load_bundle, read_inputs, ridge_world, run, run_with_team_watch,
+    station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
 use skein_engine::scenario::{
@@ -312,6 +312,45 @@ fn no_committed_scenario_selects_the_central_arm() {
         assert_eq!(s.custody.allocation, Allocation::Auction, "{name}");
         assert_eq!(s.custody.fallback, Fallback::Auction, "{name}");
     }
+}
+
+/// `skein run`'s summary is as committed unless the team's watch is asked for: the key is absent, and nothing else of the
+/// summary differs with it there. The watch itself is a share per 10 s, bin for bin with custody's.
+#[test]
+fn a_run_reports_what_the_team_watched_only_when_asked() {
+    let bundle = Arc::new(radio_crossing_bundle(Vec::new()));
+    let plain = run(Arc::clone(&bundle), 1, 600, &[]).unwrap();
+    let asked = run_with_team_watch(Arc::clone(&bundle), 1, 600, &[]).unwrap();
+    let (mut a, b) = (
+        serde_json::to_value(&asked).unwrap(),
+        serde_json::to_value(&plain).unwrap(),
+    );
+    assert!(b.get("team_watch").is_none());
+    let watch = a
+        .as_object_mut()
+        .unwrap()
+        .remove("team_watch")
+        .expect("asked for");
+    assert_eq!(a, b);
+    assert_eq!(watch["sample_period_s"], 1.0);
+    let series = watch["watched_by_10s"].as_array().unwrap();
+    assert_eq!(series.len(), plain.evaluation.custody_by_10s.len());
+    let fraction = watch["watched_fraction"].as_f64().unwrap();
+    assert!(fraction > 0.2 && fraction <= 1.0, "{fraction}");
+    let mean = series.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / series.len() as f64;
+    assert!(
+        (mean - fraction).abs() < 1e-12,
+        "six full bins: {mean} against {fraction}"
+    );
+    // Under the auction no drone ever has an order of the station's.
+    assert_eq!(watch["without_order_fraction"], 1.0);
+    assert!(
+        watch["without_order_by_10s"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| *x == 1.0)
+    );
 }
 
 #[test]

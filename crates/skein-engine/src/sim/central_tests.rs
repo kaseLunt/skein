@@ -140,6 +140,11 @@ fn a_cut_off_drone_falls_back_10_s_into_the_cut_and_follows_again_after_it() {
         (CUT_FROM + ORDER_LIVE_TICKS - 10..=CUT_FROM + ORDER_LIVE_TICKS).contains(&last_followed),
         "last followed at {last_followed}"
     );
+    // The evaluator counts the same: no drone-tick without a live order in the 10 s before the cut, the 15 cut drones'
+    // in the cut's last 10 s, by when their orders have lapsed.
+    let without = s.team_watch().without_order_by_10s;
+    let (from, to) = ((CUT_FROM / 100) as usize, (CUT_TO / 100) as usize);
+    assert_eq!((without[from - 1], without[to - 1]), (0.0, 15.0 / 50.0));
     // The cut ends: within 5 s every drone follows again.
     while s.tick() < CUT_TO + 50 {
         s.step();
@@ -471,4 +476,33 @@ fn the_controller_alone_parity_case_resumes_mid_cut_with_the_cut_drones_alone() 
         assert!(s.tick() >= to || cut_wins(&s) == 0, "tick {}", s.tick());
     }
     assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+}
+
+/// What the team watches against what the operator holds, with the station cut from every drone (the auction, as
+/// the scenario is written). No report reaches the station, so from 5 s into the cut no track of its picture has a
+/// measurement fresh enough to hold a vehicle: the operator's custody is nil, by construction. The drones go on
+/// watching, and the team's watch reads it from their own tracks.
+#[test]
+fn with_the_station_lost_the_operator_holds_nothing_and_the_team_goes_on_watching() {
+    let mut s = Sim::new(station_lost(Allocation::Auction), 1);
+    while s.tick() < CUT_TO {
+        s.step();
+    }
+    let (custody, watched) = (s.evaluation().custody_by_10s, s.team_watch().watched_by_10s);
+    assert_eq!(custody.len(), watched.len());
+    let (from, to) = ((CUT_FROM / 100) as usize, (CUT_TO / 100) as usize);
+    // Before the cut the operator holds vehicles, and the team watches at least as many.
+    assert!(custody[from - 1] > 0.2, "{custody:?}");
+    assert!(watched[from - 1] >= custody[from - 1], "{watched:?}");
+    // From the cut's second bin (its first 5 s the picture still holds what it last heard): nothing held, and the
+    // team watching as much as before, within a vehicle of twelve. The cut ends on the last tick of its last bin, when
+    // reports arrive again: that bin holds at most that one tick of a hundred.
+    for b in from + 1..to {
+        let most = if b + 1 < to { 0.0 } else { 0.01 };
+        assert!(custody[b] <= most, "bin {b}: {custody:?}");
+        assert!(
+            watched[b] > watched[from - 1] - 1.0 / 12.0,
+            "bin {b}: {watched:?}"
+        );
+    }
 }

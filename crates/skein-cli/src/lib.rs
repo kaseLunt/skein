@@ -16,7 +16,7 @@ pub use reconnect::check_reconnect;
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{
-    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS,
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS, TeamWatch,
 };
 use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
@@ -329,6 +329,10 @@ pub struct RunSummary {
     /// The radio's delivery figures (M2 spec §13); absent on the ideal channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel: Option<ChannelStats>,
+    /// What the team watched, from its drones' own tracks (`skein run --team-watch true`); absent unless asked for, so
+    /// a summary as committed is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_watch: Option<TeamWatch>,
 }
 
 pub fn run(
@@ -336,6 +340,26 @@ pub fn run(
     seed: u64,
     ticks: u64,
     inputs: &[InputEntry],
+) -> Result<RunSummary, CliError> {
+    run_with(bundle, seed, ticks, inputs, false)
+}
+
+/// `run`, with what the team watched beside the evaluation (`RunSummary::team_watch`).
+pub fn run_with_team_watch(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[InputEntry],
+) -> Result<RunSummary, CliError> {
+    run_with(bundle, seed, ticks, inputs, true)
+}
+
+fn run_with(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[InputEntry],
+    team_watch: bool,
 ) -> Result<RunSummary, CliError> {
     let scenario = bundle.scenario.name.clone();
     let mut sim = scheduled_sim(bundle, seed, inputs)?;
@@ -354,6 +378,7 @@ pub fn run(
         evaluation: sim.evaluation(),
         arm: None,
         channel: sim.radio().map(|c| c.stats().clone()),
+        team_watch: team_watch.then(|| sim.team_watch()),
     })
 }
 

@@ -6,7 +6,7 @@ use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
     check_intent, check_interference, check_mast, check_reconnect, coverage_map, custody_series,
     custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs, ridge_world,
-    run, write_test_world, write_web_fixtures,
+    run, run_with_team_watch, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 const USAGE: &str = "usage: skein <command> [--flag value …]
 
 commands:
-  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [ARM]
+  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [--team-watch true] [ARM]
   digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE [ARM]
   bench         --scenario FILE [--seed N] [--warm-up N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
@@ -210,21 +210,29 @@ fn cli(args: &[String]) -> Result<(), CliError> {
     let flags = Flags::parse(rest)?;
     match command.as_str() {
         "run" | "digest" => {
-            flags.accept(
-                command,
-                &[
-                    &["scenario", "seed", "ticks", "inputs", "out"][..],
-                    &ARM_FLAGS,
-                ]
-                .concat(),
-            )?;
+            // What the team watched is a reading of `run`'s alone.
+            let own: &[&str] = if command == "run" {
+                &["scenario", "seed", "ticks", "inputs", "out", "team-watch"]
+            } else {
+                &["scenario", "seed", "ticks", "inputs", "out"]
+            };
+            flags.accept(command, &[own, &ARM_FLAGS].concat())?;
+            let team_watch = match flags.get("team-watch") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--team-watch takes true, found {v}"))),
+            };
             let arm = arm(&flags)?;
             let bundle = arm_bundle(&flags, &arm)?;
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
             if command == "run" {
-                let mut summary = run(bundle, seed, ticks, &inputs)?;
+                let mut summary = if team_watch {
+                    run_with_team_watch(bundle, seed, ticks, &inputs)?
+                } else {
+                    run(bundle, seed, ticks, &inputs)?
+                };
                 summary.arm = arm.name();
                 emit(to_json(&summary), flags.get("out"))
             } else {
@@ -753,6 +761,28 @@ mod tests {
         assert_eq!(
             err(&["--fallback", "search"]),
             "--fallback takes auction or none, found search"
+        );
+        // What the team watched is asked of `run` alone, and only by `true`.
+        let err = cli(&args(&[
+            "run",
+            "--scenario",
+            "x.json",
+            "--team-watch",
+            "yes",
+        ]))
+        .unwrap_err();
+        assert_eq!(err.0, "--team-watch takes true, found yes");
+        let err = cli(&args(&[
+            "digest",
+            "--scenario",
+            "x.json",
+            "--team-watch",
+            "true",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --team-watch for digest"),
+            "{err}"
         );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();

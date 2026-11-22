@@ -1,7 +1,7 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
-use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
+use crate::evaluator::{Evaluation, Evaluator, TeamWatch, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
@@ -744,6 +744,10 @@ impl Sim {
     pub fn evaluation(&self) -> Evaluation {
         self.state.evaluator.summary(DT)
     }
+    /// What the team has watched so far, from its drones' own tracks against the truth (`evaluator::TeamWatch`).
+    pub fn team_watch(&self) -> TeamWatch {
+        self.state.evaluator.team_watch(DT)
+    }
     /// Each drone's detections from the latest tick, by drone index.
     pub fn observations(&self) -> &[Vec<Detection>] {
         &self.observations
@@ -1240,6 +1244,20 @@ impl Sim {
             st.station.picture(),
             &self.detected,
         );
+        // What the team watches, from each drone's own tracks, heard by the station or not.
+        st.evaluator.watch(
+            t,
+            DT,
+            &self.vehicle_truth,
+            st.drones.iter().map(|d| d.brain.perception().tracks()),
+        );
+        // How many custody drones have no live order of the station's: all of them, unless the station allocates.
+        let (mut custody_drones, mut without_order) = (0, 0);
+        for c in st.drones.iter().filter_map(|d| d.brain.custody()) {
+            custody_drones += 1;
+            without_order += u64::from(c.order(t).is_none());
+        }
+        st.evaluator.orders(t, without_order, custody_drones);
         // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
         self.heartbeat_ages.clear();
         let mut heard = 0;
@@ -1720,7 +1738,8 @@ fn custody_takes<'a>(
 /// and levels, their passing turns in a row and, once they start down, their descents, the release list and its plan
 /// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs; 11:
 /// each custody brain's order, the newest station assignment that covers it (`central::Order`: `None` in every arm but
-/// the central comparison arm), and the appended assignment payload).
+/// the central comparison arm), the appended assignment payload, and the evaluator's counts per 10 s of what the team
+/// watches and of the drone-ticks spent with no live order (`Evaluator::watch`, `Evaluator::orders`)).
 /// One number covers a milestone in progress, and its layout may change under that number as the milestone's state
 /// grows: 10 was M2c's and is released as v0.2, so the central arm's state takes 11. Nothing keeps a snapshot across
 /// builds.
