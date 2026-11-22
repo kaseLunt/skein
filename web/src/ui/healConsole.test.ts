@@ -161,18 +161,19 @@ describe('an order says who has it (item 4)', () => {
   const log = [applied(280, watch), receipt(280, 1, 0), ...[1, 2, 3, 4, 5, 6].map((n) => receipt(404 + n, 1, n))];
 
   test('the words: n of m, and all m once every drone reports it', () => {
-    expect([receiptText({ received: 0, fleet: 6 }), receiptText({ received: 4, fleet: 6 }), receiptText({ received: 6, fleet: 6 })]).toEqual(['received by 0 of 6', 'received by 4 of 6', 'received by all 6']);
+    expect([receiptText({ received: 0, fleet: 6 }), receiptText({ received: 4, fleet: 6 }), receiptText({ received: 5, fleet: 6 }), receiptText({ received: 6, fleet: 6 })]).toEqual(['received by 0 of 6', 'received by 4 of 6', 'received by 5 of 6', 'received by all 6']);
     expect(describeEvent(receipt(405, 1, 1), () => null, 10)).toBe('Order received by 1 of 6');
   });
 
   test('the card reads the log’s newest receipt of its own version at the tick shown: none before the station applies it, standing while the team is out, complete after', () => {
     const at = (tick: number) => orderCards([order(1, watch, 280)], log, tick, 10)[0];
-    expect([279, 280, 404, 405, 407, 410, 900].map((t) => [at(t).state, at(t).receipt])).toEqual([
+    expect([279, 280, 404, 405, 407, 409, 410, 900].map((t) => [at(t).state, at(t).receipt])).toEqual([
       ['sent', null],
       ['at-station', 'received by 0 of 6'],
       ['at-station', 'received by 0 of 6'],
       ['at-station', 'received by 1 of 6'],
       ['at-station', 'received by 3 of 6'],
+      ['at-station', 'received by 5 of 6'],
       ['at-station', 'received by all 6'],
       ['at-station', 'received by all 6'],
     ]);

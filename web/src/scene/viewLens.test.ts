@@ -11,6 +11,7 @@ import { DRONE_SILENT, MARK, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { SymbolWriter } from './symbolWriter';
 import {
+  CLIMB_CODE,
   ACTIVITY_CODE,
   CONTACT,
   CONTACT_STRIDE,
@@ -32,7 +33,7 @@ import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import { type ListModel, droneModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
-import { rowActivity, rowGroup, rowSilent } from './contact';
+import { rowActivity, rowClimb, rowGroup, rowSilent } from './contact';
 import { type FootprintState, drawsFootprint, footprintAnswer, footprintCenter, footprintCurrent, isStationRecord } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
@@ -929,6 +930,30 @@ describe('Picture draws drones from the station alone (M2 §9, §10; departure 5
     const { c } = show('view', result);
     expect([c.contactCount, ...c.contact.subarray(0, CONTACT_STRIDE)]).toEqual([1, result.view.id, 0, ACTIVITY_CODE[result.view.activity], -1, -1, 0, 0, 0]);
     expect(c.droneCount).toBe(0);
+  });
+
+  test("the climb follows the lens (heal console design, items 1 to 3): under View as the row's is the viewed drone's own, whatever the station reads; in Picture the station's, whatever the drone knows", () => {
+    const own = (climb: { tick: number; rank: number; heard: number } | null, relay: boolean): DroneViewResult => ({ ...result, view: { ...result.view, climb, relay, teammates: 2 } });
+    const climbOf = (lens: Lens, view: DroneViewResult, station: number) => {
+      const c = newFrameCache();
+      // The station's reading of the viewed drone, in the frame's own CONTACT row for it.
+      const frame = (tick: number): Frame => {
+        const f = poisoned(tick);
+        const contact = Float32Array.from(f.contact);
+        for (let o = 0; o < contact.length; o += CONTACT_STRIDE) if (contact[o + CONTACT.id] === view.view.id) contact[o + CONTACT.climb] = station;
+        return { ...f, contact };
+      };
+      displayFrame(c, newFocus(), viewLayers(), { prev: frame(99), curr: frame(100), selection: { kind: 'drone', id: view.view.id }, lens, viewResult: view, layers: LAYER_DEFAULTS }, 0.5, session);
+      const row = Array.from({ length: c.contactCount }, (_, i) => i).find((i) => c.contact[i * CONTACT_STRIDE + CONTACT.id] === view.view.id)!;
+      return rowClimb(c, row);
+    };
+    const climbed = { tick: 60, rank: 0, heard: 3 };
+    // View as: its own state alone. The station reading it as the relay shows nothing while the drone knows no climb.
+    expect([climbOf('view', own(null, false), CLIMB_CODE.relay), climbOf('view', own(climbed, false), CLIMB_CODE.none), climbOf('view', own(climbed, true), CLIMB_CODE.none)]).toEqual([CLIMB_CODE.none, CLIMB_CODE.climbed, CLIMB_CODE.relay]);
+    // Picture and Truth: the station's reading alone. The drone knowing itself the relay shows nothing the station has not heard.
+    for (const lens of ['picture', 'truth'] as const) {
+      expect([climbOf(lens, own(climbed, true), CLIMB_CODE.none), climbOf(lens, own(null, false), CLIMB_CODE.climbed), climbOf(lens, own(null, false), CLIMB_CODE.relay)], lens).toEqual([CLIMB_CODE.none, CLIMB_CODE.climbed, CLIMB_CODE.relay]);
+    }
   });
 
   test("a lens switch on one display frame leaves no station row or mesh under View as; the first frame back holds them again", () => {
