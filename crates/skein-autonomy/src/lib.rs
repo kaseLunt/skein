@@ -3,6 +3,7 @@
 //! This crate depends only on `skein-model`, so it cannot name world truth. Everything a
 //! decision uses arrives through a `LocalView` or a `StationView`.
 
+pub mod assignment;
 pub mod auction;
 pub mod climb;
 pub mod contact;
