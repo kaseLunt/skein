@@ -1,4 +1,6 @@
 import { RATES, type Selection } from '../state/store';
+import type { RecordedInput } from '../transport/types';
+import type { SlotPanel } from '../ui/lists';
 
 /*
  * The tour's steps as data (docs/specs/2026-11-20-guide-and-tour.md): one per north-star moment as built today. Each opens
@@ -16,13 +18,19 @@ import { RATES, type Selection } from '../state/store';
  *   more, and the count reads 9/12 throughout. Found by searching every custody scenario over seeds 1 to 20 for such a
  *   transfer; Crossing seed 6, used before, is a second drone's claim on a vehicle already held, not a transfer. Half a
  *   second at 1×, so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`).
- * - Step 5 is framed on the station and the far valley, which the whole-map fit leaves in the top right corner, and on
- *   the valley alone once D3 is selected, so its symbols and the ground its camera sees stand clear of both cards.
+ * - Step 5 is Stranded seed 1 with its order (docs/specs/2026-11-21-heal-console.md): six drones behind a ridge, 4 km
+ *   north of the station, in the tile's top right corner, so the map is framed on them. The team is out from 24.9 s, the
+ *   order is made at 28.0 s, D3 climbs at 29.0 s, the station hears it again at 37.8 s and the last of the six at 39.6 s,
+ *   and the station's count of the order is whole at 41.0 s. Seventeen seconds, so it plays at 1× and holds on the order.
+ *   The climb is shown in Truth while the picture cannot know of it: the selected drone's ghost reads its true height
+ *   beside the station's label for it, which stands at its last report's. The order is the scenario's own input log,
+ *   carried in the step's address (`inputs`), and the Orders panel is open to show its line (`panel`).
  * - Pacing. Every caption but a step's last stays on screen long enough to read it (`readingSeconds`: its words at three
  *   a second, and two seconds more) at the step's speed; a hold waits for the visitor. So a step's speed and its caption
  *   times follow from its words and from the run: a caption that names a moment still starts on it, and the time before
  *   it is the reading of the caption before. Step 4's cut lasts two minutes of the run, so it plays at 4× and its three
- *   captions between the cut and the heal are short; the others play at 1× or 2×.
+ *   captions between the cut and the heal are short; the others play at 1× or 2×. Step 5's Truth caption has the 8.8 s
+ *   between the climb and the station hearing of it, so it is twenty words.
  */
 
 /** What the tour sets on the view beside the scene: the lens, the Comms layer and the selection. */
@@ -61,10 +69,36 @@ export interface Step extends StepView {
   speed: 1 | 2 | 4 | 8 | 16;
   /** The ground the map is framed on, in the part of the stage the card leaves free; the whole exercise area without. */
   frame?: Ground;
+  /** A recorded input log the scene replays, as the `inputs` parameter carries it: the order a step is about. */
+  inputs?: readonly RecordedInput[];
+  /** The list slot's panel the step opens with, where its captions read from one: the Orders panel. */
+  panel?: SlotPanel;
   captions: Caption[];
 }
 
 const D3: Selection = { kind: 'drone', id: 3 };
+
+/**
+ * Stranded's order (`scenarios/inputs/stranded-order.json`, which `steps.test.ts` holds this to): a watch area north of
+ * the team, made at tick 280, when no drone can hear the station.
+ */
+const STRANDED_ORDER: readonly RecordedInput[] = [
+  {
+    tick: 280,
+    input: {
+      AddWatchArea: {
+        name: 'Loop west',
+        priority: 2,
+        polygon: [
+          { e: 9000, n: 9400 },
+          { e: 9400, n: 9400 },
+          { e: 9400, n: 9750 },
+          { e: 9000, n: 9750 },
+        ],
+      },
+    },
+  },
+];
 const D28: Selection = { kind: 'drone', id: 28 };
 const D47: Selection = { kind: 'drone', id: 47 };
 
@@ -155,22 +189,27 @@ export const STEPS: readonly Step[] = [
     ],
   },
   {
-    title: 'Reach restored, and why',
-    scenario: '/far-valleys.json',
+    title: 'Cut off by terrain, back by itself',
+    scenario: '/stranded.json',
     seed: 1,
-    start: 466,
+    start: 14,
     lens: 'picture',
     comms: false,
     select: null,
     speed: 1,
-    frame: { e0: 4700, n0: 4700, e1: 10240, n1: 10240 },
+    inputs: STRANDED_ORDER,
+    panel: 'orders',
+    frame: { e0: 8700, n0: 8050, e1: 10230, n1: 9900 },
     captions: [
-      { at: 466, text: 'Six drones work a valley that the ground station’s radio cannot reach. As the scene opens: 6 OUT, last heard over seven minutes ago, 0/6 held. At T+08:01 the station raises its antenna mast from 2 m to 90 m.' },
-      // docs/perf/m2a-ui/check-mast.json: six out in one group before the raise, heard within 1.0 s of it, on all 20 seeds.
-      { at: 482, text: 'Mast up: MAST 90 M at the station. All six drones are heard within a second, and the vehicles they had been watching appear at once: 6/6 held.' },
-      // The far valley and the ground D3's camera sees, about 1.4 km round it: past the tile's edge, on the context ring.
-      { at: 493.5, select: D3, frame: { e0: 7900, n0: 8100, e1: 11100, n1: 11050 }, text: 'D3 is now selected. Its card says what it is doing and why: holding T003 since T+04:26, more than three minutes before the station could hear it. Show factors opens the numbers behind the choice.' },
-      { at: 507.5, text: 'Your turn. Press 3 to see only what D3 itself knows; 1 returns to the operator’s picture and 2 shows Truth. Click any drone or vehicle to read its card.' },
+      { at: 14, text: 'Six drones search a valley about 4 km north of the ground station, behind a ridge. Within seconds the ridge blocks every radio link to the station: watch Mesh, at the top, count them out.' },
+      // docs/perf/m2c/check-reconnect.json, seed 1: the team out from 24.9 s, the order made at 28.0 s.
+      { at: 28, hold: true, text: 'Cut off: Mesh 0/6 · 1 group out, each drone ringed where last heard, under 6 OUT. An order has just gone out: its line, on the left, reads received by 0 of 6.' },
+      // D3 climbs at 29.0 s, by its own rule: 10 s without the station. The station's label for it is its last report's.
+      { at: 29, lens: 'truth', select: D3, text: 'Truth, D3 selected: it is climbing, on its own. Its true height rises; the station’s label reads 160 M AGL.' },
+      // The station hears D3 again at 37.8 s, the last of the six at 39.6 s; its count of the order is whole at 41.0 s.
+      // Nothing selected, so at the laptop's size the Orders panel is back in its slot, where a card would stand.
+      { at: 37.8, lens: 'picture', select: null, text: 'The operator’s picture again: the station hears D3. The chevron above its frame says it climbed, RELAY that the station hears it directly. The other five return through it; the order’s line counts up to received by all 6.' },
+      { at: 52.8, select: D3, text: 'Mesh 6/6. D3 is selected: its card reads RELAY, and says it holds its place so that its team keeps its link. Press 3 for D3’s own account; 1 returns to the operator’s picture.' },
     ],
   },
 ];

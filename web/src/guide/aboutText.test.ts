@@ -35,7 +35,7 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(budget).not.toBeNull();
     // The scenes the guide offers: the tour's and the closing card's. None flies more than fifty.
     const scenes = new Set([...STEPS.map((s) => s.scenario), ...(readFileSync(join(HERE, 'Guide.tsx'), 'utf8').match(/scenario: '\/[a-z0-9-]+\.json'/g) ?? []).map((m) => m.slice("scenario: '".length, -1))]);
-    expect(scenes.size).toBe(6);
+    expect(scenes.size).toBe(7);
     const fleets = [...scenes].map((s) => (json(`scenarios${s}`) as { fleet: { count: number } }).fleet.count);
     const license = text('web/src/fonts/OFL.txt');
     const fonts = readdirSync(join(ROOT, 'web/src/fonts'));
@@ -90,6 +90,9 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([reads('scene/Symbols.tsx', /rowClimb\(c, i\)/), reads('ui/orders.ts', /'IntentReceipt' in e\.kind/), reads('ui/stationCard.ts', /station\.climbed/)]).toEqual([true, true, true]);
     // "So it trails what the drones themselves know": the engine's test of it, on Stranded, by name.
     expect(text('crates/skein-engine/src/sim/heal_console_tests.rs')).toContain('fn stranded_the_picture_learns_of_the_climb_from_a_heartbeat_after_the_drone_knows_it()');
+    // The tour's last step is that scenario, and the closing card offers it from its start.
+    const guide = readFileSync(join(HERE, 'Guide.tsx'), 'utf8');
+    expect([STEPS[STEPS.length - 1].scenario, guide.includes("{ scenario: '/stranded.json', name: 'Stranded' }")]).toEqual(['/stranded.json', true]);
     expect(said.some((s) => /not built yet|not yet on this console/i.test(s))).toBe(false);
   });
 

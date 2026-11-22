@@ -237,9 +237,13 @@ function mastBadge(): Shape[] {
 
 /** How far the climbed chevron's ink reaches each side of the frame's center line, CSS px: a badge's width (design §4.5: at least 10 px). */
 const CHEVRON_HALF_PX = BADGE_PX / 2;
-/** Its apex and its feet above the anchor, CSS px: the feet's ink ends 2.75 px above the arch's, so the two never read as one shape. */
-const CHEVRON_APEX_UP_PX = 17;
-const CHEVRON_FEET_UP_PX = 13;
+/**
+ * Its apex and its feet above the anchor, CSS px. The feet's ink ends 1.75 px above the selection ring's (r 14, to 15 with
+ * its stroke), so the mark stands clear on a selected drone too, and 7.25 px above the arch's on any other: as far up as
+ * a track's attention triangle. The apex's halo ends inside the cell.
+ */
+const CHEVRON_APEX_UP_PX = 21;
+const CHEVRON_FEET_UP_PX = 17.5;
 
 /**
  * The climbed chevron (heal console design, item 1; the top slot): an open up-chevron above the frame, between the two badge

@@ -148,7 +148,7 @@ function silentDrones(page: Page): Promise<{ id: number; e: number; n: number }[
   return page.evaluate(() => {
     const c = (window as unknown as Win).__skeinStore.getState().curr!;
     const out: { id: number; e: number; n: number }[] = [];
-    for (let i = 0; i * 7 < c.contact.length; i++) if (c.contact[i * 7 + 1] === 1) out.push({ id: c.fleet[i * 5], e: c.fleet[i * 5 + 1], n: c.fleet[i * 5 + 2] });
+    for (let i = 0; i * 8 < c.contact.length; i++) if (c.contact[i * 8 + 1] === 1) out.push({ id: c.fleet[i * 5], e: c.fleet[i * 5 + 1], n: c.fleet[i * 5 + 2] });
     return out;
   });
 }

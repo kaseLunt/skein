@@ -36,11 +36,15 @@ Each link opens the demo at that moment.
 | 2 | [Hand off before losing sight](https://kaselunt.github.io/skein/?tour=2) | A drone that has held a vehicle for 45 s predicts it will lose sight of it in 12 s, and is outbid by one that had no claim on it. The old custodian keeps watching until the new one's report arrives, and the count of vehicles held never dips. Such transfers are rare by design: a drone that can follow its vehicle keeps it. |
 | 3 | [Jammed](https://kaselunt.github.io/skein/?tour=3) | A jammer switches on. Links degrade, drones report what their own radios measure, and the station draws the region it has evidence for. The Truth lens shows the source, which the operator's picture never receives. |
 | 4 | [Cut off, still working](https://kaselunt.github.io/skein/?tour=4) | Fifteen drones lose the network for two minutes. The console shows them as last heard and groups them. They carry on with the intent they hold and are heard again within a second of the link returning. |
-| 5 | [Reach restored, and why](https://kaselunt.github.io/skein/?tour=5) | A team working a shadowed valley is out of contact until the station raises a 90 m mast. Then select any drone to read why it is doing what it is doing. |
+| 5 | [Cut off by terrain, back by itself](https://kaselunt.github.io/skein/?tour=5) | Six drones fly behind a ridge and the station loses all of them. An order goes out with nobody to hear it. One drone climbs, the station hears the team again through it, and the order's line counts up to received by all 6. The console marks the climbed drone and names it the relay, from what the station has heard. |
 
 The cut and the heal of moment 4, a frame for each simulated second from T+04:50 to T+07:10:
 
 ![Cut Off, seed 1, in the operator's picture. Mesh 50/50 until the cut at T+05:00; five seconds later the count reads Mesh 35/50, 1 group out, a badge reads 15 OUT and the silent drones are ringed where they were last heard. At T+07:00 the cut ends, and a second later the count reads Mesh 50/50 and 12/12 held.](docs/media/cut-and-heal.gif)
+
+Moment 5 once the team is heard again, the relay selected:
+
+![Stranded, seed 1, with its order, at T+00:42 in the operator's picture, drone D3 selected. The status strip reads Mesh 6/6. On the map D3 is ringed, with a small chevron above the ring and the label RELAY · 250 M AGL; five other drones stand round it, each labelled with its height. The Orders panel on the left holds one card: Watch area · Loop west · P1, AT STATION, sent T+00:27, received by all 6. D3's card on the right carries the chip RELAY and the sentence: Relay: it reported that it climbed, the station hears it directly, and it holds its place so that its team keeps its link to the station.](docs/media/climb-relay.png)
 
 Moment 3 in the Truth lens, and a drone's reasons with their factors open:
 
@@ -125,11 +129,14 @@ Every figure below comes from a file or a command in this repository.
 - **Tracking.** Vehicles that pass close together can swap identities, and the filter is
   overconfident while a vehicle is turning.
 - **Radio.** No fading, shadowing, medium access or capacity limits, and one diffraction edge.
-- **Heal is in the engine, not yet on the console.** Orders are re-sent until every drone holds
-  them, and a team cut off by terrain climbs to relay. Only the Stranded scenario turns the climb
-  on, and the console does not yet mark a climbed drone or show who has received an order. At the
-  fleet's default altitudes a climbing team is still cut off again in 40 of 100 seeds
-  ([release note](docs/releases/m2c-heal.md)).
+- **Heal.** Orders are re-sent until every drone holds them, and a team cut off by terrain climbs
+  to relay. Only the Stranded scenario turns the climb on. What the console says of a climb, of
+  the relay and of who has received an order is what the ground station has heard, so it trails
+  the drones: on the tour's run the drone climbs at 29.0 s and the picture marks it at 37.8 s
+  ([check-reconnect.json](docs/perf/m2c/check-reconnect.json), seed 1;
+  [design note](docs/specs/2026-11-21-heal-console.md)). At the fleet's default altitudes a
+  climbing team is still cut off again in 31 of 100 seeds without the order, down from 89 before
+  the hold, and in 40 with it ([release note](docs/releases/m2c-heal.md)).
 - **Not built yet.** A measured comparison against a central controller.
 
 The [roadmap](docs/roadmap.md) says what comes next.
