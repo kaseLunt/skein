@@ -6,11 +6,12 @@
 
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
 use skein_engine::frame::{
-    Contact, RADIO_BRIDGE, RADIO_CUT, RADIO_UP_AB, RADIO_UP_BA, RADIO_WEAK, TRAIL_PERIOD_TICKS,
-    TRAIL_SAMPLES, TRAIL_STRIDE, activity_code, contact_code, held_kind_code, link_kind_code,
+    Contact, RADIO_BRIDGE, RADIO_CUT, RADIO_UP_AB, RADIO_UP_BA, RADIO_WEAK, StationClimb,
+    TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, activity_code, climb_code, contact_code,
+    held_kind_code, link_kind_code,
 };
 use skein_engine::query::{
-    CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
+    Climb, CustodyView, DroneView, SensorLimits, StationDroneInfo, ViewConfig, ViewTrack,
 };
 use skein_engine::scenario::{Fleet, FleetSpec, LinkCut, Policy};
 use skein_engine::sim::{
@@ -20,7 +21,7 @@ use skein_engine::testworld::radio_crossing_bundle;
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, Held, OperatorInput, PatrolArea, SlotId, TrackId};
-use skein_model::params::{CustodyParams, SearchParams, SensorParams};
+use skein_model::params::{CustodyParams, Helpers, SearchParams, SensorParams};
 use skein_model::sensor::TARGET_HEIGHT_M;
 use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
 use std::sync::Arc;
@@ -154,6 +155,11 @@ fn events() -> Vec<Event> {
             e: 321.0,
             n: 654.0,
         },
+        EventKind::IntentReceipt {
+            version: 2,
+            received: 31,
+            fleet: 50,
+        },
     ]);
     for k in &kinds {
         match k {
@@ -170,7 +176,8 @@ fn events() -> Vec<Event> {
             | EventKind::ContactLost { .. }
             | EventKind::ContactRegained { .. }
             | EventKind::DegradedCustodian { .. }
-            | EventKind::InterferenceMeasured { .. } => {}
+            | EventKind::InterferenceMeasured { .. }
+            | EventKind::IntentReceipt { .. } => {}
         }
     }
     kinds
@@ -363,6 +370,13 @@ fn drone_view() -> DroneView {
         radio: None,
         deaf: false,
         heard_station: None,
+        climb: Some(Climb {
+            tick: 2900,
+            rank: 0,
+            heard: 6,
+        }),
+        relay: true,
+        teammates: 5,
     }
 }
 
@@ -411,7 +425,7 @@ fn trail_layer() -> serde_json::Value {
     })
 }
 
-/// The frame's code tables (`frame.rs`): CONTACT's `contact` and `held_kind`, the custody-link `kind` and
+/// The frame's code tables (`frame.rs`): CONTACT's `contact`, `held_kind` and `climb`, the custody-link `kind` and
 /// RADIO_LINK's flags; the web app's tables are held to these (M2a Task 12 review M-2).
 fn frame_codes() -> serde_json::Value {
     let held = |handover| Held {
@@ -426,13 +440,14 @@ fn frame_codes() -> serde_json::Value {
         "contact": { "heard": contact_code(Contact::Heard), "silent": contact_code(Contact::Silent) },
         "held_kind": { "none": held_kind_code(None), "custody": held_kind_code(Some(held(false))), "handover": held_kind_code(Some(held(true))) },
         "link_kind": { "custody": link_kind_code(false), "handover": link_kind_code(true) },
+        "climb": { "none": climb_code(StationClimb::NotClimbed), "climbed": climb_code(StationClimb::Climbed), "relay": climb_code(StationClimb::Relay) },
         "radio_flags": { "ab_up": RADIO_UP_AB, "ba_up": RADIO_UP_BA, "weak": RADIO_WEAK, "cut": RADIO_CUT, "bridge": RADIO_BRIDGE },
     })
 }
 
 /// The station's card (`StationDroneInfo`): a silent drone, its slot shown by its report alone, and a heard
-/// one handing over, its slot matched to an operator track. The web decoder pins the 13 keys and the nested
-/// `held` (M2a Task 12 review M-5).
+/// one handing over, its slot matched to an operator track, climbed and the relay by the station's reading. The
+/// web decoder pins the keys and the nested `held` (M2a Task 12 review M-5).
 fn station_drones() -> Vec<StationDroneInfo> {
     let held = Held {
         slot: SlotId {
@@ -458,6 +473,8 @@ fn station_drones() -> Vec<StationDroneInfo> {
         footprint: vec![4140, 4141, 4243],
         radio: None,
         deaf: false,
+        climbed: false,
+        relay: false,
     };
     let heard = StationDroneInfo {
         id: 5,
@@ -470,6 +487,8 @@ fn station_drones() -> Vec<StationDroneInfo> {
         }),
         held_track: Some(TrackId { origin: 12, seq: 3 }),
         heard_station: Some(3590),
+        climbed: true,
+        relay: true,
         ..silent.clone()
     };
     vec![silent, heard]
@@ -483,6 +502,11 @@ fn station_drones() -> Vec<StationDroneInfo> {
 /// tick 300 the station hears four drones, the two silent ones form two groups, a silent drone reports a held slot and a
 /// heard one holds a matched track. Its 12 m station antenna keeps the MESH row's five values apart. The cards'
 /// footprints are left out: no column reads them.
+///
+/// `climb` is a second run for CONTACT's `climb` column (heal console design, items 1 and 2), since no drone of the
+/// first climbs: the radio Crossing with climbing on, seed 2, drones 5 and 6 cut from the rest from 20 s to 80 s, at
+/// the first tick the station reads a relay. One of the pair climbed during the cut; once the cut ends the station
+/// hears it climbed and its own radio lists it. Its CONTACT rows beside the cards, as above.
 fn contact_layer() -> serde_json::Value {
     let cut = |node| LinkCut {
         nodes: vec![node],
@@ -507,6 +531,31 @@ fn contact_layer() -> serde_json::Value {
             ..card
         })
         .collect();
+    let cards = |sim: &Sim| -> Vec<StationDroneInfo> {
+        (sim.station_fleet().keys())
+            .filter_map(|&id| sim.station_drone_info(id))
+            .map(|card| StationDroneInfo {
+                footprint: Vec::new(),
+                ..card
+            })
+            .collect()
+    };
+    let mut b = radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 20.0,
+        to_s: 80.0,
+    }]);
+    b.scenario.custody.helpers = Helpers::Climb;
+    let mut climbed = Sim::new(Arc::new(b), 2);
+    while !cards(&climbed).iter().any(|c| c.relay) {
+        climbed.step();
+        assert!(
+            climbed.tick() < 1200,
+            "the station reads a relay once the cut has ended"
+        );
+    }
+    let mut climb_contact = Vec::new();
+    climbed.write_contact(&mut climb_contact);
     serde_json::json!({
         "tick": sim.tick(),
         "tick_hz": sim.tick_hz(),
@@ -514,6 +563,11 @@ fn contact_layer() -> serde_json::Value {
         "contact": contact,
         "mesh": mesh,
         "station": station,
+        "climb": {
+            "tick": climbed.tick(),
+            "contact": climb_contact,
+            "station": cards(&climbed),
+        },
     })
 }
 

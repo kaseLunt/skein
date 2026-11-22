@@ -37,11 +37,12 @@ pub const VEHICLE_STRIDE: usize = 6;
 /// (`radio.contact_s`), then held where that left it while the drone is silent (M2 spec §9); and
 /// the heartbeat's age, s, which runs on. Picture lens.
 pub const FLEET_STRIDE: usize = 5;
-/// `id, contact, activity, held_origin, held_seq, held_kind, group` — the station's knowledge of
-/// each drone it has heard: one row per FLEET row, in the same order. Picture lens: built only
-/// from the station's own state (its fleet entries, its contact rule, its display groups and the
-/// operator picture). Every column is a code, never interpolated, and none chooses a colour: how
-/// silence shows (luminance, a dash, a badge; owner decision OD22) is the UI's.
+/// `id, contact, activity, held_origin, held_seq, held_kind, group, climb` — the station's knowledge
+/// of each drone it has heard: one row per FLEET row, in the same order. Picture lens: built only
+/// from the station's own state (its fleet entries, its contact rule, its display groups, its own
+/// radio's neighbor table and the operator picture). Every column is a code, never interpolated, and
+/// none chooses a colour: how silence shows (luminance, a dash, a badge; owner decision OD22) is the
+/// UI's.
 /// - `contact`: 0 heard, 1 silent (`station::Contact`).
 /// - `activity`: the last heartbeat's, as `activity_code` codes it.
 /// - `held_origin`, `held_seq`: while the station hears the drone, the operator track nearest the
@@ -55,7 +56,10 @@ pub const FLEET_STRIDE: usize = 5;
 ///   whether or not a track matches.
 /// - `group`: a silent drone's display group, labeled by its lowest id (`silent_groups`); 0 when
 ///   heard.
-pub const CONTACT_STRIDE: usize = 7;
+/// - `climb`: 0 none, 1 climbed, 2 the team's relay, by the station's reading (`Sim::station_climb`,
+///   `climb_code`): what the drone's last heartbeat reported, and whether the station's own radio
+///   lists it. Never the drone's own state.
+pub const CONTACT_STRIDE: usize = 8;
 /// `a, b, sinr_ab, sinr_ba, flags` — the TRUE radio links: one row for each pair of nodes with a
 /// directed link up, `a < b` by node id (0 is the station), in ascending `(a, b)`. Truth: the Truth
 /// lens only (M2 spec D1); the station knows no link until M2c's neighbour tables. The SINRs are
@@ -134,6 +138,39 @@ pub fn held_kind_code(held: Option<Held>) -> u8 {
         None => 0,
         Some(h) if h.handover => 2,
         Some(_) => 1,
+    }
+}
+
+/// A drone's climb as the station reads it (heal console design, items 1 and 2; M2 spec §7.4): from the last heartbeat
+/// it received and its own radio's neighbor table, and nothing else. The drone's own account (`Stranded`) is View as's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StationClimb {
+    /// Its last heartbeat did not report it climbed.
+    NotClimbed,
+    /// Its last heartbeat reported it climbed.
+    Climbed,
+    /// Its last heartbeat reported it climbed, the station hears it by its contact rule, and the station's own radio
+    /// lists it: the station hears a climbed drone directly, so by its reading this is the drone its team is heard
+    /// through. The drone's own rule also asks that it hear a teammate, which the station does not read here.
+    Relay,
+}
+
+/// The reading itself, over what the station holds: the heartbeat's `climbed` flag, whether the station hears the drone
+/// by its contact rule, and whether the station's own radio's neighbor table lists it.
+pub fn station_climb(climbed: bool, heard: bool, listed: bool) -> StationClimb {
+    match (climbed, heard && listed) {
+        (false, _) => StationClimb::NotClimbed,
+        (true, false) => StationClimb::Climbed,
+        (true, true) => StationClimb::Relay,
+    }
+}
+
+/// CONTACT's `climb` code: 0 none, 1 climbed, 2 relay. The web fixture pins the table.
+pub fn climb_code(c: StationClimb) -> u8 {
+    match c {
+        StationClimb::NotClimbed => 0,
+        StationClimb::Climbed => 1,
+        StationClimb::Relay => 2,
     }
 }
 
@@ -324,9 +361,20 @@ impl Sim {
         )
     }
 
+    /// Drone `id`'s climb as the station reads it (`StationClimb`), from its fleet entry `e`: the heartbeat's `climbed`
+    /// flag, the station's contact rule, and the station's own radio's neighbor table (`StationBrain::radio_report`;
+    /// none on the ideal channel, where no drone climbs). Picture lens: no brain, no true link and no truth is read.
+    pub fn station_climb(&self, id: NodeId, e: &FleetEntry) -> StationClimb {
+        let heard = e.contact(self.tick(), self.contact_ticks()) == Contact::Heard;
+        let listed = (self.state.station.radio_report())
+            .is_some_and(|r| r.neighbors.iter().any(|n| n.node == id));
+        station_climb(e.climbed, heard, listed)
+    }
+
     /// The CONTACT layer (`CONTACT_STRIDE`), for the Picture lens. It reads the station's fleet
-    /// entries, its contact rule (`FleetEntry::contact` at `contact_ticks`), its display groups and
-    /// the operator picture, never a drone's record or a link.
+    /// entries, its contact rule (`FleetEntry::contact` at `contact_ticks`), its display groups, its
+    /// own radio's neighbor table (`station_climb`) and the operator picture, never a drone's record
+    /// or a link.
     pub fn write_contact(&self, out: &mut Vec<f32>) {
         out.clear();
         let (now, contact) = (self.tick(), self.contact_ticks());
@@ -343,6 +391,7 @@ impl Sim {
                 seq,
                 f32::from(held_kind_code(e.held)),
                 groups.get(id).map_or(0.0, |g| *g as f32),
+                f32::from(climb_code(self.station_climb(*id, e))),
             ]);
         }
     }

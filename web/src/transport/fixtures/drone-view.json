@@ -70,5 +70,12 @@
   },
   "radio": null,
   "deaf": false,
-  "heard_station": null
+  "heard_station": null,
+  "climb": {
+    "tick": 2900,
+    "rank": 0,
+    "heard": 6
+  },
+  "relay": true,
+  "teammates": 5
 }

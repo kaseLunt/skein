@@ -224,7 +224,7 @@ impl WasmSim {
     }
 
     /// The station's knowledge of each drone it has heard, one row per `fleetPicture` row
-    /// (`skein_engine::frame::CONTACT_STRIDE`, 7 codes a row). Picture lens.
+    /// (`skein_engine::frame::CONTACT_STRIDE`, 8 codes a row). Picture lens.
     pub fn contact(&mut self) -> js_sys::Float32Array {
         self.sim.write_contact(&mut self.scratch);
         js_sys::Float32Array::from(self.scratch.as_slice())
@@ -419,6 +419,7 @@ mod tests {
             keys,
             [
                 "activity",
+                "climbed",
                 "contact",
                 "deaf",
                 "footprint",
@@ -430,6 +431,7 @@ mod tests {
                 "picture_pos",
                 "pos",
                 "radio",
+                "relay",
                 "reported_tick",
                 "tick",
                 "vel"
@@ -452,7 +454,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121, "contact": 7, "radioLink": 5, "mesh": 5 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121, "contact": 8, "radioLink": 5, "mesh": 5 })
         );
     }
 }
