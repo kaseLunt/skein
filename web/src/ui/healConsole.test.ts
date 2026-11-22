@@ -246,6 +246,14 @@ describe('an order says who has it (item 4)', () => {
     expect(cards.map((c) => [c.title.split(' · ')[0], c.receipt])).toEqual([['Watch area', 'received by 4 of 6'], ['Patrol area', null], ['Watch area', 'received by all 6']]);
   });
 
+  test('a patrol area applied on the tick another input makes a version has no receipt of its own', () => {
+    // The station makes one version for a tick's inputs by their net effect: here the watch area's. The patrol area goes out
+    // under its own sequence, which no heartbeat reports, so the station holds no receipt for it.
+    const both = [applied(301, watch), applied(301, patrol), receipt(301, 1, 0), receipt(310, 1, 6)];
+    const cards = orderCards([order(1, watch, 301), order(2, patrol, 301)], both, 500, 10);
+    expect(cards.map((c) => [c.title.split(' · ')[0], c.receipt])).toEqual([['Patrol area', null], ['Watch area', 'received by all 6']]);
+  });
+
   test('a replayed log’s operator inputs are the session’s first orders, each sent the tick before it applies; exercise entries are none', () => {
     const replay: RecordedInput[] = [{ tick: 280, input: watch }, { tick: 300, exercise: { LiftJammer: { id: 1 } } }, { tick: 330, input: patrol }];
     expect(replayedOrders(replay, 7)).toEqual([

@@ -175,7 +175,10 @@ function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: nu
   const waiting = state === 'sent' && !ahead && paused ? APPLIES_ON_PLAY : '';
   const past = [state !== 'sent' ? `sent ${formatClock(o.sent, hz)}` : waiting, state === 'ended' ? `at station ${formatClock(appliedAt!, hz)}` : ''].filter((x) => x !== '').join(' · ');
   const detail = o.refused !== null ? refusalText(o.refused, name) : (end?.why ?? high?.merged ?? null);
-  const held = appliedAt === null ? null : receiptAt(events, appliedAt, tick);
+  // A patrol area goes out under its own sequence, which no heartbeat reports (`station.rs`), so the station holds no receipt
+  // for it, even on a tick where another input made a version. An input that changed nothing on such a tick is not told
+  // apart here and reads that version's receipt: the log does not say which inputs made a version.
+  const held = appliedAt === null || 'SetPatrolArea' in i ? null : receiptAt(events, appliedAt, tick);
   return { id: o.id, title, state, past, detail, receipt: held === null ? null : receiptText(held), ahead, go, target };
 }
 
