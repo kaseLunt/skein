@@ -5,12 +5,18 @@
 //! The team's relay (M2 spec §7.4, `climb.rs`) is the exception: a climbed drone the station names holds its position,
 //! bids for no slot, keeps no search goal, and its claim on a slot it holds stands at zero until a teammate takes it.
 //!
+//! In the central comparison arm (`central.rs`) a drone follows the station's newest assignment while it is live: its
+//! allocation round settles the held slot against the station's holders and takes the slot the station gave it, in place
+//! of the auction's winners and its own bid. Nothing else of the brain changes, and with no live order the round is the
+//! auction as below.
+//!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
 //! first and give it the custodian's identity). Everyone else stays quiet.
 
 use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
+use crate::central::Order;
 use crate::climb::{Climb, Stranded, Teammate};
 use crate::contact::{Own, StationContact, heartbeat};
 use crate::intent::IntentSync;
@@ -23,7 +29,7 @@ use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Dest, Held, NodeId, Payload, SlotId, TrackId};
+use skein_model::msg::{Claim, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId};
 use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
@@ -95,6 +101,9 @@ pub struct CustodyBrain {
     guard_latch: bool,
     /// The stranded side's climb (§7.4): the teammates heard, this drone's climb and the newest relay plan heard.
     stranded: Stranded,
+    /// The central arm: the newest station assignment that covers this drone, live or not. `None` in every other arm,
+    /// where the station sends none.
+    order: Option<Order>,
 }
 
 impl CustodyBrain {
@@ -112,7 +121,21 @@ impl CustodyBrain {
             radio: None,
             guard_latch: false,
             stranded: Stranded::default(),
+            order: None,
         }
+    }
+
+    /// The station's assignment this drone follows at `now` (the central arm): the newest that covers it, while it is at
+    /// most 10 s old. `None`: it allocates by the auction.
+    pub fn order(&self, now: u64) -> Option<&Order> {
+        self.order.as_ref().filter(|o| o.live(now))
+    }
+
+    /// Where this drone flies under an order that gives it a slot it cannot watch yet (it holds no track of that
+    /// identity, or none of its own points sees the track): the station's position for the track.
+    fn transit(&self, now: u64) -> Option<Vec2> {
+        let (_, pos) = self.order(now)?.mine?;
+        (matches!(self.duty, Duty::Search { .. }) && self.stranded.may_bid(now)).then_some(pos)
     }
 
     /// This drone's climb (§7.4), while it is climbed.
@@ -237,6 +260,9 @@ impl CustodyBrain {
     fn rename_claims(&mut self) {
         for &(old, new) in self.perception.renames() {
             self.claims.rename(old, new);
+            if let Some(order) = &mut self.order {
+                order.rename(old, new);
+            }
         }
     }
 
@@ -485,6 +511,13 @@ impl CustodyBrain {
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
         let me = view.id;
+        // Under a live order (the central arm) the held slot is settled against the station's holders, and the slot the
+        // station gave this drone is taken, in place of the auction's winners and a bid. With none, `settle` is the
+        // auction's winners and every branch below marked "an order" is skipped.
+        let order = self.order(view.tick).cloned();
+        let ordered = order.as_ref().map(Order::winners);
+        let settle = ordered.as_ref().unwrap_or(&winners);
+        let mine = order.as_ref().and_then(|o| o.mine);
         // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
         // zero, so any teammate's bid takes the slot by the make-before-break path below.
         let relay = self.stranded.relay(view.tick);
@@ -499,8 +532,10 @@ impl CustodyBrain {
         };
         match self.duty {
             Duty::Search { .. } => {}
+            // An order: the station counts a track's slots, so a slot it gave this drone is not retired by the drone's own
+            // count.
             Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
-                if self.slot_retired(view, slot) =>
+                if mine.is_none_or(|(s, _)| s != slot) && self.slot_retired(view, slot) =>
             {
                 self.duty = SEARCHING;
                 self.change(view.tick, Reason::SlotRetired { slot });
@@ -509,11 +544,12 @@ impl CustodyBrain {
                 let (t, point, bid, alt) = self.rebid(view, slot, point, true);
                 let bid = if relay { 0.0 } else { bid };
                 held = alt;
-                match winners.get(&slot) {
+                match settle.get(&slot) {
                     // Another drone's claim won the slot. This drone is now the challenger: it
                     // keeps the slot only with a bid beyond the hysteresis margin. Otherwise, if
                     // it is watching the vehicle, it keeps watching until the new custodian
                     // reports (make-before-break); if not, it lets go at once.
+                    // Under an order the same: the station gave the slot to another drone, whose standing no bid beats.
                     Some(w) if w.holder != me && bid <= w.bid * (1.0 + c.hysteresis) => {
                         let path = self.path(view, &t);
                         let los = los_loss_s(
@@ -542,6 +578,8 @@ impl CustodyBrain {
                             },
                         );
                     }
+                    // An order that gives the slot to nobody: released at once, with no successor to wait for.
+                    None if order.is_some() => self.released_by_the_station(view),
                     _ => {
                         self.duty = Duty::Custody { slot, point };
                         my_claim.slot = Some(slot);
@@ -557,9 +595,18 @@ impl CustodyBrain {
             } => {
                 let (_, point, bid, alt) = self.rebid(view, slot, point, false);
                 held = alt;
-                match winners.get(&slot) {
+                match settle.get(&slot) {
+                    // An order that now gives the slot to nobody: the hand-over has no successor, and ends.
+                    None if order.is_some() => self.released_by_the_station(view),
                     // The new custodian withdrew before reporting: take the slot back (a relay, at zero).
                     None => {
+                        self.duty = Duty::Custody { slot, point };
+                        self.change(view.tick, Reason::Won { slot, from: None });
+                        my_claim.slot = Some(slot);
+                        my_claim.bid = if relay { 0.0 } else { bid };
+                    }
+                    // An order that gives the slot back to this drone: it takes it back likewise.
+                    Some(w) if order.is_some() && w.holder == me => {
                         self.duty = Duty::Custody { slot, point };
                         self.change(view.tick, Reason::Won { slot, from: None });
                         my_claim.slot = Some(slot);
@@ -588,13 +635,19 @@ impl CustodyBrain {
         // The option this drone carries out: the slot it still holds or hands over, a slot it
         // wins now, or its search goal.
         let mut chosen = if self.slot().is_some() { held } else { None };
-        if matches!(self.duty, Duty::Search { .. })
-            && self.stranded.may_bid(view.tick)
-            && let Some((slot, bid, alt)) = self.bid_for_slot(view, &winners, &mut bids)
-        {
-            my_claim.slot = Some(slot);
-            my_claim.bid = bid;
-            chosen = Some(alt);
+        if matches!(self.duty, Duty::Search { .. }) && self.stranded.may_bid(view.tick) {
+            let taken = match (&order, mine) {
+                // The auction: bid, and claim the best slot this drone can win.
+                (None, _) => self.bid_for_slot(view, &winners, &mut bids),
+                // An order: the slot the station gave it, if it can watch it; if not it flies there (`transit`).
+                (Some(_), Some((slot, _))) => self.take_ordered(view, slot, &winners, &mut bids),
+                (Some(_), None) => None,
+            };
+            if let Some((slot, bid, alt)) = taken {
+                my_claim.slot = Some(slot);
+                my_claim.bid = bid;
+                chosen = Some(alt);
+            }
         }
         let goal = match self.duty {
             Duty::Search { cell, .. } => cell,
@@ -604,6 +657,15 @@ impl CustodyBrain {
         if relay && matches!(self.duty, Duty::Search { .. }) {
             // A holding relay keeps no search goal: its gossip names none, so it keeps no teammate off that ground.
             self.duty = SEARCHING;
+        } else if let Some(pos) = self.transit(view.tick) {
+            // An order's slot it cannot watch yet: its search goal is the cell the station places the track in, so its
+            // gossip names the ground it is flying to. `motion` takes it to the position itself.
+            let to = view.mission.grid.cell_at(pos);
+            let since = match self.duty {
+                Duty::Search { cell, since } if cell == to => since,
+                _ => view.tick,
+            };
+            self.duty = Duty::Search { cell: to, since };
         } else if let Duty::Search { cell, since } = self.duty {
             self.reselect(view, &cells, cell.zip(current), since);
             if let Duty::Search {
@@ -635,6 +697,45 @@ impl CustodyBrain {
             to: Dest::Broadcast,
             payload: Payload::Allocation { claims, search },
         });
+    }
+
+    /// Under an order: the slot this drone held, or was handing over, is the station's to give, and it gave it to no
+    /// drone.
+    fn released_by_the_station(&mut self, view: &LocalView<'_>) {
+        self.duty = SEARCHING;
+        self.change(
+            view.tick,
+            Reason::Outbid {
+                by: GROUND_STATION,
+                los_loss_s: None,
+            },
+        );
+    }
+
+    /// Under an order, without a slot: take `slot`, which the station gave this drone, if it holds a confirmed track of
+    /// that identity and one of its own observation points sees it. The point and the claim's bid are its own, as in the
+    /// auction (`bid`); the choice of slot is the station's. Returns the claim made and its `Alternative`.
+    fn take_ordered(
+        &mut self,
+        view: &LocalView<'_>,
+        slot: SlotId,
+        winners: &BTreeMap<SlotId, Claim>,
+        scored: &mut Vec<Alternative>,
+    ) -> Option<(SlotId, f64, Alternative)> {
+        let t = self
+            .perception
+            .track(slot.track)
+            .filter(|t| t.is_confirmed())?
+            .clone();
+        let (point, alt) = self.bid(view, &t, slot, 0.0, false)?;
+        scored.push(alt);
+        let from = winners
+            .get(&slot)
+            .map(|w| w.holder)
+            .filter(|&holder| holder != view.id);
+        self.duty = Duty::Custody { slot, point };
+        self.change(view.tick, Reason::Won { slot, from });
+        Some((slot, alt.score(), alt))
     }
 
     /// Without a slot: bid on the slots of confirmed tracks within reach, nearest first, and claim
@@ -763,11 +864,25 @@ impl CustodyBrain {
             Duty::Search { cell, .. } => {
                 let grid = &view.mission.grid;
                 self.record.activity = Activity::Search;
-                self.record.target = cell.map(|c| grid.center(c));
-                MotionCommand {
-                    goal: cell.map_or(here, |c| grid.center(c)),
-                    agl: p.search_agl,
-                    speed: p.cruise_speed,
+                // Under an order whose slot it cannot watch yet, it flies to where the station holds the track, at full
+                // speed as a custodian flies to its point.
+                match self.transit(view.tick) {
+                    Some(pos) => {
+                        self.record.target = Some(pos);
+                        MotionCommand {
+                            goal: pos,
+                            agl: p.search_agl,
+                            speed: p.max_speed,
+                        }
+                    }
+                    None => {
+                        self.record.target = cell.map(|c| grid.center(c));
+                        MotionCommand {
+                            goal: cell.map_or(here, |c| grid.center(c)),
+                            agl: p.search_agl,
+                            speed: p.cruise_speed,
+                        }
+                    }
                 }
             }
             Duty::Custody { point, .. } | Duty::Handover { point, .. } => {
@@ -818,6 +933,7 @@ impl DroneAutonomy for CustodyBrain {
         self.contact.hear(view.inbox);
         self.stranded.hear(view.inbox, view.id);
         self.sync.hear(view.inbox);
+        Order::hear(&mut self.order, view.inbox, view.id);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
                 view.tick,

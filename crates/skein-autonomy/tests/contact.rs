@@ -7,7 +7,7 @@ use skein_autonomy::station::{Contact, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::CellGrid;
 use skein_model::msg::{Dest, Heartbeat, Message, PatrolArea, Payload};
-use skein_model::params::TrackingParams;
+use skein_model::params::{CustodyParams, DroneParams, SensorParams, TrackingParams};
 use skein_model::radio::{RadioParams, drones_linked};
 use skein_model::roads::RoadGraph;
 use skein_model::terrain::Terrain;
@@ -20,6 +20,9 @@ struct World {
     mission: MissionPublic,
     tracking: TrackingParams,
     radio: RadioParams,
+    drone: DroneParams,
+    sensor: SensorParams,
+    custody: CustodyParams,
 }
 
 /// Flat and 30 km square: a pair more than 10 km apart has no link.
@@ -39,6 +42,9 @@ fn world() -> World {
         ),
         tracking: TrackingParams::default(),
         radio: RadioParams::default(),
+        drone: DroneParams::default(),
+        sensor: SensorParams::default(),
+        custody: CustodyParams::default(),
     }
 }
 
@@ -88,6 +94,9 @@ fn step(w: &World, s: &mut StationBrain, tick: u64, inbox: &[Message]) {
         radio: &w.radio,
         radio_observation: None,
         antenna_m: 2.0,
+        drone: &w.drone,
+        sensor: &w.sensor,
+        custody: &w.custody,
     };
     s.decide(&view, &mut StationIntents::default());
 }

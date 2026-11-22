@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, NodeId, OperatorInput, Payload};
-use skein_model::params::TrackingParams;
+use skein_model::params::{Allocation, TrackingParams};
 use skein_model::radio;
 use skein_model::radio_observation::RadioReport;
 use skein_model::view::{Activity, Outgoing, StationIntents, StationView};
@@ -334,6 +334,24 @@ impl StationBrain {
                 payload: Payload::Intent(self.intent.clone()),
             });
         }
+        // The central comparison arm (`central.rs`): each round the station allocates custody over its picture and its
+        // fleet's last heartbeats, and broadcasts the assignment. A scenario or an arm opts in; by default the drones
+        // allocate among themselves and the station sends none.
+        if view.custody.allocation == Allocation::Central
+            && view
+                .tick
+                .is_multiple_of(TrackingParams::ticks(view.custody.round_period_s, view.dt))
+        {
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Assignment(crate::central::assign(
+                    view,
+                    &self.fleet,
+                    self.picture.tracks(),
+                    &self.intent,
+                )),
+            });
+        }
         // The station heartbeats at 1 Hz on node 0's phase, so a connected drone's `heard_station`
         // is at most about 1 s old (M2 spec §4.1, D4). It reports the station's ground position,
         // not its antenna's: only the climbers' own-link check reads `view.antenna_m` (R17).
@@ -508,6 +526,7 @@ mod tests {
     use skein_model::geom::Vec2;
     use skein_model::mission::CellGrid;
     use skein_model::msg::{Message, PatrolArea};
+    use skein_model::params::{CustodyParams, DroneParams, SensorParams};
     use skein_model::radio::RadioParams;
     use skein_model::roads::RoadGraph;
     use skein_model::terrain::Terrain;
@@ -527,6 +546,11 @@ mod tests {
         let grid = CellGrid::covering(30_000.0, 30_000.0, 1000.0);
         let mission = MissionPublic::new(c, area, Vec::new(), grid);
         let (tracking, radio) = (TrackingParams::default(), RadioParams::default());
+        let (drone, sensor, custody) = (
+            DroneParams::default(),
+            SensorParams::default(),
+            CustodyParams::default(),
+        );
         let beat = |from, sent_tick, e| Message {
             from,
             seq: 0,
@@ -561,6 +585,9 @@ mod tests {
                 radio: &radio,
                 radio_observation: None,
                 antenna_m: 2.0,
+                drone: &drone,
+                sensor: &sensor,
+                custody: &custody,
             };
             s.decide(&view, &mut StationIntents::default());
             s.memo.0.keys().copied().collect::<Vec<_>>()

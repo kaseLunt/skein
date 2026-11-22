@@ -56,6 +56,9 @@ fn station_step(
         radio: &w.radio,
         radio_observation: None,
         antenna_m: 2.0,
+        drone: &w.params,
+        sensor: &w.sensor,
+        custody: &w.custody,
     };
     station.decide(&view, &mut out);
     out.outbox

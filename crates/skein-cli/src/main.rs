@@ -10,7 +10,7 @@ use skein_cli::{
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
-use skein_model::params::Helpers;
+use skein_model::params::{Allocation, Helpers};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -39,10 +39,18 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 6] = ["channel", "mast", "cuts", "jammers", "helpers", "altitudes"];
+const ARM_FLAGS: [&str; 7] = [
+    "channel",
+    "mast",
+    "cuts",
+    "jammers",
+    "helpers",
+    "altitudes",
+    "allocation",
+];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -141,6 +149,16 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
             Some("default") => true,
             Some(v) => {
                 return Err(CliError(format!("--altitudes takes default, found {v}")));
+            }
+        },
+        allocation: match flags.get("allocation") {
+            None => None,
+            Some("auction") => Some(Allocation::Auction),
+            Some("central") => Some(Allocation::Central),
+            Some(v) => {
+                return Err(CliError(format!(
+                    "--allocation takes auction or central, found {v}"
+                )));
             }
         },
     })
@@ -659,6 +677,7 @@ mod tests {
                 jammers_off: false,
                 helpers: None,
                 default_altitudes: false,
+                allocation: None,
             }
         );
         assert_eq!(
@@ -693,6 +712,18 @@ mod tests {
         assert_eq!(
             err(&["--altitudes", "250"]),
             "--altitudes takes default, found 250"
+        );
+        assert_eq!(
+            pick(&["--allocation", "central"]).unwrap().allocation,
+            Some(Allocation::Central)
+        );
+        assert_eq!(
+            pick(&["--allocation", "auction"]).unwrap().allocation,
+            Some(Allocation::Auction)
+        );
+        assert_eq!(
+            err(&["--allocation", "station"]),
+            "--allocation takes auction or central, found station"
         );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();

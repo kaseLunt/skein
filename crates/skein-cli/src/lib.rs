@@ -33,7 +33,7 @@ use skein_engine::testworld::{
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, NodeId};
-use skein_model::params::{DroneParams, Helpers, TrackingParams};
+use skein_model::params::{Allocation, DroneParams, Helpers, TrackingParams};
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -132,6 +132,8 @@ pub fn read_inputs(
 /// - `helpers` sets the help the stranded side gives itself, `custody.helpers` (§7.4, §17 item 5).
 /// - `default_altitudes` flies the fleet at its default search and observation altitudes, whatever the scenario sets:
 ///   Stranded is written for 150 m, and its reading at the defaults is this arm's.
+/// - `allocation` sets who allocates custody, `custody.allocation`: the central comparison arm, or the auction on a
+///   scenario written for that arm (design note `2026-11-22-why-decentralized`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -141,6 +143,7 @@ pub struct Arm {
     pub jammers_off: bool,
     pub helpers: Option<Helpers>,
     pub default_altitudes: bool,
+    pub allocation: Option<Allocation>,
 }
 
 impl Arm {
@@ -172,6 +175,9 @@ impl Arm {
             let d = DroneParams::default();
             (s.drone.search_agl, s.drone.observation_agl) = (d.search_agl, d.observation_agl);
         }
+        if let Some(a) = self.allocation {
+            s.custody.allocation = a;
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -189,6 +195,14 @@ impl Arm {
             (self.helpers == Some(Helpers::None), "helpers none"),
             (self.helpers == Some(Helpers::Climb), "helpers climb"),
             (self.default_altitudes, "default altitudes"),
+            (
+                self.allocation == Some(Allocation::Auction),
+                "allocation auction",
+            ),
+            (
+                self.allocation == Some(Allocation::Central),
+                "allocation central",
+            ),
         ];
         let parts: Vec<&str> = on
             .into_iter()

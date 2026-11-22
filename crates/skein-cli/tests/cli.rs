@@ -15,7 +15,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::vehicles;
 use skein_model::geom::Vec2;
-use skein_model::params::Helpers;
+use skein_model::params::{Allocation, Helpers};
 use skein_model::terrain::TerrainHeader;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -152,12 +152,15 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
     assert_eq!(listed, committed);
     assert_eq!(
         fixtures,
-        vec![PARITY_FIXTURE.to_owned()],
-        "the one fixture, and its file is listed"
+        vec![PARITY_FIXTURE.to_owned(), CENTRAL_PARITY_FIXTURE.to_owned()],
+        "the two fixtures, and each file is listed"
     );
     assert_eq!(
         files_in("tools/parity/fixtures", ".json"),
-        vec!["stranded-default-altitudes.json".to_owned()]
+        vec![
+            "cut-off-central.json".to_owned(),
+            "stranded-default-altitudes.json".to_owned()
+        ]
     );
 }
 
@@ -194,6 +197,69 @@ fn the_parity_fixture_is_stranded_at_the_default_altitudes_and_nothing_else() {
         fixture.scenario.roads.clone(),
     );
     assert_eq!(fixture.scenario, at_defaults);
+}
+
+const CENTRAL_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-central.json";
+
+/// The central arm's parity fixture is the committed Cut Off with `custody.allocation` set to `central`, and nothing
+/// else: its file is `scenarios/cut-off.json` with that one option, its terrain and roads named from where it lies, and
+/// loaded it is that scenario's `--allocation central` arm. No committed scenario selects the arm; the parity runners
+/// take a scenario file and no arm, so the arm is written out, and this holds the copy to its source.
+#[test]
+fn the_central_parity_fixture_is_cut_off_under_the_central_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json("scenarios/cut-off.json");
+    assert!(
+        expected.get("custody").is_none(),
+        "Cut Off sets no custody option"
+    );
+    expected["custody"] = serde_json::json!({ "allocation": "central" });
+    for key in ["terrain", "roads"] {
+        expected[key] = format!("../../../scenarios/{}", expected[key].as_str().unwrap()).into();
+    }
+    assert_eq!(json(CENTRAL_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        ..Arm::default()
+    };
+    assert_eq!(arm.name().as_deref(), Some("allocation central"));
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(CENTRAL_PARITY_FIXTURE)).unwrap();
+    let mut central = arm.apply(&cut_off).unwrap().scenario;
+    assert_ne!(central, cut_off.scenario);
+    (central.terrain, central.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, central);
+    // The arm changes that one option, and `--allocation auction` on the fixture is Cut Off again.
+    let mut back = Arm {
+        allocation: Some(Allocation::Auction),
+        ..Arm::default()
+    }
+    .apply(&fixture)
+    .unwrap()
+    .scenario;
+    (back.terrain, back.roads) = (
+        cut_off.scenario.terrain.clone(),
+        cut_off.scenario.roads.clone(),
+    );
+    assert_eq!(back, cut_off.scenario);
+}
+
+/// No committed scenario selects the central arm: it is a comparison, reached by an arm flag or a fixture alone, so no
+/// committed digest is the arm's.
+#[test]
+fn no_committed_scenario_selects_the_central_arm() {
+    for name in files_in("scenarios", ".json") {
+        let path = repo().join("scenarios").join(&name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("allocation"), "{name}");
+        let s = Scenario::from_json(&text).unwrap();
+        assert_eq!(s.custody.allocation, Allocation::Auction, "{name}");
+    }
 }
 
 #[test]

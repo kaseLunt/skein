@@ -124,6 +124,34 @@ pub enum Payload {
     /// The station's relay plan (M2 spec §7.2): in M2c its release list only, the climbed drones it has released. M2e
     /// appends relay tasks and bridges. Appended, so every earlier variant keeps its encoding.
     RelayPlan(RelayPlan),
+    /// The station's custody assignment, each second, in the central comparison arm only (design note
+    /// `2026-11-22-why-decentralized`). Appended, so every earlier variant keeps its encoding.
+    Assignment(Assignment),
+}
+
+/// One slot of a station's assignment: the drone that is to hold it, and the station's estimate of the track's position
+/// when it was made, by which a drone that does not hold that track can fly to it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Assigned {
+    pub slot: SlotId,
+    pub holder: NodeId,
+    pub pos: Vec2,
+}
+
+/// A station-authored custody assignment: the slots it gives, in slot order, and `idle`, ascending, the drones it
+/// counted on and gave none. It covers the drones it names. A drone in neither list was not counted on (the station
+/// does not hear it, or knows it cannot hear the station), and the assignment is not addressed to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Assignment {
+    pub slots: Vec<Assigned>,
+    pub idle: Vec<NodeId>,
+}
+
+impl Assignment {
+    /// Whether this assignment is addressed to drone `id`: it holds a slot in it, or is listed idle.
+    pub fn covers(&self, id: NodeId) -> bool {
+        self.slots.iter().any(|s| s.holder == id) || self.idle.contains(&id)
+    }
 }
 
 /// A station-authored relay plan (§7.2, §7.3). `seq` rises whenever the release list changes.

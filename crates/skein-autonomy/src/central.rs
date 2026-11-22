@@ -1,0 +1,326 @@
+//! The central comparison arm (design note `docs/specs/2026-11-22-why-decentralized.md`; M2 spec §14, "The comparison
+//! arm"): the ground station allocates custody, and a drone follows its assignments while they reach it. Never the
+//! default: `custody.allocation` selects it, and no committed scenario does.
+//!
+//! **The station's round**, each `custody.round_period_s` (`assign`). From its own view alone:
+//! - *the drones it counts on*: those it hears (a heartbeat within `radio.contact_s`) that are not deaf (their
+//!   heartbeat's `heard_station` within 10 s, D27) and whose heartbeat is not a patrol's;
+//! - *the slots*: every slot of every confirmed track of its picture, by `track_priority` with its own intent;
+//! - *the weight of a drone on a slot*: the drone's own bid as `Scoring::bid` scores it, from the drone's last reported
+//!   position and the picture's track, with the continuity bonus where the drone's heartbeat reports holding that slot,
+//!   and only within `custody.bid_radius_m`. The same function the drone bids with (`score.rs`), not a copy;
+//! - *the assignment*: the greatest total there is, exactly, a tie going to the lower drone id (`assignment.rs`).
+//!
+//! It keeps no state for this, and uses none of the auction's mechanics: no hysteresis, no lease.
+//!
+//! **A drone** keeps the newest assignment that covers it (`Order`), and follows it while it is at most 10 s old
+//! (`ORDER_LIVE_TICKS`). Following changes two steps of its allocation round and nothing else (`custody.rs`): the slot it
+//! holds is settled against the station's holders in place of the auction's winners, and it takes the slot the station
+//! gave it in place of bidding. It still chooses its own observation point, hands a slot over by the same
+//! make-before-break rule, searches when it has no slot, and gossips its claim, so that the auction's table is current
+//! when it has to fall back. With no live order its round is the auction, the same code as in every other arm.
+
+use crate::assignment::{MAX_SIDE, MAX_WEIGHT, best_assignment};
+use crate::observe::Planner;
+use crate::release::DEAF_TICKS;
+use crate::score::Scoring;
+use crate::station::{Contact, FleetEntry};
+use crate::track::Track;
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec2;
+use skein_model::mission::MissionIntent;
+use skein_model::msg::{
+    Assigned, Assignment, Claim, GROUND_STATION, Message, NodeId, Payload, SlotId, TrackId,
+};
+use skein_model::params::TrackingParams;
+use skein_model::view::{Activity, StationView};
+use std::collections::BTreeMap;
+
+/// A drone follows an assignment for this long after the station made it: 10 s (the design note; D27's 10 s, after
+/// which the station counts a drone deaf and stops assigning it).
+pub const ORDER_LIVE_TICKS: u64 = 100;
+
+/// A score times this, truncated, is its weight in the assignment: scores are compared to one part in 2^32.
+const QUANTUM: f64 = 4_294_967_296.0;
+
+/// A bid's score as the solver's weight: `None` for a score that is not positive.
+pub fn weight(score: f64) -> Option<i64> {
+    let w = (score * QUANTUM) as i64;
+    (w > 0).then_some(w.min(MAX_WEIGHT))
+}
+
+/// Whether the station counts on the drone whose last heartbeat is `e`: it hears it, the drone has heard the station
+/// within 10 s, and it is no patrol drone.
+fn counted(e: &FleetEntry, now: u64, contact_ticks: u64) -> bool {
+    e.contact(now, contact_ticks) == Contact::Heard
+        && !e.deaf(now, DEAF_TICKS)
+        && !matches!(e.activity, Activity::Patrol | Activity::Idle)
+}
+
+/// The station's assignment for this round, from its view, its fleet's last heartbeats, its picture and its intent.
+pub fn assign(
+    view: &StationView<'_>,
+    fleet: &BTreeMap<NodeId, FleetEntry>,
+    picture: &[Track],
+    intent: &MissionIntent,
+) -> Assignment {
+    let contact_ticks = TrackingParams::ticks(view.radio.contact_s, view.dt);
+    // Ascending id: the fleet is keyed by it.
+    let drones: Vec<(NodeId, &FleetEntry)> = fleet
+        .iter()
+        .filter(|(_, e)| counted(e, view.tick, contact_ticks))
+        .map(|(&id, e)| (id, e))
+        .take(MAX_SIDE / 2)
+        .collect();
+    let scoring = Scoring {
+        planner: Planner::new(view.drone, view.sensor, view.custody, view.map.terrain),
+        roads: view.map.roads,
+        areas: &view.mission.areas,
+        intent,
+    };
+    // Slot order: the picture is in identity order, and a track's slots follow each other.
+    let slots: Vec<(SlotId, &Track)> = picture
+        .iter()
+        .filter(|t| t.is_confirmed())
+        .flat_map(|t| {
+            let (_, count) = scoring.priority(t.id, t.est.pos());
+            (0..count).map(move |index| (SlotId { track: t.id, index }, t))
+        })
+        .take(MAX_SIDE / 2)
+        .collect();
+    let (n, m) = (drones.len(), slots.len());
+    let mut weights: Vec<Option<i64>> = vec![None; n * m];
+    for (r, (_, e)) in drones.iter().enumerate() {
+        for (c, (slot, t)) in slots.iter().enumerate() {
+            if scoring.reach(e.pos.horiz(), t.est.pos()).is_none() {
+                continue;
+            }
+            let holder = e.held.is_some_and(|h| h.slot == *slot && !h.handover);
+            weights[r * m + c] = scoring
+                .bid(e.pos, t.id, t.est.pos(), t.est.vel(), *slot, 0.0, holder)
+                .and_then(|(_, alt)| weight(alt.score()));
+        }
+    }
+    let picks = best_assignment(n, m, |r, c| weights[r * m + c]);
+    let mut given: Vec<Assigned> = picks
+        .iter()
+        .zip(&drones)
+        .filter_map(|(pick, (id, _))| {
+            pick.map(|c| Assigned {
+                slot: slots[c].0,
+                holder: *id,
+                pos: slots[c].1.est.pos(),
+            })
+        })
+        .collect();
+    given.sort_by_key(|a| a.slot);
+    let idle = picks
+        .iter()
+        .zip(&drones)
+        .filter(|(pick, _)| pick.is_none())
+        .map(|(_, (id, _))| *id)
+        .collect();
+    Assignment { slots: given, idle }
+}
+
+/// The newest assignment that covers a drone, as the drone keeps it: when the station made it, the drone's own slot
+/// with the station's position for its track, and who holds each slot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    /// The assignment's `sent_tick`.
+    pub tick: u64,
+    /// This drone's slot and where the station holds its track; `None`: counted on, and given no slot.
+    pub mine: Option<(SlotId, Vec2)>,
+    /// Every slot the assignment gives and its holder, in slot order.
+    pub holders: Vec<(SlotId, NodeId)>,
+}
+
+impl Order {
+    /// Take the newest assignment in `inbox` that the station addressed to `me`, if it is newer than the one `kept`.
+    pub fn hear(kept: &mut Option<Self>, inbox: &[Message], me: NodeId) {
+        for m in inbox {
+            let Payload::Assignment(a) = &m.payload else {
+                continue;
+            };
+            if m.from != GROUND_STATION
+                || !a.covers(me)
+                || kept.as_ref().is_some_and(|k| m.sent_tick <= k.tick)
+            {
+                continue;
+            }
+            *kept = Some(Self {
+                tick: m.sent_tick,
+                mine: a
+                    .slots
+                    .iter()
+                    .find(|s| s.holder == me)
+                    .map(|s| (s.slot, s.pos)),
+                holders: a.slots.iter().map(|s| (s.slot, s.holder)).collect(),
+            });
+        }
+    }
+
+    /// Whether the drone still follows this order at `now`: through 10 s after the station made it.
+    pub fn live(&self, now: u64) -> bool {
+        now.saturating_sub(self.tick) <= ORDER_LIVE_TICKS
+    }
+
+    /// The order's holders as the auction's winners are held, so that the round settles a held slot against either by
+    /// the same code. A holder the station named cannot be outbid: its bid stands at infinity.
+    pub fn winners(&self) -> BTreeMap<SlotId, Claim> {
+        self.holders
+            .iter()
+            .map(|&(slot, holder)| {
+                (
+                    slot,
+                    Claim {
+                        holder,
+                        slot: Some(slot),
+                        bid: f64::INFINITY,
+                        tick: self.tick,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Follow one of this drone's own identity changes, as its claim table does (`ClaimTable::rename`).
+    pub fn rename(&mut self, from: TrackId, to: TrackId) {
+        if let Some((slot, _)) = &mut self.mine
+            && slot.track == from
+        {
+            slot.track = to;
+        }
+        for (slot, _) in &mut self.holders {
+            if slot.track == from {
+                slot.track = to;
+            }
+        }
+        self.holders.sort_by_key(|h| h.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skein_model::msg::Dest;
+
+    fn slot(seq: u32) -> SlotId {
+        SlotId {
+            track: TrackId { origin: 1, seq },
+            index: 0,
+        }
+    }
+
+    fn assignment(
+        from: NodeId,
+        sent_tick: u64,
+        slots: &[(u32, NodeId)],
+        idle: &[NodeId],
+    ) -> Message {
+        Message {
+            from,
+            seq: 0,
+            to: Dest::Broadcast,
+            sent_tick,
+            payload: Payload::Assignment(Assignment {
+                slots: slots
+                    .iter()
+                    .map(|&(seq, holder)| Assigned {
+                        slot: slot(seq),
+                        holder,
+                        pos: Vec2::new(f64::from(seq), 0.0),
+                    })
+                    .collect(),
+                idle: idle.to_vec(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_score_is_weighed_to_one_part_in_2_to_the_32_and_only_if_positive() {
+        assert_eq!(weight(1.0), Some(1 << 32));
+        assert_eq!(weight(0.5), Some(1 << 31));
+        assert_eq!(weight(105.0), Some(105 << 32));
+        assert_eq!(weight(1.0 / QUANTUM), Some(1));
+        assert_eq!(weight(0.9 / QUANTUM), None, "under one quantum");
+        assert_eq!(weight(0.0), None);
+        assert_eq!(weight(-1.0), None);
+        assert_eq!(weight(f64::NAN), None);
+        assert_eq!(weight(f64::INFINITY), Some(MAX_WEIGHT));
+    }
+
+    #[test]
+    fn a_drone_keeps_the_newest_assignment_that_covers_it() {
+        let mut kept = None;
+        // Addressed to drones 2 and 3 only: drone 4 keeps nothing.
+        Order::hear(&mut kept, &[assignment(0, 100, &[(7, 2)], &[3])], 4);
+        assert_eq!(kept, None);
+        // Drone 3 is idle in it.
+        Order::hear(&mut kept, &[assignment(0, 100, &[(7, 2)], &[3])], 3);
+        let idle = Order {
+            tick: 100,
+            mine: None,
+            holders: vec![(slot(7), 2)],
+        };
+        assert_eq!(kept, Some(idle.clone()));
+        // An older one, and one of the same tick, change nothing; nor does a newer one that does not cover it, nor one
+        // that is not the station's.
+        for m in [
+            assignment(0, 90, &[(7, 3)], &[]),
+            assignment(0, 100, &[(7, 3)], &[]),
+            assignment(0, 110, &[(7, 2)], &[]),
+            assignment(5, 120, &[(7, 3)], &[]),
+        ] {
+            Order::hear(&mut kept, &[m], 3);
+            assert_eq!(kept, Some(idle.clone()));
+        }
+        // A newer one that gives it a slot.
+        Order::hear(&mut kept, &[assignment(0, 110, &[(7, 2), (9, 3)], &[])], 3);
+        assert_eq!(
+            kept,
+            Some(Order {
+                tick: 110,
+                mine: Some((slot(9), Vec2::new(9.0, 0.0))),
+                holders: vec![(slot(7), 2), (slot(9), 3)],
+            })
+        );
+    }
+
+    #[test]
+    fn an_order_is_followed_through_10_s_and_not_after() {
+        let o = Order {
+            tick: 100,
+            mine: None,
+            holders: vec![],
+        };
+        assert!(o.live(100) && o.live(100 + ORDER_LIVE_TICKS));
+        assert!(!o.live(101 + ORDER_LIVE_TICKS));
+        assert_eq!(ORDER_LIVE_TICKS, 100, "10 s");
+    }
+
+    #[test]
+    fn an_orders_holders_stand_as_winners_no_bid_can_beat() {
+        let o = Order {
+            tick: 40,
+            mine: None,
+            holders: vec![(slot(1), 6), (slot(2), 3)],
+        };
+        let w = o.winners();
+        assert_eq!(w.len(), 2);
+        assert_eq!((w[&slot(1)].holder, w[&slot(2)].holder), (6, 3));
+        assert!(w.values().all(|c| c.bid == f64::INFINITY && c.tick == 40));
+    }
+
+    #[test]
+    fn an_order_follows_the_drones_own_renames() {
+        let mut o = Order {
+            tick: 40,
+            mine: Some((slot(9), Vec2::ZERO)),
+            holders: vec![(slot(2), 3), (slot(9), 5)],
+        };
+        o.rename(TrackId { origin: 1, seq: 9 }, TrackId { origin: 1, seq: 0 });
+        assert_eq!(o.mine, Some((slot(0), Vec2::ZERO)));
+        assert_eq!(o.holders, vec![(slot(0), 5), (slot(2), 3)], "in slot order");
+    }
+}

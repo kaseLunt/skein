@@ -5,6 +5,7 @@
 
 pub mod assignment;
 pub mod auction;
+pub mod central;
 pub mod climb;
 pub mod contact;
 pub mod custody;

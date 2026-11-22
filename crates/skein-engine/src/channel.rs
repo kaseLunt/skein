@@ -129,7 +129,9 @@ impl DeliveryClasses {
     fn for_kind(&mut self, kind: PayloadKind) -> &mut ClassDelivery {
         match kind {
             PayloadKind::Intent | PayloadKind::PatrolArea => &mut self.intent,
-            PayloadKind::Allocation | PayloadKind::RelayPlan => &mut self.coordination,
+            PayloadKind::Allocation | PayloadKind::RelayPlan | PayloadKind::Assignment => {
+                &mut self.coordination
+            }
             PayloadKind::TrackReport => &mut self.reports,
             PayloadKind::Heartbeat | PayloadKind::RadioHeartbeat => &mut self.heartbeat,
             PayloadKind::Coverage | PayloadKind::CoverageSlice => &mut self.coverage,
@@ -149,6 +151,7 @@ pub enum PayloadKind {
     Allocation,
     Intent,
     RelayPlan,
+    Assignment,
 }
 
 impl PayloadKind {
@@ -163,6 +166,7 @@ impl PayloadKind {
             Payload::Allocation { .. } => Self::Allocation,
             Payload::Intent(_) => Self::Intent,
             Payload::RelayPlan(_) => Self::RelayPlan,
+            Payload::Assignment(_) => Self::Assignment,
         }
     }
 
@@ -170,7 +174,7 @@ impl PayloadKind {
     pub fn class(self) -> &'static str {
         match self {
             Self::Intent | Self::PatrolArea => "intent",
-            Self::Allocation | Self::RelayPlan => "coordination",
+            Self::Allocation | Self::RelayPlan | Self::Assignment => "coordination",
             Self::TrackReport => "reports",
             Self::Heartbeat | Self::RadioHeartbeat => "heartbeat",
             Self::Coverage | Self::CoverageSlice => "coverage",
@@ -228,7 +232,8 @@ fn version_of(p: &Payload) -> Option<u64> {
         | Payload::TrackReport(_)
         | Payload::Coverage { .. }
         | Payload::CoverageSlice { .. }
-        | Payload::Allocation { .. } => None,
+        | Payload::Allocation { .. }
+        | Payload::Assignment(_) => None,
     }
 }
 
@@ -1420,6 +1425,7 @@ mod tests {
     #[test]
     fn every_payload_kind_counts_in_the_class_it_names() {
         assert_eq!(PayloadKind::RelayPlan.class(), "coordination");
+        assert_eq!(PayloadKind::Assignment.class(), "coordination");
         for kind in [
             PayloadKind::Heartbeat,
             PayloadKind::RadioHeartbeat,
@@ -1430,6 +1436,7 @@ mod tests {
             PayloadKind::Allocation,
             PayloadKind::Intent,
             PayloadKind::RelayPlan,
+            PayloadKind::Assignment,
         ] {
             let mut classes = DeliveryClasses::default();
             classes.for_kind(kind).sent = 1;

@@ -306,9 +306,14 @@ mod tests {
 
     #[test]
     fn a_row_is_left_free_when_that_makes_the_total_greater() {
-        // Pairing both rows gives 1 + 1; row 0 alone on column 0 gives 10. `track::assign` would pair both.
+        // Pairing both rows gives 1 + 1; row 0 alone on column 0 gives 10.
         let t = vec![vec![Some(10), Some(1)], vec![Some(1), None]];
         assert_eq!(solve(&t), vec![Some(0), None]);
+        // The tracker's association (`track::assign`) is another rule, the most pairs first: on the same table, a
+        // weight turned into the cost 11 less it, it pairs both rows.
+        let most_pairs =
+            crate::track::assign::assign(2, 2, |r, c| t[r][c].map(|w| (11 - w) as f64));
+        assert_eq!(most_pairs, vec![Some(1), Some(0)]);
     }
 
     #[test]
@@ -334,6 +339,10 @@ mod tests {
         let t = vec![vec![None, Some(0)], vec![Some(-3), Some(2)]];
         assert_eq!(solve(&t), vec![None, Some(1)]);
         assert_eq!(solve(&[vec![None, None]]), vec![None]);
+        // A zero weight adds nothing to the total, and is no pair for that: with the column free, the row stays free.
+        assert_eq!(solve(&[vec![Some(0)]]), vec![None]);
+        let t = vec![vec![Some(0), Some(0)], vec![Some(-1), Some(2)]];
+        assert_eq!(solve(&t), vec![None, Some(1)]);
     }
 
     #[test]

@@ -260,6 +260,12 @@ pub struct StationView<'a> {
     /// The station's own antenna height above the ground, m, mast or not (M2 spec §10; M2a's R7 deferred it to its first
     /// user, the climbers' own-link check, §7.3).
     pub antenna_m: f64,
+    /// The fleet's type parameters, as every drone's view holds them: public data, known before the mission. Read by the
+    /// central comparison arm alone, where the station scores a drone on a custody slot as the drone itself would
+    /// (design note `2026-11-22-why-decentralized`). Never a drone's state: that reaches the station by heartbeat only.
+    pub drone: &'a DroneParams,
+    pub sensor: &'a SensorParams,
+    pub custody: &'a CustodyParams,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

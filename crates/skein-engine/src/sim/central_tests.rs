@@ -1,0 +1,231 @@
+//! The central comparison arm in the engine (design note `docs/specs/2026-11-22-why-decentralized.md`): the station's
+//! assignment is a message like any other, counted in its bytes and lost where a link is down; a drone cut off from the
+//! station falls back to the auction 10 s after the last assignment it heard and follows again when one reaches it; and
+//! a run resumes from a snapshot taken while orders are held.
+use super::tests::{assert_resumes, bundle_at, committed, scheduled};
+use super::*;
+use crate::channel::{Outcome, PayloadKind};
+use skein_autonomy::central::ORDER_LIVE_TICKS;
+use skein_model::params::Allocation;
+
+/// The drones Cut Off cuts from the team and the station.
+const CUT: std::ops::RangeInclusive<NodeId> = 36..=50;
+/// The cut, in ticks: Cut Off's own, moved from 300 s to 60 s and shortened from 120 s to 30 s, so that a debug run
+/// reaches its end in seconds.
+const CUT_FROM: u64 = 600;
+const CUT_TO: u64 = 900;
+
+/// Cut Off with the cut moved (`CUT_FROM`, `CUT_TO`), under `allocation`.
+fn early_cut(allocation: Allocation) -> Arc<ScenarioBundle> {
+    let mut b = (*committed("cut-off")).clone();
+    let cut = &mut b.scenario.link_cuts[0];
+    assert_eq!(cut.nodes, CUT.collect::<Vec<_>>());
+    (cut.from_s, cut.to_s) = (CUT_FROM as f64 * DT, CUT_TO as f64 * DT);
+    b.scenario.custody.allocation = allocation;
+    b.validate().unwrap();
+    Arc::new(b)
+}
+
+/// The drones following a live order at the run's tick.
+fn following(s: &Sim) -> Vec<NodeId> {
+    let t = s.tick();
+    s.drones()
+        .iter()
+        .filter(|d| d.brain.custody().is_some_and(|c| c.order(t).is_some()))
+        .map(|d| d.id)
+        .collect()
+}
+
+#[test]
+fn no_assignment_is_sent_and_no_order_held_unless_the_scenario_selects_the_central_arm() {
+    let mut s = Sim::new(early_cut(Allocation::Auction), 1);
+    s.set_delivery_log(true);
+    for _ in 0..300 {
+        s.step();
+        assert!(
+            s.deliveries()
+                .iter()
+                .all(|d| d.kind != PayloadKind::Assignment)
+        );
+        assert!(following(&s).is_empty(), "tick {}", s.tick());
+    }
+}
+
+#[test]
+fn a_cut_off_drone_falls_back_10_s_into_the_cut_and_follows_again_after_it() {
+    let mut s = Sim::new(early_cut(Allocation::Central), 1);
+    s.set_delivery_log(true);
+    // Before the cut the whole fleet follows the station.
+    while s.tick() < CUT_FROM - 1 {
+        s.step();
+    }
+    let all: Vec<NodeId> = (1..=50).collect();
+    assert_eq!(following(&s), all, "tick {}", s.tick());
+    // Through the cut no assignment reaches a cut drone: each is lost on the way, as any message is.
+    let (mut lost, mut last_followed, mut named_after) = (0u64, 0u64, 0u64);
+    while s.tick() < CUT_TO {
+        s.step();
+        let t = s.tick();
+        for d in s.deliveries().iter().filter(|d| {
+            d.kind == PayloadKind::Assignment && d.sent_tick >= CUT_FROM && CUT.contains(&d.to)
+        }) {
+            assert_ne!(d.outcome, Outcome::Delivered, "to D{} at tick {t}", d.to);
+            lost += 1;
+        }
+        let cut_following: Vec<NodeId> = following(&s)
+            .into_iter()
+            .filter(|id| CUT.contains(id))
+            .collect();
+        if !cut_following.is_empty() {
+            last_followed = t;
+        }
+        // The last assignment a cut drone heard was made before the cut: it is followed for 10 s and no longer.
+        if t > CUT_FROM + ORDER_LIVE_TICKS {
+            assert!(cut_following.is_empty(), "tick {t}: {cut_following:?}");
+        }
+        // The drones still connected go on following.
+        if t.is_multiple_of(10) {
+            let connected = following(&s).iter().filter(|id| !CUT.contains(id)).count();
+            assert_eq!(connected, 35, "tick {t}");
+        }
+        // The station counts on the drones it hears: once the cut drones' last heartbeats are 5 s old, and the orders
+        // made before that have reached every drone, no order names one of them.
+        for d in s.drones() {
+            let Some(order) = d.brain.custody().and_then(|c| c.order(t)) else {
+                continue;
+            };
+            if order.tick > CUT_FROM + 60 {
+                named_after += order.holders.len() as u64;
+                assert!(
+                    order
+                        .holders
+                        .iter()
+                        .all(|(_, holder)| !CUT.contains(holder)),
+                    "tick {t}: D{}'s order of tick {} names a cut drone: {:?}",
+                    d.id,
+                    order.tick,
+                    order.holders
+                );
+            }
+        }
+    }
+    assert!(lost >= 15 * (CUT_TO - CUT_FROM) / 10 - 15, "{lost} lost");
+    assert!(named_after > 0, "the station went on giving slots");
+    // They followed to within a round of the 10 s: the fallback is not early.
+    assert!(
+        (CUT_FROM + ORDER_LIVE_TICKS - 10..=CUT_FROM + ORDER_LIVE_TICKS).contains(&last_followed),
+        "last followed at {last_followed}"
+    );
+    // The cut ends: within 5 s every drone follows again.
+    while s.tick() < CUT_TO + 50 {
+        s.step();
+    }
+    assert_eq!(following(&s), all, "tick {}", s.tick());
+}
+
+#[test]
+fn the_assignment_is_counted_in_the_stations_bytes() {
+    let (mut auction, mut central) = (
+        Sim::new(early_cut(Allocation::Auction), 1),
+        Sim::new(early_cut(Allocation::Central), 1),
+    );
+    central.set_delivery_log(true);
+    let mut assignments = 0u64;
+    for _ in 0..300 {
+        auction.step();
+        central.step();
+        let mut sent: Vec<u32> = central
+            .deliveries()
+            .iter()
+            .filter(|d| d.kind == PayloadKind::Assignment)
+            .map(|d| d.seq)
+            .collect();
+        sent.dedup();
+        assignments += sent.len() as u64;
+    }
+    // One a second from the station, the 30th still in flight, and its bytes are in the station's count.
+    assert_eq!(assignments, 29);
+    let station = |s: &Sim| {
+        (
+            s.metrics().sent_by_node[GROUND_STATION as usize],
+            s.metrics().bytes_by_node[GROUND_STATION as usize],
+        )
+    };
+    let ((am, ab), (cm, cb)) = (station(&auction), station(&central));
+    assert_eq!(cm, am + 30);
+    // An empty assignment is its header and two empty lists; one that names the fleet is far more.
+    assert!(cb > ab + 50 * 30, "{cb} against {ab}");
+}
+
+/// Saved while cut-off drones still follow orders made before the cut: the snapshot carries each drone's order. Left
+/// out, a restored drone has none, bids at once where the saved one waits out its 10 s, and the digests part.
+#[test]
+fn the_central_arm_resumes_identically_while_cut_off_drones_follow_their_last_orders() {
+    let b = early_cut(Allocation::Central);
+    let mut direct = Sim::new(Arc::clone(&b), 1);
+    while direct.tick() < CUT_FROM + 40 {
+        direct.step();
+    }
+    let held: Vec<NodeId> = following(&direct)
+        .into_iter()
+        .filter(|id| CUT.contains(id))
+        .collect();
+    assert_eq!(held, CUT.collect::<Vec<_>>(), "tick {}", direct.tick());
+    assert_resumes(&mut direct, &b, 1, 150);
+    // And from the fallen-back state, through the end of the cut and the first orders after it.
+    while direct.tick() < CUT_TO - 30 {
+        direct.step();
+    }
+    assert!(following(&direct).iter().all(|id| !CUT.contains(id)));
+    assert_resumes(&mut direct, &b, 1, 100);
+}
+
+/// The parity case `cut-off-central` (`tools/parity/cases.txt`) is there so that native and WASM are compared, and a
+/// run resumed, on the central arm through a cut. As built, on its seed and inputs: before the cut every drone
+/// follows the station; the 15 cut drones stop following by 310 s, 10 s into the cut; at the resume, tick 3,600, they
+/// have fallen back and the 35 others follow live orders; and all 50 follow again within 5 s of the heal. If the
+/// engine moves the run off that, the case no longer does its work, and this test says so.
+#[test]
+#[ignore = "a full run of Cut Off under the central arm: run in release"]
+fn the_central_parity_case_resumes_mid_cut_with_the_cut_drones_fallen_back() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
+    let case: Vec<&str> = cases
+        .lines()
+        .find(|l| l.starts_with("cut-off-central "))
+        .expect("the case is listed")
+        .split_whitespace()
+        .collect();
+    let (seed, ticks): (u64, u64) = (case[2].parse().unwrap(), case[3].parse().unwrap());
+    let b = bundle_at(case[1]);
+    assert_eq!(ticks, b.duration_ticks());
+    assert_eq!(b.scenario.custody.allocation, Allocation::Central);
+    let cut = &b.scenario.link_cuts[0];
+    let (from, to) = ((cut.from_s / DT) as u64, (cut.to_s / DT) as u64);
+    assert_eq!((from, to, ticks / 2), (3000, 4200, 3600));
+    let inputs: Vec<ScheduledInput> =
+        serde_json::from_str(&std::fs::read_to_string(root.join(case[4])).unwrap()).unwrap();
+    let mut s = scheduled(&b, seed, &inputs);
+    let cut_following = |s: &Sim| following(s).iter().filter(|id| CUT.contains(id)).count();
+    while s.tick() < from - 1 {
+        s.step();
+    }
+    assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+    let mut last = 0;
+    while s.tick() < ticks / 2 {
+        s.step();
+        if cut_following(&s) > 0 {
+            last = s.tick();
+        }
+    }
+    assert!((from + 90..=from + 100).contains(&last), "last at {last}");
+    // The resume: mid-cut, the cut drones on the auction and the others on live orders.
+    assert_eq!(
+        (cut_following(&s), following(&s).len()),
+        (0, 35),
+        "tick {}",
+        s.tick()
+    );
+    assert_resumes(&mut s, &b, seed, to + 50 - ticks / 2);
+    assert_eq!(following(&s).len(), 50, "tick {}", s.tick());
+}

@@ -369,6 +369,23 @@ impl Helpers {
     }
 }
 
+/// Who allocates custody (design note `2026-11-22-why-decentralized`): the drones among themselves by auction, or the
+/// ground station for them, each drone falling back to the auction when the station's assignments stop reaching it. The
+/// second is a comparison arm, never the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Allocation {
+    #[default]
+    Auction,
+    Central,
+}
+
+impl Allocation {
+    pub fn is_auction(&self) -> bool {
+        *self == Self::Auction
+    }
+}
+
 /// Custody allocation (spec §6.5) and anticipatory handoff (§6.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -405,6 +422,9 @@ pub struct CustodyParams {
     /// Help the stranded side gives itself (§7.4): `none` by default, so a scenario opts in (this plan's R12).
     #[serde(skip_serializing_if = "Helpers::is_none")]
     pub helpers: Helpers,
+    /// Who allocates custody: the auction by default, so a scenario or an arm opts into the central comparison arm.
+    #[serde(skip_serializing_if = "Allocation::is_auction")]
+    pub allocation: Allocation,
 }
 
 impl Default for CustodyParams {
@@ -425,6 +445,7 @@ impl Default for CustodyParams {
             handover_timeout_s: 30.0,
             planning_margin_deg: 3.0,
             helpers: Helpers::None,
+            allocation: Allocation::Auction,
         }
     }
 }
@@ -562,6 +583,21 @@ mod tests {
         assert_eq!(climb.helpers, Helpers::Climb);
         assert_eq!(serde_json::to_value(&climb).unwrap()["helpers"], "climb");
         assert!(serde_json::from_str::<CustodyParams>(r#"{"helpers":"full"}"#).is_err());
+    }
+
+    #[test]
+    fn custody_allocation_defaults_to_the_auction_and_is_written_only_when_central() {
+        let c = CustodyParams::default();
+        assert_eq!(c.allocation, Allocation::Auction);
+        let json = serde_json::to_value(&c).unwrap();
+        assert!(json.get("allocation").is_none(), "{json}");
+        let central: CustodyParams = serde_json::from_str(r#"{"allocation":"central"}"#).unwrap();
+        assert_eq!(central.allocation, Allocation::Central);
+        assert_eq!(
+            serde_json::to_value(&central).unwrap()["allocation"],
+            "central"
+        );
+        assert!(serde_json::from_str::<CustodyParams>(r#"{"allocation":"station"}"#).is_err());
     }
 
     #[test]
