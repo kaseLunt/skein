@@ -50,7 +50,7 @@ and a test proves it (Task 1).
 
 ## Global Constraints
 
-- **Repository.** `C:\Users\kasel\source\repos\skein`, branch `m1-5-frame`, from M1.5a complete at
+- **Repository.** `<repos>\skein`, branch `m1-5-frame`, from M1.5a complete at
   `7e1f87f` (PR #6); Git Bash, LF line endings.
 - **Determinism** (`CLAUDE.md`). The ledger holds integer counters, copies and one `f64 → f32`
   conversion: `BTreeMap` only, no float `%` (`tick.is_multiple_of(10)`), no clock, no I/O.

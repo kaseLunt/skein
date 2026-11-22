@@ -50,7 +50,7 @@ Nothing in M1c or M1d deploys or creates a public URL. Identity collisions move 
 
 ## Global Constraints
 
-- Repository root: `C:\Users\kasel\source\repos\skein` (Windows; run shell commands in Git Bash unless noted). Line endings LF (`.gitattributes`). The plan executes on branch `m1c-operator-view`, created from `main` at `069b334`.
+- Repository root: `<repos>\skein` (Windows; run shell commands in Git Bash unless noted). Line endings LF (`.gitattributes`). The plan executes on branch `m1c-operator-view`, created from `main` at `069b334`.
 - Rust toolchain `1.93.0`, edition `2024`, `resolver = "3"`, target `wasm32-unknown-unknown` for the WASM crate.
 - Tick rate 10 Hz; `DT = 0.1` s. The worker keeps a snapshot every 100 ticks. Tick order is spec §5.1: inputs, world, sensing, channel, decisions, intents, ground station, evaluator.
 - Determinism (in `skein-model`, `skein-autonomy` and `skein-engine`):

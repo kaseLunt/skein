@@ -102,7 +102,7 @@ Every decision the draft raised was approved as recommended, with two added (D10
 
 ## Environment and lanes (R3)
 
-- **Repository:** `C:\Users\kasel\source\repos\skein`, the main checkout, branch `m1-5d-imagery`, cut from `main` after
+- **Repository:** `<repos>\skein`, the main checkout, branch `m1-5d-imagery`, cut from `main` after
   M1.5c's PR merges. Git Bash, LF line endings. M1.5d's implementers work here (serena-coder, opus by default).
 - **The M2a UI lane** works in its own worktree on engine-side tasks only (`crates/`, transport) while M1.5d runs; M1.5d
   never touches `crates/`. When M1.5d's PR merges, the M2a lane merges `main` in one dedicated step (OD25's form: every

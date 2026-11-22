@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Repository root: `C:\Users\kasel\source\repos\skein` (Windows; run shell commands in Git Bash unless noted). Line endings LF (`.gitattributes`).
+- Repository root: `<repos>\skein` (Windows; run shell commands in Git Bash unless noted). Line endings LF (`.gitattributes`).
 - Rust toolchain `1.93.0`, edition `2024`, `resolver = "3"`, target `wasm32-unknown-unknown` for the WASM crate.
 - Tick rate 10 Hz; `DT = 0.1` s. Snapshots every 100 ticks.
 - Determinism (in `skein-model`, `skein-autonomy`, `skein-engine`): `f64` with only `+ − × ÷ sqrt`; `sin/cos/atan2/log/exp` from `libm`; never `f64::sin` etc., `mul_add`, `powi`, `%` on floats, `HashMap`/`HashSet`, wall clock, threads, I/O or globals. Clippy enforces the banned APIs.
