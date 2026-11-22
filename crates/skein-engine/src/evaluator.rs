@@ -432,8 +432,9 @@ pub struct Evaluator {
 }
 
 /// The team's watch is sampled once a second, where custody is counted every tick. A sample runs the custody
-/// association once for each drone, fifty times the picture's one, and every tick that would cost the browser's tick a
-/// tenth of its budget; a vehicle's watch changes over seconds, not ticks, so one sample a second reads the same share.
+/// association once for each drone, fifty times the picture's one, and a vehicle's watch changes over seconds, not
+/// ticks, so one sample a second reads the same share. At that rate its cost does not show in the browser's tick
+/// (`docs/perf/why-decentralized/wasm-tick.json`, measured before and after in one session).
 pub const WATCH_PERIOD_TICKS: u64 = 10;
 
 /// What the team watches, by the custody rule read from the drones' own tracks in place of the operator's picture

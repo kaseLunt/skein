@@ -375,6 +375,11 @@ fn a_swap_is_seen_when_the_order_is_heard_whichever_of_the_two_moves_first() {
         "{:?}",
         r.brain.duty()
     );
+    // No further order is heard. At its later rounds under this one the drone is where the order sent it, and stays.
+    r.watch(30, 99);
+    assert!(r.brain.order(99).is_some() && r.brain.in_ring(99));
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER));
+    assert_eq!(r.out.record.last_change_tick, 29);
 }
 
 #[test]
@@ -1385,6 +1390,10 @@ fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
     r.watch(10, 29);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
     assert_eq!(gossiped(&r), Some(vec![]));
+    assert!(
+        r.out.record.claims.iter().all(|c| c.holder != 1),
+        "it claims nothing"
+    );
     // Under a live order it gossips as the central arm does: its own claim, and the claims it knows.
     r.hear(30, order(29, &[(OWN, 1, vehicle(29))], &[]));
     r.watch(31, 38);
