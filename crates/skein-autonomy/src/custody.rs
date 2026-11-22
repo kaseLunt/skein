@@ -131,8 +131,9 @@ impl CustodyBrain {
         self.order.as_ref().filter(|o| o.live(now))
     }
 
-    /// Where this drone flies under an order that gives it a slot it cannot watch yet (it holds no track of that
-    /// identity, or none of its own points sees the track): the station's position for the track.
+    /// Where this drone flies under an order that gives it a slot it cannot watch yet (the station's report of the track
+    /// could not be fused, so it holds no track of that identity; or none of its own points sees the track): the
+    /// station's position for the track.
     fn transit(&self, now: u64) -> Option<Vec2> {
         let (_, pos) = self.order(now)?.mine?;
         (matches!(self.duty, Duty::Search { .. }) && self.stranded.may_bid(now)).then_some(pos)
@@ -713,8 +714,9 @@ impl CustodyBrain {
     }
 
     /// Under an order, without a slot: take `slot`, which the station gave this drone, if it holds a confirmed track of
-    /// that identity and one of its own observation points sees it. The point and the claim's bid are its own, as in the
-    /// auction (`bid`); the choice of slot is the station's. Returns the claim made and its `Alternative`.
+    /// that identity (it does once the station's report of it is fused, `decide`) and one of its own observation points
+    /// sees it. The point and the claim's bid are its own, as in the auction (`bid`); the choice of slot is the
+    /// station's. Returns the claim made and its `Alternative`.
     fn take_ordered(
         &mut self,
         view: &LocalView<'_>,
@@ -928,12 +930,21 @@ impl DroneAutonomy for CustodyBrain {
         if self.record.reason == Reason::None {
             self.change(view.tick, Reason::Started);
         }
-        self.perception.step_drone(view);
+        // The central arm: a newly heard assignment that gives this drone a slot comes with the station's report of the
+        // slot's track, which the tracker fuses with the tick's other reports. The slot is on the track it fused into or
+        // started, under this drone's name for it.
+        let told = Order::hear(&mut self.order, view.inbox, view.id);
+        self.perception.step_drone_told(view, told);
+        if told.is_some()
+            && let Some(order) = &mut self.order
+            && let Some(&(_, id)) = (self.perception.fused().iter()).find(|f| f.0 == GROUND_STATION)
+        {
+            order.name_mine(id, view.id);
+        }
         self.follow_renames();
         self.contact.hear(view.inbox);
         self.stranded.hear(view.inbox, view.id);
         self.sync.hear(view.inbox);
-        Order::hear(&mut self.order, view.inbox, view.id);
         if let Some(observation) = view.radio_observation {
             self.radio.get_or_insert_with(RadioState::default).update(
                 view.tick,

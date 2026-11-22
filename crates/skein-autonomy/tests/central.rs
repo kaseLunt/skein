@@ -13,7 +13,7 @@ use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::MissionIntent;
 use skein_model::msg::{
     Assigned, Assignment, Claim, Dest, GROUND_STATION, Heartbeat, Held, Message, NodeId,
-    OperatorInput, Payload, SlotId, TrackId,
+    OperatorInput, Payload, SlotId, TrackId, TrackReport,
 };
 use skein_model::params::Allocation;
 use skein_model::sensor::Detection;
@@ -36,21 +36,57 @@ const OWN: SlotId = SlotId {
     index: 0,
 };
 
+/// The station's report of track `id`, still at `pos`, as its assignment carries it.
+fn station_report(sent_tick: u64, id: TrackId, pos: Vec2) -> TrackReport {
+    let Payload::TrackReport(r) = report(GROUND_STATION, sent_tick, id, pos, Vec2::ZERO).payload
+    else {
+        unreachable!()
+    };
+    r
+}
+
 /// The station's assignment made at `sent_tick`: `slots` as (slot, holder, the station's position for the track).
 fn order(sent_tick: u64, slots: &[(SlotId, NodeId, Vec2)], idle: &[NodeId]) -> Message {
+    order_of(
+        sent_tick,
+        slots
+            .iter()
+            .map(|&(slot, holder, pos)| Assigned {
+                slot,
+                holder,
+                report: station_report(sent_tick, slot.track, pos),
+            })
+            .collect(),
+        idle,
+    )
+}
+
+fn order_of(sent_tick: u64, slots: Vec<Assigned>, idle: &[NodeId]) -> Message {
     Message {
         from: GROUND_STATION,
         seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::Assignment(Assignment {
-            slots: slots
-                .iter()
-                .map(|&(slot, holder, pos)| Assigned { slot, holder, pos })
-                .collect(),
+            slots,
             idle: idle.to_vec(),
         }),
     }
+}
+
+/// An assignment whose report of the one slot it gives cannot be fused: its covariance is not positive definite.
+fn order_unfusable(sent_tick: u64, slot: SlotId, holder: NodeId, pos: Vec2) -> Message {
+    let mut report = station_report(sent_tick, slot.track, pos);
+    report.cov = [[0.0; 4]; 4];
+    order_of(
+        sent_tick,
+        vec![Assigned {
+            slot,
+            holder,
+            report,
+        }],
+        &[],
+    )
 }
 
 struct Run {
@@ -358,15 +394,71 @@ fn a_drone_that_fell_back_follows_again_when_an_assignment_reaches_it() {
 }
 
 #[test]
-fn a_drone_given_a_track_it_does_not_hold_flies_to_where_the_station_has_it() {
+fn a_drone_given_a_track_it_does_not_hold_has_it_from_the_assignment_and_takes_the_slot() {
     let mut r = Run::new();
     let there = Vec2::new(2540.0, 2260.0);
     let theirs = slot(id(3, 0));
+    r.tick(4, &[], &[]);
+    assert!(r.brain.perception().tracks().is_empty());
+    // The assignment carries the station's report of the slot's track: the drone given the slot has the track.
     r.tick(5, &[order(4, &[(theirs, 1, there)], &[])], &[]);
+    let got = r.brain.perception().track(theirs.track).expect("the track");
+    assert!(got.is_confirmed() && got.own_tick.is_none());
+    assert!((got.est.pos() - there).norm() < 1e-6, "{:?}", got.est.pos());
+    // Until its round it is already on its way there, at full speed.
+    let m = r.out.motion.unwrap();
+    assert_eq!((m.goal, m.speed), (there, r.w.params.max_speed));
     for k in 6..=9 {
         r.tick(k, &[], &[]);
     }
-    // No custody of a track it does not hold: it searches, its goal the cell the station places the track in.
+    // Its round takes the slot, with a point of its own choosing.
+    let Duty::Custody { slot: held, point } = r.brain.duty() else {
+        panic!("custody expected, found {:?}", r.brain.duty());
+    };
+    assert_eq!(held, theirs);
+    assert_eq!(r.out.motion.unwrap().goal, point.at);
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: theirs,
+            from: None
+        }
+    );
+    // It has not seen the vehicle, so it reports nothing of it: only its own measurements are reported.
+    for k in 10..=19 {
+        r.tick(k, &[], &[]);
+        assert!(r.reports().is_empty(), "tick {k}");
+    }
+}
+
+#[test]
+fn only_the_drone_given_a_slot_takes_the_stations_report_of_its_track() {
+    let there = Vec2::new(2540.0, 2260.0);
+    let given = order(4, &[(slot(id(3, 0)), 2, there)], &[1]);
+    // Drone 1 is counted on and given no slot: it follows the order, and learns no track from it.
+    let mut r = Run::new();
+    r.tick(5, std::slice::from_ref(&given), &[]);
+    assert!(r.brain.order(5).is_some());
+    assert!(r.brain.perception().tracks().is_empty());
+    // An assignment older than the one it follows is not taken, and neither is its report.
+    let mut r = Run::new();
+    r.tick(5, &[order(4, &[], &[1])], &[]);
+    r.tick(6, &[order(3, &[(slot(id(3, 0)), 1, there)], &[])], &[]);
+    assert_eq!(r.brain.order(6).unwrap().tick, 4);
+    assert!(r.brain.perception().tracks().is_empty());
+}
+
+#[test]
+fn a_report_that_cannot_be_fused_still_says_where_to_fly() {
+    let mut r = Run::new();
+    let there = Vec2::new(2540.0, 2260.0);
+    let theirs = slot(id(3, 0));
+    r.tick(5, &[order_unfusable(4, theirs, 1, there)], &[]);
+    for k in 6..=9 {
+        r.tick(k, &[], &[]);
+    }
+    // No track, so no custody: it searches, its goal the cell the station places the track in.
+    assert!(r.brain.perception().tracks().is_empty());
     let cell = r.w.mission.grid.cell_at(there);
     assert!(matches!(r.brain.duty(), Duty::Search { cell: c, .. } if c == cell));
     let (claim, search) = r.gossip().unwrap();
@@ -386,15 +478,95 @@ fn a_drone_given_a_track_it_does_not_hold_flies_to_where_the_station_has_it() {
         r.tick(k, &inbox, &[]);
     }
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == theirs));
-    // Once the order lapses it is an ordinary searcher or custodian again: never in transit.
+    // Once the order lapses it is an ordinary searcher again: never in transit.
     let mut r = Run::new();
-    r.tick(5, &[order(4, &[(theirs, 1, there)], &[])], &[]);
+    r.tick(5, &[order_unfusable(4, theirs, 1, there)], &[]);
     for k in 6..=119 {
         r.tick(k, &[], &[]);
     }
     let m = r.out.motion.unwrap();
     assert_eq!(m.speed, r.w.params.cruise_speed);
     assert_ne!(m.goal, there);
+}
+
+#[test]
+fn a_vehicle_the_station_names_otherwise_is_taken_under_the_lower_name() {
+    // The station keeps a track twice as long as a drone does, so a vehicle lost and found again has a new name in
+    // the fleet and its old one at the station. The station's report settles it by the rule every report does.
+    //
+    // The station's name is the lower: the drone's track takes it, and the slot with it.
+    let w = world();
+    let mut out = Intents::default();
+    let mut step = |brain: &mut CustodyBrain, k: u64, inbox: &[Message]| {
+        out.clear();
+        let seen = [det(k, vehicle(k))];
+        brain.decide(&drone_view(&w, k, 5, HERE, inbox, &seen), &mut out);
+    };
+    // Drone 5 (its rounds on ticks 5, 15, ...) is counted on and given nothing; it reports the vehicle as (5, 0).
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    for k in 1..=20 {
+        let inbox = if k % 10 == 4 {
+            vec![order(k - 1, &[], &[5])]
+        } else {
+            Vec::new()
+        };
+        step(&mut brain, k, &inbox);
+    }
+    assert!(matches!(brain.duty(), Duty::Search { .. }));
+    assert!(brain.perception().track(id(5, 0)).is_some_and(|t| t.public));
+    let lower = slot(id(3, 4));
+    step(
+        &mut brain,
+        21,
+        &[order(20, &[(lower, 5, vehicle(20))], &[])],
+    );
+    assert_eq!(brain.perception().tracks().len(), 1);
+    assert_eq!(brain.perception().tracks()[0].id, lower.track);
+    for k in 22..=25 {
+        step(&mut brain, k, &[]);
+    }
+    assert!(matches!(brain.duty(), Duty::Custody { slot, .. } if slot == lower));
+
+    // The station's name is the higher: the drone's own stands, and its slot is on its own track.
+    let mut r = Run::new();
+    r.hear(5, order(4, &[], &[1]));
+    r.watch(6, 20);
+    assert!(
+        r.brain
+            .perception()
+            .track(OWN.track)
+            .is_some_and(|t| t.public)
+    );
+    let higher = slot(id(3, 4));
+    r.hear(
+        21,
+        order(
+            20,
+            &[(higher, 1, vehicle(20)), (slot(id(8, 8)), 2, HERE)],
+            &[],
+        ),
+    );
+    assert_eq!(r.brain.perception().tracks().len(), 1);
+    assert_eq!(r.brain.perception().tracks()[0].id, OWN.track);
+    let kept = r.brain.order(21).unwrap();
+    assert_eq!(kept.mine.map(|m| m.0), Some(OWN));
+    assert_eq!(kept.holders, vec![(OWN, 1), (slot(id(8, 8)), 2)]);
+    r.watch(22, 29);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
+    // It holds the slot round after round, while the station goes on naming it its own way.
+    for k in 30..=59 {
+        if k % 10 == 1 {
+            r.hear(k, order(k - 1, &[(higher, 1, vehicle(k - 1))], &[]));
+        } else {
+            r.watch(k, k);
+        }
+        assert!(
+            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
+            "tick {k}: {:?}",
+            r.brain.duty()
+        );
+    }
+    assert_eq!(r.out.record.last_change_tick, 29, "taken once, and kept");
 }
 
 #[test]
@@ -439,14 +611,38 @@ fn an_order_follows_the_track_to_a_new_identity_as_the_held_slot_does() {
 }
 
 #[test]
+fn the_stations_report_confirms_and_names_a_track_the_drone_holds_tentative() {
+    // One detection makes a tentative track under a private name. The station's report of the slot's track is fused
+    // into it: the track is confirmed under the station's name, and the round takes the slot.
+    let mut r = Run::new();
+    for k in 1..=6 {
+        r.tick(k, &[], &[]);
+    }
+    r.tick(7, &[], &[det(7, vehicle(7))]);
+    let own = &r.brain.perception().tracks()[0];
+    assert!(!own.is_confirmed() && !own.public);
+    let theirs = slot(id(3, 4));
+    r.tick(8, &[order(7, &[(theirs, 1, vehicle(7))], &[])], &[]);
+    assert_eq!(r.brain.perception().tracks().len(), 1);
+    let own = &r.brain.perception().tracks()[0];
+    assert!(own.is_confirmed() && own.id == theirs.track);
+    r.tick(9, &[], &[]);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == theirs));
+}
+
+#[test]
 fn a_drone_takes_no_slot_on_a_track_of_its_own_that_is_not_confirmed() {
-    // As in the auction, where a drone bids on confirmed tracks alone: one detection makes a tentative track, which the
-    // station cannot know of, and an order naming it is not taken until the track confirms.
+    // As in the auction, where a drone bids on confirmed tracks alone. The order names the drone's tentative track and
+    // its report cannot be fused, so nothing confirms it: the slot is not taken until the drone's own sensor does.
     let mut r = Run::new();
     for k in 1..=7 {
         r.tick(k, &[], &[]);
     }
-    r.hear(8, order(7, &[(OWN, 1, vehicle(7))], &[]));
+    r.tick(
+        8,
+        &[order_unfusable(7, OWN, 1, vehicle(7))],
+        &[det(8, vehicle(8))],
+    );
     r.tick(9, &[], &[]);
     let own = r.brain.perception().track(OWN.track).expect("its track");
     assert!(!own.is_confirmed());
@@ -639,14 +835,21 @@ fn the_station_sends_an_assignment_each_round_only_in_the_central_arm() {
         let sent = assignments(&w, &mut s, tick, inbox);
         assert_eq!(sent.len(), usize::from(tick % 10 == 0), "tick {tick}");
         if tick == 10 {
-            // The slot's position is the picture's estimate of the track at the round.
+            // The slot's report is the picture's track at the round: its estimate and when it was last measured.
+            let t = &s.picture()[0];
             assert_eq!(
                 sent[0],
                 Assignment {
                     slots: vec![Assigned {
                         slot: slot(id(1, 0)),
                         holder: 1,
-                        pos: s.picture()[0].est.pos(),
+                        report: TrackReport {
+                            id: id(1, 0),
+                            state: t.est.x,
+                            cov: t.est.p,
+                            meas_tick: 8,
+                            source: GROUND_STATION,
+                        },
                     }],
                     idle: vec![],
                 }

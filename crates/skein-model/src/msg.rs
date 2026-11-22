@@ -129,13 +129,14 @@ pub enum Payload {
     Assignment(Assignment),
 }
 
-/// One slot of a station's assignment: the drone that is to hold it, and the station's estimate of the track's position
-/// when it was made, by which a drone that does not hold that track can fly to it.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// One slot of a station's assignment: the drone that is to hold it, and the station's report of the slot's track when
+/// the assignment was made, the report a teammate would send of it. By it a drone given a track it does not hold has
+/// the track, and one that holds the vehicle under another identity learns the station's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Assigned {
     pub slot: SlotId,
     pub holder: NodeId,
-    pub pos: Vec2,
+    pub report: TrackReport,
 }
 
 /// A station-authored custody assignment: the slots it gives, in slot order, and `idle`, ascending, the drones it
