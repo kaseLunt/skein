@@ -68,6 +68,9 @@ fn receive(sim: &mut Sim, tick: u64, messages: &[Message], listed: &[NodeId]) {
         radio: &bundle.scenario.radio,
         radio_observation: Some(&observation),
         antenna_m: 2.0,
+        drone: &bundle.scenario.drone,
+        sensor: &bundle.scenario.sensor,
+        custody: &bundle.scenario.custody,
     };
     sim.state
         .station

@@ -1,8 +1,8 @@
 /*
- * About's words (docs/specs/2026-11-20-guide-and-tour.md): what the model is, what is simulated and what is not, the
- * limits, what it covers, and the data and font credits. Data, apart from the dialog that shows it, so `aboutText.test.ts`
- * reads every figure here against the file it comes from: a scenario, a measurement, the terrain tile's header, the
- * parity cases, the design's budget table. Nothing claims what is not built.
+ * About's words (docs/specs/2026-11-20-guide-and-tour.md): what the model is, what is simulated and what is not, what
+ * was found against a central controller, the limits, what it covers, and the data and font credits. Data, apart from
+ * the dialog that shows it, so `aboutText.test.ts` reads every figure here against the file it comes from: a scenario, a
+ * measurement, the terrain tile's header, the parity cases, the design's budget table. Nothing claims what is not built.
  */
 
 /** The opening paragraph. The tile is 1,024 cells of 10 m each way (`scenarios/tiles/valley-of-fire/tile.json`). */
@@ -22,10 +22,22 @@ export const SIMULATED: readonly [string, string][] = [
   ['Supervision', 'The operator can draw priority watch areas and mark a track high priority. Every drone’s card says what it is doing, why, and what else it weighed. Three views: the operator’s picture, Truth (the simulator’s own state, for checking) and View as one drone.'],
 ];
 
+/**
+ * Against a central controller: what the study of docs/specs/2026-11-22-why-decentralized.md found, a paragraph each for
+ * what was run, the lead, the station cut off from every drone, and what was not measured. Every figure is read from
+ * docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles are the scenes'.
+ */
+export const AGAINST_CENTRAL: readonly string[] = [
+  'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
+  'The station’s assignment held slightly more vehicles in the operator’s picture in every setting, by 0.3 to 0.8 points of custody in 12 of the 14. What a drone did when no order reached it made no measurable difference.',
+  'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing. The team went on as before: what its own drones were watching was the same as with no break, on every one of the 60 seeds.',
+  'These scenes fly 50 drones over 12 vehicles, which leaves an auction little to decide. A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
+];
+
 /** The limits (docs/releases/m2b-jamming.md "Limits", m2a-radio-engine.md and m2a-ui.md "Honest limits"). */
 export const LIMITS: readonly string[] = [
   // tools/parity/cases.txt: native and WebAssembly digests agree on each of its cases.
-  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 12 of 12 test cases. It has not been compared with real radios or field data.',
+  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 15 of 15 test cases. It has not been compared with real radios or field data.',
   'The radio model is simple: loss over distance and over one terrain edge, with no fading and no limit on how much a link can carry.',
   'The tracker can merge or swap two vehicles that pass close together, and is overconfident while a vehicle turns.',
   'The measured interference region shows where radios suffer. It never locates the source.',

@@ -156,11 +156,18 @@ impl Perception {
     /// One tick for a drone: predict, fuse received reports, associate own detections, confirm
     /// or delete tentative tracks, start new ones, drop stale tracks and merge duplicates.
     pub fn step_drone(&mut self, view: &LocalView<'_>) {
+        self.step_drone_told(view, None);
+    }
+
+    /// `step_drone`, with one report more than the inbox's: `told`, the station's report of the track of the slot its
+    /// assignment gives this drone (the central comparison arm, `central.rs`), made on the tick beside it. It is fused
+    /// as a teammate's report is, from source 0, so the fusion log names the track it fused into or started.
+    pub fn step_drone_told(&mut self, view: &LocalView<'_>, told: Option<(&TrackReport, u64)>) {
         let p = view.tracking;
         self.renames.clear();
         self.fused.clear();
         self.advance(view.tick, view.dt, p);
-        self.ingest_reports(view.inbox, view.tick, view.dt, view.id, p);
+        self.ingest_reports(view.inbox, told, view.tick, view.dt, view.id, p);
         let (updated, used) = self.ingest_detections(view.observations, view.tick, p);
         self.lifecycle(view, &updated);
         self.births(view.observations, &used, view.id, view.tick, p);
@@ -175,7 +182,7 @@ impl Perception {
         self.renames.clear();
         self.fused.clear();
         self.advance(view.tick, view.dt, p);
-        self.ingest_reports(view.inbox, view.tick, view.dt, GROUND_STATION, p);
+        self.ingest_reports(view.inbox, None, view.tick, view.dt, GROUND_STATION, p);
         self.drop_stale(view.tick, TrackingParams::ticks(p.station_drop_s, view.dt));
         self.merge_duplicates(p);
     }
@@ -223,34 +230,41 @@ impl Perception {
         self.tick = tick;
     }
 
-    /// Fuse every received track report, one source at a time in ascending source order. A
-    /// report that is not `usable` is dropped here, so it can neither start nor touch a track.
+    /// Fuse every received track report, one source at a time in ascending source order: the inbox's, and `told`, a
+    /// report with the tick it was sent on (`step_drone_told`). A report that is not `usable` is dropped here, so it can
+    /// neither start nor touch a track.
     fn ingest_reports(
         &mut self,
         inbox: &[Message],
+        told: Option<(&TrackReport, u64)>,
         tick: u64,
         dt: f64,
         node: NodeId,
         p: &TrackingParams,
     ) {
+        let received = |r: &TrackReport, sent_tick: u64| Received {
+            source: r.source,
+            id: r.id,
+            est: kf::predict(
+                &Estimate {
+                    x: r.state,
+                    p: r.cov,
+                },
+                p.process_noise,
+                tick.saturating_sub(sent_tick) as f64 * dt,
+            ),
+            meas_tick: r.meas_tick,
+        };
         let mut reports: Vec<Received> = inbox
             .iter()
             .filter_map(|msg| match &msg.payload {
-                Payload::TrackReport(r) if usable(r) => Some(Received {
-                    source: r.source,
-                    id: r.id,
-                    est: kf::predict(
-                        &Estimate {
-                            x: r.state,
-                            p: r.cov,
-                        },
-                        p.process_noise,
-                        tick.saturating_sub(msg.sent_tick) as f64 * dt,
-                    ),
-                    meas_tick: r.meas_tick,
-                }),
+                Payload::TrackReport(r) if usable(r) => Some(received(r, msg.sent_tick)),
                 _ => None,
             })
+            .chain(
+                told.filter(|(r, _)| usable(r))
+                    .map(|(r, sent_tick)| received(r, sent_tick)),
+            )
             .collect();
         reports.sort_by(|a, b| a.source.cmp(&b.source).then(a.id.cmp(&b.id)));
         // A relayed duplicate (M2) must not create a second track with the same identity.

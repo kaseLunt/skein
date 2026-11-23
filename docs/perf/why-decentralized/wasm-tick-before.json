@@ -1,0 +1,201 @@
+{
+  "about": "The WASM engine tick in Node (tools/perf/wasm-tick.mjs), each scenario the best of 5 runs (tools/perf/wasm-tick-best.mjs): meanTickMs is the lowest run's mean over the whole run, medianMeanTickMs the median run's. Total CPU is the share of every logical processor busy, from os.cpus(): five one-second samples before each batch, and one a second during each run, the run's own core included.",
+  "node_version": "v22.23.2",
+  "wasm_sha256": "e4ce041c09eede59949f5810160d85d1549be76a683e542c67530017979da72c",
+  "cpu": {
+    "name": "Intel(R) Core(TM) Ultra 7 265KF",
+    "logical_processors": 20
+  },
+  "entries": [
+    {
+      "scenario_path": "scenarios/valley-watch-contested.json",
+      "meanTickMs": 2.706602033333334,
+      "medianMeanTickMs": 2.717536483333332,
+      "worstMeanTickMs": 2.8038422083333328,
+      "gate": {
+        "limit_ms": 3,
+        "passed": true
+      },
+      "ambient": {
+        "cpu_under_percent": 30,
+        "before_batch_percent": [
+          25.9,
+          21.1,
+          22.9,
+          24.3,
+          22.3
+        ],
+        "before_batch_mean_percent": 23.3,
+        "under_the_limit": true,
+        "waited_s": 0
+      },
+      "runs": [
+        {
+          "meanTickMs": 2.715459016666665,
+          "sourceOnMeanTickMs": 2.852160700000001,
+          "worstWindowMs": 3.2889710000000196,
+          "snapshotMs": 2.3018899999999123,
+          "loadSnapshotMs": 0.8795200000000477,
+          "cpu_during_mean_percent": 28.7,
+          "cpu_during_max_percent": 35.8
+        },
+        {
+          "meanTickMs": 2.796081308333333,
+          "sourceOnMeanTickMs": 2.8150370499999986,
+          "worstWindowMs": 3.2444820000000254,
+          "snapshotMs": 2.29687999999951,
+          "loadSnapshotMs": 1.0913300000000163,
+          "cpu_during_mean_percent": 29.5,
+          "cpu_during_max_percent": 41
+        },
+        {
+          "meanTickMs": 2.8038422083333328,
+          "sourceOnMeanTickMs": 2.8740976999999996,
+          "worstWindowMs": 3.2340879999999923,
+          "snapshotMs": 2.3931700000001,
+          "loadSnapshotMs": 1.1698700000000826,
+          "cpu_during_mean_percent": 29.9,
+          "cpu_during_max_percent": 41.8
+        },
+        {
+          "meanTickMs": 2.706602033333334,
+          "sourceOnMeanTickMs": 2.7226568166666674,
+          "worstWindowMs": 3.291265999999996,
+          "snapshotMs": 2.3039899999999762,
+          "loadSnapshotMs": 1.0501800000001822,
+          "cpu_during_mean_percent": 30.4,
+          "cpu_during_max_percent": 38.1
+        },
+        {
+          "meanTickMs": 2.717536483333332,
+          "sourceOnMeanTickMs": 2.8168896666666683,
+          "worstWindowMs": 3.2334439999999995,
+          "snapshotMs": 2.2436799999999493,
+          "loadSnapshotMs": 1.013669999999911,
+          "cpu_during_mean_percent": 29.8,
+          "cpu_during_max_percent": 37.4
+        }
+      ],
+      "measurement": {
+        "scenario": "Valley Watch (contested) — Valley of Fire, NV",
+        "ticks": 12000,
+        "meanTickMs": 2.706602033333334,
+        "sourceOnTicks": 6000,
+        "sourceOnMeanTickMs": 2.7226568166666674,
+        "worstWindowMs": 3.291265999999996,
+        "snapshotBytes": 834060,
+        "snapshotMs": 2.3039899999999762,
+        "loadSnapshotMs": 1.0501800000001822,
+        "sourceOnSnapshot": {
+          "tick": 6099,
+          "mesh": [
+            50,
+            50,
+            0,
+            0,
+            90
+          ],
+          "snapshotBytes": 1007505,
+          "snapshotMs": 3.268920000000071,
+          "loadSnapshotMs": 2.273329999999987
+        },
+        "peakTracks": 13,
+        "trailBytes": 5808,
+        "frameBytes": {
+          "contact": 1600,
+          "radioLinks": 25500,
+          "mesh": 20
+        }
+      }
+    },
+    {
+      "scenario_path": "scenarios/cut-off.json",
+      "meanTickMs": 2.3373620138888893,
+      "medianMeanTickMs": 2.794185624999999,
+      "worstMeanTickMs": 2.931583944444443,
+      "gate": {
+        "limit_ms": 3,
+        "passed": true
+      },
+      "ambient": {
+        "cpu_under_percent": 30,
+        "before_batch_percent": [
+          17.3,
+          27.3,
+          19.8,
+          20.9,
+          21.4
+        ],
+        "before_batch_mean_percent": 21.3,
+        "under_the_limit": true,
+        "waited_s": 0
+      },
+      "runs": [
+        {
+          "meanTickMs": 2.794185624999999,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 3.37275999999998,
+          "snapshotMs": 2.6331200000000536,
+          "loadSnapshotMs": 2.1626199999998788,
+          "cpu_during_mean_percent": 31.6,
+          "cpu_during_max_percent": 36.8
+        },
+        {
+          "meanTickMs": 2.8696382222222234,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 3.3471550000000208,
+          "snapshotMs": 2.776829999999973,
+          "loadSnapshotMs": 2.2483400000000984,
+          "cpu_during_mean_percent": 32.7,
+          "cpu_during_max_percent": 38.1
+        },
+        {
+          "meanTickMs": 2.931583944444443,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 3.4227219999999763,
+          "snapshotMs": 2.81239999999998,
+          "loadSnapshotMs": 2.2887299999998505,
+          "cpu_during_mean_percent": 33.4,
+          "cpu_during_max_percent": 36.6
+        },
+        {
+          "meanTickMs": 2.705881777777777,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 3.1478659999999947,
+          "snapshotMs": 2.6907800000000863,
+          "loadSnapshotMs": 2.1555799999998273,
+          "cpu_during_mean_percent": 29.8,
+          "cpu_during_max_percent": 37.6
+        },
+        {
+          "meanTickMs": 2.3373620138888893,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 2.7695830000000026,
+          "snapshotMs": 2.314210000000094,
+          "loadSnapshotMs": 2.2338299999999434,
+          "cpu_during_mean_percent": 28.1,
+          "cpu_during_max_percent": 33.1
+        }
+      ],
+      "measurement": {
+        "scenario": "Cut Off — Valley of Fire, NV",
+        "ticks": 7200,
+        "meanTickMs": 2.3373620138888893,
+        "sourceOnTicks": 0,
+        "sourceOnMeanTickMs": null,
+        "worstWindowMs": 2.7695830000000026,
+        "snapshotBytes": 823832,
+        "snapshotMs": 2.314210000000094,
+        "loadSnapshotMs": 2.2338299999999434,
+        "sourceOnSnapshot": null,
+        "peakTracks": 13,
+        "trailBytes": 5324,
+        "frameBytes": {
+          "contact": 1600,
+          "radioLinks": 25500,
+          "mesh": 20
+        }
+      }
+    }
+  ]
+}

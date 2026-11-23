@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 490" width="720" height="490" role="img" font-family="IBM Plex Sans, Arial, sans-serif" font-size="12" fill="#1f2933">
+<!-- The first reading, of two arms, as first measured: written by tools/metrics/why-decentralized.mjs at commit 37aa722, before a ring of ordered moves was carried out at once (900512a) and before the baseline was run on 60 seeds. It is kept as measured, and no command regenerates it. The reading that replaces it is sweep.json, drawn as sweep.svg. -->
+<title>Custody against disruption · decentralized team and central controller</title>
+<rect width="720" height="490" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600">Custody against disruption · decentralized team and central controller</text>
+<text x="64" y="40" fill="#616e7c">Share of vehicle-ticks in custody, by the evaluator against the truth; the mean over paired seeds at each step</text>
+<line x1="64.0" x2="92.0" y1="56" y2="56" stroke="#2a78d6" stroke-width="2"/>
+<text x="98.0" y="60">decentralized (as built)</text>
+<line x1="254.0" x2="282.0" y1="56" y2="56" stroke="#52606d" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="288.0" y="60">central controller with fallback</text>
+<rect x="484.0" y="50" width="28.0" height="12" fill="#2a78d6" fill-opacity="0.16"/>
+<text x="518.0" y="60">± 2 standard errors of the difference</text>
+<text x="64.0" y="80" font-weight="600">Cut Off</text>
+<line x1="64.0" x2="350.0" y1="232.0" y2="232.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="236.0" text-anchor="end" fill="#616e7c">0.710</text>
+<line x1="64.0" x2="350.0" y1="204.0" y2="204.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="208.0" text-anchor="end" fill="#616e7c">0.715</text>
+<line x1="64.0" x2="350.0" y1="176.0" y2="176.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="180.0" text-anchor="end" fill="#616e7c">0.720</text>
+<line x1="64.0" x2="350.0" y1="148.0" y2="148.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="152.0" text-anchor="end" fill="#616e7c">0.725</text>
+<line x1="64.0" x2="350.0" y1="120.0" y2="120.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="124.0" text-anchor="end" fill="#616e7c">0.730</text>
+<line x1="64.0" x2="350.0" y1="92.0" y2="92.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="96.0" text-anchor="end" fill="#616e7c">0.735</text>
+<line x1="64.0" x2="350.0" y1="380.0" y2="380.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="384.0" text-anchor="end" fill="#616e7c">−0.015</text>
+<line x1="64.0" x2="350.0" y1="343.3" y2="343.3" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="347.3" text-anchor="end" fill="#616e7c">−0.010</text>
+<line x1="64.0" x2="350.0" y1="306.7" y2="306.7" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="310.7" text-anchor="end" fill="#616e7c">−0.005</text>
+<line x1="64.0" x2="350.0" y1="270.0" y2="270.0" stroke="#616e7c" stroke-width="1"/>
+<text x="56.0" y="274.0" text-anchor="end" fill="#616e7c">0</text>
+<text x="64.0" y="260" fill="#616e7c">decentralized minus central</text>
+<text x="64.0" y="398" text-anchor="middle" fill="#616e7c">0 %</text>
+<text x="64.0" y="413" text-anchor="middle" fill="#616e7c">0 s</text>
+<text x="111.7" y="398" text-anchor="middle" fill="#616e7c">8 %</text>
+<text x="111.7" y="413" text-anchor="middle" fill="#616e7c">60 s</text>
+<text x="159.3" y="398" text-anchor="middle" fill="#616e7c">17 %</text>
+<text x="159.3" y="413" text-anchor="middle" fill="#616e7c">120 s</text>
+<text x="254.7" y="398" text-anchor="middle" fill="#616e7c">33 %</text>
+<text x="254.7" y="413" text-anchor="middle" fill="#616e7c">240 s</text>
+<text x="350.0" y="398" text-anchor="middle" fill="#616e7c">50 %</text>
+<text x="350.0" y="413" text-anchor="middle" fill="#616e7c">360 s</text>
+<text x="207.0" y="434" text-anchor="middle" fill="#616e7c">share of the 720 s run disrupted, and seconds</text>
+<polygon fill="#2a78d6" fill-opacity="0.16" points="64.0,113.5 111.7,124.2 159.3,131.6 254.7,158.0 350.0,159.4 350.0,207.0 254.7,202.7 159.3,167.7 111.7,163.8 64.0,155.4"/>
+<polyline fill="none" stroke="#52606d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4" points="64.0,107.5 111.7,114.9 159.3,121.4 254.7,135.9 350.0,137.6"/>
+<circle cx="64.0" cy="107.5" r="3" fill="#52606d"/>
+<circle cx="111.7" cy="114.9" r="3" fill="#52606d"/>
+<circle cx="159.3" cy="121.4" r="3" fill="#52606d"/>
+<circle cx="254.7" cy="135.9" r="3" fill="#52606d"/>
+<circle cx="350.0" cy="137.6" r="3" fill="#52606d"/>
+<polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="64.0,134.4 111.7,144.0 159.3,149.6 254.7,180.4 350.0,183.2"/>
+<circle cx="64.0" cy="134.4" r="3" fill="#2a78d6"/>
+<circle cx="111.7" cy="144.0" r="3" fill="#2a78d6"/>
+<circle cx="159.3" cy="149.6" r="3" fill="#2a78d6"/>
+<circle cx="254.7" cy="180.4" r="3" fill="#2a78d6"/>
+<circle cx="350.0" cy="183.2" r="3" fill="#2a78d6"/>
+<polygon fill="#2a78d6" fill-opacity="0.16" points="64.0,277.8 111.7,282.1 159.3,283.4 254.7,298.9 350.0,298.5 350.0,360.8 254.7,357.6 159.3,330.6 111.7,334.0 64.0,332.7"/>
+<polyline fill="none" stroke="#1f2933" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="64.0,305.2 111.7,308.1 159.3,307.0 254.7,328.2 350.0,329.7"/>
+<circle cx="64.0" cy="305.2" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="111.7" cy="308.1" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="159.3" cy="307.0" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="254.7" cy="328.2" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="350.0" cy="329.7" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<text x="404.0" y="80" font-weight="600">Valley Watch (contested)</text>
+<line x1="404.0" x2="690.0" y1="232.0" y2="232.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="236.0" text-anchor="end" fill="#616e7c">0.828</text>
+<line x1="404.0" x2="690.0" y1="197.0" y2="197.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="201.0" text-anchor="end" fill="#616e7c">0.830</text>
+<line x1="404.0" x2="690.0" y1="162.0" y2="162.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="166.0" text-anchor="end" fill="#616e7c">0.832</text>
+<line x1="404.0" x2="690.0" y1="127.0" y2="127.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="131.0" text-anchor="end" fill="#616e7c">0.834</text>
+<line x1="404.0" x2="690.0" y1="92.0" y2="92.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="96.0" text-anchor="end" fill="#616e7c">0.836</text>
+<line x1="404.0" x2="690.0" y1="380.0" y2="380.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="384.0" text-anchor="end" fill="#616e7c">−0.008</text>
+<line x1="404.0" x2="690.0" y1="352.5" y2="352.5" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="356.5" text-anchor="end" fill="#616e7c">−0.006</text>
+<line x1="404.0" x2="690.0" y1="325.0" y2="325.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="329.0" text-anchor="end" fill="#616e7c">−0.004</text>
+<line x1="404.0" x2="690.0" y1="297.5" y2="297.5" stroke="#e4e7eb" stroke-width="1"/>
+<text x="396.0" y="301.5" text-anchor="end" fill="#616e7c">−0.002</text>
+<line x1="404.0" x2="690.0" y1="270.0" y2="270.0" stroke="#616e7c" stroke-width="1"/>
+<text x="396.0" y="274.0" text-anchor="end" fill="#616e7c">0</text>
+<text x="404.0" y="260" fill="#616e7c">decentralized minus central</text>
+<text x="404.0" y="398" text-anchor="middle" fill="#616e7c">0 %</text>
+<text x="404.0" y="413" text-anchor="middle" fill="#616e7c">0 s</text>
+<text x="451.7" y="398" text-anchor="middle" fill="#616e7c">13 %</text>
+<text x="451.7" y="413" text-anchor="middle" fill="#616e7c">150 s</text>
+<text x="499.3" y="398" text-anchor="middle" fill="#616e7c">25 %</text>
+<text x="499.3" y="413" text-anchor="middle" fill="#616e7c">300 s</text>
+<text x="594.7" y="398" text-anchor="middle" fill="#616e7c">50 %</text>
+<text x="594.7" y="413" text-anchor="middle" fill="#616e7c">600 s</text>
+<text x="690.0" y="398" text-anchor="middle" fill="#616e7c">75 %</text>
+<text x="690.0" y="413" text-anchor="middle" fill="#616e7c">900 s</text>
+<text x="547.0" y="434" text-anchor="middle" fill="#616e7c">share of the 1200 s run disrupted, and seconds</text>
+<polygon fill="#2a78d6" fill-opacity="0.16" points="404.0,120.3 451.7,135.2 499.3,138.3 594.7,143.0 690.0,138.7 690.0,218.1 594.7,221.7 499.3,216.5 451.7,211.0 404.0,199.5"/>
+<polyline fill="none" stroke="#52606d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4" points="404.0,105.3 451.7,110.1 499.3,110.7 594.7,109.8 690.0,111.4"/>
+<circle cx="404.0" cy="105.3" r="3" fill="#52606d"/>
+<circle cx="451.7" cy="110.1" r="3" fill="#52606d"/>
+<circle cx="499.3" cy="110.7" r="3" fill="#52606d"/>
+<circle cx="594.7" cy="109.8" r="3" fill="#52606d"/>
+<circle cx="690.0" cy="111.4" r="3" fill="#52606d"/>
+<polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="404.0,159.9 451.7,173.1 499.3,177.4 594.7,182.3 690.0,178.4"/>
+<circle cx="404.0" cy="159.9" r="3" fill="#2a78d6"/>
+<circle cx="451.7" cy="173.1" r="3" fill="#2a78d6"/>
+<circle cx="499.3" cy="177.4" r="3" fill="#2a78d6"/>
+<circle cx="594.7" cy="182.3" r="3" fill="#2a78d6"/>
+<circle cx="690.0" cy="178.4" r="3" fill="#2a78d6"/>
+<polygon fill="#2a78d6" fill-opacity="0.16" points="404.0,281.8 451.7,289.7 499.3,291.7 594.7,296.1 690.0,291.4 690.0,353.8 594.7,357.9 499.3,353.2 451.7,349.3 404.0,344.0"/>
+<polyline fill="none" stroke="#1f2933" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="404.0,312.9 451.7,319.5 499.3,322.4 594.7,327.0 690.0,322.6"/>
+<circle cx="404.0" cy="312.9" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="451.7" cy="319.5" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="499.3" cy="322.4" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="594.7" cy="327.0" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<circle cx="690.0" cy="322.6" r="3" fill="#1f2933" stroke="#1f2933" stroke-width="1.5"/>
+<text transform="translate(18 162.0) rotate(-90)" text-anchor="middle" fill="#616e7c">share in custody</text>
+<text transform="translate(18 325.0) rotate(-90)" text-anchor="middle" fill="#616e7c">difference</text>
+<text x="64" y="452" fill="#616e7c">Each panel has its own custody axis, and none starts at 0.</text>
+<text x="64" y="467" fill="#616e7c">Below, a full point is a difference beyond two standard errors of zero; a ring is one within them.</text>
+<text x="64" y="482" fill="#616e7c">Both arms: the same scenarios, seeds, sensors, flight and radio.</text>
+</svg>

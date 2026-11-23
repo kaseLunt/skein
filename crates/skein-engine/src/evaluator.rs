@@ -423,6 +423,38 @@ pub struct Evaluator {
     heartbeat_aoi: AgeCounts,
     /// Vehicle-ticks held under the custody rule per `SERIES_BIN_TICKS` from tick 1.
     held_by_bin: Vec<u64>,
+    /// Vehicle-samples watched by the team per `SERIES_BIN_TICKS` from tick 1 (`watch`), a sample every
+    /// `WATCH_PERIOD_TICKS`.
+    watched_by_bin: Vec<u64>,
+    /// Per `SERIES_BIN_TICKS` from tick 1 (`orders`): the drone-ticks of custody drones, and those of them spent with
+    /// no live order of the station's.
+    order_ticks_by_bin: Vec<[u64; 2]>,
+}
+
+/// The team's watch is sampled once a second, where custody is counted every tick. A sample runs the custody
+/// association once for each drone, fifty times the picture's one, and a vehicle's watch changes over seconds, not
+/// ticks, so one sample a second reads the same share. At that rate its cost does not show in the browser's tick
+/// (`docs/perf/why-decentralized/wasm-tick.json`, measured before and after in one session).
+pub const WATCH_PERIOD_TICKS: u64 = 10;
+
+/// What the team watches, by the custody rule read from the drones' own tracks in place of the operator's picture
+/// (design note `2026-11-22-why-decentralized`, addendum): a vehicle is watched while some drone's own confirmed track
+/// holds it, inside the same 3σ gate and with a measurement as fresh as the rule asks, in that drone's own custody
+/// association. It is what the team is doing whether or not the station hears it. Not part of `Evaluation`: a runner
+/// asks for it (`skein run --team-watch true`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TeamWatch {
+    /// Seconds between samples.
+    pub sample_period_s: f64,
+    /// The share of vehicle-samples watched over the run.
+    pub watched_fraction: f64,
+    /// The same per 10 s, bin for bin with `Evaluation::custody_by_10s`.
+    pub watched_by_10s: Vec<f64>,
+    /// The share of drone-ticks a custody drone spent with no live order of the station's: every one of them where the
+    /// drones allocate among themselves, and in the arms with a controller the time a drone was on its own.
+    pub without_order_fraction: f64,
+    /// The same per 10 s.
+    pub without_order_by_10s: Vec<f64>,
 }
 
 /// The one-to-one set over the allowed pairs that spec §6.8 picks (`cost` is `None` for the
@@ -574,9 +606,21 @@ impl Evaluator {
         truth: &[VehicleTruth],
         picture: &[Track],
     ) -> Vec<Option<usize>> {
+        Self::pairs_among(rule, tick, dt, truth, picture, |_| true)
+    }
+
+    /// `pairs` over the tracks of `picture` that `counts` accepts; the others hold nothing and keep their index.
+    fn pairs_among(
+        rule: CustodyRule,
+        tick: u64,
+        dt: f64,
+        truth: &[VehicleTruth],
+        picture: &[Track],
+        counts: impl Fn(&Track) -> bool,
+    ) -> Vec<Option<usize>> {
         assign_by_rule(truth.len(), picture.len(), |v, t| {
             let track = &picture[t];
-            if !rule.admits(track, tick, dt) {
+            if !counts(track) || !rule.admits(track, tick, dt) {
                 return None;
             }
             let d = [
@@ -781,6 +825,89 @@ impl Evaluator {
         }
         self.last_vehicle
             .retain(|id, _| picture.binary_search_by(|t| t.id.cmp(id)).is_ok());
+    }
+
+    /// Account one tick of what the team watches (`TeamWatch`), sampled on every `WATCH_PERIOD_TICKS`th tick. `drones`
+    /// gives each drone's own tracks in identity order, as its tracker keeps them. A drone's confirmed tracks are its
+    /// picture: the custody association runs on each drone's alone, under the evaluator's rule, and a vehicle is watched
+    /// if any drone's association holds it.
+    pub fn watch<'a>(
+        &mut self,
+        tick: u64,
+        dt: f64,
+        truth: &[VehicleTruth],
+        drones: impl Iterator<Item = &'a [Track]>,
+    ) {
+        if !tick.is_multiple_of(WATCH_PERIOD_TICKS) {
+            return;
+        }
+        let mut watched = vec![false; truth.len()];
+        for tracks in drones {
+            if watched.iter().all(|w| *w) {
+                break;
+            }
+            let pairs = Self::pairs_among(self.rule, tick, dt, truth, tracks, Track::is_confirmed);
+            for (w, pick) in watched.iter_mut().zip(pairs) {
+                *w |= pick.is_some();
+            }
+        }
+        let bin = (tick.saturating_sub(1) / SERIES_BIN_TICKS) as usize;
+        if self.watched_by_bin.len() <= bin {
+            self.watched_by_bin.resize(bin + 1, 0);
+        }
+        self.watched_by_bin[bin] += watched.iter().filter(|w| **w).count() as u64;
+    }
+
+    /// Account one tick of the fleet's orders: of its `drones` that run the custody brain, `without` have no live order
+    /// of the station's on this tick.
+    pub fn orders(&mut self, tick: u64, without: u64, drones: u64) {
+        let bin = (tick.saturating_sub(1) / SERIES_BIN_TICKS) as usize;
+        if self.order_ticks_by_bin.len() <= bin {
+            self.order_ticks_by_bin.resize(bin + 1, [0; 2]);
+        }
+        self.order_ticks_by_bin[bin][0] += drones;
+        self.order_ticks_by_bin[bin][1] += without;
+    }
+
+    /// What the team watched (`watch`): over the run, and per `SERIES_BIN_TICKS` as the custody series is.
+    pub fn team_watch(&self, dt: f64) -> TeamWatch {
+        let v = self.vehicles.len() as u64;
+        // The samples taken through tick `t`: one on each multiple of the period.
+        let through = |t: u64| t.min(self.ticks) / WATCH_PERIOD_TICKS;
+        let share = |watched: u64, samples: u64| {
+            if samples == 0 || v == 0 {
+                0.0
+            } else {
+                watched as f64 / (v * samples) as f64
+            }
+        };
+        let without = |[drones, without]: [u64; 2]| {
+            if drones == 0 {
+                0.0
+            } else {
+                without as f64 / drones as f64
+            }
+        };
+        TeamWatch {
+            sample_period_s: WATCH_PERIOD_TICKS as f64 * dt,
+            watched_fraction: share(self.watched_by_bin.iter().sum(), through(self.ticks)),
+            watched_by_10s: (0..self.held_by_bin.len() as u64)
+                .map(|b| {
+                    let watched = self.watched_by_bin.get(b as usize).copied().unwrap_or(0);
+                    let samples =
+                        through((b + 1) * SERIES_BIN_TICKS) - through(b * SERIES_BIN_TICKS);
+                    share(watched, samples)
+                })
+                .collect(),
+            without_order_fraction: without(
+                self.order_ticks_by_bin
+                    .iter()
+                    .fold([0; 2], |sum, b| [sum[0] + b[0], sum[1] + b[1]]),
+            ),
+            without_order_by_10s: (0..self.held_by_bin.len())
+                .map(|b| without(self.order_ticks_by_bin.get(b).copied().unwrap_or([0; 2])))
+                .collect(),
+        }
     }
 
     /// Account one tick of the station's contact (M2 spec §13). `heartbeat_ages[i]` is the age in
@@ -1094,6 +1221,134 @@ mod tests {
             vel: Vec2::new(ve, 0.0),
             in_area: true,
         }
+    }
+
+    /// The team's watch on one sampled tick, from each drone's own tracks.
+    fn watched_at(tick: u64, v: &[VehicleTruth], drones: &[Vec<Track>]) -> f64 {
+        let mut ev = Evaluator::new(v.len());
+        for k in 1..=tick {
+            ev.update(k, DT, v, &[], &vec![false; v.len()]);
+        }
+        ev.watch(tick, DT, v, drones.iter().map(Vec::as_slice));
+        // One sample, on a tick that is sampled: the vehicles it counted, over the vehicles.
+        assert_eq!(tick % WATCH_PERIOD_TICKS, 0);
+        ev.watched_by_bin.iter().sum::<u64>() as f64 / v.len() as f64
+    }
+
+    #[test]
+    fn the_team_watches_a_vehicle_some_drones_own_track_holds_by_the_custody_rule() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let at =
+            |seq, e: f64, meas_tick| track(id(1, seq), Vec2::new(e, 0.0), Vec2::ZERO, meas_tick);
+        // One drone holds vehicle 0 (3 m off, σ = 5 m, measured now). Vehicle 1: one drone's track of it was last measured
+        // 5.1 s ago, another's is 30 m off (d² = 36, outside the gate). Half the vehicles are watched.
+        let drones = vec![
+            vec![at(0, 3.0, 100)],
+            vec![at(1, 1003.0, 49)],
+            vec![at(2, 1030.0, 100)],
+            vec![],
+        ];
+        assert_eq!(watched_at(100, &v, &drones), 0.5);
+        // Measured 5.0 s ago, the second drone's track holds vehicle 1: both are watched, by different drones.
+        let mut both = drones.clone();
+        both[1] = vec![at(1, 1003.0, 50)];
+        assert_eq!(watched_at(100, &v, &both), 1.0);
+        // The operator's picture is not read: it was empty throughout, and custody is nil.
+        let mut ev = Evaluator::new(2);
+        for k in 1..=100 {
+            ev.update(k, DT, &v, &[], &[false; 2]);
+            ev.watch(k, DT, &v, both.iter().map(Vec::as_slice));
+        }
+        assert_eq!(ev.summary(DT).custody_fraction, 0.0);
+        // Both tracks are fresh on each of the ten samples.
+        assert_eq!(ev.team_watch(DT).watched_by_10s, vec![1.0]);
+        // No drone, or none with a track: nothing is watched.
+        assert_eq!(watched_at(100, &v, &[]), 0.0);
+        assert_eq!(watched_at(100, &v, &[vec![], vec![]]), 0.0);
+    }
+
+    #[test]
+    fn a_tentative_track_watches_nothing() {
+        // A drone's picture is its confirmed tracks: one detection is not yet a track anyone would report or hold.
+        let v = [truth(0.0, 0.0)];
+        let mut tentative = track(id(1, 0), Vec2::new(3.0, 0.0), Vec2::ZERO, 100);
+        tentative.status = skein_autonomy::TrackStatus::Tentative;
+        assert_eq!(watched_at(100, &v, &[vec![tentative.clone()]]), 0.0);
+        // It holds nothing, and keeps nothing from the confirmed track after it in the drone's list.
+        let confirmed = track(id(1, 1), Vec2::new(4.0, 0.0), Vec2::ZERO, 100);
+        assert_eq!(watched_at(100, &v, &[vec![tentative, confirmed]]), 1.0);
+    }
+
+    #[test]
+    fn a_drones_track_holds_one_vehicle_as_a_picture_track_does() {
+        // Two vehicles at one position and a drone with one track inside both gates: by the custody association that
+        // track holds one of them, the lower id. A second drone with one such track of its own holds the same one.
+        let v = [truth(0.0, 0.0), truth(0.0, 0.0)];
+        let one = |origin| vec![track(id(origin, 0), Vec2::new(3.0, 0.0), Vec2::ZERO, 100)];
+        assert_eq!(watched_at(100, &v, &[one(1)]), 0.5);
+        assert_eq!(watched_at(100, &v, &[one(1), one(2)]), 0.5);
+        // A drone with two tracks there holds both.
+        let two = vec![
+            track(id(3, 0), Vec2::new(3.0, 0.0), Vec2::ZERO, 100),
+            track(id(3, 1), Vec2::new(-3.0, 0.0), Vec2::ZERO, 100),
+        ];
+        assert_eq!(watched_at(100, &v, &[one(1), two]), 1.0);
+    }
+
+    #[test]
+    fn drone_ticks_with_no_live_order_are_counted_over_the_run_and_per_bin() {
+        let v = [truth(0.0, 0.0)];
+        let mut ev = Evaluator::new(1);
+        // 250 ticks of 50 drones: all under orders for 100 ticks, 15 without for the next 100, every one without after.
+        for k in 1..=250u64 {
+            ev.update(k, DT, &v, &[], &[false]);
+            ev.orders(k, [0, 15, 50][((k - 1) / 100) as usize], 50);
+        }
+        let w = ev.team_watch(DT);
+        assert_eq!(w.without_order_by_10s, vec![0.0, 0.3, 1.0]);
+        assert_eq!(
+            w.without_order_fraction,
+            (15.0 * 100.0 + 50.0 * 50.0) / (50.0 * 250.0)
+        );
+        // No custody drone, nothing counted: no share to give.
+        let mut none = Evaluator::new(1);
+        none.update(1, DT, &v, &[], &[false]);
+        none.orders(1, 0, 0);
+        assert_eq!(none.team_watch(DT).without_order_fraction, 0.0);
+        assert_eq!(none.team_watch(DT).without_order_by_10s, vec![0.0]);
+    }
+
+    #[test]
+    fn the_teams_watch_is_sampled_once_a_second_and_binned_as_custody_is() {
+        assert_eq!(WATCH_PERIOD_TICKS, 10);
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let mut ev = Evaluator::new(2);
+        // 250 ticks. A drone's track holds vehicle 0 through tick 100 and on tick 105 alone after it; from tick 201 two
+        // drones hold both vehicles.
+        for k in 1..=250u64 {
+            ev.update(k, DT, &v, &[], &[false; 2]);
+            let first = track(id(1, 0), Vec2::new(3.0, 0.0), Vec2::ZERO, k);
+            let second = track(id(2, 0), Vec2::new(1003.0, 0.0), Vec2::ZERO, k);
+            let drones: Vec<Vec<Track>> = match k {
+                1..=100 | 105 => vec![vec![first]],
+                201.. => vec![vec![first], vec![second]],
+                _ => vec![],
+            };
+            ev.watch(k, DT, &v, drones.iter().map(Vec::as_slice));
+        }
+        let w = ev.team_watch(DT);
+        assert_eq!(w.sample_period_s, 1.0);
+        // Bin for bin with the custody series: ten samples in each full bin, five in the last. Tick 105 is no sample.
+        assert_eq!(w.watched_by_10s.len(), ev.summary(DT).custody_by_10s.len());
+        assert_eq!(w.watched_by_10s, vec![0.5, 0.0, 1.0]);
+        // Over the run: 10 samples of one vehicle and 5 of two, of 25 samples of two vehicles.
+        assert_eq!(w.watched_fraction, 20.0 / 50.0);
+        // Before the first sample there is nothing to divide by.
+        let mut early = Evaluator::new(2);
+        early.update(1, DT, &v, &[], &[false; 2]);
+        early.watch(1, DT, &v, std::iter::empty());
+        assert_eq!(early.team_watch(DT).watched_fraction, 0.0);
+        assert_eq!(early.team_watch(DT).watched_by_10s, vec![0.0]);
     }
 
     #[test]

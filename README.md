@@ -16,6 +16,8 @@ have no affiliation.
 
 - **No central controller.** Each drone runs its own tracker and bids in an auction for which
   vehicle to watch, using only what it has sensed and the messages that actually reached it.
+  [Measured against a station that assigns the work](#against-a-central-controller): the station
+  does slightly better, and the team keeps watching without it.
 - **The ground station knows only what it hears.** The operator's picture is built from received
   reports. When a drone falls silent, the console shows where and when it was last heard, and says
   so.
@@ -99,8 +101,9 @@ flowchart LR
 
 The design is in [docs/specs](docs/specs/). Each part has a study note that explains the idea, the
 equations, the tuning and the limits: [sensing and tracking](docs/study/m1a-sense-and-track.md),
-[search and custody](docs/study/m1b-search-and-custody.md), [the radio](docs/study/m2a-radio.md)
-and [jamming](docs/study/m2b-jamming.md).
+[search and custody](docs/study/m1b-search-and-custody.md), [the radio](docs/study/m2a-radio.md),
+[jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md) and
+[the comparison with a central controller](docs/study/v03-why-decentralized.md).
 
 ## Measured, not asserted
 
@@ -116,9 +119,64 @@ Every figure below comes from a file or a command in this repository.
 | Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 177,148 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2c/check-interference.json) |
 | A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 18.7 s at the median and 23.1 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
 | An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 3.6 s after the heal at the median and 7.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
-| Native and browser builds agree | identical state digests on every tick, 12 of 12 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
+| The auction is measured against a controller | a station that assigns custody holds more in the operator's picture in 14 of 14 settings, by 0.15 to 2.0 points of custody over 60 paired seeds; what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [below](#against-a-central-controller) |
+| Native and browser builds agree | identical state digests on every tick, 15 of 15 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
-| It is tested | 749 Rust tests, 1,477 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 830 Rust tests, 1,480 web unit tests and 96 browser tests, with seven multi-seed gates and a sampled check of the comparison study in CI | [ci.yml](.github/workflows/ci.yml) |
+
+## Against a central controller
+
+Skein's team has no central controller. v0.3 built one and measured the team against it, with the
+question put so that it could come out either way. It did not come out in the auction's favour.
+
+The controller is the ground station assigning every custody slot once a second, by an exact
+assignment over its own picture, with the same scoring, sensors, radio and seeds as the auction.
+Four arms were run on 14 settings, from a perfect network to the station cut off from all 50
+drones, on 60 paired seeds each: 3,360 runs.
+
+| Arm | When no order reaches a drone, it |
+|---|---|
+| Decentralized | runs the auction. There are no orders |
+| Central | falls back to the auction |
+| Central, each for itself | takes a vehicle its own sensor is watching, and tells nobody |
+| Controller alone | keeps the task it was last given, then searches |
+
+- **The auction holds more custody than the controller in none of the 14 settings.** The controller
+  leads by 0.3 to 0.8 points of custody in the operator's picture in 12 of them, by 2.0 points with
+  45 of 50 drones cut off and by 0.15 with all 50, its thinnest lead at 2.2 standard errors. It
+  leads by 0.3 points on a perfect network too,
+  so the lead comes from how it assigns the work and not from the network. The 14 settings are one
+  world and one set of seeds, so they are not fourteen confirmations.
+- **What a drone does when no order reaches it made no measurable difference.** The three arms with
+  a controller are within 0.0002 of each other at all eight cells the design named for the claim,
+  where differences of 0.0001 to 0.0008 would have shown.
+- **The team keeps watching when it loses its station. The operator stops seeing.** With the
+  station cut off from every drone for four minutes, the operator's picture holds 1.4 % of the
+  vehicles, under every arm. What the decentralized team itself watches, by its drones' own tracks,
+  is the same as with no cut on all 60 seeds: it takes no task from the station, so there is
+  nothing to lose. The central arm's own watch is within error of what it is with no cut. Custody
+  in the picture is back at 98 % in the first ten seconds after the link returns.
+
+![Custody against disruption under four arms, in three columns: Cut Off by how long 15 of 50 drones are cut, Valley Watch (contested) by how long the source of interference is on, and Cut Off's world by how many of the 50 drones lose the station. Top row: custody in the operator's picture. The decentralized line lies below the three lines of the arms with a controller, which overlap; in the third column all four fall together from 0.73 to 0.45 as more drones are cut off. Second row: decentralized minus central, below zero at every step. The three rows beneath, the differences among the arms with a controller, lie on zero.](docs/perf/why-decentralized/sweep.svg)
+
+Why so little separates the arms: these scenes fly 50 drones over 12 vehicles that are all present
+from the start. A search divided by gossip goes on under every arm and keeps a vehicle in view
+whether or not a custodian is named, so an auction has little left to decide. A scarcer fleet,
+vehicles that arrive during a cut and drones that are lost are where it might matter. None of the
+three is measured. The first two are next on the [roadmap](docs/roadmap.md).
+
+The study changed three times under review, and each change is in the record. Two adversarial
+reviews reproduced the numbers to the last digit, and each overturned something said about them: a
+baseline check too small to see what it looked for, a sentence in the design that misnamed the
+measure, and a comparison arm whose rule stopped the search and would have credited the auction
+with a point of custody it had not earned. The superseded readings are kept beside the final one
+([first](docs/perf/why-decentralized/sweep-first.json),
+[second](docs/perf/why-decentralized/sweep-second.json)). The
+[design note](docs/specs/2026-11-22-why-decentralized.md) has the rules and its three addenda, the
+[study note](docs/study/v03-why-decentralized.md) the method and the questions a reviewer would
+ask, and the [release note](docs/releases/v0.3-why-decentralized.md) the limits. Two more charts
+show [what the team itself watches](docs/perf/why-decentralized/watched.svg) and
+[custody through a run with the station lost](docs/perf/why-decentralized/return.svg).
 
 ## Limits
 
@@ -141,7 +199,11 @@ Every figure below comes from a file or a command in this repository.
   record, its reasons included. The map, the lists, the counts and a silent drone's card are built
   from what the ground station has received. Sending a drone's reasons over the radio is not built
   (`web/src/guide/aboutText.test.ts` holds this to the code's branch).
-- **Not built yet.** A measured comparison against a central controller.
+- **The comparison.** The controller was measured in dense scenes only: 50 drones to 12 vehicles,
+  every vehicle present from the start, cuts of at most six minutes. Custody there is read from
+  the station's picture, which favours a station that assigns. The radio model has no capacity
+  limit, so the size of the controller's broadcast costs it nothing. The controller is a
+  comparison arm of the engine and its tools; opening a scene under it in the app is not built.
 
 The [roadmap](docs/roadmap.md) says what comes next.
 

@@ -16,7 +16,7 @@ pub use reconnect::check_reconnect;
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{
-    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS,
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS, TeamWatch,
 };
 use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
@@ -33,7 +33,7 @@ use skein_engine::testworld::{
 use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, NodeId};
-use skein_model::params::{DroneParams, Helpers, TrackingParams};
+use skein_model::params::{Allocation, DroneParams, Fallback, Helpers, TrackingParams};
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -132,6 +132,10 @@ pub fn read_inputs(
 /// - `helpers` sets the help the stranded side gives itself, `custody.helpers` (§7.4, §17 item 5).
 /// - `default_altitudes` flies the fleet at its default search and observation altitudes, whatever the scenario sets:
 ///   Stranded is written for 150 m, and its reading at the defaults is this arm's.
+/// - `allocation` sets who allocates custody, `custody.allocation`: the central comparison arm, or the auction on a
+///   scenario written for that arm (design note `2026-11-22-why-decentralized`).
+/// - `fallback` sets what a drone does under the central allocation with no live assignment, `custody.fallback`: the
+///   auction, each for itself, or nothing of its own (the arms of the note's addenda).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -141,6 +145,8 @@ pub struct Arm {
     pub jammers_off: bool,
     pub helpers: Option<Helpers>,
     pub default_altitudes: bool,
+    pub allocation: Option<Allocation>,
+    pub fallback: Option<Fallback>,
 }
 
 impl Arm {
@@ -172,6 +178,12 @@ impl Arm {
             let d = DroneParams::default();
             (s.drone.search_agl, s.drone.observation_agl) = (d.search_agl, d.observation_agl);
         }
+        if let Some(a) = self.allocation {
+            s.custody.allocation = a;
+        }
+        if let Some(f) = self.fallback {
+            s.custody.fallback = f;
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -189,6 +201,17 @@ impl Arm {
             (self.helpers == Some(Helpers::None), "helpers none"),
             (self.helpers == Some(Helpers::Climb), "helpers climb"),
             (self.default_altitudes, "default altitudes"),
+            (
+                self.allocation == Some(Allocation::Auction),
+                "allocation auction",
+            ),
+            (
+                self.allocation == Some(Allocation::Central),
+                "allocation central",
+            ),
+            (self.fallback == Some(Fallback::Auction), "fallback auction"),
+            (self.fallback == Some(Fallback::None), "fallback none"),
+            (self.fallback == Some(Fallback::Solo), "fallback solo"),
         ];
         let parts: Vec<&str> = on
             .into_iter()
@@ -307,6 +330,10 @@ pub struct RunSummary {
     /// The radio's delivery figures (M2 spec §13); absent on the ideal channel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel: Option<ChannelStats>,
+    /// What the team watched, from its drones' own tracks (`skein run --team-watch true`); absent unless asked for, so
+    /// a summary as committed is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_watch: Option<TeamWatch>,
 }
 
 pub fn run(
@@ -314,6 +341,26 @@ pub fn run(
     seed: u64,
     ticks: u64,
     inputs: &[InputEntry],
+) -> Result<RunSummary, CliError> {
+    run_with(bundle, seed, ticks, inputs, false)
+}
+
+/// `run`, with what the team watched beside the evaluation (`RunSummary::team_watch`).
+pub fn run_with_team_watch(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[InputEntry],
+) -> Result<RunSummary, CliError> {
+    run_with(bundle, seed, ticks, inputs, true)
+}
+
+fn run_with(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[InputEntry],
+    team_watch: bool,
 ) -> Result<RunSummary, CliError> {
     let scenario = bundle.scenario.name.clone();
     let mut sim = scheduled_sim(bundle, seed, inputs)?;
@@ -332,6 +379,7 @@ pub fn run(
         evaluation: sim.evaluation(),
         arm: None,
         channel: sim.radio().map(|c| c.stats().clone()),
+        team_watch: team_watch.then(|| sim.team_watch()),
     })
 }
 

@@ -102,6 +102,9 @@ pub fn station_view<'a>(w: &'a World, tick: u64, inbox: &'a [Message]) -> Statio
         radio: &w.radio,
         radio_observation: None,
         antenna_m: 2.0,
+        drone: &w.params,
+        sensor: &w.sensor,
+        custody: &w.custody,
     }
 }
 

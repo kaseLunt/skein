@@ -5,6 +5,16 @@
 #   station releases climbers. On seed 91 with the operator's order, drone 4 is listed for release at tick 4,300, hears
 #   the plan and starts down at 4,301, and the station counts it down at 4,527: run-wasm.mjs's resume, at tick 4,500,
 #   falls in its descent. A second release, drone 5's, comes at 7,600.
+# - cut-off-central: Cut Off with `custody.allocation` set to `central`, the comparison arm no committed scenario
+#   selects (docs/specs/2026-11-22-why-decentralized.md): the station assigns custody, and the 15 drones cut from 300 s
+#   to 420 s fall back to the auction by 310 s and follow again after the heal. run-wasm.mjs's resume, at tick 3,600,
+#   falls mid-cut: the connected drones hold live orders, the cut ones the last they heard.
+# - cut-off-controller-alone: the same with `custody.fallback` set to `none`, the note's addendum's third arm: a drone
+#   with no live order keeps the slot it was last given and makes no bid. The round's branch for it is one case 13 never
+#   takes. At the resume, tick 3,600, the 15 cut drones have been without a live order for 50 s.
+# - cut-off-each-for-itself: the same with `custody.fallback` set to `solo`, the second addendum's arm between the two:
+#   a drone with no live order takes the slot it scores highest, reads no claim and gossips none. Another branch of
+#   the round, and the one gossip with no claim in it. At the resume the 15 cut drones are each for itself.
 test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
 straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road-parity.json
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json
@@ -17,3 +27,6 @@ far-valleys scenarios/far-valleys.json 1 9600 scenarios/inputs/far-valleys-parit
 valley-watch-contested scenarios/valley-watch-contested.json 1 12000 scenarios/inputs/valley-watch-contested-parity.json
 stranded scenarios/stranded.json 1 9000 scenarios/inputs/stranded-parity.json
 stranded-default-altitudes tools/parity/fixtures/stranded-default-altitudes.json 91 9000 scenarios/inputs/stranded-order.json
+cut-off-central tools/parity/fixtures/cut-off-central.json 1 7200 scenarios/inputs/cut-off-parity.json
+cut-off-controller-alone tools/parity/fixtures/cut-off-controller-alone.json 1 7200 scenarios/inputs/cut-off-parity.json
+cut-off-each-for-itself tools/parity/fixtures/cut-off-each-for-itself.json 1 7200 scenarios/inputs/cut-off-parity.json

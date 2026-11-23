@@ -1,7 +1,7 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
-use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
+use crate::evaluator::{Evaluation, Evaluator, TeamWatch, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
@@ -37,6 +37,10 @@ use std::sync::Arc;
 
 /// The decision policy running on a drone. New policies (M5 baselines) are new variants.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a fleet flies one policy, so no run holds the smaller brain beside the larger"
+)]
 pub enum DroneBrain {
     Patrol(PatrolBrain),
     Custody(CustodyBrain),
@@ -740,6 +744,10 @@ impl Sim {
     pub fn evaluation(&self) -> Evaluation {
         self.state.evaluator.summary(DT)
     }
+    /// What the team has watched so far, from its drones' own tracks against the truth (`evaluator::TeamWatch`).
+    pub fn team_watch(&self) -> TeamWatch {
+        self.state.evaluator.team_watch(DT)
+    }
     /// Each drone's detections from the latest tick, by drone index.
     pub fn observations(&self) -> &[Vec<Detection>] {
         &self.observations
@@ -1160,6 +1168,9 @@ impl Sim {
                 .radio()
                 .and_then(|c| c.jamming.observations.first()),
             antenna_m: sc.antenna_m(t),
+            drone: params,
+            sensor,
+            custody,
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -1233,6 +1244,20 @@ impl Sim {
             st.station.picture(),
             &self.detected,
         );
+        // What the team watches, from each drone's own tracks, heard by the station or not.
+        st.evaluator.watch(
+            t,
+            DT,
+            &self.vehicle_truth,
+            st.drones.iter().map(|d| d.brain.perception().tracks()),
+        );
+        // How many custody drones have no live order of the station's: all of them, unless the station allocates.
+        let (mut custody_drones, mut without_order) = (0, 0);
+        for c in st.drones.iter().filter_map(|d| d.brain.custody()) {
+            custody_drones += 1;
+            without_order += u64::from(c.order(t).is_none());
+        }
+        st.evaluator.orders(t, without_order, custody_drones);
         // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
         self.heartbeat_ages.clear();
         let mut heard = 0;
@@ -1711,11 +1736,14 @@ fn custody_takes<'a>(
 /// list none of its side, and while climbed the last one that named it) and the appended relay plan payload; the
 /// station's releases: cut-off groups, reconnected-since ticks, helpers with their served sets, pre-climb altitudes
 /// and levels, their passing turns in a row and, once they start down, their descents, the release list and its plan
-/// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs).
-/// One number covers a milestone in progress: 10 is M2c's, unreleased (`main` is at 9), and its layout has changed
-/// under that number as M2c's state grew. A format-10 snapshot from an earlier M2c build passes the check below and
-/// is then misread by a later one. Nothing keeps a snapshot across builds.
-const SNAPSHOT_FORMAT: u32 = 10;
+/// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs; 11:
+/// each custody brain's order, the newest station assignment that covers it (`central::Order`: `None` in every arm but
+/// the central comparison arm), the appended assignment payload, and the evaluator's counts per 10 s of what the team
+/// watches and of the drone-ticks spent with no live order (`Evaluator::watch`, `Evaluator::orders`)).
+/// One number covers a milestone in progress, and its layout may change under that number as the milestone's state
+/// grows: 10 was M2c's and is released as v0.2, so the central arm's state takes 11. Nothing keeps a snapshot across
+/// builds.
+const SNAPSHOT_FORMAT: u32 = 11;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -3700,7 +3728,7 @@ mod tests {
     }
 
     /// The scenario file at `path` in the repository, its terrain and roads read from beside it.
-    fn bundle_at(path: &str) -> Arc<ScenarioBundle> {
+    pub(super) fn bundle_at(path: &str) -> Arc<ScenarioBundle> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(path);
@@ -3729,7 +3757,11 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
-    fn scheduled(bundle: &Arc<ScenarioBundle>, seed: u64, inputs: &[ScheduledInput]) -> Sim {
+    pub(super) fn scheduled(
+        bundle: &Arc<ScenarioBundle>,
+        seed: u64,
+        inputs: &[ScheduledInput],
+    ) -> Sim {
         let mut s = Sim::new(Arc::clone(bundle), seed);
         for i in inputs {
             s.schedule(i.clone()).unwrap();
@@ -4635,7 +4667,7 @@ mod tests {
     /// `direct`, saved now and restored into a fresh run: the restored state is the saved one field for field (a field left
     /// out of the snapshot is not, and the digest alone would not show it, being made of the same saved fields), and the
     /// two runs keep one digest for `ticks` more.
-    fn assert_resumes(direct: &mut Sim, b: &Arc<ScenarioBundle>, seed: u64, ticks: u64) {
+    pub(super) fn assert_resumes(direct: &mut Sim, b: &Arc<ScenarioBundle>, seed: u64, ticks: u64) {
         let mut resumed = Sim::new(Arc::clone(b), seed);
         resumed.load_snapshot(&direct.snapshot()).unwrap();
         assert!(
@@ -6721,6 +6753,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod central_tests;
 #[cfg(test)]
 mod heal_console_tests;
 #[cfg(test)]

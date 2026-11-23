@@ -14,7 +14,7 @@ something a machine can check.
   empty repository to the M2b release.
 - About 33,000 lines of Rust and 30,000 lines of TypeScript, with about 51,000 lines of tests
   beside them.
-- 749 Rust tests, 1,477 web unit tests and 96 browser tests, plus seven multi-seed behaviour gates,
+- 830 Rust tests, 1,480 web unit tests and 96 browser tests, plus seven multi-seed behaviour gates,
   all in CI on every pull request.
 - 44 numbered decisions that were mine to make, recorded in the
   [decision log](history/roadmap-through-m2b.md#owner-decisions).
@@ -108,6 +108,15 @@ the measurements at the end of each milestone, and I approved the merges.
   before touching anything. That visit still listed eighteen points of confusion. The largest,
   captions that changed faster than they could be read, was fixed before release, and the rest are
   in the roadmap. The tour should have come first.
+- **The measurement built to support the premise did not support it.** By v0.3 the lead agent held
+  the routine decisions. It ran the team against a central controller, with the question put so
+  that it could come out either way. The controller held slightly more vehicles in every setting.
+  Two adversarial reviews reproduced the numbers to the last digit and still overturned what was
+  said about them: a baseline check too small to see anything, a sentence in the design that
+  misnamed the measure, and a comparison arm whose rule made the auction look a point better than
+  it was. The result is published as measured, with the superseded readings beside it
+  ([release note](releases/v0.3-why-decentralized.md)). A comparison arm needs as much review as
+  the thing it is compared with.
 
 ## What I would keep
 

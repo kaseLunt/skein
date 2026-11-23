@@ -1,8 +1,8 @@
 use skein_cli::{
     Arm, CONTACT_BOUND_S, base64, bench_links, bench_los, bench_steps, bench_steps_on,
     check_contact, check_custody, check_interference, custody_series, custody_svg, digest_stream,
-    export_run, handoff, load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds,
-    write_test_world,
+    export_run, handoff, load_bundle, read_inputs, ridge_world, run, run_with_team_watch,
+    station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
 use skein_engine::scenario::{
@@ -15,7 +15,7 @@ use skein_engine::testworld::{
 };
 use skein_engine::vehicles;
 use skein_model::geom::Vec2;
-use skein_model::params::Helpers;
+use skein_model::params::{Allocation, Fallback, Helpers};
 use skein_model::terrain::TerrainHeader;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -152,12 +152,22 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
     assert_eq!(listed, committed);
     assert_eq!(
         fixtures,
-        vec![PARITY_FIXTURE.to_owned()],
-        "the one fixture, and its file is listed"
+        vec![
+            PARITY_FIXTURE.to_owned(),
+            CENTRAL_PARITY_FIXTURE.to_owned(),
+            ALONE_PARITY_FIXTURE.to_owned(),
+            SOLO_PARITY_FIXTURE.to_owned()
+        ],
+        "the four fixtures, and each file is listed"
     );
     assert_eq!(
         files_in("tools/parity/fixtures", ".json"),
-        vec!["stranded-default-altitudes.json".to_owned()]
+        vec![
+            "cut-off-central.json".to_owned(),
+            "cut-off-controller-alone.json".to_owned(),
+            "cut-off-each-for-itself.json".to_owned(),
+            "stranded-default-altitudes.json".to_owned()
+        ]
     );
 }
 
@@ -194,6 +204,187 @@ fn the_parity_fixture_is_stranded_at_the_default_altitudes_and_nothing_else() {
         fixture.scenario.roads.clone(),
     );
     assert_eq!(fixture.scenario, at_defaults);
+}
+
+const CENTRAL_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-central.json";
+
+/// The central arm's parity fixture is the committed Cut Off with `custody.allocation` set to `central`, and nothing
+/// else: its file is `scenarios/cut-off.json` with that one option, its terrain and roads named from where it lies, and
+/// loaded it is that scenario's `--allocation central` arm. No committed scenario selects the arm; the parity runners
+/// take a scenario file and no arm, so the arm is written out, and this holds the copy to its source.
+#[test]
+fn the_central_parity_fixture_is_cut_off_under_the_central_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json("scenarios/cut-off.json");
+    assert!(
+        expected.get("custody").is_none(),
+        "Cut Off sets no custody option"
+    );
+    expected["custody"] = serde_json::json!({ "allocation": "central" });
+    for key in ["terrain", "roads"] {
+        expected[key] = format!("../../../scenarios/{}", expected[key].as_str().unwrap()).into();
+    }
+    assert_eq!(json(CENTRAL_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        ..Arm::default()
+    };
+    assert_eq!(arm.name().as_deref(), Some("allocation central"));
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(CENTRAL_PARITY_FIXTURE)).unwrap();
+    let mut central = arm.apply(&cut_off).unwrap().scenario;
+    assert_ne!(central, cut_off.scenario);
+    (central.terrain, central.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, central);
+    // The arm changes that one option, and `--allocation auction` on the fixture is Cut Off again.
+    let mut back = Arm {
+        allocation: Some(Allocation::Auction),
+        ..Arm::default()
+    }
+    .apply(&fixture)
+    .unwrap()
+    .scenario;
+    (back.terrain, back.roads) = (
+        cut_off.scenario.terrain.clone(),
+        cut_off.scenario.roads.clone(),
+    );
+    assert_eq!(back, cut_off.scenario);
+}
+
+const ALONE_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-controller-alone.json";
+
+/// The controller-alone arm's parity fixture is the committed Cut Off with `custody.allocation` set to `central` and
+/// `custody.fallback` to `none`, and nothing else: loaded, it is that scenario's `--allocation central --fallback none`
+/// arm, and one option away from the central arm's fixture.
+#[test]
+fn the_controller_alone_parity_fixture_is_cut_off_under_that_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json(CENTRAL_PARITY_FIXTURE);
+    expected["custody"]["fallback"] = "none".into();
+    assert_eq!(json(ALONE_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        fallback: Some(Fallback::None),
+        ..Arm::default()
+    };
+    assert_eq!(
+        arm.name().as_deref(),
+        Some("allocation central, fallback none")
+    );
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(ALONE_PARITY_FIXTURE)).unwrap();
+    assert!(fixture.scenario.custody.alone_without_orders());
+    let mut alone = arm.apply(&cut_off).unwrap().scenario;
+    (alone.terrain, alone.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, alone);
+    // `--fallback auction` on it is the central arm's fixture.
+    let central = load_bundle(&repo().join(CENTRAL_PARITY_FIXTURE)).unwrap();
+    let back = Arm {
+        fallback: Some(Fallback::Auction),
+        ..Arm::default()
+    }
+    .apply(&fixture)
+    .unwrap()
+    .scenario;
+    assert_eq!(back, central.scenario);
+}
+
+const SOLO_PARITY_FIXTURE: &str = "tools/parity/fixtures/cut-off-each-for-itself.json";
+
+/// The each-for-itself arm's parity fixture is the central arm's with `custody.fallback` set to `solo`, and nothing
+/// else: loaded, it is Cut Off's `--allocation central --fallback solo` arm.
+#[test]
+fn the_each_for_itself_parity_fixture_is_cut_off_under_that_arm_and_nothing_else() {
+    let json = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(repo().join(path)).unwrap()).unwrap()
+    };
+    let mut expected = json(CENTRAL_PARITY_FIXTURE);
+    expected["custody"]["fallback"] = "solo".into();
+    assert_eq!(json(SOLO_PARITY_FIXTURE), expected);
+    let arm = Arm {
+        allocation: Some(Allocation::Central),
+        fallback: Some(Fallback::Solo),
+        ..Arm::default()
+    };
+    assert_eq!(
+        arm.name().as_deref(),
+        Some("allocation central, fallback solo")
+    );
+    let cut_off = load_bundle(&repo().join("scenarios/cut-off.json")).unwrap();
+    let fixture = load_bundle(&repo().join(SOLO_PARITY_FIXTURE)).unwrap();
+    assert!(fixture.scenario.custody.solo_without_orders());
+    let mut solo = arm.apply(&cut_off).unwrap().scenario;
+    (solo.terrain, solo.roads) = (
+        fixture.scenario.terrain.clone(),
+        fixture.scenario.roads.clone(),
+    );
+    assert_eq!(fixture.scenario, solo);
+}
+
+/// No committed scenario selects the central arm or the controller alone: they are comparisons, reached by an arm flag
+/// or a fixture alone, so no committed digest is either arm's.
+#[test]
+fn no_committed_scenario_selects_the_central_arm() {
+    for name in files_in("scenarios", ".json") {
+        let path = repo().join("scenarios").join(&name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("allocation") && !text.contains("fallback"),
+            "{name}"
+        );
+        let s = Scenario::from_json(&text).unwrap();
+        assert_eq!(s.custody.allocation, Allocation::Auction, "{name}");
+        assert_eq!(s.custody.fallback, Fallback::Auction, "{name}");
+    }
+}
+
+/// `skein run`'s summary is as committed unless the team's watch is asked for: the key is absent, and nothing else of the
+/// summary differs with it there. The watch itself is a share per 10 s, bin for bin with custody's.
+#[test]
+fn a_run_reports_what_the_team_watched_only_when_asked() {
+    let bundle = Arc::new(radio_crossing_bundle(Vec::new()));
+    let plain = run(Arc::clone(&bundle), 1, 600, &[]).unwrap();
+    let asked = run_with_team_watch(Arc::clone(&bundle), 1, 600, &[]).unwrap();
+    let (mut a, b) = (
+        serde_json::to_value(&asked).unwrap(),
+        serde_json::to_value(&plain).unwrap(),
+    );
+    assert!(b.get("team_watch").is_none());
+    let watch = a
+        .as_object_mut()
+        .unwrap()
+        .remove("team_watch")
+        .expect("asked for");
+    assert_eq!(a, b);
+    assert_eq!(watch["sample_period_s"], 1.0);
+    let series = watch["watched_by_10s"].as_array().unwrap();
+    assert_eq!(series.len(), plain.evaluation.custody_by_10s.len());
+    let fraction = watch["watched_fraction"].as_f64().unwrap();
+    assert!(fraction > 0.2 && fraction <= 1.0, "{fraction}");
+    let mean = series.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / series.len() as f64;
+    assert!(
+        (mean - fraction).abs() < 1e-12,
+        "six full bins: {mean} against {fraction}"
+    );
+    // Under the auction no drone ever has an order of the station's.
+    assert_eq!(watch["without_order_fraction"], 1.0);
+    assert!(
+        watch["without_order_by_10s"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| *x == 1.0)
+    );
 }
 
 #[test]

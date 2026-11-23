@@ -2,10 +2,13 @@
 
 use crate::TICK_HZ;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::central;
 use skein_model::geom::Vec2;
 use skein_model::mission::MissionArea;
 use skein_model::msg::{NodeId, PatrolArea};
-use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use skein_model::params::{
+    Allocation, CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams,
+};
 use skein_model::radio::RadioParams;
 use skein_model::roads::{RoadError, RoadGraph};
 use skein_model::terrain::{Terrain, TerrainError};
@@ -437,6 +440,17 @@ impl ScenarioBundle {
         if !s.channel.is_ideal() && s.fleet.count() > MAX_RADIO_DRONES {
             return invalid(format!(
                 "the radio channel takes at most {MAX_RADIO_DRONES} drones, found {}",
+                s.fleet.count()
+            ));
+        }
+        // The station's round under the central allocation counts on a bounded fleet (`central::MAX_DRONES`): a larger
+        // one is refused here, where it would otherwise run with the drones past the bound never given an order.
+        if s.custody.allocation == Allocation::Central
+            && s.fleet.count() as usize > central::MAX_DRONES
+        {
+            return invalid(format!(
+                "custody.allocation central takes at most {} drones, found {}",
+                central::MAX_DRONES,
                 s.fleet.count()
             ));
         }
@@ -956,6 +970,32 @@ mod tests {
             Policy::Patrol,
             "the policy defaults per group"
         );
+    }
+
+    #[test]
+    fn the_central_allocation_is_refused_above_the_fleet_its_round_counts_on() {
+        let fleet = |count: u32| {
+            Fleet::Groups(vec![FleetSpec {
+                count,
+                launch_center: Vec2::new(500.0, 500.0),
+                launch_radius: 0.0,
+                policy: Policy::Custody,
+            }])
+        };
+        let central = |count| {
+            with(|s| {
+                s.fleet = fleet(count);
+                s.custody.allocation = Allocation::Central;
+            })
+        };
+        assert_eq!(skein_autonomy::central::MAX_DRONES, 512);
+        assert!(central(512).is_ok());
+        assert_eq!(
+            central(513).unwrap_err().to_string(),
+            "invalid scenario: custody.allocation central takes at most 512 drones, found 513"
+        );
+        // The auction has no station's round, and no such bound.
+        assert!(with(|s| s.fleet = fleet(513)).is_ok());
     }
 
     #[test]

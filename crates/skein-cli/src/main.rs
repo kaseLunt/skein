@@ -6,11 +6,11 @@ use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
     check_intent, check_interference, check_mast, check_reconnect, coverage_map, custody_series,
     custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs, ridge_world,
-    run, write_test_world, write_web_fixtures,
+    run, run_with_team_watch, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
-use skein_model::params::Helpers;
+use skein_model::params::{Allocation, Fallback, Helpers};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 const USAGE: &str = "usage: skein <command> [--flag value …]
 
 commands:
-  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [ARM]
+  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [--team-watch true] [ARM]
   digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE [ARM]
   bench         --scenario FILE [--seed N] [--warm-up N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
@@ -39,10 +39,19 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central] [--fallback auction|none|solo]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 6] = ["channel", "mast", "cuts", "jammers", "helpers", "altitudes"];
+const ARM_FLAGS: [&str; 8] = [
+    "channel",
+    "mast",
+    "cuts",
+    "jammers",
+    "helpers",
+    "altitudes",
+    "allocation",
+    "fallback",
+];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -143,6 +152,27 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
                 return Err(CliError(format!("--altitudes takes default, found {v}")));
             }
         },
+        allocation: match flags.get("allocation") {
+            None => None,
+            Some("auction") => Some(Allocation::Auction),
+            Some("central") => Some(Allocation::Central),
+            Some(v) => {
+                return Err(CliError(format!(
+                    "--allocation takes auction or central, found {v}"
+                )));
+            }
+        },
+        fallback: match flags.get("fallback") {
+            None => None,
+            Some("auction") => Some(Fallback::Auction),
+            Some("none") => Some(Fallback::None),
+            Some("solo") => Some(Fallback::Solo),
+            Some(v) => {
+                return Err(CliError(format!(
+                    "--fallback takes auction, none or solo, found {v}"
+                )));
+            }
+        },
     })
 }
 
@@ -181,21 +211,29 @@ fn cli(args: &[String]) -> Result<(), CliError> {
     let flags = Flags::parse(rest)?;
     match command.as_str() {
         "run" | "digest" => {
-            flags.accept(
-                command,
-                &[
-                    &["scenario", "seed", "ticks", "inputs", "out"][..],
-                    &ARM_FLAGS,
-                ]
-                .concat(),
-            )?;
+            // What the team watched is a reading of `run`'s alone.
+            let own: &[&str] = if command == "run" {
+                &["scenario", "seed", "ticks", "inputs", "out", "team-watch"]
+            } else {
+                &["scenario", "seed", "ticks", "inputs", "out"]
+            };
+            flags.accept(command, &[own, &ARM_FLAGS].concat())?;
+            let team_watch = match flags.get("team-watch") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--team-watch takes true, found {v}"))),
+            };
             let arm = arm(&flags)?;
             let bundle = arm_bundle(&flags, &arm)?;
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
             if command == "run" {
-                let mut summary = run(bundle, seed, ticks, &inputs)?;
+                let mut summary = if team_watch {
+                    run_with_team_watch(bundle, seed, ticks, &inputs)?
+                } else {
+                    run(bundle, seed, ticks, &inputs)?
+                };
                 summary.arm = arm.name();
                 emit(to_json(&summary), flags.get("out"))
             } else {
@@ -659,6 +697,8 @@ mod tests {
                 jammers_off: false,
                 helpers: None,
                 default_altitudes: false,
+                allocation: None,
+                fallback: None,
             }
         );
         assert_eq!(
@@ -693,6 +733,63 @@ mod tests {
         assert_eq!(
             err(&["--altitudes", "250"]),
             "--altitudes takes default, found 250"
+        );
+        assert_eq!(
+            pick(&["--allocation", "central"]).unwrap().allocation,
+            Some(Allocation::Central)
+        );
+        assert_eq!(
+            pick(&["--allocation", "auction"]).unwrap().allocation,
+            Some(Allocation::Auction)
+        );
+        assert_eq!(
+            err(&["--allocation", "station"]),
+            "--allocation takes auction or central, found station"
+        );
+        let alone = pick(&["--allocation", "central", "--fallback", "none"]).unwrap();
+        assert_eq!(
+            (alone.allocation, alone.fallback),
+            (Some(Allocation::Central), Some(Fallback::None))
+        );
+        assert_eq!(
+            alone.name().as_deref(),
+            Some("allocation central, fallback none")
+        );
+        assert_eq!(
+            pick(&["--fallback", "auction"]).unwrap().fallback,
+            Some(Fallback::Auction)
+        );
+        let solo = pick(&["--allocation", "central", "--fallback", "solo"]).unwrap();
+        assert_eq!(solo.fallback, Some(Fallback::Solo));
+        assert_eq!(
+            solo.name().as_deref(),
+            Some("allocation central, fallback solo")
+        );
+        assert_eq!(
+            err(&["--fallback", "search"]),
+            "--fallback takes auction, none or solo, found search"
+        );
+        // What the team watched is asked of `run` alone, and only by `true`.
+        let err = cli(&args(&[
+            "run",
+            "--scenario",
+            "x.json",
+            "--team-watch",
+            "yes",
+        ]))
+        .unwrap_err();
+        assert_eq!(err.0, "--team-watch takes true, found yes");
+        let err = cli(&args(&[
+            "digest",
+            "--scenario",
+            "x.json",
+            "--team-watch",
+            "true",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --team-watch for digest"),
+            "{err}"
         );
         // Only run, digest, check-custody and check-interference take an arm.
         let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();

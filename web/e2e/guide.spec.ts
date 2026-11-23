@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
+import { AGAINST_CENTRAL } from '../src/guide/aboutText';
 import { DISMISSED_KEY } from '../src/guide/dismissal';
 import { RUN_FIGURES, type RunFigure, figureTicks } from '../src/guide/figures';
 import { SOURCE_URL } from '../src/guide/links';
@@ -887,7 +888,10 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
   const about = page.getByRole('dialog', { name: 'About Skein' });
   await expect(about).toBeVisible();
   await expect(about).toBeFocused();
-  for (const heading of ['What is simulated', 'What it is not, and its limits', 'What it covers', 'Data and credits', 'Links']) await expect(about.getByRole('heading', { name: heading })).toBeVisible();
+  // Its sections in order: what was found against a central controller stands after what is simulated and before the limits.
+  const headings = ['What is simulated', 'Against a central controller', 'What it is not, and its limits', 'What it covers', 'Data and credits', 'Links'];
+  for (const heading of headings) await expect(about.getByRole('heading', { name: heading })).toBeVisible();
+  await expect(about.getByRole('heading', { level: 3 })).toHaveText(headings);
   await expect(about).toContainText('Skein covers sensing, tracking, communications, coordination and human supervision, and nothing else.');
   await expect(about.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', SOURCE_URL);
   await expect(about.getByRole('link', { name: 'Take the tour' })).toHaveAttribute('href', stepUrl(1, { pathname: '/', search: '?lookahead=0' }));
@@ -915,6 +919,8 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
   expect(await focused()).toBe('Take the tour');
   // The figures a visitor reads here, as `aboutText.test.ts` holds them to their files.
   await expect(about).toContainText('one step of the simulation takes 18.9 ms in a native build, against a budget of 3 ms');
+  // Against a central controller: every paragraph of it, each an element of its own.
+  for (const words of AGAINST_CENTRAL) await expect(about.getByText(words, { exact: true })).toBeVisible();
   // Axe on About: its words' contrast, its muted words at 6:1, the dialog named, its lists lists, its links named. The
   // dialog is taller than the page and scrolls, and axe reads the words in view: read at its top, then at its foot.
   const rules = ['aria-dialog-name', 'button-name', 'link-name', 'list', 'listitem', 'definition-list', 'dlitem', 'empty-heading', 'aria-allowed-attr', 'aria-valid-attr-value'];
@@ -924,11 +930,13 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
   const muted = await mutedText(page, '[data-testid="about"]');
   console.log(JSON.stringify({ scene: 'about', checked: [top.checked, foot.checked], muted: muted.checked }));
   expect([top.violations, foot.violations, muted.below]).toEqual([[], [], []]);
-  // It read 27 nodes at its top and 27 at its foot when added (1600 × 900): each floor is five under. The muted words are
-  // the five headings, the five terms and the foot.
+  // It read 27 nodes at its top and 27 at its foot when added (1600 × 900), and each floor was set five under. With the
+  // section against a central controller it reads 24 and 24: its four paragraphs stand in view where more and shorter
+  // nodes did, so the floors, unchanged, are two under. The muted words are the six headings, the five terms and the
+  // foot.
   expect(top.checked).toBeGreaterThanOrEqual(22);
   expect(foot.checked).toBeGreaterThanOrEqual(22);
-  expect(muted.checked).toBeGreaterThanOrEqual(11);
+  expect(muted.checked).toBeGreaterThanOrEqual(12);
   expect([top.read, foot.read]).toEqual([rules, rules]);
   await about.evaluate((d) => d.scrollTo(0, 0));
   // Esc closes it alone, the focus back on the control that opened it, the card still open. Space then pauses the run:

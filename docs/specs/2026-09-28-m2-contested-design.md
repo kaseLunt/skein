@@ -994,6 +994,8 @@ positions enters any view.
 | **Radio observations:** its own measured NI level (1 Hz, with measurement noise) and its radio's neighbor table: every neighbor whose directed link to it was up while that neighbor transmitted, with received power and last-heard tick | `LocalView`, `StationView` | **M2c** | **The one new sensing input: owner decision 4's explicit boundary change** |
 | `RelayPlan` | `LocalView`, via messages | M2d | Station-authored content |
 | `guarded`: whether this drone's own terrain guard acted in the tick's flight (added to this table 2026-11-21) | `LocalView` | The heal slice | Own state, as its navigation state is: its flight controller's report. The brain latches it and reports it in its next heartbeat (§4.1) |
+| The fleet's type parameters, `drone`, `sensor` and `custody` (added to this table 2026-11-22) | `StationView` | The comparison arm (§14; `2026-11-22-why-decentralized.md`) | Public data, the parameters every drone's view already holds for itself (main §4.2). The station scores a drone on a custody slot with them, from the drone's last heartbeat. Never a drone's state |
+| `Assignment`: the station's custody assignment (added to this table 2026-11-22) | `LocalView`, via messages | The comparison arm | Station-authored content, sent only in that arm |
 
 **Tests.** The M1c poison tests extend to the new layers: under Picture, poisoning the drone truth
 layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail, no

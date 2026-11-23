@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (contested) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "ebc65db131fa92634db73060c2c013732e57c5277431e266b772e8f6c722faf0",
+  "final_digest": "7fc52c5fe130c378e9b3a70fd3b87dc057c47f9e65e261c55dca0663c9012f4b",
   "drones": 50,
   "vehicles": 12,
   "metrics": {

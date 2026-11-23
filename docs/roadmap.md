@@ -12,7 +12,7 @@ demo is built around:
 | 2 | **Hand off before losing sight.** A custodian that predicts losing sight of its vehicle is outbid first and keeps watching until its successor reports, so the vehicle stays held. A custodian that can follow its vehicle keeps it, so such transfers are few | Built |
 | 3 | **Jammed and cut off, still working.** Links fail, drones fall silent and age, and the cut-off drones carry on with the intent they hold | Built |
 | 4 | **Relay and heal.** Reach is restored and a pending operator order lands | The station's mast: built. Drones climbing to relay, and the order landing: built (v0.2), and shown on the console as the tour's last step: the climbed drone marked, the relay named and the order's receipt counted, each from what the station has heard ([design note](specs/2026-11-21-heal-console.md)) |
-| 5 | **Why, and against what.** Any drone says why it chose what it did, and the team is measured against a central controller | "Why?": built. The comparison: v0.3 |
+| 5 | **Why, and against what.** Any drone says why it chose what it did, and the team is measured against a central controller | "Why?": built. The comparison: built (v0.3), and it did not favour the auction. A station that assigns custody holds slightly more in the operator's picture in every setting tried, and the team keeps watching when it loses the station ([README](../README.md#against-a-central-controller)) |
 
 ## Releases
 
@@ -20,7 +20,8 @@ demo is built around:
 |---|---|---|
 | **v0.1 Public cut** | Everything built so far, with a guided tour of the five moments, an About panel and this documentation | Built; not yet published |
 | **v0.2 Heal** | The station re-sends intent until every drone has it. A stranded team's drones climb to relay over terrain, the mesh heals, and the operator's pending order lands. A 34-seed gate on order delivery and a 100-seed gate on reconnection | Engine built ([release note](releases/m2c-heal.md)); the console's part built ([design note](specs/2026-11-21-heal-console.md)): the chevron, the relay's name, the order's receipt and the tour's last step. The alert queue's rows for a healed team and a receipt badge on the map wait |
-| **v0.3 Why decentralized** | The same scenarios run under a central controller with a fallback, and a chart of custody against the share of time the network is disrupted, over many seeds | Planned |
+| **v0.3 Why decentralized** | The same scenarios run under a central controller, in four arms that differ in what a drone does when no order reaches it, over 14 settings and 60 paired seeds, with charts of custody against disruption | Built ([release note](releases/v0.3-why-decentralized.md) · [study note](study/v03-why-decentralized.md) · [design note](specs/2026-11-22-why-decentralized.md)). The decentralized team holds more than the controller in no setting, and the arms with a controller are not told apart. The scenes are dense, 50 drones to 12 vehicles, so an auction has little to decide in them |
+| **v0.3.1 Where an auction might matter** | The same four arms where the work is scarce or changes during a cut: a fleet of about as many drones as vehicles, and vehicles that arrive while the station is lost. Defined in a design note before it is run, as v0.3's last run was | Planned |
 | **v0.4 Command** | The operator draws intent, sets how much the team decides for itself, and answers the questions drones escalate | Planned |
 
 ## Built so far
@@ -33,6 +34,7 @@ demo is built around:
 | M2a Radio | A terrain-blocked radio mesh, partitions, silent drones shown as last heard, and a mast that restores a shadowed team | [engine](releases/m2a-radio-engine.md) · [console](releases/m2a-ui.md) · [study note](study/m2a-radio.md) |
 | M2b Jamming | Interference that degrades links, drones that classify what their own radios measure, and a measured interference region | [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md) |
 | M2c Heal, the engine | Orders re-sent until every drone holds them; a team cut off by terrain climbs, one drone hovers as its relay, and the station lets climbers down only while the team stays whole; the Stranded scenario and two more gates | [release note](releases/m2c-heal.md) · [study note](study/m2c-heal.md) · [design note](perf/m2c/stranded-design.md) · [boundary review](perf/m2c/boundary-review.md) |
+| v0.3 Why decentralized | A central controller as a comparison arm: the station assigns every custody slot each second by an exact assignment. Four arms, three families of disruption, 3,360 runs; a measure of what the team itself watches; three charts and the superseded readings kept | [release note](releases/v0.3-why-decentralized.md) · [study note](study/v03-why-decentralized.md) · [readings](perf/why-decentralized/sweep.json) |
 
 ## Known rough edges
 
@@ -68,12 +70,19 @@ demo is built around:
   heartbeat's flag, is exercised by tests alone.
 - An order that changes nothing, applied on the same tick as one that does, reads the other's
   receipt: the log does not say which inputs made an intent version.
+- The central controller runs in the engine and its tools only (`--allocation central`). No link
+  opens a scene under it in the app, and a drone's card could not yet tell an order from a win:
+  its record marks a slot the station gave it as won.
+- The controller's round costs about 14 ms natively at 50 drones, once a second, and is in no
+  budget. Under it, two drones ordered to swap vehicles can each wait the hand-over's 30 s for the
+  other. A controller together with v0.2's climb is not designed.
 
 ## Not planned for now
 
 Resolving identity collisions between drones, multi-hop relay chains planned by the station, drone
 loss and mixed airframes, and voice tasking. Each is designed in the specs and waits until the
-releases above are out.
+releases above are out. Drone loss is also the third case in which v0.3's comparison might read
+differently, after a scarcer fleet and vehicles that arrive during a cut: it is not measured.
 
 ## History
 
