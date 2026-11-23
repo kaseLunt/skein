@@ -507,68 +507,52 @@ fn with_the_station_lost_the_operator_holds_nothing_and_the_team_goes_on_watchin
     }
 }
 
-/// A swap in a run (the early-cut world's seed 1: the station's order of tick 620 gives two drones each other's slot).
-/// Both see the ring on the tick they hear it and within the second each holds the slot the other held, where by the
-/// hand-over rule both would have watched on for its 30 s. Saved on the tick the order is heard, before either has
-/// moved, and restored, the run is the same tick for tick: the snapshot carries what each drone saw.
+/// With every order arriving the three arms with a controller are one run (the design note's third addendum): a drone
+/// of any of them runs the auction until its first order, and they differ only once an order has lapsed. Cut Off's world
+/// with no cut, tick for tick: equal digests. Not vacuous: drones win slots by the auction in the first second, before
+/// any order is heard, where the arms as first built parted; every drone then follows the station; and the decentralized
+/// team, in the same world on the same seed, is another run.
 #[test]
-fn a_swap_in_a_run_is_carried_out_within_the_second_and_resumes_identically_from_before_it() {
-    let b = early_cut(Allocation::Central);
-    let mut s = Sim::new(Arc::clone(&b), 1);
-    while s.tick() < 620 {
-        s.step();
-        assert!(
-            s.drones()
-                .iter()
-                .all(|d| !d.brain.custody().unwrap().in_ring(s.tick())),
-            "tick {}",
-            s.tick()
-        );
-    }
-    let slot_of = |s: &Sim, id: NodeId| s.drone(id).unwrap().brain.custody().unwrap().slot();
-    let before: Vec<Option<skein_model::msg::SlotId>> =
-        (1..=50).map(|id| slot_of(&s, id)).collect();
-    s.step();
-    let t = s.tick();
-    let ring: Vec<NodeId> = (s.drones().iter())
-        .filter(|d| d.brain.custody().unwrap().in_ring(t))
-        .map(|d| d.id)
-        .collect();
-    assert_eq!(ring.len(), 2, "{ring:?}");
-    let was = |id: NodeId| before[id as usize - 1].expect("on a slot");
-    let given = |s: &Sim, id: NodeId| {
-        let c = s.drone(id).unwrap().brain.custody().unwrap();
-        c.order(s.tick()).unwrap().mine.unwrap().0
+fn with_every_order_arriving_the_three_arms_with_a_controller_are_one_run() {
+    let uncut = |allocation, fallback| {
+        let mut b = (*committed("cut-off")).clone();
+        b.scenario.link_cuts.clear();
+        (b.scenario.custody.allocation, b.scenario.custody.fallback) = (allocation, fallback);
+        b.validate().unwrap();
+        Sim::new(Arc::new(b), 1)
     };
-    assert_ne!(was(ring[0]), was(ring[1]));
-    assert_eq!(
-        (given(&s, ring[0]), given(&s, ring[1])),
-        (was(ring[1]), was(ring[0]))
-    );
-    let mut resumed = Sim::new(Arc::clone(&b), 1);
-    resumed.load_snapshot(&s.snapshot()).unwrap();
+    let mut central = uncut(Allocation::Central, Fallback::Auction);
+    let mut alone = uncut(Allocation::Central, Fallback::None);
+    let mut solo = uncut(Allocation::Central, Fallback::Solo);
+    let mut auction = uncut(Allocation::Auction, Fallback::Auction);
+    let on_a_slot = |s: &Sim| {
+        (s.drones().iter())
+            .filter(|d| matches!(d.brain.custody().unwrap().duty(), Duty::Custody { .. }))
+            .count()
+    };
+    let (mut first_order, mut before_it) = (None, 0);
+    for _ in 0..400 {
+        for s in [&mut central, &mut alone, &mut solo, &mut auction] {
+            s.step();
+        }
+        let t = central.tick();
+        assert_eq!(central.digest(), alone.digest(), "tick {t}");
+        assert_eq!(central.digest(), solo.digest(), "tick {t}");
+        if first_order.is_none() {
+            if following(&central).is_empty() {
+                before_it = on_a_slot(&central);
+            } else {
+                first_order = Some(t);
+            }
+        }
+    }
+    assert!(first_order.is_some_and(|t| t > 10), "{first_order:?}");
     assert!(
-        resumed.state == s.state,
-        "the state restored is the one saved"
+        before_it >= 1,
+        "{before_it} on a slot before the first order"
     );
-    for _ in 0..10 {
-        s.step();
-        resumed.step();
-        assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
-    }
-    // Ten ticks on, each has had its round: each holds the other's slot.
-    assert_eq!(
-        (slot_of(&s, ring[0]), slot_of(&s, ring[1])),
-        (Some(was(ring[1])), Some(was(ring[0])))
-    );
-    for id in &ring {
-        let c = s.drone(*id).unwrap().brain.custody().unwrap();
-        assert!(
-            matches!(c.duty(), Duty::Custody { .. }),
-            "D{id}: {:?}",
-            c.duty()
-        );
-    }
+    assert_eq!(following(&central).len(), 50);
+    assert_ne!(central.digest(), auction.digest());
 }
 
 /// Each for itself through the cut (`custody.fallback: solo`): once their orders have lapsed the cut drones take slots

@@ -11,13 +11,17 @@
 //! auction as below.
 //!
 //! In the controller-alone arm (`custody.fallback: none` under the central allocation; the design note's addendum) a
-//! drone with no live order does not fall back to the auction. Its last order stays in force for its own slot and for
-//! nothing else: it keeps the slot it was last given while it holds that slot's track, lets a hand-over it had begun
-//! run its course, searches otherwise, and makes no bid. It coordinates with no teammate by itself.
+//! drone whose order has lapsed does not fall back to the auction. Its last order stays in force for its own slot and
+//! for nothing else: it keeps the slot it was last given while it holds that slot's track, lets a hand-over it had
+//! begun run its course, searches otherwise, and makes no bid. It coordinates with no teammate by itself.
 //!
-//! In the arm between the two (`custody.fallback: solo`: each for itself) a drone with no live order has its own
-//! initiative and no coordination: it takes the slot it scores highest, whoever else holds it, and keeps it while it
-//! holds the track. It reads no teammate's claim and gossips none, so it is never outbid and begins no hand-over.
+//! In the arm between the two (`custody.fallback: solo`: each for itself) a drone whose order has lapsed has its own
+//! initiative and no coordination: it takes a slot on a vehicle its own sensor is watching, the one it scores
+//! highest, whoever else holds it, and keeps it while it holds the track. It reads no teammate's claim and gossips
+//! none, so it is never outbid and begins no hand-over.
+//!
+//! Until its first order a drone of any arm runs the auction (the note's third addendum): the arms with a controller
+//! differ only once an order has been heard and has lapsed, and with every order arriving they are one run.
 //!
 //! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
 //! track nobody holds once the track is a report period old (so a custodian's report can reach it
@@ -113,10 +117,6 @@ pub struct CustodyBrain {
     /// The central arm: the newest station assignment that covers this drone, live or not. `None` in every other arm,
     /// where the station sends none.
     order: Option<Order>,
-    /// The central arm: the tick of the order on hearing which this drone saw itself in a ring of ordered moves
-    /// (`Order::ring`). Under that order it leaves its slot for its new one at its round, with no successor to wait for:
-    /// its successor is waiting on a drone that waits on it.
-    ring: Option<u64>,
 }
 
 impl CustodyBrain {
@@ -135,7 +135,6 @@ impl CustodyBrain {
             guard_latch: false,
             stranded: Stranded::default(),
             order: None,
-            ring: None,
         }
     }
 
@@ -148,11 +147,6 @@ impl CustodyBrain {
     /// The newest assignment that covered this drone, live or not.
     pub fn last_order(&self) -> Option<&Order> {
         self.order.as_ref()
-    }
-
-    /// Whether the order this drone follows at `now` is one it saw move it in a ring (`Order::ring`).
-    pub fn in_ring(&self, now: u64) -> bool {
-        self.order(now).is_some_and(|o| self.ring == Some(o.tick))
     }
 
     /// Where this drone flies under an order that gives it a slot it cannot watch yet (the station's report of the track
@@ -542,13 +536,16 @@ impl CustodyBrain {
         let order = self.order(view.tick).cloned();
         let ordered = order.as_ref().map(Order::winners);
         let settle = ordered.as_ref().unwrap_or(&winners);
-        // The controller-alone arm with no live order: the drone goes on alone. Its last order's own slot stands while it
+        // Until its first order a drone of any arm runs the auction: the two arms below begin when an order has been
+        // heard and has lapsed.
+        let lapsed = order.is_none() && self.order.is_some();
+        // The controller-alone arm, its order lapsed: the drone goes on alone. Its last order's own slot stands while it
         // holds a track of that identity, and is forgotten for good once it does not; nothing below settles a slot
         // against a teammate or bids.
-        let alone = order.is_none() && c.alone_without_orders();
-        // Each for itself, with no live order: a slot it holds is kept as the drone alone keeps one, and with none it
-        // takes the one it scores highest. No claim is read, and none is gossiped.
-        let solo = order.is_none() && c.solo_without_orders();
+        let alone = lapsed && c.alone_without_orders();
+        // Each for itself, its order lapsed: a slot it holds is kept as the drone alone keeps one, and with none it
+        // takes one on a vehicle it is watching, the one it scores highest. No claim is read, and none is gossiped.
+        let solo = lapsed && c.solo_without_orders();
         if alone
             && let Some(last) = &mut self.order
             && let Some((given, _)) = last.mine
@@ -562,8 +559,6 @@ impl CustodyBrain {
             None
         };
         let mine = order.as_ref().and_then(|o| o.mine).or(last_given);
-        // An order this drone saw move it in a ring (`decide`).
-        let ring = self.in_ring(view.tick);
         // The team's relay (§7.4) holds its position: it bids for no slot, and its claim on a slot it holds stands at
         // zero, so any teammate's bid takes the slot by the make-before-break path below.
         let relay = self.stranded.relay(view.tick);
@@ -588,21 +583,6 @@ impl CustodyBrain {
             {
                 self.duty = SEARCHING;
                 self.change(view.tick, Reason::SlotRetired { slot });
-            }
-            // An order that moves this drone in a ring: its successor on this slot waits on a drone that waits on this
-            // one, so nobody would ever report. It leaves now, and takes its new slot below.
-            Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
-                if ring && mine.is_some_and(|(s, _)| s != slot) =>
-            {
-                let by = settle.get(&slot).map_or(GROUND_STATION, |w| w.holder);
-                self.duty = SEARCHING;
-                self.change(
-                    view.tick,
-                    Reason::Outbid {
-                        by,
-                        los_loss_s: None,
-                    },
-                );
             }
             // Alone: the slot it holds is the one it was last given (a slot given to another or to nobody was handed
             // over or let go within a round of that order), and it keeps it, whatever any teammate claims. Each for
@@ -735,7 +715,7 @@ impl CustodyBrain {
                     self.take_ordered(view, slot, &winners, &mut bids)
                 }
                 (None, None) if alone => None,
-                // Each for itself: the slot it scores highest, whoever holds it.
+                // Each for itself: a slot on a vehicle it is watching, the one it scores highest, whoever holds it.
                 (None, _) if solo => self.take_for_itself(view, &mut bids),
                 // The auction: bid, and claim the best slot this drone can win.
                 (None, _) => self.bid_for_slot(view, &winners, &mut bids),
@@ -818,10 +798,12 @@ impl CustodyBrain {
         );
     }
 
-    /// Each for itself (`custody.fallback: solo`), with no live order and no slot: take the slot this drone scores
+    /// Each for itself (`custody.fallback: solo`), its order lapsed and with no slot: take the slot this drone scores
     /// highest, by its own bid as in the auction (`bid`), among the first slots of the confirmed tracks within its
-    /// reach, nearest first. Whoever else holds that slot: no claim is read, so nothing is too dear to take and two drones
-    /// may hold one slot. Returns the slot taken, its score and its `Alternative`.
+    /// reach that its own sensor is watching (`watching`), nearest first. A track it only knows from a teammate's
+    /// report is no candidate: taking those gathered the fleet on the vehicles already found and ended the search (the
+    /// note's third addendum). Whoever else holds that slot: no claim is read, so nothing is too dear to take and two
+    /// drones may hold one slot. Returns the slot taken, its score and its `Alternative`.
     fn take_for_itself(
         &mut self,
         view: &LocalView<'_>,
@@ -829,6 +811,9 @@ impl CustodyBrain {
     ) -> Option<(SlotId, f64, Alternative)> {
         let mut best: Option<(SlotId, ObsPoint, Alternative)> = None;
         for (_, t) in self.reachable(view) {
+            if !Self::watching(view, t) {
+                continue;
+            }
             let slot = SlotId {
                 track: t.id,
                 index: 0,
@@ -1065,7 +1050,6 @@ impl DroneAutonomy for CustodyBrain {
         // The central arm: a newly heard assignment that gives this drone a slot comes with the station's report of the
         // slot's track, which the tracker fuses with the tick's other reports. The slot is on the track it fused into or
         // started, under this drone's name for it.
-        let heard_before = self.order.as_ref().map(|o| o.tick);
         let told = Order::hear(&mut self.order, view.inbox, view.id);
         self.perception.step_drone_told(view, told);
         if told.is_some()
@@ -1089,18 +1073,6 @@ impl DroneAutonomy for CustodyBrain {
         }
         self.ingest(view);
         self.rename_claims();
-        // A newly heard order: whether it moves this drone in a ring is seen now, on the tick every drone it names
-        // hears it and before any of them has moved, so that all of a ring's members see the same.
-        if let Some(order) = &self.order
-            && Some(order.tick) != heard_before
-        {
-            let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
-            let on = self.claims.winners(view.tick, lease);
-            let in_ring = self
-                .slot()
-                .is_some_and(|held| order.ring(view.id, held, &on));
-            self.ring = in_ring.then_some(order.tick);
-        }
         self.check_duty(view);
 
         if view.on_phase(TrackingParams::ticks(view.search.gossip_period_s, view.dt)) {

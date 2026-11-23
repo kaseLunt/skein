@@ -28,11 +28,13 @@
 //! make-before-break rule, searches when it has no slot, and gossips its claim, so that the auction's table is current
 //! when it has to fall back. With no live order its round is the auction, the same code as in every other arm.
 //!
-//! **A ring of moves** is the one hand-over that is not make-before-break. An exact assignment can move drones in a
-//! ring, each to a slot another of them holds: a swap of two, or more. Every member's successor is then itself waiting
-//! to be succeeded, and by the hand-over rule all of them would wait out its 30 s. A drone that sees it is in such a
-//! ring when it hears the order (`Order::ring`: from the order and from who its claim table has on each slot) leaves
-//! for its new slot at its next round. A chain that does not close is handed over in order, as ever.
+//! **A ring of moves** is a known limit of the arm. An exact assignment can move drones in a ring, each to a slot
+//! another of them holds: a swap of two, or more. Every member's successor is then itself waiting to be succeeded.
+//! Most rings end within a second or two: a member already sees its new vehicle and reports it, or is not watching
+//! its own and lets go at once, or the station's next order calls the moves off. Where none of that happens the
+//! members wait out the hand-over's 30 s. A rule that had such a drone leave at once was built and measured, and
+//! taken out (the design note's third addendum): the wait was rare, the rule carried out swaps the station would
+//! have called off a second later, and it made the one hand-over that left a vehicle before its successor reported.
 
 use crate::assignment::{MAX_SIDE, MAX_WEIGHT, best_assignment};
 use crate::observe::Planner;
@@ -231,36 +233,6 @@ impl Order {
             .retain(|&(s, holder)| s != now && (s, holder) != (was, me));
         self.holders.push((now, me));
         self.holders.sort_by_key(|h| h.0);
-    }
-
-    /// Whether drone `me`, on the slot `held` when it hears this order, is in a ring of the order's moves: the order
-    /// gives it another slot, the drone on that slot now is given another, and so on until one is given `held`. `on`
-    /// says which drone is on each slot now, as `me`'s claim table has it. A slot with no drone on it, or a drone the
-    /// order gives no slot, ends a chain that is no ring: there the hand-over waits for each successor in turn.
-    pub fn ring(&self, me: NodeId, held: SlotId, on: &BTreeMap<SlotId, Claim>) -> bool {
-        let Some((mut slot, _)) = self.mine else {
-            return false;
-        };
-        // An order gives each drone one slot, so the walk passes each drone once at most.
-        for _ in 0..self.holders.len() {
-            if slot == held {
-                return false;
-            }
-            let Some(there) = on.get(&slot).map(|c| c.holder).filter(|&d| d != me) else {
-                return false;
-            };
-            let Some(&(next, _)) = self.holders.iter().find(|h| h.1 == there) else {
-                return false;
-            };
-            if next == held {
-                return true;
-            }
-            if next == slot {
-                return false;
-            }
-            slot = next;
-        }
-        false
     }
 
     /// Whether the drone still follows this order at `now`: through 10 s after the station made it.
@@ -491,61 +463,6 @@ mod tests {
         };
         idle.name_mine(track(4), me);
         assert_eq!(idle.holders, vec![(slot(9), other)]);
-    }
-
-    /// Who is on each slot now: (slot's track, drone) pairs.
-    fn on(now: &[(u32, NodeId)]) -> BTreeMap<SlotId, Claim> {
-        now.iter()
-            .map(|&(seq, holder)| {
-                let claim = Claim {
-                    holder,
-                    slot: Some(slot(seq)),
-                    bid: 1.0,
-                    tick: 0,
-                };
-                (slot(seq), claim)
-            })
-            .collect()
-    }
-
-    /// Drone 1's order: it is given track `mine`'s slot, and `others` are (track, drone) pairs.
-    fn moves(mine: u32, others: &[(u32, NodeId)]) -> Order {
-        let mut holders: Vec<(SlotId, NodeId)> =
-            others.iter().map(|&(seq, d)| (slot(seq), d)).collect();
-        holders.push((slot(mine), 1));
-        holders.sort_by_key(|h| h.0);
-        Order {
-            tick: 40,
-            mine: Some((slot(mine), Vec2::ZERO)),
-            holders,
-        }
-    }
-
-    #[test]
-    fn a_ring_is_an_order_whose_moves_lead_back_to_the_drones_own_slot() {
-        // Drone 1 is on track 10's slot. A swap: it is given 20, where drone 2 is, and drone 2 is given 10.
-        assert!(moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
-        // A ring of three: 1 to 20 where 2 is, 2 to 30 where 3 is, 3 to 10.
-        let three = moves(20, &[(30, 2), (10, 3)]);
-        let now = on(&[(10, 1), (20, 2), (30, 3)]);
-        assert!(three.ring(1, slot(10), &now));
-        // Every member sees it: drone 2's own copy of the same order, from its slot.
-        let mut second = three.clone();
-        second.mine = Some((slot(30), Vec2::ZERO));
-        assert!(second.ring(2, slot(20), &now));
-        // A chain that does not close: drone 3 is given 40, where nobody is. And one whose last drone is given nothing.
-        assert!(!moves(20, &[(30, 2), (40, 3), (10, 4)]).ring(1, slot(10), &now));
-        assert!(!moves(20, &[(30, 2), (10, 4)]).ring(1, slot(10), &now));
-        // Its new slot has no drone on it, or the drone on it is given nothing, or stays: a hand-over like any other.
-        assert!(!moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1)])));
-        assert!(!moves(20, &[(10, 3)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
-        // It is given the slot it is on, or no slot: no move at all.
-        assert!(!moves(10, &[(20, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
-        let mut idle = moves(20, &[(10, 2)]);
-        idle.mine = None;
-        assert!(!idle.ring(1, slot(10), &on(&[(10, 1), (20, 2)])));
-        // The table has this drone itself on its new slot (a stale claim): no ring to wait in.
-        assert!(!moves(20, &[(10, 2)]).ring(1, slot(10), &on(&[(10, 1), (20, 1)])));
     }
 
     #[test]

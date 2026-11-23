@@ -189,6 +189,11 @@ fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
     }
 }
 
+/// The option the drone's decision record marks as chosen.
+fn chosen(r: &Run) -> Alternative {
+    r.out.record.alternatives[usize::from(r.out.record.chosen.unwrap())]
+}
+
 // Drone 1's allocation rounds fall on ticks 9, 19, 29, ...
 
 #[test]
@@ -235,7 +240,6 @@ fn a_drone_the_station_gives_no_slot_claims_none_and_takes_the_one_it_is_given()
     assert!(claim.bid > 0.0 && claim.bid.is_finite());
     // Its first claim on the slot is a newcomer's bid, with no continuity bonus; from its next round it bids as the
     // holder, as in the auction.
-    let chosen = |r: &Run| r.out.record.alternatives[usize::from(r.out.record.chosen.unwrap())];
     let Alternative::Hold {
         continuity, score, ..
     } = chosen(&r)
@@ -308,21 +312,40 @@ fn custodian_among(on: &[(NodeId, SlotId)]) -> Run {
 }
 
 #[test]
-fn a_swap_the_station_orders_is_carried_out_at_once_and_neither_drone_waits_for_the_other() {
-    // Drone 1 holds the vehicle's slot and drone 2 another. The station gives each the other's. By the hand-over rule
-    // each would watch on until its successor reports, and its successor is the other, doing the same: 30 s of
-    // waiting, and then both gone at once. Drone 1 sees the ring when it hears the order, and leaves at its round.
+fn a_swap_the_station_orders_that_neither_drone_can_begin_waits_out_the_hand_over() {
+    // The arm's known limit (the design note's third addendum). Drone 1 holds the vehicle's slot and drone 2 another.
+    // The station gives each the other's, and goes on giving it. By the hand-over rule each watches on until its
+    // successor reports, and its successor is the other, doing the same: drone 2 never reports drone 1's vehicle. Drone
+    // 1 hands over for the whole 30 s, reporting, and only then leaves for the slot it was given.
+    let swap = |k: u64| order(k, &[(OWN, 2, vehicle(k)), (OTHER, 1, THERE)], &[]);
     let mut r = custodian_among(&[(2, OTHER)]);
-    r.hear(
-        27,
-        order(26, &[(OWN, 2, vehicle(26)), (OTHER, 1, THERE)], &[]),
-    );
-    r.watch(28, 28);
-    assert!(
-        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
-        "not before its round"
-    );
-    r.watch(29, 29);
+    for k in 27..29 + 300 {
+        match k % 10 {
+            6 => r.hear(k, claim_msg(2, k - 1, OTHER, 1.0)),
+            7 => r.hear(k, swap(k - 1)),
+            _ => r.watch(k, k),
+        }
+        if k == 28 {
+            assert!(
+                matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
+                "not before its round"
+            );
+        }
+        if k >= 29 {
+            assert!(
+                matches!(r.brain.duty(), Duty::Handover { to: 2, slot, until, .. } if slot == OWN && until == 29 + 300),
+                "tick {k}: {:?}",
+                r.brain.duty()
+            );
+        }
+        // Make-before-break through the wait: it goes on reporting the vehicle.
+        if k == 324 {
+            assert_eq!(r.reports(), vec![OWN.track]);
+        }
+    }
+    assert_eq!(r.out.record.last_change_tick, 29);
+    // At the 30 s the hand-over is given up, and the drone's round, on that tick, takes the slot the station gave it.
+    r.watch(329, 329);
     assert!(
         matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
         "{:?}",
@@ -335,73 +358,15 @@ fn a_swap_the_station_orders_is_carried_out_at_once_and_neither_drone_waits_for_
                 slot: OTHER,
                 from: Some(2)
             },
-            29
+            329
         )
     );
-    assert_eq!(r.gossip().unwrap().0.slot, Some(OTHER));
-    // The station repeats the assignment each second, and drone 2 now gossips the slot it took: no ring is left, and
-    // the drone stays where it was sent.
-    for k in 30..=69 {
-        match k % 10 {
-            6 => r.hear(k, claim_msg(2, k - 1, OWN, 1.0)),
-            7 => r.hear(
-                k,
-                order(k - 1, &[(OWN, 2, vehicle(k - 1)), (OTHER, 1, THERE)], &[]),
-            ),
-            _ => r.watch(k, k),
-        }
-        assert!(
-            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
-            "tick {k}"
-        );
-    }
-    assert_eq!(r.out.record.last_change_tick, 29);
 }
 
 #[test]
-fn a_swap_is_seen_when_the_order_is_heard_whichever_of_the_two_moves_first() {
-    // Drone 2's round falls before drone 1's: by the time drone 1's comes, drone 2 has left its slot and gossips drone
-    // 1's. Seen then, that is any successor arriving. The ring was seen on the tick the order was heard, when both
-    // still stood on their slots, so both leave.
-    let mut r = custodian_among(&[(2, OTHER)]);
-    r.hear(
-        27,
-        order(26, &[(OWN, 2, vehicle(26)), (OTHER, 1, THERE)], &[]),
-    );
-    r.hear(28, claim_msg(2, 27, OWN, 1.0));
-    r.watch(29, 29);
-    assert!(
-        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
-        "{:?}",
-        r.brain.duty()
-    );
-    // No further order is heard. At its later rounds under this one the drone is where the order sent it, and stays.
-    r.watch(30, 99);
-    assert!(r.brain.order(99).is_some() && r.brain.in_ring(99));
-    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER));
-    assert_eq!(r.out.record.last_change_tick, 29);
-}
-
-#[test]
-fn a_ring_of_three_is_carried_out_at_once() {
-    // Drone 1 to drone 2's slot, drone 2 to drone 3's, drone 3 to drone 1's.
-    let third = slot(id(4, 0));
-    let mut r = custodian_among(&[(2, OTHER), (3, third)]);
-    let ring = [(OWN, 3, vehicle(26)), (OTHER, 1, THERE), (third, 2, HERE)];
-    r.hear(27, order(26, &ring, &[]));
-    r.watch(28, 29);
-    assert!(
-        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
-        "{:?}",
-        r.brain.duty()
-    );
-    assert_eq!(r.out.record.last_change_tick, 29);
-}
-
-#[test]
-fn a_chain_of_moves_that_does_not_close_is_handed_over_in_order() {
-    // Drone 1 to drone 2's slot and drone 2 to a slot nobody holds, while drone 4, searching, is given drone 1's. No
-    // ring: each waits for its successor, and the first to move is the one with nobody to wait for.
+fn a_drone_moved_to_another_slot_hands_its_own_over_first_and_then_takes_the_one_it_was_given() {
+    // Drone 1 to drone 2's slot and drone 2 to a slot nobody holds, while drone 4, searching, is given drone 1's. Each
+    // waits for its successor, and the first to move is the one with nobody to wait for.
     let third = slot(id(4, 0));
     let chain = |k: u64| {
         order(
@@ -437,43 +402,6 @@ fn a_chain_of_moves_that_does_not_close_is_handed_over_in_order() {
         }
     }
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER));
-    // The same where the drone on its new slot is given nothing, and where the drone does not know who is on it: a
-    // hand-over like any other.
-    for (on, slots) in [
-        (
-            vec![(2, OTHER)],
-            vec![(OWN, 4, vehicle(26)), (OTHER, 1, THERE)],
-        ),
-        (vec![], vec![(OWN, 2, vehicle(26)), (OTHER, 1, THERE)]),
-    ] {
-        let mut r = custodian_among(&on);
-        r.hear(27, order(26, &slots, &[]));
-        r.watch(28, 29);
-        assert!(
-            matches!(r.brain.duty(), Duty::Handover { slot, .. } if slot == OWN),
-            "{on:?}"
-        );
-    }
-}
-
-#[test]
-fn a_drone_already_handing_over_leaves_when_a_new_order_closes_a_ring_through_it() {
-    // The station gave drone 1's slot to drone 3 and drone 1 nothing: it hands over. Before drone 3 reports the
-    // station gives the slot to drone 2 instead, and drone 2's slot to drone 1.
-    let mut r = custodian_among(&[(2, OTHER)]);
-    r.hear(27, order(26, &[(OWN, 3, vehicle(26))], &[1]));
-    r.watch(28, 36);
-    assert!(matches!(r.brain.duty(), Duty::Handover { to: 3, .. }));
-    r.hear(
-        37,
-        order(36, &[(OWN, 2, vehicle(36)), (OTHER, 1, THERE)], &[3]),
-    );
-    r.watch(38, 39);
-    assert!(
-        matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER),
-        "{:?}",
-        r.brain.duty()
-    );
 }
 
 #[test]
@@ -1003,6 +931,18 @@ fn alone_a_drone_keeps_the_slot_it_was_last_given_whatever_a_teammate_claims() {
     };
     assert_eq!(r.out.motion.unwrap().goal, point.at);
     assert_eq!(r.gossip().unwrap().0.slot, Some(OWN));
+    // The claim is the holder's bid, continuity bonus and all, as when the order was live.
+    let Alternative::Hold {
+        continuity, score, ..
+    } = chosen(&r)
+    else {
+        panic!("a slot is the chosen option");
+    };
+    assert_eq!(
+        (continuity, r.gossip().unwrap().0.bid),
+        (r.w.custody.continuity, score)
+    );
+    assert!(continuity > 0.0);
     // With the auction as its fallback the same claim takes the slot at the first round after the lapse.
     let mut r = Run::central(Fallback::Auction);
     r.hear(5, order(4, &[(OWN, 1, vehicle(4))], &[]));
@@ -1018,7 +958,7 @@ fn alone_a_drone_keeps_the_slot_it_was_last_given_whatever_a_teammate_claims() {
 }
 
 #[test]
-fn alone_a_drone_given_no_slot_or_never_named_takes_none() {
+fn alone_a_drone_given_no_slot_takes_none_and_one_never_named_runs_the_auction() {
     // Counted on and given nothing, then silence: where the auction would claim the vehicle at tick 109, it searches on.
     let mut r = Run::central(Fallback::None);
     r.hear(5, order(4, &[], &[1]));
@@ -1032,20 +972,24 @@ fn alone_a_drone_given_no_slot_or_never_named_takes_none() {
     // It still reports the vehicle nobody claims: the station hears of it if it hears the drone.
     r.watch(310, 314);
     assert_eq!(r.reports(), vec![OWN.track]);
-    // Never named by any assignment: the same, from the run's first tick.
-    let mut r = Run::central(Fallback::None);
-    for k in 1..=300 {
-        r.watch(k, k);
-        assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
-    }
-    // With the auction as fallback both claim it: at tick 109, and at tick 9.
+    // With the auction as fallback it claims the vehicle at tick 109.
     let mut r = Run::central(Fallback::Auction);
     r.hear(5, order(4, &[], &[1]));
     r.watch(6, 109);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
-    let mut r = Run::central(Fallback::Auction);
-    r.watch(1, 9);
-    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
+    // Never named by any assignment, a drone has no order to be alone with: it runs the auction, as a drone of every
+    // arm does until its first order (the note's third addendum), and claims the vehicle at its first round.
+    let mut r = Run::central(Fallback::None);
+    for k in 1..=300 {
+        r.watch(k, k);
+        assert_eq!(
+            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
+            k >= 9,
+            "tick {k}: {:?}",
+            r.brain.duty()
+        );
+    }
+    assert!(r.brain.last_order().is_none());
 }
 
 #[test]
@@ -1243,11 +1187,14 @@ fn alone_a_drone_follows_again_when_an_assignment_names_it() {
 }
 
 #[test]
-fn with_orders_live_the_drone_alone_decides_tick_for_tick_as_the_central_arms_does() {
-    // The arms with a controller differ only where no order is live. A script that keeps one live throughout (the slot
-    // given to the drone, to another, to nobody, and back) leaves their brains equal on every tick, with equal intents.
+fn until_the_first_order_and_while_one_is_live_the_three_arms_decide_tick_for_tick_as_one() {
+    // The arms with a controller differ only where an order has been heard and has lapsed. Before the first order each
+    // runs the auction (the note's third addendum): here the first order is heard at tick 15, after the drone's first
+    // round, where it takes the vehicle's slot by the auction. From then a script keeps an order live throughout (the
+    // slot given to the drone, to another, to nobody, and back). The three brains are equal on every tick from the
+    // first, with equal intents.
     let script = |k: u64| -> Option<Message> {
-        (k % 10 == 5).then(|| match (k / 10) % 6 {
+        (k % 10 == 5 && k >= 15).then(|| match (k / 10) % 6 {
             0 | 1 => order(k - 1, &[(OWN, 1, vehicle(k - 1))], &[]),
             2 | 3 => order(k - 1, &[(OWN, 2, vehicle(k - 1))], &[1]),
             4 => order(k - 1, &[], &[1]),
@@ -1265,16 +1212,17 @@ fn with_orders_live_the_drone_alone_decides_tick_for_tick_as_the_central_arms_do
         for r in [&mut a, &mut b, &mut c] {
             r.tick(k, &inbox, &[det(k, vehicle(k))]);
         }
-        if k < 5 {
-            // Before the first order the arms are already themselves; the script begins with the brains made anew.
-            continue;
-        }
-        assert!(
-            a.brain.order(k).is_some() && b.brain.order(k).is_some() && c.brain.order(k).is_some()
-        );
+        let live = [&a, &b, &c].map(|r| r.brain.order(k).is_some());
+        assert_eq!(live, [k >= 15; 3], "tick {k}");
         assert!(a.brain == b.brain && a.brain == c.brain, "tick {k}");
         assert_eq!(format!("{:?}", a.out), format!("{:?}", b.out), "tick {k}");
         assert_eq!(format!("{:?}", a.out), format!("{:?}", c.out), "tick {k}");
+        // Not vacuous before the first order: a round has passed, and the auction gave the drone the slot.
+        if k == 14 {
+            assert!(a.brain.last_order().is_none());
+            assert!(matches!(a.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
+            assert_eq!(a.out.record.last_change_tick, 9);
+        }
         duties[match a.brain.duty() {
             Duty::Search { .. } => 0,
             Duty::Custody { .. } => 1,
@@ -1284,8 +1232,9 @@ fn with_orders_live_the_drone_alone_decides_tick_for_tick_as_the_central_arms_do
     assert_eq!(duties, [true; 3], "searched, held and handed over");
 }
 
-// Each for itself (`custody.fallback: solo`): a drone with no live order takes the slot it scores highest and keeps it
-// while it holds the track. It reads no teammate's claim and sends none.
+// Each for itself (`custody.fallback: solo`): a drone whose order has lapsed takes a slot on a vehicle its own sensor
+// is watching, the one it scores highest, and keeps it while it holds the track. It reads no teammate's claim and
+// sends none.
 
 /// The claims in this tick's allocation gossip, if it is a round's tick.
 fn gossiped(r: &Run) -> Option<Vec<Claim>> {
@@ -1295,26 +1244,42 @@ fn gossiped(r: &Run) -> Option<Vec<Claim>> {
     })
 }
 
+/// Drone 1, each for itself: named by the station's order of tick 4 and given nothing, heard at tick 5 with nothing
+/// seen. The order lapses after tick 104, and the drone's first round for itself is tick 109.
+fn for_itself() -> Run {
+    for_itself_in(|_| ())
+}
+
+fn for_itself_in(change: impl FnOnce(&mut World)) -> Run {
+    let mut w = world();
+    (w.custody.allocation, w.custody.fallback) = (Allocation::Central, Fallback::Solo);
+    change(&mut w);
+    let mut r = Run::in_world(w);
+    r.tick(5, &[order(4, &[], &[1])], &[]);
+    assert!(r.brain.order(104).is_some() && r.brain.order(105).is_none());
+    r
+}
+
 #[test]
-fn each_for_itself_a_drone_takes_the_slot_it_scores_highest_whoever_claims_it() {
-    // Never named by the station. Drone 2 claims the vehicle's slot each second at a bid no bid of drone 1's beats:
-    // in the auction drone 1 could not take it. Each for itself, it reads no claim, and takes it at its first round
-    // with a confirmed track.
-    let mut r = Run::central(Fallback::Solo);
-    for k in 1..=200 {
-        if k % 10 == 5 {
-            r.hear(k, claim_msg(2, k - 1, OWN, 10.0));
-        } else {
-            r.watch(k, k);
+fn each_for_itself_a_drone_takes_the_vehicle_it_watches_whoever_claims_it() {
+    // Drone 2 claims the vehicle's slot each second at a bid no bid of drone 1's beats: in the auction drone 1 could
+    // not take it. While its order lives the drone, given nothing, searches. Its order lapsed, it reads no claim, and
+    // takes the slot at its first round.
+    let script = |r: &mut Run| {
+        for k in 6..=300 {
+            if k % 10 == 5 {
+                r.hear(k, claim_msg(2, k - 1, OWN, 10.0));
+            } else {
+                r.watch(k, k);
+            }
+            if k < 109 {
+                assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
+            }
         }
-        if k >= 9 {
-            assert!(
-                matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN),
-                "tick {k}: {:?}",
-                r.brain.duty()
-            );
-        }
-    }
+    };
+    let mut r = for_itself();
+    script(&mut r);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
     // Taken once, as a newcomer, and never handed over though it is outbid every second.
     assert_eq!(
         (r.out.record.reason, r.out.record.last_change_tick),
@@ -1323,33 +1288,24 @@ fn each_for_itself_a_drone_takes_the_slot_it_scores_highest_whoever_claims_it() 
                 slot: OWN,
                 from: None
             },
-            9
+            109
         )
     );
     // The auction, as the central arm's fallback, with the same claim heard: no slot.
     let mut r = Run::central(Fallback::Auction);
-    for k in 1..=200 {
-        if k % 10 == 5 {
-            r.hear(k, claim_msg(2, k - 1, OWN, 10.0));
-        } else {
-            r.watch(k, k);
-        }
-    }
+    r.tick(5, &[order(4, &[], &[1])], &[]);
+    script(&mut r);
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
 }
 
 #[test]
-fn each_for_itself_the_slot_taken_is_the_one_the_shared_score_puts_highest() {
+fn each_for_itself_a_drone_takes_only_a_vehicle_its_own_sensor_is_watching() {
     // Two vehicles: the one the drone sees, 200 m east and driving off, and one a teammate reports, standing 150 m
-    // north. It takes the slot its own bid scores higher, and that is the choice the shared function makes.
-    let w = {
-        let mut w = world();
-        (w.custody.allocation, w.custody.fallback) = (Allocation::Central, Fallback::Solo);
-        w
-    };
+    // north. Its own bid scores the reported one higher, and in the auction it would bid for that. For itself it acts
+    // on what it senses (the note's third addendum): it takes the one it is watching.
     let near = Vec2::new(1500.0, 1650.0);
-    let mut r = Run::in_world(w);
-    for k in 1..=9 {
+    let mut r = for_itself();
+    for k in 6..=109 {
         let inbox = [report(3, k - 1, OTHER.track, near, Vec2::ZERO)];
         r.tick(k, &inbox, &[det(k, vehicle(k))]);
     }
@@ -1357,29 +1313,65 @@ fn each_for_itself_the_slot_taken_is_the_one_the_shared_score_puts_highest() {
         r.brain.perception().track(OWN.track).unwrap().est,
         r.brain.perception().track(OTHER.track).unwrap().est,
     );
-    let first = SlotId {
-        track: OTHER.track,
-        index: 0,
-    };
     let (s_own, s_other) = (
         score_moving(&r.w, HERE, OWN, own.pos(), own.vel(), false),
-        score_moving(&r.w, HERE, first, other.pos(), other.vel(), false),
+        score_moving(&r.w, HERE, OTHER, other.pos(), other.vel(), false),
     );
     assert!(s_own > 0.0 && s_other > s_own, "{s_own} {s_other}");
     let Duty::Custody { slot, .. } = r.brain.duty() else {
         panic!("custody expected, found {:?}", r.brain.duty());
     };
-    assert_eq!(slot, first);
-    // Its record carries that score for the slot it took.
-    let chosen = r.out.record.alternatives[usize::from(r.out.record.chosen.unwrap())];
-    assert_eq!(chosen.score(), s_other);
+    assert_eq!(slot, OWN);
+    // Its record carries the shared score for the slot it took.
+    assert_eq!(chosen(&r).score(), s_own);
+    // With only the reported vehicle, confirmed and in reach, it takes nothing and searches on.
+    let mut r = for_itself();
+    for k in 6..=300 {
+        r.tick(k, &[report(3, k - 1, OTHER.track, near, Vec2::ZERO)], &[]);
+        assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
+    }
+    assert!(
+        r.brain
+            .perception()
+            .track(OTHER.track)
+            .is_some_and(|t| t.is_confirmed())
+    );
+    // The auction, as the central arm's fallback, bids for it.
+    let mut r = Run::central(Fallback::Auction);
+    r.tick(5, &[order(4, &[], &[1])], &[]);
+    for k in 6..=119 {
+        r.tick(k, &[report(3, k - 1, OTHER.track, near, Vec2::ZERO)], &[]);
+    }
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OTHER));
+}
+
+#[test]
+fn each_for_itself_a_vehicle_watched_from_beyond_bidding_reach_is_not_taken() {
+    // The reach is the auction's (`custody.bid_radius_m`). The vehicle is 200 m off and driving away: with a reach of
+    // 150 m the drone watches it, holds its track confirmed, and takes nothing.
+    let mut r = for_itself_in(|w| w.custody.bid_radius_m = 150.0);
+    for k in 6..=300 {
+        r.watch(k, k);
+        assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
+    }
+    assert!(
+        r.brain
+            .perception()
+            .track(OWN.track)
+            .is_some_and(|t| t.is_confirmed() && t.own_tick == Some(300))
+    );
+    // Within reach it is taken at the first round for itself (the test above, at the scenario's 3 km).
+    let mut r = for_itself_in(|w| w.custody.bid_radius_m = 1500.0);
+    r.watch(6, 109);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
 }
 
 #[test]
 fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
-    // Searching, with nothing seen: the goal, and an empty list of claims, though it has heard a teammate's.
-    let mut r = Run::central(Fallback::Solo);
-    for k in 1..=9 {
+    // Its order lapsed, searching, with nothing seen: the goal, and an empty list of claims, though it has heard a
+    // teammate's.
+    let mut r = for_itself();
+    for k in 6..=109 {
         r.tick(k, &[claim_msg(2, k - 1, OTHER, 1.0)], &[]);
     }
     assert!(r.out.outbox.iter().any(|o| matches!(
@@ -1387,7 +1379,7 @@ fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
         Payload::Allocation { claims, search: Some(_) } if claims.is_empty()
     )));
     // Holding a slot: still no claim, its own or the one it heard.
-    r.watch(10, 29);
+    r.watch(110, 129);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
     assert_eq!(gossiped(&r), Some(vec![]));
     assert!(
@@ -1395,9 +1387,9 @@ fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
         "it claims nothing"
     );
     // Under a live order it gossips as the central arm does: its own claim, and the claims it knows.
-    r.hear(30, order(29, &[(OWN, 1, vehicle(29))], &[]));
-    r.watch(31, 38);
-    r.hear(39, claim_msg(2, 38, OTHER, 1.0));
+    r.hear(130, order(129, &[(OWN, 1, vehicle(129))], &[]));
+    r.watch(131, 138);
+    r.hear(139, claim_msg(2, 138, OTHER, 1.0));
     let claims = gossiped(&r).unwrap();
     assert!(
         claims.iter().any(|c| c.holder == 1 && c.slot == Some(OWN)),
@@ -1409,27 +1401,32 @@ fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
             .any(|c| c.holder == 2 && c.slot == Some(OTHER)),
         "{claims:?}"
     );
-    // The order lapses after tick 129: no claim again.
-    r.watch(40, 139);
-    assert!(r.brain.order(139).is_none());
+    // The order lapses after tick 229: no claim again.
+    r.watch(140, 239);
+    assert!(r.brain.order(239).is_none());
     assert_eq!(gossiped(&r), Some(vec![]));
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
 }
 
 #[test]
 fn each_for_itself_a_slot_is_kept_while_the_track_is_held_and_another_taken_when_it_is_not() {
-    let mut r = Run::central(Fallback::Solo);
-    r.watch(1, 100);
+    let mut r = for_itself();
+    r.watch(6, 199);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
-    assert_eq!(r.out.record.last_change_tick, 9);
+    assert_eq!(r.out.record.last_change_tick, 109);
+    // Kept, it is scored as its holder's, continuity bonus and all.
+    let Alternative::Hold { continuity, .. } = chosen(&r) else {
+        panic!("a slot is the chosen option");
+    };
+    assert_eq!(continuity, r.w.custody.continuity);
     // The vehicle is lost: the track is dropped 15 s after its last measurement, and the drone searches.
-    for k in 101..=260 {
+    for k in 200..=360 {
         r.tick(k, &[], &[]);
     }
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
     assert_eq!(r.out.record.reason, Reason::TrackLost);
     // Seen again, it is taken again: the drone's own initiative, where the drone alone would search on.
-    r.watch(261, 279);
+    r.watch(361, 379);
     assert!(
         matches!(r.brain.duty(), Duty::Custody { .. }),
         "{:?}",
@@ -1501,9 +1498,11 @@ fn each_for_itself_a_hand_over_begun_under_an_order_runs_its_course_and_none_is_
 
 #[test]
 fn each_for_itself_a_drone_follows_again_when_an_assignment_names_it() {
+    // Until its first order it runs the auction, and holds the vehicle's slot by it.
     let mut r = Run::central(Fallback::Solo);
     r.watch(1, 99);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
+    assert_eq!(r.out.record.last_change_tick, 9);
     // The station names it and gives its slot to nobody: let go, and nothing taken while the order lives.
     r.hear(100, order(99, &[], &[1]));
     for k in 101..=199 {
