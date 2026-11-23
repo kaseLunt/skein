@@ -1346,6 +1346,46 @@ fn each_for_itself_a_drone_takes_only_a_vehicle_its_own_sensor_is_watching() {
 }
 
 #[test]
+fn each_for_itself_of_two_vehicles_it_watches_a_drone_takes_the_one_it_scores_higher() {
+    // The drone watches two vehicles: the one 200 m east, driving off (309 m away at its first round for itself), and
+    // one standing `d` metres north. It takes the one its own bid scores higher by the shared score, whichever is the
+    // nearer: the standing one at 150 m (nearer, higher) and at 350 m (farther, still higher), the moving one where the
+    // other stands at 500 m (farther, lower).
+    for (d, standing_is_higher) in [(150.0, true), (350.0, true), (500.0, false)] {
+        let there = Vec2::new(1500.0, 1500.0 + d);
+        let mut r = for_itself();
+        for k in 6..=109 {
+            r.tick(k, &[], &[det(k, vehicle(k)), det(k, there)]);
+        }
+        let standing = slot(id(1, 1));
+        let score_of = |s: SlotId| {
+            let t = r.brain.perception().track(s.track).expect("its own track");
+            assert!(t.is_confirmed() && t.own_tick == Some(109), "watched");
+            score_moving(&r.w, HERE, s, t.est.pos(), t.est.vel(), false)
+        };
+        let (s_moving, s_standing) = (score_of(OWN), score_of(standing));
+        assert_eq!(
+            s_standing > s_moving,
+            standing_is_higher,
+            "{d} m: {s_standing} {s_moving}"
+        );
+        assert!(s_moving > 0.0 && s_standing > 0.0);
+        let (higher, score) = if standing_is_higher {
+            (standing, s_standing)
+        } else {
+            (OWN, s_moving)
+        };
+        assert!(
+            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == higher),
+            "{d} m: {:?}",
+            r.brain.duty()
+        );
+        assert_eq!(chosen(&r).score(), score, "{d} m");
+        assert_eq!(r.out.record.last_change_tick, 109);
+    }
+}
+
+#[test]
 fn each_for_itself_a_vehicle_watched_from_beyond_bidding_reach_is_not_taken() {
     // The reach is the auction's (`custody.bid_radius_m`). The vehicle is 200 m off and driving away: with a reach of
     // 150 m the drone watches it, holds its track confirmed, and takes nothing.
