@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [custody, contact, mast, interference-quiet, interference-contested, intent, reconnect]
+        gate: [custody, contact, mast, interference-quiet, interference-contested, intent, reconnect, study-sample]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -98,6 +98,13 @@ jobs:
       - name: M2c's paired arms are current
         if: matrix.gate == 'reconnect'
         run: node tools/metrics/arms-m2c.mjs --check
+      # The four-arm study (docs/specs/2026-11-22-why-decentralized.md), sampled: two of its steps, the committed Cut Off
+      # and the station cut from every drone, on seeds 1 and 2 in each of the four arms, every run's custody and watch
+      # compared with docs/perf/why-decentralized/sweep.json. The study whole is 3,360 runs and hours on a desktop, and
+      # its `--check` is not run here.
+      - name: Why decentralized, a sample of the committed readings
+        if: matrix.gate == 'study-sample'
+        run: node tools/metrics/why-decentralized.mjs --sample
 
   # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
