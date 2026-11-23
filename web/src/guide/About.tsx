@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { focusQuietly } from '../ui/focusFrom';
-import { COVERS, CREDITS, INTRO, LIMITS, SIMULATED } from './aboutText';
+import { AGAINST_CENTRAL, COVERS, CREDITS, INTRO, LIMITS, SIMULATED } from './aboutText';
 import { SOURCE_URL } from './links';
 import { useGuide } from './state';
 import { stepUrl } from './url';
@@ -60,6 +60,10 @@ export function About() {
             </div>
           ))}
         </dl>
+        <h3>Against a central controller</h3>
+        {AGAINST_CENTRAL.map((words) => (
+          <p key={words}>{words}</p>
+        ))}
         <h3>What it is not, and its limits</h3>
         <ul>
           {LIMITS.map((l) => (

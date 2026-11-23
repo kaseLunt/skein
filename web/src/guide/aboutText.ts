@@ -1,8 +1,8 @@
 /*
- * About's words (docs/specs/2026-11-20-guide-and-tour.md): what the model is, what is simulated and what is not, the
- * limits, what it covers, and the data and font credits. Data, apart from the dialog that shows it, so `aboutText.test.ts`
- * reads every figure here against the file it comes from: a scenario, a measurement, the terrain tile's header, the
- * parity cases, the design's budget table. Nothing claims what is not built.
+ * About's words (docs/specs/2026-11-20-guide-and-tour.md): what the model is, what is simulated and what is not, what
+ * was found against a central controller, the limits, what it covers, and the data and font credits. Data, apart from
+ * the dialog that shows it, so `aboutText.test.ts` reads every figure here against the file it comes from: a scenario, a
+ * measurement, the terrain tile's header, the parity cases, the design's budget table. Nothing claims what is not built.
  */
 
 /** The opening paragraph. The tile is 1,024 cells of 10 m each way (`scenarios/tiles/valley-of-fire/tile.json`). */
@@ -20,6 +20,18 @@ export const SIMULATED: readonly [string, string][] = [
   ['Coordination', 'There is no central controller. Once a second the drones bid for each vehicle, looking 20 s ahead along the roads and over the terrain. A drone that can follow its vehicle keeps it; one about to lose sight can be outbid first, and keeps watching until its successor reports.'],
   ['Communications', 'Radio links are worked out from the distance and the terrain between two antennas. A scenario can script a source of interference, a break in the network or a raised antenna mast. A drone that hears nothing carries on with the instructions it last received.'],
   ['Supervision', 'The operator can draw priority watch areas and mark a track high priority. Every drone’s card says what it is doing, why, and what else it weighed. Three views: the operator’s picture, Truth (the simulator’s own state, for checking) and View as one drone.'],
+];
+
+/**
+ * Against a central controller: what the study of docs/specs/2026-11-22-why-decentralized.md found, a paragraph each for
+ * what was run, the lead, the station cut off from every drone, and what was not measured. Every figure is read from
+ * docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles are the scenes'.
+ */
+export const AGAINST_CENTRAL: readonly string[] = [
+  'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station assigning every vehicle once a second: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
+  'The station’s assignment held slightly more vehicles in the operator’s picture in every setting, by 0.3 to 0.8 points of custody in 12 of the 14. What a drone did when no order reached it made no measurable difference.',
+  'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing, while the drones’ own tracks held 87 to 89 % of the vehicles.',
+  'These scenes fly 50 drones over 12 vehicles, which leaves an auction little to decide. A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
 ];
 
 /** The limits (docs/releases/m2b-jamming.md "Limits", m2a-radio-engine.md and m2a-ui.md "Honest limits"). */
