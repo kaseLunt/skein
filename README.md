@@ -145,7 +145,8 @@ drones, on 60 paired seeds each: 3,360 runs.
   leads by 0.3 to 0.8 points of custody in the operator's picture in 12 of them, by 2.0 points with
   45 of 50 drones cut off and by 0.15 with all 50, its thinnest lead at 2.2 standard errors. It
   leads by 0.3 points on a perfect network too,
-  so the lead comes from how it assigns the work and not from the network.
+  so the lead comes from how it assigns the work and not from the network. The 14 settings are one
+  world and one set of seeds, so they are not fourteen confirmations.
 - **What a drone does when no order reaches it made no measurable difference.** The three arms with
   a controller are within 0.0002 of each other at all eight cells the design named for the claim,
   where differences of 0.0001 to 0.0008 would have shown.

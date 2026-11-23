@@ -104,7 +104,8 @@ after the window and its list of what is reported were replaced by the second ad
 rest stands.
 
 **The first result.** The lines do not cross. The central arm holds more custody than the decentralized team at every
-one of the ten steps, by 0.003 to 0.008 over the run (`docs/perf/why-decentralized/sweep.json`). By the section above
+one of the ten steps, by 0.003 to 0.008 over the run (that reading is kept as
+`docs/perf/why-decentralized/sweep-first.json`; `sweep.json` is now the last reading). By the section above
 that is the finding, and it stays the headline whatever follows.
 
 **What it cannot say.** The central arm's fallback is the decentralized brain. The sweep compared the auction alone
