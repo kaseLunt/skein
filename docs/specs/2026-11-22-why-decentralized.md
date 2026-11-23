@@ -82,6 +82,11 @@ No gate is set on the direction of the result. The arm's own correctness is test
 - **In the app**, a visitor can open a scene under the central arm from a link, to watch it during a cut. The tour is
   not changed in this slice.
 
+As shown in the end: the charts are in the README, and About gives the finding in words under a heading of its own,
+each figure held to the readings by a test. The link that opens a scene under the central arm was not built. The arms
+look alike on the map, and a drone's record cannot yet tell an order from a win, so a card under the controller would
+say a drone won what it was given. It is listed among the roadmap's rough edges.
+
 ## Not in this slice
 
 M2d's identity work, relay tasks planned by the station, the airtime budget, a baseline with no coordination at all,
