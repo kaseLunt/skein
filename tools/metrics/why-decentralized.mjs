@@ -1,25 +1,32 @@
 #!/usr/bin/env node
-// Why decentralized (design note docs/specs/2026-11-22-why-decentralized.md and its two addenda): custody under four
+// Why decentralized (design note docs/specs/2026-11-22-why-decentralized.md and its three addenda): custody under four
 // arms as the network is disrupted. The decentralized team; a central controller whose drones fall back to the
 // auction; the same with each drone for itself; and the controller alone. Committed as
 // docs/perf/why-decentralized/sweep.json and its charts, sweep.svg, watched.svg and return.svg. Nothing here is timed,
-// so the files are the same on every machine. (The first reading, of two arms, is kept beside them as
-// sweep-first.json and sweep-first.svg, and this script does not touch it.)
-// - The ideal baseline first: Valley Watch on the ideal channel. If the central arm loses there to the decentralized
-//   team by more than two standard errors the script stops: a baseline that loses with a perfect network is suspect.
+// so the files are the same on every machine. (The two earlier readings are kept beside them and this script does not
+// touch them: sweep-first.json and sweep-first.svg, of two arms, and sweep-second.json, of the four arms as they were
+// first defined.)
+// - The ideal baseline: Valley Watch on the ideal channel. If the central arm loses there to the decentralized team by
+//   more than two standard errors the script stops with nothing written: a baseline that loses with a perfect network
+//   is suspect.
+// - While it runs it prints which step it has run, and no figure until every run is made.
 // - Three families of five steps. Two vary how long: Cut Off's cut, and Valley Watch (contested)'s source. The third
 //   varies how many: Cut Off's world with one 240 s cut that puts k of the 50 drones on the far side from the station.
 //   Each step's scenario is written under target/why-decentralized/ from the committed one, only its window changed
 //   (in the third family, the cut's nodes with it).
 // - Every step in every arm on seeds 1 to 60, the baseline included.
 // - One primary measure, custody in the operator's picture against the truth over the run, and beside it: the same
-//   inside the window and from its end to the end of the run; what the team watches from its drones' own tracks; the
-//   share of drone-time with no live order; and the bytes. Three contrasts, a question each; each arm's loss against
-//   its own family's undisturbed step, and how each contrast moves against it.
+//   inside the window and from its end to the end of the run; what the team watches from its drones' own tracks, and
+//   what it watches when a window opens; the share of drone-time with no live order; and the bytes. Three contrasts, a
+//   question each, and a fourth that is description; each arm's loss against its own family's undisturbed step, and how
+//   each contrast moves against it.
 //   node tools/metrics/why-decentralized.mjs            rewrite the readings and the charts (hours)
 //   node tools/metrics/why-decentralized.mjs --check    fail if a committed file is out of date (as long)
-//   node tools/metrics/why-decentralized.mjs --sample   run two steps on seeds 1 and 2 in every arm, and fail if a
-//                                                        value differs from the committed readings (a minute or two)
+//   node tools/metrics/why-decentralized.mjs --sample   run two steps on seeds 1 and 2 in every arm and compare each
+//                                                        run with the committed readings; then, with no run, make
+//                                                        every figure that derives from the readings' per-seed values
+//                                                        again, and draw the charts again, and compare (a minute or two)
+//   node tools/metrics/why-decentralized.mjs --derived  the part of --sample that needs no run (a second)
 //   node tools/metrics/why-decentralized.mjs --chart    draw the charts again from the committed readings
 //   node tools/metrics/why-decentralized.mjs --smoke N  the whole study on seeds 1 to N, written under target/
 import { execFile, execFileSync } from 'node:child_process';
@@ -29,9 +36,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  ARMS, ARM_NAMES, CONTRASTS, FAMILIES, QUESTIONS, SEEDS, baselineReading, chart, claimRestsOn, compactJson,
-  contrastReading, differences, fail, lossReading, returnChart, runFigures, stepFigures, stepMoves, stepScenario,
-  stepWindow, watchedChart,
+  ARMS, ARM_NAMES, CONTRASTS, FAMILIES, SEEDS, chartFiles, compactJson, derivedMismatches, differences, fail, runFigures,
+  stepMoves, stepScenario, sweepFigures,
 } from './why-decentralized-lib.mjs';
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -41,7 +47,7 @@ const BASELINE = 'scenarios/valley-watch.json';
 const SAMPLE = [['cut_off', 120], ['how_many_lose_the_station', 50]];
 const SAMPLE_SEEDS = 2;
 const [mode, count] = process.argv.slice(2);
-if (mode !== undefined && !['--check', '--chart', '--smoke', '--sample'].includes(mode)) fail(`unknown argument ${mode}`);
+if (mode !== undefined && !['--check', '--chart', '--smoke', '--sample', '--derived'].includes(mode)) fail(`unknown argument ${mode}`);
 const smoke = mode === '--smoke' ? Number(count) : null;
 if (smoke !== null && !(Number.isInteger(smoke) && smoke >= 2)) fail('--smoke takes a number of seeds, 2 or more');
 const check = mode === '--check';
@@ -49,7 +55,7 @@ const DIR = smoke === null ? 'docs/perf/why-decentralized' : STEPS;
 const name = (file) => `${DIR}/${smoke === null ? '' : 'smoke-'}${file}`;
 const OUT = name('sweep.json');
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const charts = (sweep) => [[name('sweep.svg'), chart(sweep)], [name('watched.svg'), watchedChart(sweep)], [name('return.svg'), returnChart(sweep)]];
+const charts = (sweep) => chartFiles(sweep).map(([file, text]) => [name(file), text]);
 if (mode === '--chart') {
   for (const [path, text] of charts(read(OUT))) {
     writeFileSync(path, text);
@@ -57,6 +63,30 @@ if (mode === '--chart') {
   }
   process.exit(0);
 }
+
+/// The committed readings against themselves, with no run: the figures that derive from their per-seed values, and the
+/// charts' bytes. Returns how many differ, each named on stderr.
+function derived() {
+  const committed = read(OUT);
+  const differ = derivedMismatches(committed).map((where) => `${OUT}, ${where}: not what its per-seed values give`);
+  for (const [path, text] of charts(committed)) {
+    let drawn = null;
+    try {
+      drawn = readFileSync(path, 'utf8');
+    } catch {
+      // A missing chart differs.
+    }
+    if (drawn !== text) differ.push(`${path}: not the chart of ${OUT}`);
+  }
+  for (const line of differ) console.error(line);
+  return differ.length;
+}
+if (mode === '--derived') {
+  if (derived() > 0) process.exit(1);
+  console.log(`${OUT}: every figure over the run is what its per-seed values give, and the charts are its charts`);
+  process.exit(0);
+}
+
 execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });
 const SKEIN = join('target', 'release', 'skein');
 
@@ -133,79 +163,48 @@ if (mode === '--sample') {
       }
     }
   }
+  differ += derived();
   if (differ > 0) {
     console.error(`${OUT} is out of date: run node tools/metrics/why-decentralized.mjs and commit it`);
     process.exit(1);
   }
-  console.log(`${OUT} agrees with ${SAMPLE.length} steps on seeds 1 to ${SAMPLE_SEEDS} in every arm`);
+  console.log(
+    `${OUT} agrees with ${SAMPLE.length} steps on seeds 1 to ${SAMPLE_SEEDS} in every arm; every figure over the run is what ` +
+    'its per-seed values give, and the charts are its charts',
+  );
   process.exit(0);
 }
 
 const seeds = smoke ?? SEEDS;
 // 1. The ideal baseline.
 const base = await arms(BASELINE, seeds);
-const baseline = { scenario: BASELINE, ...stepFigures(base, null, read(BASELINE).duration_s) };
-const first = baseline.measures.over_the_run.contrasts.decentralized_minus_central;
-console.log(baselineReading(baseline));
-if (first.mean > 2 * first.standard_error && smoke === null) {
-  fail('the central arm loses on the ideal channel by more than two standard errors: find out why before the sweep');
-}
-
-// 2. The sweep.
-const families = [];
+console.log('ran the ideal baseline');
+// 2. The sweep: every step's runs, and no figure printed until all of them are made.
+const ran = new Map();
 for (const f of FAMILIES) {
   const committed = read(f.scenario);
-  const points = [];
-  let undisturbed = null;
   for (const step of f.steps) {
     const runs = await arms(writeStep(f, committed, step), seeds);
     checkCommitted(f, step, runs);
-    if (step === 0) undisturbed = runs;
-    const window = stepWindow(f, step);
-    const figures = stepFigures(runs, window, f.run_s, step === 0 ? null : undisturbed);
-    // The cells a claim rests on, marked in the file: by the primary measure alone.
-    for (const [contrast, d] of Object.entries(figures.measures.over_the_run.contrasts)) d.claim_rests_on_this = claimRestsOn(f, step, contrast);
-    points.push({ step, window_s: window, committed_scenario: f.kind !== 'cut_size' && step === f.written, ...figures });
-    const m = figures.measures.over_the_run;
+    ran.set(`${f.key} ${step}`, runs);
+    console.log(`ran ${f.family} at ${step} ${f.unit}`);
+  }
+}
+const sweep = sweepFigures({ scenario: BASELINE, runs: base, run_s: read(BASELINE).duration_s }, (f, step) => ran.get(`${f.key} ${step}`), seeds);
+console.log(sweep.ideal_baseline.reading);
+const first = sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central;
+if (first.mean > 2 * first.standard_error && smoke === null) {
+  fail('the central arm loses on the ideal channel by more than two standard errors: find out why before anything is written');
+}
+for (const f of sweep.families) {
+  for (const p of f.points) {
+    const m = p.measures.over_the_run;
     console.log(
-      `${f.family} at ${step} ${f.unit}: ${ARM_NAMES.map((arm) => `${arm} ${m.share[arm].toFixed(4)}`).join(', ')}; ` +
+      `${f.family} at ${p.step} ${f.unit}: ${ARM_NAMES.map((arm) => `${arm} ${m.share[arm].toFixed(4)}`).join(', ')}; ` +
       `${Object.keys(CONTRASTS).map((c) => `${c} ${m.contrasts[c].mean.toFixed(4)} ± ${m.contrasts[c].standard_error.toFixed(4)}`).join(', ')}`,
     );
   }
-  const family = { family: f.family, key: f.key, scenario: f.scenario, what: f.what, unit: f.unit, run_s: f.run_s, from_s: f.from_s, cut_s: f.cut_s ?? null, fleet: f.fleet ?? null, points };
-  families.push({
-    ...family,
-    readings: Object.fromEntries(Object.keys(CONTRASTS).map((c) => [c, contrastReading(family, c)])),
-    loss_reading: lossReading(family),
-  });
 }
-
-const sweep = {
-  about:
-    'Custody under four arms as the network is disrupted, from tools/metrics/why-decentralized.mjs at the commit that ' +
-    'holds this file; the design is docs/specs/2026-11-22-why-decentralized.md with its two addenda. Each step is the ' +
-    'committed scenario with only its window changed, run in every arm on the same seeds, 1 to ' +
-    `${seeds}; in the third family the window is a cut of 240 s and the step is how many drones it puts on the far side ` +
-    'from the station. measures holds every arm by every measure, share being the mean over seeds. The primary ' +
-    'measure, over_the_run, is custody in the operator\'s picture against the truth by the M1 rule, the share of ' +
-    'vehicle-ticks held over the whole run; inside_the_window and after_the_window are the same over the seconds the ' +
-    'disruption lasts and from its end to the end of the run. The watched_ measures are the same rule read from each ' +
-    'drone\'s own confirmed tracks, a vehicle counted while any drone\'s holds it, sampled once a second: what the ' +
-    'team is doing whether or not the station hears it, never to be set against the picture\'s level, only arm against ' +
-    'arm. contrasts are paired by seed, a minus b: their mean, its standard error, the seeds where a is lower, equal ' +
-    'and higher, and whether the mean is within two standard errors of zero; claim_rests_on_this marks the cells the ' +
-    'note names for a claim, by the primary measure alone, and every other cell is description. against_undisturbed ' +
-    'sets a step against the same seeds at its family\'s step with no disruption, over the same seconds: each arm\'s ' +
-    'loss (this step minus that one) and how each contrast moved. without_live_order is the share of drone-ticks a ' +
-    'drone spent with no live order of the station\'s (every one of them in the decentralized arm). ' +
-    'bytes_per_drone_second is every message sent by every node, the station included, as encoded, over the fleet\'s ' +
-    'size and the run\'s length, a message counted once where it is sent; station_bytes_per_second is the station\'s ' +
-    'own. by_10s is each arm\'s mean over seeds per 10 s; by_seed is each run\'s custody and watch over the run.',
-  arms: Object.fromEntries(ARM_NAMES.map((arm) => [arm, { label: ARMS[arm].label, skein_run: ARMS[arm].flags.join(' ') || '(the scenario as written)' }])),
-  questions: QUESTIONS,
-  ideal_baseline: { ...baseline, reading: baselineReading(baseline) },
-  families,
-};
 
 const files = [[OUT, compactJson(sweep)], ...charts(sweep)];
 let stale = false;

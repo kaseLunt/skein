@@ -1,35 +1,46 @@
 // The pure parts of tools/metrics/why-decentralized.mjs (design note docs/specs/2026-11-22-why-decentralized.md and its
-// two addenda): each step's scenario from the committed one, a step's figures from its runs in each arm and by each
-// measure, the three contrasts, each arm's loss against its family's undisturbed step, the readings and the charts.
-// Tested by tools/metrics/why-decentralized.test.mjs (node --test).
+// three addenda): each step's scenario from the committed one, a step's figures from its runs in each arm and by each
+// measure, the contrasts, each arm's loss against its family's undisturbed step, the readings, the charts, and the
+// check of the committed readings against themselves. Tested by tools/metrics/why-decentralized.test.mjs (node --test).
 import { paired, windowCustody } from './arms-lib.mjs';
 
 export const fail = (why) => {
   throw new Error(`why-decentralized: ${why}`);
 };
 
-/// The arms (the second addendum's table), each with its `skein run` flags and the name `skein run` gives it. The
-/// three with a controller share the station's round, the message and the 10 s life of an order, and differ only in
-/// what a drone does with no live order.
+/// The arms (the second addendum's table, as the third corrects them), each with its `skein run` flags and the name
+/// `skein run` gives it. The three with a controller share the station's round, the message and the 10 s life of an
+/// order, run the auction until their first order, and differ only in what a drone does once an order has lapsed.
+/// `label` is the arm in a chart's legend, `name` the arm in a sentence.
 export const ARMS = {
-  decentralized: { flags: [], run: undefined, label: 'decentralized' },
-  central: { flags: ['--allocation', 'central'], run: 'allocation central', label: 'central' },
-  each_for_itself: { flags: ['--allocation', 'central', '--fallback', 'solo'], run: 'allocation central, fallback solo', label: 'central, each for itself' },
-  controller_alone: { flags: ['--allocation', 'central', '--fallback', 'none'], run: 'allocation central, fallback none', label: 'controller alone' },
+  decentralized: { flags: [], run: undefined, label: 'decentralized', name: 'decentralized' },
+  central: { flags: ['--allocation', 'central'], run: 'allocation central', label: 'central', name: 'central' },
+  each_for_itself: { flags: ['--allocation', 'central', '--fallback', 'solo'], run: 'allocation central, fallback solo', label: 'central, each for itself', name: 'each for itself' },
+  controller_alone: { flags: ['--allocation', 'central', '--fallback', 'none'], run: 'allocation central, fallback none', label: 'controller alone', name: 'controller alone' },
 };
 export const ARM_NAMES = Object.keys(ARMS);
+/// The arms the station gives orders in. With every order arriving they are one run (the third addendum).
+export const CONTROLLER_ARMS = ARM_NAMES.filter((arm) => arm !== 'decentralized');
 
-/// The questions, each with its one contrast (the second addendum): `[a, b]` is a minus b, paired by seed.
+/// The contrasts: `[a, b]` is a minus b, paired by seed. The first three are the questions', one each (the second
+/// addendum). The fourth is description and no claim rests on it (the third addendum): it is reported with the
+/// smallest difference each of its cells could have shown.
 export const CONTRASTS = {
   decentralized_minus_central: ['decentralized', 'central'],
   each_for_itself_minus_controller_alone: ['each_for_itself', 'controller_alone'],
   central_minus_each_for_itself: ['central', 'each_for_itself'],
+  central_minus_controller_alone: ['central', 'controller_alone'],
 };
+/// The contrasts reported as description alone.
+export const DESCRIBED = ['central_minus_controller_alone'];
+/// The smallest difference a cell could have shown, in its standard errors: 2.8 of them is the difference a cell shows
+/// beyond two standard errors four times in five (1.96 for the two-sided test at 5 %, and 0.84 for a power of 80 %).
+export const DETECTABLE_SE = 2.8;
 export const QUESTIONS = [
   {
     question: 'Does the decentralized team hold more than the central arm as disruption grows?',
     contrast: 'decentralized_minus_central',
-    rests_on: 'custody over the run, at every step: the first result\'s question, run again after the ring fix',
+    rests_on: 'custody over the run, at every step: the first result\'s question, of the first result\'s central arm',
   },
   {
     question: 'What does a drone\'s own initiative buy when no order reaches it?',
@@ -205,15 +216,20 @@ const against = (a, b) => {
 /// The per-seed values of one reading: `{ seed, value }` for each run.
 const values = (runs, value) => runs.map((r) => ({ seed: r.seed, value: value(r) }));
 
-/// The four arms by one reading, `value` of a run: each arm's mean over seeds, and the three contrasts, paired by seed.
+/// The four arms by one reading, `value` of a run: each arm's mean over seeds, and the contrasts, paired by seed. A
+/// contrast that is description alone (`DESCRIBED`) carries the smallest difference its cell could have shown.
 /// With `undisturbed`, the same arms' runs of the same seeds at the family's step with no disruption, and
 /// `valueUndisturbed`, the same reading of those runs over the same seconds: each arm's loss against it (this step
 /// minus the undisturbed one), and how each contrast moves (the contrast here minus the contrast there).
 export function measure(runs, value, undisturbed = null, valueUndisturbed = value) {
   const here = Object.fromEntries(ARM_NAMES.map((arm) => [arm, values(runs[arm], value)]));
+  const contrast = (name, a, b) => {
+    const d = against(here[a], here[b]);
+    return DESCRIBED.includes(name) ? { ...d, smallest_difference_it_could_show: DETECTABLE_SE * d.standard_error } : d;
+  };
   const out = {
     share: Object.fromEntries(ARM_NAMES.map((arm) => [arm, mean(here[arm].map((x) => x.value))])),
-    contrasts: Object.fromEntries(Object.entries(CONTRASTS).map(([name, [a, b]]) => [name, against(here[a], here[b])])),
+    contrasts: Object.fromEntries(Object.entries(CONTRASTS).map(([name, [a, b]]) => [name, contrast(name, a, b)])),
     against_undisturbed: null,
   };
   if (undisturbed) {
@@ -246,15 +262,20 @@ export const MEASURES = [
 ///   the run. With `undisturbed`, the family's runs at its step with no disruption, each measure carries each arm's
 ///   loss against that step over the same seconds, and how each contrast moves.
 /// - `without_live_order`: the share of drone-ticks with no live order, over the run and inside the window.
+/// - `watched_before_the_window`: the share of vehicles the team watches in the 10 s before the window opens, each
+///   arm's mean over seeds: what is left to find when the disruption begins.
+/// - `seeds_where_the_controller_arms_are_one_run`: the seeds in which the three arms with a controller end on the
+///   same state digest. With every order arriving that is every seed (the third addendum).
 /// - `by_10s`: each arm's mean over seeds, per 10 s, of custody and of what the team watched.
 /// - `by_seed`: custody over the run and what the team watched over the run, seed by seed, so that a sample of runs
-///   can be checked against the file.
+///   can be checked against the file, and the figures over the run made again from it (`derivedMismatches`).
 export function stepFigures(runs, window, runS, undisturbed = null) {
   const n = runs.decentralized.length;
   for (const arm of ARM_NAMES) {
     if (runs[arm].length !== n || n < 2 || runs[arm].some((r, i) => r.seed !== i + 1)) fail('the arms are not the same seeds, from 1');
     if (undisturbed && (undisturbed[arm].length !== n || undisturbed[arm].some((r, i) => r.seed !== i + 1))) fail('the undisturbed step is not the same seeds');
   }
+  if (window && !(Number.isInteger(window[0] / 10) && window[0] >= 10)) fail(`a window that opens at ${window[0]} s has no whole 10 s before it`);
   const after = window && window[1] < runS ? [window[1], runS] : null;
   const spans = { run: null, inside: window, after };
   const reading = (series, span) => (span ? (r) => windowCustody(r[`${series}_by_10s`], span, 10).mean : (r) => r[series]);
@@ -279,6 +300,8 @@ export function stepFigures(runs, window, runS, undisturbed = null) {
       over_the_run: each((r) => r.without_order),
       inside_the_window: window && each((r) => windowCustody(r.without_order_by_10s, window, 10).mean),
     },
+    watched_before_the_window: window && each((r) => r.watched_by_10s[window[0] / 10 - 1]),
+    seeds_where_the_controller_arms_are_one_run: runs.central.filter((r, i) => CONTROLLER_ARMS.every((arm) => runs[arm][i].final_digest === r.final_digest)).length,
     bytes_per_drone_second: each((r) => r.bytes_per_drone_second),
     station_bytes_per_second: each((r) => r.station_bytes_per_second),
     by_10s: { custody: series('custody_by_10s'), watched: series('watched_by_10s') },
@@ -290,9 +313,74 @@ export function stepFigures(runs, window, runS, undisturbed = null) {
 }
 
 /// Whether a contrast at a step of a family is one a claim rests on (the second addendum): the first question's at
-/// every step, and the other two at the steps of the third family with drones cut. Always by the primary measure.
+/// every step, and the other two questions' at the steps of the third family with drones cut. Always by the primary
+/// measure. A contrast that is no question's is description everywhere.
 export function claimRestsOn(f, step, contrast) {
+  if (!QUESTIONS.some((q) => q.contrast === contrast)) return false;
   return contrast === 'decentralized_minus_central' || (f.kind === 'cut_size' && step > 0);
+}
+
+/// The whole of the readings from the runs: the ideal baseline's (`baseline`: its scenario's path, its runs in each
+/// arm and its length in seconds) and each family's (`runsAt(f, step)`: the runs of family `f` at `step` in each arm),
+/// all on seeds 1 to `seeds`. A family's steps begin with its undisturbed one, against which the others are set; the
+/// cells a claim rests on are marked, by the primary measure alone.
+export function sweepFigures(baseline, runsAt, seeds) {
+  const families = FAMILIES.map((f) => {
+    if (f.steps[0] !== 0) fail(`${f.family}: its first step is not the undisturbed one`);
+    const points = [];
+    let undisturbed = null;
+    for (const step of f.steps) {
+      const runs = runsAt(f, step);
+      if (step === 0) undisturbed = runs;
+      const window = stepWindow(f, step);
+      const figures = stepFigures(runs, window, f.run_s, step === 0 ? null : undisturbed);
+      if (figures.seeds[1] !== seeds) fail(`${f.family} at ${step}: ${figures.seeds[1]} seeds, not ${seeds}`);
+      for (const [contrast, d] of Object.entries(figures.measures.over_the_run.contrasts)) d.claim_rests_on_this = claimRestsOn(f, step, contrast);
+      points.push({ step, window_s: window, committed_scenario: f.kind !== 'cut_size' && step === f.written, ...figures });
+    }
+    const family = { family: f.family, key: f.key, scenario: f.scenario, what: f.what, unit: f.unit, run_s: f.run_s, from_s: f.from_s, cut_s: f.cut_s ?? null, fleet: f.fleet ?? null, points };
+    return {
+      ...family,
+      readings: Object.fromEntries(Object.keys(CONTRASTS).map((c) => [c, contrastReading(family, c)])),
+      loss_reading: lossReading(family),
+      opening_reading: openingReading(family),
+    };
+  });
+  const ideal = { scenario: baseline.scenario, ...stepFigures(baseline.runs, null, baseline.run_s) };
+  if (ideal.seeds[1] !== seeds) fail(`the ideal baseline: ${ideal.seeds[1]} seeds, not ${seeds}`);
+  return {
+    about:
+      'Custody under four arms as the network is disrupted, from tools/metrics/why-decentralized.mjs at the commit that ' +
+      'holds this file; the design is docs/specs/2026-11-22-why-decentralized.md with its three addenda, and the arms ' +
+      'are as the third has them. Each step is the committed scenario with only its window changed, run in every arm on ' +
+      `the same seeds, 1 to ${seeds}; in the third family the window is a cut of 240 s and the step is how many drones it ` +
+      'puts on the far side from the station. measures holds every arm by every measure, share being the mean over ' +
+      'seeds. The primary measure, over_the_run, is custody in the operator\'s picture against the truth by the M1 rule, ' +
+      'the share of vehicle-ticks held over the whole run; inside_the_window and after_the_window are the same over the ' +
+      'seconds the disruption lasts and from its end to the end of the run. The watched_ measures are the same rule read ' +
+      'from each drone\'s own confirmed tracks, a vehicle counted while any drone\'s holds it, sampled once a second: ' +
+      'what the team is doing whether or not the station hears it, never to be set against the picture\'s level, only ' +
+      'arm against arm. contrasts are paired by seed, a minus b: their mean, its standard error, the seeds where a is ' +
+      'lower, equal and higher, and whether the mean is within two standard errors of zero. The first three contrasts ' +
+      'are the note\'s questions\'; claim_rests_on_this marks the cells the note names for a claim, by the primary ' +
+      'measure alone, and every other cell is description. The fourth, central_minus_controller_alone, is description ' +
+      `in every cell, and carries smallest_difference_it_could_show: ${DETECTABLE_SE} standard errors, the difference a ` +
+      'cell shows beyond two standard errors four times in five. against_undisturbed sets a step against the same seeds ' +
+      'at its family\'s step with no disruption, over the same seconds: each arm\'s loss (this step minus that one) and ' +
+      'how each contrast moved. without_live_order is the share of drone-ticks a drone spent with no live order of the ' +
+      'station\'s (every one of them in the decentralized arm). watched_before_the_window is the share of vehicles the ' +
+      'team watches in the 10 s before the window opens: what is left to find when the disruption begins. ' +
+      'seeds_where_the_controller_arms_are_one_run counts the seeds in which the three arms with a controller end on ' +
+      'the same state digest: every seed where every order arrives. bytes_per_drone_second is every message sent by ' +
+      'every node, the station included, as encoded, over the fleet\'s size and the run\'s length, a message counted ' +
+      'once where it is sent; station_bytes_per_second is the station\'s own. by_10s is each arm\'s mean over seeds per ' +
+      '10 s; by_seed is each run\'s custody and watch over the run. In a reading, a count of steps leaves out the ' +
+      'undisturbed step, where no order lapses.',
+    arms: Object.fromEntries(ARM_NAMES.map((arm) => [arm, { label: ARMS[arm].label, skein_run: ARMS[arm].flags.join(' ') || '(the scenario as written)' }])),
+    questions: QUESTIONS,
+    ideal_baseline: { ...ideal, reading: baselineReading(ideal) },
+    families,
+  };
 }
 
 /// JSON with each array of numbers on one line: the readings hold many, and a line a number would bury the rest.
@@ -312,25 +400,30 @@ const stepName = (f, p) => (f.unit === 's' ? `${p.step} s` : `k = ${p.step}`);
 
 /// One family's reading of one contrast by the primary measure, from its figures alone: at each step the two arms'
 /// custody over the run, the paired difference with its standard error and whether it is beyond two of them; at each
-/// disrupted step, how the difference moved against the undisturbed step; and the count either way.
+/// disrupted step, how the difference moved against the undisturbed step; and the count either way over the disrupted
+/// steps. The undisturbed step is given and not counted: no order lapses there. A contrast that is description alone
+/// says so, and gives the smallest difference each cell could have shown.
 export function contrastReading(f, contrast) {
   const [a, b] = CONTRASTS[contrast];
+  const described = DESCRIBED.includes(contrast);
   const steps = f.points.map((p) => {
     const m = p.measures.over_the_run;
     const d = m.contrasts[contrast];
-    const how = d.within_two_standard_errors ? 'within two standard errors of zero' : `${ARMS[d.mean > 0 ? a : b].label} higher beyond two standard errors`;
+    const how = d.within_two_standard_errors ? 'within two standard errors of zero' : `${ARMS[d.mean > 0 ? a : b].name} higher beyond two standard errors`;
+    const shown = described ? ` (the smallest difference the cell could have shown: ${f4(d.smallest_difference_it_could_show)})` : '';
     const moved = m.against_undisturbed
       ? `; against the undisturbed step the difference moved by ${signed(m.against_undisturbed.contrasts[contrast].mean)} ± ${f4(m.against_undisturbed.contrasts[contrast].standard_error)}`
       : '';
-    return `${stepName(f, p)}: ${f3(m.share[a])} against ${f3(m.share[b])}, ${signed(d.mean)} ± ${f4(d.standard_error)}, ${how}${moved}`;
+    return `${stepName(f, p)}: ${f3(m.share[a])} against ${f3(m.share[b])}, ${signed(d.mean)} ± ${f4(d.standard_error)}, ${how}${shown}${moved}`;
   });
-  const all = f.points.map((p) => p.measures.over_the_run.contrasts[contrast]);
-  const up = all.filter((d) => !d.within_two_standard_errors && d.mean > 0).length;
-  const down = all.filter((d) => !d.within_two_standard_errors && d.mean < 0).length;
+  const disrupted = f.points.filter((p) => p.step !== 0).map((p) => p.measures.over_the_run.contrasts[contrast]);
+  const up = disrupted.filter((d) => !d.within_two_standard_errors && d.mean > 0).length;
+  const down = disrupted.filter((d) => !d.within_two_standard_errors && d.mean < 0).length;
   return (
-    `${f.family}, ${ARMS[a].label} minus ${ARMS[b].label}, custody over the run, paired, ± standard error, seeds 1–${f.points[0].seeds[1]}. ` +
-    `${steps.join('. ')}. Of ${all.length} steps, ${ARMS[a].label} is higher beyond two standard errors at ${up}, ${ARMS[b].label} at ${down}, ` +
-    `and neither at ${all.length - up - down}.`
+    `${f.family}, ${ARMS[a].name} minus ${ARMS[b].name}${described ? ' (description: no claim rests on it)' : ''}, custody over the run, paired, ` +
+    `± standard error, seeds 1–${f.points[0].seeds[1]}. ` +
+    `${steps.join('. ')}. Of the ${disrupted.length} steps with a disruption, ${ARMS[a].name} is higher beyond two standard errors at ${up}, ` +
+    `${ARMS[b].name} at ${down}, and neither at ${disrupted.length - up - down}.`
   );
 }
 
@@ -341,9 +434,70 @@ export function lossReading(f) {
     .filter((p) => p.measures.over_the_run.against_undisturbed)
     .map((p) => {
       const loss = p.measures.over_the_run.against_undisturbed.loss;
-      return `${stepName(f, p)}: ${ARM_NAMES.map((arm) => `${ARMS[arm].label} ${signed(loss[arm].mean)} ± ${f4(loss[arm].standard_error)}`).join(', ')}`;
+      return `${stepName(f, p)}: ${ARM_NAMES.map((arm) => `${ARMS[arm].name} ${signed(loss[arm].mean)} ± ${f4(loss[arm].standard_error)}`).join(', ')}`;
     });
   return `${f.family}, each arm's custody over the run against its own undisturbed step, paired by seed, ± standard error. ${steps.join('. ')}.`;
+}
+
+/// The share of vehicles the team watches when a window opens, a percentage: the mean of the four arms' in the 10 s
+/// before it. Every step of a family shares its runs until the window opens, so one step speaks for the family.
+export function watchedAtOpening(p) {
+  if (!p.watched_before_the_window) fail(`the step of ${p.step} has no window`);
+  return 100 * mean(ARM_NAMES.map((arm) => p.watched_before_the_window[arm]));
+}
+
+/// One family's reading of what was left to find when its windows open.
+export function openingReading(f) {
+  const p = f.points.find((q) => q.watched_before_the_window) ?? fail(`${f.family}: no step with a window`);
+  const pct = watchedAtOpening(p);
+  return (
+    `${f.family}: in the 10 s before a window opens, at ${f.from_s} s, the team watches ${pct.toFixed(1)} % of the vehicles ` +
+    `(${ARM_NAMES.map((arm) => `${ARMS[arm].name} ${(100 * p.watched_before_the_window[arm]).toFixed(1)} %`).join(', ')}): ` +
+    `${(100 - pct).toFixed(1)} % are not yet found, and a disruption there interrupts a search as well as a watch.`
+  );
+}
+
+/// The committed readings checked against themselves, with no run made: every figure that derives from `by_seed` is
+/// made again from it and compared. Those are both measures over the run (custody, and what the team watched) at every
+/// step and on the ideal baseline: each arm's share, every contrast, each arm's loss against the undisturbed step and
+/// how each contrast moved, the marks of the claim cells, and the prose readings. Returns where the file differs, an
+/// empty list where it does not. (The measures inside a window and after it need each run's series, which the file
+/// does not keep by seed.)
+export function derivedMismatches(sweep) {
+  const out = [];
+  const same = (where, got, made) => {
+    if (JSON.stringify(got) !== JSON.stringify(made)) out.push(where);
+  };
+  const runsOf = (p) => Object.fromEntries(ARM_NAMES.map((arm) => [
+    arm,
+    p.by_seed.custody[arm].map((custody, i) => ({ seed: i + 1, custody, watched: p.by_seed.watched[arm][i] })),
+  ]));
+  const check = (where, p, f, undisturbed) => {
+    const runs = runsOf(p);
+    for (const [key, series] of [['over_the_run', 'custody'], ['watched_over_the_run', 'watched']]) {
+      const m = measure(runs, (r) => r[series], undisturbed, (r) => r[series]);
+      if (f && key === 'over_the_run') {
+        for (const [name, d] of Object.entries(m.contrasts)) d.claim_rests_on_this = claimRestsOn(f, p.step, name);
+      }
+      same(`${where}: ${key}`, p.measures[key], m);
+    }
+    same(`${where}: seeds`, p.seeds, [1, runs.decentralized.length]);
+    return runs;
+  };
+  check('the ideal baseline', sweep.ideal_baseline, null, null);
+  same('the ideal baseline: reading', sweep.ideal_baseline.reading, baselineReading(sweep.ideal_baseline));
+  for (const f of sweep.families) {
+    const known = FAMILIES.find((x) => x.key === f.key) ?? fail(`no family ${f.key}`);
+    let undisturbed = null;
+    for (const p of f.points) {
+      const runs = check(`${f.family} at ${p.step}`, p, known, p.step === 0 ? null : (undisturbed ?? fail(`${f.family}: no undisturbed step first`)));
+      if (p.step === 0) undisturbed = runs;
+    }
+    for (const name of Object.keys(CONTRASTS)) same(`${f.family}: the reading of ${name}`, f.readings[name], contrastReading(f, name));
+    same(`${f.family}: the loss reading`, f.loss_reading, lossReading(f));
+    same(`${f.family}: the opening reading`, f.opening_reading, openingReading(f));
+  }
+  return out;
 }
 
 /// The baseline check's sentence (the note: on the ideal channel the central arm should not lose to the auction).
@@ -381,12 +535,16 @@ const STYLE = {
   each_for_itself: { color: TEAL, dash: ' stroke-dasharray="8 3 2 3"' },
   controller_alone: { color: AMBER, dash: ' stroke-dasharray="2 3"' },
 };
-/// Each contrast is drawn in the colour of the arm it is the case for.
+/// Each question's contrast is drawn in the colour of the arm it is the case for; the one that is description alone,
+/// in the colour of the arm it is set against.
 const CONTRAST_STYLE = {
   decentralized_minus_central: { color: BLUE, label: 'decentralized minus central' },
   each_for_itself_minus_controller_alone: { color: TEAL, label: 'each for itself minus controller alone' },
   central_minus_each_for_itself: { color: GREY, label: 'central minus each for itself' },
+  central_minus_controller_alone: { color: AMBER, label: 'central minus controller alone', above: 'description, no claim rests on it:' },
 };
+/// A band about a contrast's line is this many standard errors either way.
+export const BAND_SE = 2;
 
 /// A y axis over `values`: the finest step that covers their range in at most six intervals, the range widened to whole
 /// steps and kept inside [`min`, `max`]. With its grid lines, and the decimals its labels need.
@@ -436,15 +594,17 @@ function columns(sweep) {
 }
 
 /// One panel of a column: its grid and labels over [y0, y1], and each series as a line through the steps that have a
-/// value, a marker a step. A series is `{ color, dash, values, marks, band }`, one entry a step: `values` null where
-/// the step has none; `marks` false for a ring (a difference within two standard errors of zero), else a full point;
-/// `band` the half-width of a band about the line, if it has one. `signed` labels the axis as a difference and
-/// darkens its zero line.
-function panel({ x0, x1, x }, [y0, y1], points, series, { signed: asDifference = false, min = -Infinity, max = Infinity, label = null } = {}) {
+/// value, a marker a step. A series is `{ color, dash, values, marks, band, boxed }`, one entry a step: `values` null
+/// where the step has none; `marks` false for a ring (a difference within two standard errors of zero), else a full
+/// point; `band` the half-width of a band about the line, if it has one; `boxed` true for a cell a claim rests on,
+/// drawn with a square about its marker. `signed` labels the axis as a difference and darkens its zero line. `label`
+/// names the panel, and `above` is a line over the name.
+function panel({ x0, x1, x }, [y0, y1], points, series, { signed: asDifference = false, min = -Infinity, max = Infinity, label = null, above = null } = {}) {
   const drawn = series.flatMap((s) => s.values.flatMap((v, i) => (v === null ? [] : [v - (s.band?.[i] ?? 0), v + (s.band?.[i] ?? 0)])));
   const a = axis(asDifference ? [0, ...drawn] : drawn, { min, max });
   const y = (v) => y1 - ((y1 - y0) * (v - a.lo)) / (a.hi - a.lo);
   let out = '';
+  if (above) out += `<text x="${n1(x0)}" y="${y0 - 22}" fill="${MUTED}">${xml(above)}</text>\n`;
   if (label) out += `<text x="${n1(x0)}" y="${y0 - 8}" fill="${MUTED}">${xml(label)}</text>\n`;
   for (const c of a.lines) {
     const zero = asDifference && Math.abs(c) < 1e-12;
@@ -452,7 +612,9 @@ function panel({ x0, x1, x }, [y0, y1], points, series, { signed: asDifference =
     out += `<text x="${n1(x0 - 6)}" y="${n1(y(c) + 4)}" text-anchor="end" font-size="11" fill="${MUTED}">${asDifference ? difference(c, a.decimals) : c.toFixed(a.decimals)}</text>\n`;
   }
   for (const s of series) {
-    const at = points.map((p, i) => (s.values[i] === null ? null : [x(p), s.values[i], s.band?.[i] ?? 0, s.marks?.[i] ?? true])).filter((q) => q);
+    const at = points
+      .map((p, i) => (s.values[i] === null ? null : [x(p), s.values[i], s.band?.[i] ?? 0, s.marks?.[i] ?? true, s.boxed?.[i] ?? false]))
+      .filter((q) => q);
     if (at.length === 0) continue;
     if (s.band) {
       const upper = at.map(([px, v, b]) => `${n1(px)},${n1(y(v + b))}`);
@@ -460,7 +622,8 @@ function panel({ x0, x1, x }, [y0, y1], points, series, { signed: asDifference =
       out += `<polygon fill="${s.color}" fill-opacity="0.16" points="${[...upper, ...lower].join(' ')}"/>\n`;
     }
     out += `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash} points="${at.map(([px, v]) => `${n1(px)},${n1(y(v))}`).join(' ')}"/>\n`;
-    for (const [px, v, , full] of at) {
+    for (const [px, v, , full, boxed] of at) {
+      if (boxed) out += `<rect x="${n1(px - 6)}" y="${n1(y(v) - 6)}" width="12" height="12" fill="none" stroke="${INK}" stroke-width="1"/>\n`;
       out += `<circle cx="${n1(px)}" cy="${n1(y(v))}" r="3" fill="${full ? s.color : '#ffffff'}" stroke="${s.color}" stroke-width="1.5"/>\n`;
     }
   }
@@ -485,12 +648,21 @@ function notes(H, lines) {
 }
 
 /// A chart of the sweep by one measure, a column a family. Above: the measure against the steps, a line an arm. Below
-/// it, a row a question: the question's contrast, paired by seed, with a band of two standard errors about it and a
-/// line at zero. A point of a contrast is full where it is beyond two standard errors of zero, and a ring where it is
-/// not.
-function measureChart(sweep, key, title, subtitle, yLabel) {
-  const [W, H] = [720, 704];
-  const rows = [[92, 222], [262, 342], [382, 462], [502, 582]];
+/// it, a row a contrast, paired by seed, with a band of two standard errors about it and a line at zero: the three
+/// questions' and, last, the one that is description alone. A point of a contrast is full where it is beyond two
+/// standard errors of zero, and a ring where it is not; it is boxed where a claim rests on it. `said` are the chart's
+/// own closing notes, after the two every such chart carries.
+function measureChart(sweep, key, title, subtitle, yLabel, said) {
+  // The last row stands a line lower: its name has a line over it.
+  const rows = [[92, 222], [262, 342], [382, 462], [502, 582], [636, 716]];
+  const last = rows[rows.length - 1][1];
+  const lines = [
+    'Each panel has its own axis; no axis of the top row starts at 0. A band is two standard errors of the difference.',
+    'A full point is a difference beyond two standard errors of zero; a ring is one within them.',
+    ...said,
+    'All arms: the same scenarios, seeds, sensors, flight and radio. With drones cut off, every cut lasts 240 s.',
+  ];
+  const [W, H] = [720, last + 70 + 15 * lines.length];
   let out = head(W, H, title, subtitle);
   for (const col of columns(sweep)) {
     const { f, x0 } = col;
@@ -508,21 +680,18 @@ function measureChart(sweep, key, title, subtitle, yLabel) {
           color: style.color,
           dash: '',
           values: f.points.map((p) => of(p)?.mean ?? null),
-          band: f.points.map((p) => (of(p) ? 2 * of(p).standard_error : 0)),
+          band: f.points.map((p) => (of(p) ? BAND_SE * of(p).standard_error : 0)),
           marks: f.points.map((p) => !(of(p)?.within_two_standard_errors ?? false)),
+          boxed: f.points.map((p) => of(p)?.claim_rests_on_this === true),
         }],
-        { signed: true, label: style.label },
+        { signed: true, label: style.label, above: style.above ?? null },
       );
     }
-    out += foot(col, rows[3][1] + 16);
+    out += foot(col, last + 16);
   }
   out += `<text transform="translate(14 ${n1((rows[0][0] + rows[0][1]) / 2)}) rotate(-90)" text-anchor="middle" fill="${MUTED}">${xml(yLabel)}</text>\n`;
-  out += `<text transform="translate(14 ${n1((rows[1][0] + rows[3][1]) / 2)}) rotate(-90)" text-anchor="middle" fill="${MUTED}">paired difference</text>\n`;
-  out += notes(H, [
-    'Each panel has its own axis; no axis of the top row starts at 0. A band is two standard errors of the difference.',
-    'A full point is a difference beyond two standard errors of zero; a ring is one within them.',
-    'All arms: the same scenarios, seeds, sensors, flight and radio. With drones cut off, every cut lasts 240 s.',
-  ]);
+  out += `<text transform="translate(14 ${n1((rows[1][0] + last) / 2)}) rotate(-90)" text-anchor="middle" fill="${MUTED}">paired difference</text>\n`;
+  out += notes(H, lines);
   return `${out}</svg>\n`;
 }
 
@@ -534,6 +703,7 @@ export function chart(sweep) {
     'Custody against disruption · four arms',
     'Share of vehicle-ticks in custody in the operator\'s picture, against the truth, over the run; the mean over paired seeds',
     'share in custody',
+    ['A boxed point is a cell a claim rests on. Every other point is description, and so is the whole of the last row.'],
   );
 }
 
@@ -545,18 +715,24 @@ export function watchedChart(sweep) {
     'Watched by the team against disruption · four arms',
     'Share of vehicles some drone\'s own track holds, heard by the station or not, over the run; the mean over paired seeds',
     'share watched',
+    [
+      'Description: no claim rests on this chart. Its level is never set against the level of the operator\'s picture:',
+      'one of fifty track lists passes the gate more easily than one fused picture. It is read arm against arm.',
+    ],
   );
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /// The chart of the return after a cut: custody in the operator's picture per 10 s through the run, a line an arm, at
-/// two steps of the cut-size family, the cut's window shaded. A panel a step.
+/// two steps of the cut-size family, the cut's window shaded. A panel a step. Its closing note says what share of the
+/// vehicles the team watches when the cut opens, from the readings: the cut interrupts a search as well as a watch.
 export function returnChart(sweep, steps = [30, 50]) {
   const f = sweep.families.find((x) => x.unit === 'drones') ?? fail('no family of cut sizes');
   const [W, X0, X1] = [720, 64, 700];
   const tops = steps.map((_, i) => 92 + i * 236);
-  const H = tops[tops.length - 1] + 160 + 70;
+  const H = tops[tops.length - 1] + 160 + 100;
+  let found = null;
   let out = head(W, H, 'Custody through the run · the station lost to k of 50 drones for 240 s',
     'Share of vehicles in custody in the operator\'s picture per 10 s, plotted at each bin\'s centre; the mean over seeds');
   for (const [i, k] of steps.entries()) {
@@ -567,7 +743,9 @@ export function returnChart(sweep, steps = [30, 50]) {
     const [from, to] = p.window_s;
     out += `<text x="${X0}" y="${y0 - 10}" font-weight="600">k = ${k}${k === f.fleet ? ' (the station alone on its side)' : ''}</text>\n`;
     out += `<rect x="${n1(x(from))}" y="${y0}" width="${n1(x(to) - x(from))}" height="${n1(y1 - y0)}" fill="#9aa5b1" fill-opacity="0.22"/>\n`;
-    out += `<text x="${n1(x(from) + 5)}" y="${n1(y1 - 8)}" fill="${MUTED}">cut ${clock(from)}–${clock(to)}</text>\n`;
+    // The window's name stands over its band, clear of the lines: inside it they run anywhere from the top to zero.
+    out += `<text x="${n1((x(from) + x(to)) / 2)}" y="${n1(y0 - 6)}" text-anchor="middle" fill="${MUTED}">cut ${clock(from)}–${clock(to)}</text>\n`;
+    found ??= Math.round(watchedAtOpening(p));
     for (const c of [0, 0.25, 0.5, 0.75, 1]) {
       out += `<line x1="${X0}" x2="${X1}" y1="${n1(y(c))}" y2="${n1(y(c))}" stroke="${GRID}" stroke-width="1"/>\n`;
       out += `<text x="${X0 - 8}" y="${n1(y(c) + 4)}" text-anchor="end" fill="${MUTED}">${c}</text>\n`;
@@ -581,7 +759,16 @@ export function returnChart(sweep, steps = [30, 50]) {
     }
     out += `<text transform="translate(18 ${n1((y0 + y1) / 2)}) rotate(-90)" text-anchor="middle" fill="${MUTED}">share in custody</text>\n`;
   }
-  out += `<text x="${n1((X0 + X1) / 2)}" y="${H - 30}" text-anchor="middle" fill="${MUTED}">time since the run began, m:ss</text>\n`;
-  out += notes(H, ['All arms: the same scenario, seeds, sensors, flight and radio.']);
+  out += `<text x="${n1((X0 + X1) / 2)}" y="${H - 60}" text-anchor="middle" fill="${MUTED}">time since the run began, m:ss</text>\n`;
+  out += notes(H, [
+    `In the 10 s before the cut opens the team watches ${found} % of the vehicles (the mean of the four arms):`,
+    `about ${100 - found} % are not yet found, so the cut interrupts a search as well as a watch.`,
+    'All arms: the same scenario, seeds, sensors, flight and radio.',
+  ]);
   return `${out}</svg>\n`;
+}
+
+/// The charts, each with the name of its file beside the readings.
+export function chartFiles(sweep) {
+  return [['sweep.svg', chart(sweep)], ['watched.svg', watchedChart(sweep)], ['return.svg', returnChart(sweep)]];
 }
