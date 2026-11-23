@@ -15,8 +15,8 @@ const json = (path: string) => JSON.parse(text(path));
 const count = (n: number) => n.toLocaleString('en-US');
 
 /** The study's readings (docs/perf/why-decentralized/sweep.json), as far as About reads them; `about` defines each field. */
-type Contrast = { mean: number; standard_error: number; within_two_standard_errors: boolean; claim_rests_on_this?: boolean };
-type Measure = { share: Record<string, number>; contrasts: Record<string, Contrast> };
+type Contrast = { mean: number; standard_error: number; seeds_lower: number; seeds_equal: number; seeds_higher: number; within_two_standard_errors: boolean; claim_rests_on_this?: boolean };
+type Measure = { share: Record<string, number>; contrasts: Record<string, Contrast>; against_undisturbed: { loss: Record<string, Contrast> } | null };
 type Cell = {
   seeds: [number, number];
   window_s?: [number, number] | null;
@@ -57,19 +57,20 @@ function study() {
   const apart = settings.filter((c) => ['how_many_lose_the_station 45', 'how_many_lose_the_station 50'].includes(c.name));
   const within = settings.filter((c) => !apart.includes(c));
   const [low, high] = [Math.min(...within.map(lead)), Math.max(...within.map(lead))];
-  // The third family's last step: the station alone on its side of the cut. The drones' own tracks, in whole percents.
+  // The third family's last step: the station alone on its side of the cut. And what the decentralized team's own drones
+  // watch inside that cut, set against the same seeds of the family's step with no cut: its seeds where the two are equal.
   const [, , howMany] = sweep.families;
   const alone = howMany.points[howMany.points.length - 1];
-  const watched = Object.values(alone.measures.watched_inside_the_window?.share ?? {}).map((share) => Math.round(share * 100));
+  const watch = alone.measures.watched_inside_the_window?.against_undisturbed?.loss.decentralized;
   const sourced = [
     `${settings.length} settings`,
     `the station cut off from all ${fleet} drones`,
     `on ${seeds} seeds each`,
     `by ${low.toFixed(1)} to ${high.toFixed(1)} points of custody in ${within.length} of the ${settings.length}`,
-    `held ${Math.min(...watched)} to ${Math.max(...watched)} % of the vehicles`,
+    `on every one of the ${watch?.seeds_equal} seeds`,
     `fly ${fleet} drones over ${vehicles} vehicles`,
   ];
-  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, lead, apart, within, low, high, howMany, alone, watched, sourced };
+  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, lead, apart, within, low, high, howMany, alone, watch, sourced };
 }
 
 describe('About’s figures against the files they come from (docs/specs/2026-11-20-guide-and-tour.md)', () => {
@@ -161,10 +162,10 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
       for (const reading of [c.cell.by_seed.custody, c.cell.by_seed.watched]) expect(Object.entries(reading).map(([arm, of]) => [arm, of.length]), c.name).toEqual(arms.map((arm) => [arm, s.seeds]));
     }
     expect(run).toContain(`on ${s.seeds} seeds each`);
-    // "Assigning every vehicle once a second": the station's round is the custody round, which no scene of the study sets
-    // for itself, so it is the model's default, as the scenario that writes every parameter out has it.
+    // "Deciding once a second which drone watches which vehicle": the station's round is the custody round, which no scene
+    // of the study sets for itself, so it is the model's default, as the scenario that writes every parameter out has it.
     expect(text('crates/skein-autonomy/src/station.rs')).toMatch(/view\.custody\.allocation == Allocation::Central\s+&& view\s+\.tick\s+\.is_multiple_of\(TrackingParams::ticks\(view\.custody\.round_period_s, view\.dt\)\)/);
-    expect([run.includes('with the ground station assigning every vehicle once a second'), s.scenes.map((x) => x.custody), (json('scenarios/ridge-handoff.json') as { custody: { round_period_s: number } }).custody.round_period_s]).toEqual([true, s.scenes.map(() => undefined), 1]);
+    expect([run.includes('with the ground station deciding once a second which drone watches which vehicle'), s.scenes.map((x) => x.custody), (json('scenarios/ridge-handoff.json') as { custody: { round_period_s: number } }).custody.round_period_s]).toEqual([true, s.scenes.map(() => undefined), 1]);
     // "50 drones over 12 vehicles": the study's three scenes, each with that fleet and that many vehicles.
     expect(s.scenes.map((x) => x.path)).toEqual(['scenarios/valley-watch.json', 'scenarios/cut-off.json', 'scenarios/valley-watch-contested.json']);
     expect(s.scenes.map((x) => [x.fleet.count, x.vehicles.count])).toEqual(s.scenes.map(() => [s.fleet, s.vehicles]));
@@ -201,7 +202,7 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([claims.length > 0, lead.includes('What a drone did when no order reached it made no measurable difference.')]).toEqual([true, true]);
   });
 
-  test('against a central controller, the station cut off from every drone: the third family’s last step, its window four minutes, the picture all but empty inside it in every arm, and the drones’ own tracks holding the share of the vehicles About gives', () => {
+  test('against a central controller, the station cut off from every drone: the third family’s last step, its window four minutes, the picture all but empty inside it in every arm, and what the decentralized team’s own drones watch inside it equal to the step with no cut on every seed', () => {
     const s = study();
     const [, , alone] = AGAINST_CENTRAL;
     // "Cut off from every drone for four minutes": the step puts the whole fleet on the far side, for the family's cut.
@@ -212,12 +213,21 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const arms = Object.keys(s.sweep.arms);
     const picture = s.alone.measures.inside_the_window!.share;
     expect([Object.keys(picture), Object.values(picture).every((share) => share >= 0 && share < 0.02)]).toEqual([arms, true]);
-    expect(alone).toContain('the operator’s picture held almost nothing');
-    // "The drones' own tracks held 87 to 89 %": what the team watches inside the window, in every arm, in whole percents.
-    // The lowest arm and the highest are the two figures; the readings' own measure, a drone's confirmed tracks.
-    expect([Object.keys(s.alone.measures.watched_inside_the_window!.share), s.watched.length]).toEqual([arms, arms.length]);
+    expect(alone).toContain('the operator’s picture held almost nothing.');
+    // "The team went on as before: what its own drones were watching was the same as with no break, on every one of the
+    // 60 seeds". The team in the app is the decentralized arm: the scenario as written, with no controller. The measure
+    // is the drones' own confirmed tracks inside the window, set against the same seeds of the family's step with no cut
+    // over the same seconds. It is never set against the picture's level: here it is the team against itself. Its loss is
+    // nothing, lower in no seed and higher in none, and equal in every seed the study ran.
+    expect(s.sweep.arms.decentralized).toEqual({ label: 'decentralized', skein_run: '(the scenario as written)' });
     expect(s.sweep.about).toContain("The watched_ measures are the same rule read from each drone's own confirmed tracks");
-    expect(alone).toContain(`while the drones’ own tracks held ${Math.min(...s.watched)} to ${Math.max(...s.watched)} % of the vehicles.`);
+    expect(s.sweep.about).toContain("against_undisturbed sets a step against the same seeds at its family's step with no disruption, over the same seconds: each arm's loss (this step minus that one)");
+    expect([s.watch!.mean, s.watch!.seeds_lower, s.watch!.seeds_higher, s.watch!.seeds_equal]).toEqual([0, 0, 0, s.seeds]);
+    // And over the whole run each seed's watch is that step's own, figure for figure, which no arm with a controller's is.
+    const [undisturbed] = s.howMany.points;
+    expect([undisturbed.step, undisturbed.window_s]).toEqual([0, null]);
+    expect(arms.filter((arm) => JSON.stringify(s.alone.by_seed.watched[arm]) === JSON.stringify(undisturbed.by_seed.watched[arm]))).toEqual(['decentralized']);
+    expect(alone).toContain(`The team went on as before: what its own drones were watching was the same as with no break, on every one of the ${s.watch!.seeds_equal} seeds.`);
   });
 
   test('instructions sent again until every drone has them, the climb to relay in the one scenario that sets it, and the console saying of both what the station has heard, each by premise', () => {

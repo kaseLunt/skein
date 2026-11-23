@@ -28,9 +28,9 @@ export const SIMULATED: readonly [string, string][] = [
  * docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles are the scenes'.
  */
 export const AGAINST_CENTRAL: readonly string[] = [
-  'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station assigning every vehicle once a second: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
+  'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
   'The station’s assignment held slightly more vehicles in the operator’s picture in every setting, by 0.3 to 0.8 points of custody in 12 of the 14. What a drone did when no order reached it made no measurable difference.',
-  'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing, while the drones’ own tracks held 87 to 89 % of the vehicles.',
+  'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing. The team went on as before: what its own drones were watching was the same as with no break, on every one of the 60 seeds.',
   'These scenes fly 50 drones over 12 vehicles, which leaves an auction little to decide. A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
 ];
 
