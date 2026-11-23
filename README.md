@@ -122,7 +122,7 @@ Every figure below comes from a file or a command in this repository.
 | The auction is measured against a controller | a station that assigns custody holds more in the operator's picture in 14 of 14 settings, by 0.15 to 2.0 points of custody over 60 paired seeds; what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [below](#against-a-central-controller) |
 | Native and browser builds agree | identical state digests on every tick, 15 of 15 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
-| It is tested | 749 Rust tests, 1,477 web unit tests and 96 browser tests, with seven multi-seed gates in CI | [ci.yml](.github/workflows/ci.yml) |
+| It is tested | 830 Rust tests, 1,480 web unit tests and 96 browser tests, with seven multi-seed gates and a sampled check of the comparison study in CI | [ci.yml](.github/workflows/ci.yml) |
 
 ## Against a central controller
 
@@ -143,15 +143,18 @@ drones, on 60 paired seeds each: 3,360 runs.
 
 - **The auction holds more custody than the controller in none of the 14 settings.** The controller
   leads by 0.3 to 0.8 points of custody in the operator's picture in 12 of them, by 2.0 points with
-  45 of 50 drones cut off and by 0.15 with all 50. It leads by 0.3 points on a perfect network too,
+  45 of 50 drones cut off and by 0.15 with all 50, its thinnest lead at 2.2 standard errors. It
+  leads by 0.3 points on a perfect network too,
   so the lead comes from how it assigns the work and not from the network.
 - **What a drone does when no order reaches it made no measurable difference.** The three arms with
   a controller are within 0.0002 of each other at all eight cells the design named for the claim,
   where differences of 0.0001 to 0.0008 would have shown.
 - **The team keeps watching when it loses its station. The operator stops seeing.** With the
   station cut off from every drone for four minutes, the operator's picture holds 1.4 % of the
-  vehicles and the drones' own tracks hold 87 to 89 %, in every arm. Custody in the picture is back
-  at 98 % in the first ten seconds after the link returns.
+  vehicles, under every arm. What the decentralized team itself watches, by its drones' own tracks,
+  is the same as with no cut on all 60 seeds: it takes no task from the station, so there is
+  nothing to lose. The central arm's own watch is within error of what it is with no cut. Custody
+  in the picture is back at 98 % in the first ten seconds after the link returns.
 
 ![Custody against disruption under four arms, in three columns: Cut Off by how long 15 of 50 drones are cut, Valley Watch (contested) by how long the source of interference is on, and Cut Off's world by how many of the 50 drones lose the station. Top row: custody in the operator's picture. The decentralized line lies below the three lines of the arms with a controller, which overlap; in the third column all four fall together from 0.73 to 0.45 as more drones are cut off. Second row: decentralized minus central, below zero at every step. The three rows beneath, the differences among the arms with a controller, lie on zero.](docs/perf/why-decentralized/sweep.svg)
 
