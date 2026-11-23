@@ -252,3 +252,59 @@ Open:
 For each step of each family and for the ideal channel, on seeds 1 to 60: all four arms by every measure above; the
 three contrasts with their standard errors; each arm's loss against its own family's undisturbed step; and how each
 contrast moves against that step. Whichever way each comes out.
+
+## Third addendum: after the second review, before the last run
+
+The four-arm study was run once, as the second addendum had it (commit `698dd19`; its readings are kept as
+`docs/perf/why-decentralized/sweep-second.json`). A second review reproduced its numbers and found that questions 2
+and 3 could not be answered from it. Question 1's answer stood. What follows is decided after reading those figures,
+and each change is made for a reason the review showed in the arms' behaviour. None was chosen by its effect on a
+contrast, and two of the three take away a difference that favoured the auction.
+
+### What was wrong with the arms as built
+
+- **The three controller arms were not one brain while orders arrive**, though the second addendum said they were by
+  construction. A drone's first order reaches it 1 to 2 s after launch. Until then a drone of each arm did something
+  different, and the fleet launches within sight of a vehicle in most seeds. Under each for itself about 31 of the 50
+  drones took a slot in that second, the fleet spread about 2 s later, and vehicles were found later: about a
+  quarter of a point of custody over a run, present at every step and nothing to do with any cut.
+- **Each for itself stopped the search.** A drone with no order took the track it scored highest among all it knew
+  of within 3 km, seen by it or only reported to it. Within two minutes of a cut 44 to 50 of 50 drones were on slots,
+  up to 16 on one vehicle, and none to six were searching. Vehicles not yet found when the cut opened stayed unfound.
+  Its loss of about one point at k = 45 and k = 50 measures that, and not what coordinating custody is worth. It is
+  the auction's bidding rule with the claims taken out, and it is reported as that.
+- **The ring rule did not help the arm it was made for.** The 30 s wait it removed was rare: of 76 rings a member
+  saw in eight runs, 57 were carried out anyway within a second or two, 17 were called off by the station's next
+  order, and two waited. The rule carried out the swaps the station would have called off, moved the central arm by
+  -0.0009 +/- 0.0008, and made the only hand-over that leaves a vehicle before its successor reports, against rule 3.
+
+### What changes
+
+1. **Until its first order a drone of any controller arm runs the auction**, as the central arm always did. With
+   every order arriving the three are then the same run, tick for tick, and a test holds them to it.
+2. **Each for itself acts on what it senses.** With no live order a drone takes a slot only on a vehicle its own
+   sensor is watching, the one it scores highest. The rest is as before: it reads no claim and sends none, keeps the
+   slot while it holds the track, and searches when it has none.
+3. **The ring rule is taken out.** The central arm is again the arm of the first result, with every hand-over
+   waiting for its successor. A ring of ordered moves that waits out its 30 s is a known, counted limit of the arm.
+
+The families, the seeds, the measures, the primary measure, the three contrasts and their claim cells do not change.
+
+### Added to what is reported
+
+- Central minus the controller alone, as description and not a claim, with the smallest difference each cell could
+  have shown.
+- The share of vehicles the team watches when a window opens. In Cut Off's world the cut opens at 300 s with about
+  28 % of the vehicles not yet found, so a cut there interrupts a search as well as a watch.
+- Counts of steps leave out the undisturbed step, where no order lapses. The charts mark the claim cells. The chart of
+  the team's watch says its level is never set against the picture's.
+
+### What would count as what
+
+If the three controller arms are not told apart at the claim cells, the answer to questions 2 and 3 is that neither
+a drone's own initiative nor coordinating custody among the drones is shown to buy anything in these worlds, and the
+write-up says why: fifty drones to twelve vehicles, every vehicle present from the start, a search that goes on
+under every arm, and a vehicle that stays watched with no custodian named.
+
+**This is the last run of this slice.** Whatever it reads is published. A scarcer fleet, vehicles that arrive during
+a cut and drones that are lost are other questions. They go to the roadmap and are defined before they are run.
