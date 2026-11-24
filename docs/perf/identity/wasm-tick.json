@@ -1,7 +1,7 @@
 {
   "about": "The WASM engine tick in Node (tools/perf/wasm-tick.mjs), each scenario the best of 5 runs (tools/perf/wasm-tick-best.mjs): meanTickMs is the lowest run's mean over the whole run, medianMeanTickMs the median run's. Total CPU is the share of every logical processor busy, from os.cpus(): five one-second samples before each batch, and one a second during each run, the run's own core included.",
   "node_version": "v22.23.2",
-  "wasm_sha256": "7ea1d6a13f9987e76fb861f2b78ca3668aefc2985a15c7418d0d100fc152232a",
+  "wasm_sha256": "ea32e564dbd8485d6a65abfb9f55ba2eb01e60d89e4c5477a219568bce2aa863",
   "cpu": {
     "name": "Intel(R) Core(TM) Ultra 7 265KF",
     "logical_processors": 20
@@ -9,9 +9,9 @@
   "entries": [
     {
       "scenario_path": "scenarios/valley-watch-contested.json",
-      "meanTickMs": 2.0146094333333338,
-      "medianMeanTickMs": 2.036358191666667,
-      "worstMeanTickMs": 2.0425976833333332,
+      "meanTickMs": 2.008564674999999,
+      "medianMeanTickMs": 2.020523466666666,
+      "worstMeanTickMs": 2.0463283666666667,
       "gate": {
         "limit_ms": 3,
         "passed": true
@@ -19,73 +19,73 @@
       "ambient": {
         "cpu_under_percent": 30,
         "before_batch_percent": [
-          10.1,
-          8.8,
-          13.3,
-          14.7,
-          7.4
+          9.6,
+          11.1,
+          8.1,
+          9.8,
+          8.7
         ],
-        "before_batch_mean_percent": 10.9,
+        "before_batch_mean_percent": 9.5,
         "under_the_limit": true,
         "waited_s": 0
       },
       "runs": [
         {
-          "meanTickMs": 2.0425976833333332,
-          "sourceOnMeanTickMs": 2.057223933333332,
-          "worstWindowMs": 2.498301999999967,
-          "snapshotMs": 1.9382699999998294,
-          "loadSnapshotMs": 0.8808699999997771,
+          "meanTickMs": 2.0229024500000006,
+          "sourceOnMeanTickMs": 2.034815633333332,
+          "worstWindowMs": 2.498179000000018,
+          "snapshotMs": 1.8576099999998406,
+          "loadSnapshotMs": 0.806079999999929,
+          "cpu_during_mean_percent": 15.2,
+          "cpu_during_max_percent": 19.8
+        },
+        {
+          "meanTickMs": 2.0463283666666667,
+          "sourceOnMeanTickMs": 2.0948219166666684,
+          "worstWindowMs": 2.534836000000014,
+          "snapshotMs": 1.9615100000002712,
+          "loadSnapshotMs": 0.8726999999998952,
           "cpu_during_mean_percent": 15.1,
+          "cpu_during_max_percent": 18.3
+        },
+        {
+          "meanTickMs": 2.008564674999999,
+          "sourceOnMeanTickMs": 2.0168779833333343,
+          "worstWindowMs": 2.368881999999999,
+          "snapshotMs": 2.003099999999904,
+          "loadSnapshotMs": 0.7989899999996851,
+          "cpu_during_mean_percent": 15.2,
           "cpu_during_max_percent": 19.6
         },
         {
-          "meanTickMs": 2.0146094333333338,
-          "sourceOnMeanTickMs": 2.0324467666666663,
-          "worstWindowMs": 2.3921249999999783,
-          "snapshotMs": 1.8118900000001303,
-          "loadSnapshotMs": 0.8071900000002643,
-          "cpu_during_mean_percent": 14.9,
-          "cpu_during_max_percent": 18.7
+          "meanTickMs": 2.020523466666666,
+          "sourceOnMeanTickMs": 2.016692349999998,
+          "worstWindowMs": 2.6012980000000243,
+          "snapshotMs": 1.7723300000001472,
+          "loadSnapshotMs": 0.8012800000000425,
+          "cpu_during_mean_percent": 15,
+          "cpu_during_max_percent": 20.4
         },
         {
-          "meanTickMs": 2.0221723750000002,
-          "sourceOnMeanTickMs": 2.032896233333332,
-          "worstWindowMs": 2.4272569999999996,
-          "snapshotMs": 1.8758599999997387,
-          "loadSnapshotMs": 0.7900299999997514,
-          "cpu_during_mean_percent": 15.1,
-          "cpu_during_max_percent": 21.2
-        },
-        {
-          "meanTickMs": 2.036358191666667,
-          "sourceOnMeanTickMs": 2.051263916666667,
-          "worstWindowMs": 2.455573000000004,
-          "snapshotMs": 1.9692900000001827,
-          "loadSnapshotMs": 0.9320199999998294,
-          "cpu_during_mean_percent": 15.4,
-          "cpu_during_max_percent": 19.5
-        },
-        {
-          "meanTickMs": 2.037154791666667,
-          "sourceOnMeanTickMs": 2.0486343499999995,
-          "worstWindowMs": 2.417935,
-          "snapshotMs": 1.7967400000001361,
-          "loadSnapshotMs": 1.039849999999933,
-          "cpu_during_mean_percent": 15.1,
+          "meanTickMs": 2.0177160083333323,
+          "sourceOnMeanTickMs": 2.0175154833333337,
+          "worstWindowMs": 2.52482600000003,
+          "snapshotMs": 1.9485599999999976,
+          "loadSnapshotMs": 0.7800699999999778,
+          "cpu_during_mean_percent": 15.3,
           "cpu_during_max_percent": 20.3
         }
       ],
       "measurement": {
         "scenario": "Valley Watch (contested) — Valley of Fire, NV",
         "ticks": 12000,
-        "meanTickMs": 2.0146094333333338,
+        "meanTickMs": 2.008564674999999,
         "sourceOnTicks": 6000,
-        "sourceOnMeanTickMs": 2.0324467666666663,
-        "worstWindowMs": 2.3921249999999783,
-        "snapshotBytes": 834728,
-        "snapshotMs": 1.8118900000001303,
-        "loadSnapshotMs": 0.8071900000002643,
+        "sourceOnMeanTickMs": 2.0168779833333343,
+        "worstWindowMs": 2.368881999999999,
+        "snapshotBytes": 834767,
+        "snapshotMs": 2.003099999999904,
+        "loadSnapshotMs": 0.7989899999996851,
         "sourceOnSnapshot": {
           "tick": 6099,
           "mesh": [
@@ -95,9 +95,9 @@
             0,
             90
           ],
-          "snapshotBytes": 1007874,
-          "snapshotMs": 3.116159999999945,
-          "loadSnapshotMs": 2.04354000000003
+          "snapshotBytes": 1007913,
+          "snapshotMs": 2.7631400000000212,
+          "loadSnapshotMs": 2.050749999999971
         },
         "peakTracks": 13,
         "trailBytes": 5808,
@@ -110,9 +110,9 @@
     },
     {
       "scenario_path": "scenarios/cut-off.json",
-      "meanTickMs": 1.9273112777777774,
-      "medianMeanTickMs": 1.9353089166666673,
-      "worstMeanTickMs": 1.9699112916666668,
+      "meanTickMs": 1.9389393611111116,
+      "medianMeanTickMs": 1.955875361111111,
+      "worstMeanTickMs": 1.9903016388888883,
       "gate": {
         "limit_ms": 3,
         "passed": true
@@ -120,73 +120,73 @@
       "ambient": {
         "cpu_under_percent": 30,
         "before_batch_percent": [
-          8,
-          11.1,
-          11.6,
-          10.8,
-          10.1
+          9.9,
+          7.8,
+          7.7,
+          7.9,
+          13.6
         ],
-        "before_batch_mean_percent": 10.3,
+        "before_batch_mean_percent": 9.4,
         "under_the_limit": true,
         "waited_s": 0
       },
       "runs": [
         {
-          "meanTickMs": 1.9273112777777774,
+          "meanTickMs": 1.9629672500000008,
           "sourceOnMeanTickMs": null,
-          "worstWindowMs": 2.407835,
-          "snapshotMs": 2.5741900000000895,
-          "loadSnapshotMs": 2.006239999999889,
-          "cpu_during_mean_percent": 14.9,
-          "cpu_during_max_percent": 17.6
+          "worstWindowMs": 2.559781999999996,
+          "snapshotMs": 2.2653200000000653,
+          "loadSnapshotMs": 2.0398199999999633,
+          "cpu_during_mean_percent": 15.1,
+          "cpu_during_max_percent": 18.9
         },
         {
-          "meanTickMs": 1.9509622777777782,
+          "meanTickMs": 1.9903016388888883,
           "sourceOnMeanTickMs": null,
-          "worstWindowMs": 2.3134619999999995,
-          "snapshotMs": 2.7061900000000607,
-          "loadSnapshotMs": 2.0993899999999486,
-          "cpu_during_mean_percent": 17.7,
-          "cpu_during_max_percent": 25.2
+          "worstWindowMs": 2.4591190000000007,
+          "snapshotMs": 2.414350000000013,
+          "loadSnapshotMs": 1.8235300000000279,
+          "cpu_during_mean_percent": 15.9,
+          "cpu_during_max_percent": 22.1
         },
         {
-          "meanTickMs": 1.9699112916666668,
+          "meanTickMs": 1.9389393611111116,
           "sourceOnMeanTickMs": null,
-          "worstWindowMs": 2.406470999999999,
-          "snapshotMs": 2.6127899999999498,
-          "loadSnapshotMs": 1.969800000000032,
+          "worstWindowMs": 2.4202,
+          "snapshotMs": 2.1924199999999474,
+          "loadSnapshotMs": 2.103650000000016,
+          "cpu_during_mean_percent": 15.1,
+          "cpu_during_max_percent": 17.5
+        },
+        {
+          "meanTickMs": 1.955875361111111,
+          "sourceOnMeanTickMs": null,
+          "worstWindowMs": 2.444991,
+          "snapshotMs": 2.0313900000001013,
+          "loadSnapshotMs": 1.7149499999999533,
           "cpu_during_mean_percent": 15.4,
-          "cpu_during_max_percent": 19
+          "cpu_during_max_percent": 19.5
         },
         {
-          "meanTickMs": 1.927674277777777,
+          "meanTickMs": 1.9438979583333336,
           "sourceOnMeanTickMs": null,
-          "worstWindowMs": 2.350568000000001,
-          "snapshotMs": 2.6609700000000887,
-          "loadSnapshotMs": 2.093659999999909,
-          "cpu_during_mean_percent": 14.8,
-          "cpu_during_max_percent": 19.8
-        },
-        {
-          "meanTickMs": 1.9353089166666673,
-          "sourceOnMeanTickMs": null,
-          "worstWindowMs": 2.475341999999998,
-          "snapshotMs": 2.3614299999999275,
-          "loadSnapshotMs": 2.0516600000000835,
-          "cpu_during_mean_percent": 15.5,
-          "cpu_during_max_percent": 21.4
+          "worstWindowMs": 2.453696,
+          "snapshotMs": 2.3016099999998914,
+          "loadSnapshotMs": 1.9155499999998937,
+          "cpu_during_mean_percent": 15.7,
+          "cpu_during_max_percent": 20.1
         }
       ],
       "measurement": {
         "scenario": "Cut Off — Valley of Fire, NV",
         "ticks": 7200,
-        "meanTickMs": 1.9273112777777774,
+        "meanTickMs": 1.9389393611111116,
         "sourceOnTicks": 0,
         "sourceOnMeanTickMs": null,
-        "worstWindowMs": 2.407835,
-        "snapshotBytes": 824253,
-        "snapshotMs": 2.5741900000000895,
-        "loadSnapshotMs": 2.006239999999889,
+        "worstWindowMs": 2.4202,
+        "snapshotBytes": 824289,
+        "snapshotMs": 2.1924199999999474,
+        "loadSnapshotMs": 2.103650000000016,
         "sourceOnSnapshot": null,
         "peakTracks": 13,
         "trailBytes": 5324,
