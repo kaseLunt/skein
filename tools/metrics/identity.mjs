@@ -23,14 +23,15 @@
 //   node tools/metrics/identity.mjs --gate AFTER.json [--before FILE]
 //                                                    the note's eight rows over the two gate cells: per row each seed's
 //                                                    pair, the means, the standard error and whether it holds; exits 1
-//                                                    unless all eight hold
+//                                                    unless all eight hold. Beside row 7, with no rule: of each
+//                                                    reading's transfers, those from a claim under another name
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { CELLS, SEEDS, cellCommand, fail, gate, problems } from './identity-lib.mjs';
+import { CELLS, SEEDS, besideRow7, cellCommand, fail, gate, problems } from './identity-lib.mjs';
 
 const here = process.cwd();
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -120,7 +121,11 @@ const about = (reading) =>
       'claimant_on_no_vehicle and track_on_no_vehicle. by_name reads the same claims as they were read before claims ' +
       'carried position, on the reader\'s confirmed track of the claim\'s own identity. set_against_none_missed and ' +
       'set_against_none_unresolved are the part of by_rule\'s missed and unresolved set against none of the ' +
-      'reader\'s slots, and claims_not_kept the claims read whose claimant\'s vehicle was not kept.'
+      'reader\'s slots, and claims_not_kept the claims read whose claimant\'s vehicle was not kept. ' +
+      'churn.transfers_from_another_name, under custody, is the part of a seed\'s transfers in which the claim the ' +
+      'taker displaced named another track than the taker\'s own for the slot: a take that was a plain win before ' +
+      'claims carried position, when the taker read no claim on its slot. The "before" was read on code that could ' +
+      'not count it, and the gate reports it beside row 7 with no rule.'
     : '');
 
 /// The reading of the code as it stands, which must be committed: the file names the commit.
@@ -210,6 +215,7 @@ if (mode === undefined && rest.length === 0) {
   console.log(JSON.stringify(result, null, 2));
   for (const r of result.rows) {
     console.error(`row ${r.row} ${r.holds ? 'holds' : 'FAILS'}: ${r.figure}: ${r.before_mean} before, ${r.after_mean} after; mean before less after ${r.mean_before_less_after}, SE ${r.standard_error}`);
+    if (r.row === 7) console.error(besideRow7(result));
   }
   console.error(result.passed ? 'the gate passes: all eight rows hold' : `the gate fails: ${result.rows.filter((r) => !r.holds).map((r) => `row ${r.row}`).join(', ')}`);
   process.exitCode = result.passed ? 0 : 1;

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CELLS, GATE, SEEDS, cellCommand, gate, mean, meansOf, problems, standardError } from './identity-lib.mjs';
+import { CELLS, GATE, NOT_COUNTABLE, SEEDS, besideRow7, cellCommand, gate, mean, meansOf, problems, standardError, transfersFromAnotherName } from './identity-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BEFORE = join(ROOT, 'docs/perf/identity/before.json');
@@ -45,10 +45,21 @@ const row = (seed, f) => ({
   },
 });
 
+/// `f.renamed`, where a reading has it, is the seed's transfers from a claim under another name: a "before" was read
+/// on code that could not count them, and its rows have none.
 const custodyRow = (seed, f) => ({
   seed,
   custody_fraction: f.custody,
-  churn: { transfers: f.transfers, per_held_vehicle_minute: f.transfers / 200, rapid: 30, sub_second: 10, same_tick: 5, flips: f.flips, chains: 0 },
+  churn: {
+    transfers: f.transfers,
+    ...(f.renamed === undefined ? {} : { transfers_from_another_name: f.renamed }),
+    per_held_vehicle_minute: f.transfers / 200,
+    rapid: 30,
+    sub_second: 10,
+    same_tick: 5,
+    flips: f.flips,
+    chains: 0,
+  },
 });
 
 /// A reading of the count's seven cells, the gate's cell from `figures(k)` for its k-th seed, 0 to 19.
@@ -322,6 +333,30 @@ test('each cell is made by the command it names', () => {
 
 // ---- The command's modes that run no engine ----
 
+test('beside row 7, with no rule: the transfers from a claim under another name, which a before cannot count', () => {
+  // The "before" has the count on no seed: not countable, beside its 1,200 transfers.
+  const g = after((k) => ({ transfers: 62, renamed: k % 4 }));
+  assert.deepEqual(g.beside_row_7.before, { transfers: 1200, from_another_name: NOT_COUNTABLE });
+  // The "after": 62 a seed, of which 0, 1, 2 and 3 by turns were from a claim under another name.
+  assert.deepEqual(g.beside_row_7.after, { transfers: 1240, from_another_name: 5 * (0 + 1 + 2 + 3) });
+  assert.equal(besideRow7(g), 'beside row 7, with no rule: of the custody transfers, those from a claim under another name: not countable of 1200 before, 30 of 1240 after');
+  // It rules on nothing: every transfer from another name, or none, and the rows and the verdict are the same.
+  const [none, every] = [after(() => ({ transfers: 62, renamed: 0 })), after(() => ({ transfers: 62, renamed: 62 }))];
+  assert.deepEqual([none.passed, every.passed, holds(none), holds(every)], [true, true, ALL, ALL]);
+  assert.deepEqual(none.rows, every.rows);
+  assert.equal(every.beside_row_7.after.from_another_name, 1240);
+  // Row 7 fails on the transfers alone, however many of them the repair explains.
+  const over = after(() => ({ transfers: 67, renamed: 30 }));
+  assert.deepEqual(holds(over), but(7));
+  assert.equal(over.passed, false);
+  // A custody block that counts them on some seeds only, or more of them than transfers, is no reading of the count.
+  const block = (renamedOf) => ({ seeds: Array.from({ length: 3 }, (_, k) => custodyRow(k + 1, { custody: 0.8, transfers: 10, flips: 0, renamed: renamedOf(k) })) });
+  assert.deepEqual(transfersFromAnotherName(block((k) => k)), { transfers: 30, from_another_name: 3 });
+  assert.deepEqual(transfersFromAnotherName(block(() => undefined)), { transfers: 30, from_another_name: NOT_COUNTABLE });
+  assert.throws(() => transfersFromAnotherName(block((k) => (k === 1 ? undefined : 2))), /on some seeds and not on others/);
+  assert.throws(() => transfersFromAnotherName(block((k) => (k === 2 ? 11 : 0))), /more transfers from another name than transfers/);
+});
+
 const identity = (...args) => spawnSync(process.execPath, [join(ROOT, 'tools/metrics/identity.mjs'), ...args], { encoding: 'utf8' });
 
 test('identity.mjs --gate prints the eight rows and exits 0 only when the gate passes', () => {
@@ -338,6 +373,12 @@ test('identity.mjs --gate prints the eight rows and exits 0 only when the gate p
     assert.deepEqual(printed, JSON.parse(JSON.stringify(after())));
     assert.match(passes.stderr, /row 1 holds: .*4.55 before, 0 after/);
     assert.match(passes.stderr, /the gate passes: all eight rows hold/);
+    // Beside row 7, on the line after it and with no verdict: the transfers from a claim under another name.
+    const counted = identity('--gate', file('counted.json', reading('after', (k) => ({ ...REPAIRED(k), renamed: 3 }))), '--before', b);
+    assert.equal(counted.status, 0, counted.stderr);
+    assert.match(counted.stderr, /row 7 holds: custody transfers: 60 before, 60 after.*\nbeside row 7, with no rule: .*: not countable of 1200 before, 60 of 1200 after\nrow 8 /);
+    assert.deepEqual(JSON.parse(counted.stdout).beside_row_7.after, { transfers: 1200, from_another_name: 60 });
+    assert.match(passes.stderr, /not countable of 1200 before, not countable of 1200 after/);
     // Nothing changed: rows 1 to 4 fail, and the command says which and exits 1.
     const fails = identity('--gate', file('unchanged.json', reading('after', BASE)), '--before', b);
     assert.equal(fails.status, 1);
@@ -379,6 +420,8 @@ test('the committed before is the reading the gate was fixed on: sound, its gate
   // eight rows of twenty pairs with no difference: rows 1 to 4 fail for want of a fall, and rows 5 to 8 hold.
   const same = gate(committed, { ...committed, reading: 'after' });
   assert.deepEqual(same.rows.map((r) => [r.holds, r.pairs.length, r.mean_before_less_after]), [false, false, false, false, true, true, true, true].map((h) => [h, 20, 0]));
+  // It was read on code that could not count the transfers from a claim under another name: not countable.
+  assert.equal(same.beside_row_7.before.from_another_name, NOT_COUNTABLE);
   // No cell of sixteen or twelve drones has anything but the count.
   for (const c of committed.cells.filter((c) => c.drones < 50)) {
     assert.deepEqual(Object.keys(c), ['role', 'scenario', 'arm', 'drones', 'seeds', 'skein_check_identity', 'arm_flags', 'vehicles', 'ticks', 'mean', 'by_seed']);

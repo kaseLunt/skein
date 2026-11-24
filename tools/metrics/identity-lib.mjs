@@ -155,6 +155,24 @@ export const GATE = [
   { row: 8, figure: 'flips', rule: 'within_one_a_seed', of: custody((s) => s.churn.flips) },
 ];
 
+/// What a reading made before a count existed says of it.
+export const NOT_COUNTABLE = 'not countable';
+
+/// Beside row 7, reported and with no rule: of a cell's custody transfers, summed over its seeds, those that displaced
+/// a claim under another name than the taker's own for the slot (skein check-custody's
+/// `churn.transfers_from_another_name`). Taking a vehicle that a teammate held under another name was a plain win
+/// before claims carried position, since the taker read no claim on its slot, and is a transfer since: so part of an
+/// "after"'s transfers is the repair itself, and this is how many. `custody` is a cell's custody block. A reading
+/// made before the count existed has it on no seed, and is `NOT_COUNTABLE`.
+export function transfersFromAnotherName(custody) {
+  const [all, counted] = ['transfers', 'transfers_from_another_name'].map((key) => custody.seeds.map((s) => s.churn[key]));
+  const transfers = sum(all);
+  if (counted.every((n) => n === undefined)) return { transfers, from_another_name: NOT_COUNTABLE };
+  if (!counted.every(Number.isInteger)) fail('the transfers from another name are counted on some seeds and not on others');
+  if (counted.some((n, k) => n > all[k])) fail('a seed has more transfers from another name than transfers');
+  return { transfers, from_another_name: sum(counted) };
+}
+
 const RULES = {
   falls: ({ meanD, se }) => meanD - 2 * se > 0,
   does_not_rise: ({ meanD, se }) => !(-meanD - 2 * se > 0),
@@ -187,7 +205,8 @@ export function gateRow(spec, beforeCell, afterCell) {
 }
 
 /// The gate: the eight rows over a "before" and an "after" of the same shape, and whether all eight hold. It refuses
-/// two readings whose gate cells are not the same twenty runs' worth, or that are not a before and an after.
+/// two readings whose gate cells are not the same twenty runs' worth, or that are not a before and an after. Beside
+/// row 7 it reports each reading's transfers from a claim under another name, which no row reads.
 export function gate(before, after) {
   if (before.reading !== 'before' || after.reading !== 'after') fail(`the gate pairs a before with an after, and was given a ${before.reading} and a ${after.reading}`);
   const [b, a] = [gateCell(before, 'before'), gateCell(after, 'after')];
@@ -199,5 +218,14 @@ export function gate(before, after) {
     after_code_commit: after.code_commit,
     passed: rows.every((r) => r.holds),
     rows,
+    // Reported, and no part of `passed`.
+    beside_row_7: { figure: 'of the custody transfers, those from a claim under another name', before: transfersFromAnotherName(b.custody), after: transfersFromAnotherName(a.custody) },
   };
+}
+
+/// The line that says `beside_row_7` of a gate's result.
+export function besideRow7(result) {
+  const say = (t) => `${t.from_another_name} of ${t.transfers}`;
+  const { figure, before, after } = result.beside_row_7;
+  return `beside row 7, with no rule: ${figure}: ${say(before)} before, ${say(after)} after`;
 }
