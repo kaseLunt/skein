@@ -464,13 +464,6 @@ struct Episodes {
 }
 
 impl Episodes {
-    fn new(vehicles: usize) -> Self {
-        Self {
-            open: vec![0; vehicles],
-            ..Self::default()
-        }
-    }
-
     /// Account one tick of vehicle `v`, on which the condition `holds` or does not.
     fn tick(&mut self, v: usize, holds: bool) {
         if holds {
@@ -511,17 +504,84 @@ impl Episodes {
     }
 }
 
+/// Duplicate custody's episodes with short gaps bridged (`BridgedSummary`): an episode runs from a vehicle's first
+/// duplicated tick to its last, and a gap of fewer than `under` ticks with no duplicate does not end it. Integer
+/// counts only, as `Episodes`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Bridged {
+    /// A gap of fewer than this many ticks is bridged: one allocation round, as the latest tick gave it.
+    under: u64,
+    /// Per vehicle, its open episode: the ticks from its first duplicated tick to its latest one, both counted, and
+    /// the ticks since that latest one; `(0, 0)` while none is open.
+    open: Vec<(u64, u64)>,
+    /// Over the episodes that have ended: how many, those of more than `LONG_EPISODE_TICKS` from first to last, and
+    /// the longest.
+    ended: u64,
+    long: u64,
+    longest: u64,
+}
+
+impl Bridged {
+    /// Account one tick of vehicle `v`, duplicated on it or not.
+    fn tick(&mut self, v: usize, duplicated: bool) {
+        let (span, gap) = self.open[v];
+        if duplicated {
+            // The gap before it, if any, was short enough to be bridged: it lies inside the episode.
+            self.open[v] = (span + gap + 1, 0);
+        } else if span > 0 {
+            if gap + 1 < self.under {
+                self.open[v] = (span, gap + 1);
+            } else {
+                // The gap has reached a round: the episode ended on its last duplicated tick.
+                self.open[v] = (0, 0);
+                self.end(span);
+            }
+        }
+    }
+
+    /// Account an episode of `span` ticks from first to last as ended; none when `span` is 0.
+    fn end(&mut self, span: u64) {
+        if span == 0 {
+            return;
+        }
+        self.ended += 1;
+        self.long += u64::from(span > LONG_EPISODE_TICKS);
+        self.longest = self.longest.max(span);
+    }
+
+    /// The episodes so far, each one still open ended on its latest duplicated tick (the state is not changed).
+    fn summary(&self, dt: f64) -> BridgedSummary {
+        let mut all = self.clone();
+        for (span, _) in std::mem::take(&mut all.open) {
+            all.end(span);
+        }
+        BridgedSummary {
+            gaps_under_ticks: self.under,
+            episodes: all.ended,
+            over_30s: all.long,
+            longest_s: all.longest as f64 / (1.0 / dt),
+        }
+    }
+}
+
 /// The identity count's state (`Evaluator::identity`, `Evaluator::names`; `IdentitySummary` defines what is counted).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Identity {
     /// The ticks `identity` has accounted.
     ticks: u64,
     duplicated: Episodes,
+    bridged: Bridged,
     unattended: Episodes,
+    /// Of `unattended`'s ended episodes, those that began on the first tick, before their vehicle was first attended:
+    /// their ticks, and how many of them lasted more than `LONG_EPISODE_TICKS`.
+    sought: u64,
+    sought_long: u64,
     /// Custodian-ticks beyond their vehicle's slots, and those of them on a vehicle its custodians hold under two or
     /// more identities.
     surplus: u64,
     surplus_two_names: u64,
+    /// Drone-ticks on duty, custodian or handing over, beyond their vehicle's slots.
+    on_duty_surplus: u64,
     /// The samples `names` has taken. Then, summed over them: the identities that stood for two or more vehicles, and
     /// the samples with at least one; the vehicles that stood under two or more identities, and the samples with at
     /// least one.
@@ -533,32 +593,49 @@ struct Identity {
 }
 
 impl Identity {
-    fn new(vehicles: usize) -> Self {
-        Self {
-            duplicated: Episodes::new(vehicles),
-            unattended: Episodes::new(vehicles),
-            ..Self::default()
+    /// Make room for `vehicles` vehicles, each with no episode open: an evaluator holds none until its first tick.
+    fn size(&mut self, vehicles: usize) {
+        if self.unattended.open.len() < vehicles {
+            self.duplicated.open.resize(vehicles, 0);
+            self.bridged.open.resize(vehicles, (0, 0));
+            self.unattended.open.resize(vehicles, 0);
         }
     }
 
     fn summary(&self, dt: f64) -> IdentitySummary {
         let per = |total: u64, n: u64| if n == 0 { 0.0 } else { total as f64 / n as f64 };
         let unattended = self.unattended.summary(dt);
+        // Not yet attended: unattended from the first tick to the latest, so its one episode is as long as the run.
+        let never = (self.unattended.open.iter()).filter(|&&run| run > 0 && run == self.ticks);
+        // Before a vehicle is first attended: the episodes that ended when one was, and those still open since tick 1.
+        let sought = self.sought + never.clone().sum::<u64>();
+        let sought_long = self.sought_long
+            + never
+                .clone()
+                .filter(|&&run| run > LONG_EPISODE_TICKS)
+                .count() as u64;
         IdentitySummary {
             ticks: self.ticks,
             duplicate_custody: self.duplicated.summary(dt),
+            duplicate_custody_bridged: self.bridged.summary(dt),
             surplus_custodians: SurplusSummary {
                 mean: per(self.surplus, self.ticks),
                 custodian_ticks: self.surplus,
                 mean_under_two_names: per(self.surplus_two_names, self.ticks),
                 custodian_ticks_under_two_names: self.surplus_two_names,
             },
+            on_duty_beyond_slots: OnDutySummary {
+                mean: per(self.on_duty_surplus, self.ticks),
+                drone_ticks: self.on_duty_surplus,
+            },
             unattended_vehicles: UnattendedSummary {
                 mean: per(unattended.vehicle_ticks, self.ticks),
-                // Unattended from the first tick to the latest: its one episode is as long as the run.
-                never_attended: (self.unattended.open.iter())
-                    .filter(|&&run| run > 0 && run == self.ticks)
-                    .count() as u64,
+                never_attended: never.count() as u64,
+                from_first_attended: FromFirstAttended {
+                    mean: per(unattended.vehicle_ticks - sought, self.ticks),
+                    vehicle_ticks: unattended.vehicle_ticks - sought,
+                    over_30s: unattended.over_30s - sought_long,
+                },
                 episodes: unattended,
             },
             names: NamesSummary {
@@ -578,6 +655,21 @@ impl Identity {
     }
 }
 
+/// The buffers `Evaluator::identity` and `Evaluator::names` fill on each call, kept by the caller so that neither
+/// allocates on a tick: the engine holds them beside its other scratch, outside the state and its digest. Nothing is
+/// read from what a call before left in them.
+#[derive(Clone, Debug, Default)]
+pub struct IdentityScratch {
+    /// Per vehicle, the drones on duty on it.
+    on_duty: Vec<u32>,
+    /// Each custodian as (its vehicle, its slot's index, its slot's identity).
+    custodians: Vec<(usize, u8, TrackId)>,
+    /// Each (identity, vehicle) that some drone's confirmed track joins.
+    pairs: Vec<(TrackId, usize)>,
+    /// Per vehicle, the identities it stands under.
+    names: Vec<u32>,
+}
+
 /// Episodes as a run reports them (M2 spec §13): how many and their vehicle-ticks, those over 30 s (more than
 /// `LONG_EPISODE_TICKS`) and their vehicle-ticks, and the longest, s. An episode open at the run's end ends there.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -586,6 +678,17 @@ pub struct EpisodeSummary {
     pub vehicle_ticks: u64,
     pub over_30s: u64,
     pub over_30s_vehicle_ticks: u64,
+    pub longest_s: f64,
+}
+
+/// Duplicate custody's episodes with every gap of fewer than `gaps_under_ticks` bridged: how many, those of more than
+/// `LONG_EPISODE_TICKS` from the first duplicated tick to the last, and the longest so measured, s. A bridged gap's
+/// ticks lie inside the episode's length and are not duplicated ticks: the vehicle-ticks are `duplicate_custody`'s.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BridgedSummary {
+    pub gaps_under_ticks: u64,
+    pub episodes: u64,
+    pub over_30s: u64,
     pub longest_s: f64,
 }
 
@@ -599,12 +702,31 @@ pub struct SurplusSummary {
     pub custodian_ticks_under_two_names: u64,
 }
 
+/// Drones on duty beyond their vehicle's slots, a drone handing over among them: per tick the mean number of them, and
+/// the drone-ticks behind it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OnDutySummary {
+    pub mean: f64,
+    pub drone_ticks: u64,
+}
+
+/// The part of the unattended vehicle-ticks that falls after a vehicle was first attended: those vehicle-ticks, their
+/// mean per tick over the run's ticks (the denominator of `UnattendedSummary::mean`, which is this and the part
+/// before), and the episodes of them that last over 30 s.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FromFirstAttended {
+    pub mean: f64,
+    pub vehicle_ticks: u64,
+    pub over_30s: u64,
+}
+
 /// Vehicles with no drone on duty: per tick the mean number of them, the vehicles with none on any tick of the run,
-/// and the episodes, whose vehicle-ticks are the mean's.
+/// the part of both after a vehicle was first attended, and the episodes, whose vehicle-ticks are the mean's.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct UnattendedSummary {
     pub mean: f64,
     pub never_attended: u64,
+    pub from_first_attended: FromFirstAttended,
     pub episodes: EpisodeSummary,
 }
 
@@ -628,30 +750,42 @@ pub struct NamesSummary {
 }
 
 /// Duplicate custody and the counts beside it, against the truth, on the state at the end of each tick. Every one
-/// reads a drone's own state and the true vehicles' positions, and nothing reads them back.
+/// reads a drone's own state and the true vehicles' positions, and nothing reads them back. Every one runs from the
+/// first tick, so a run's figures hold its opening search with the rest.
 ///
 /// **Standing for a vehicle.** An estimate stands for vehicle v when v is the true vehicle nearest its position
 /// (horizontal distance, ties to the lower vehicle id) and at most `ON_VEHICLE_M` (50 m) from it. An estimate farther
-/// than that from every vehicle stands for none.
+/// than that from every vehicle stands for none. The vehicle is found afresh on every tick, with no memory of the
+/// tick before: while two vehicles pass each other an estimate can stand for one and then the other, and two
+/// vehicles dwelling at one road node stand at one point, where every estimate stands for the lower id.
 ///
 /// **On duty** (M2 spec §13). A drone is on duty on v when its duty is custody or hand-over of a slot of a track, it
 /// holds an estimate of that track under the slot's identity, and that estimate stands for v. It is a *custodian* of v
-/// on the slot's index when the duty is custody: a drone handing over is on duty and is no custodian, since a
-/// hand-over overlaps its successor on purpose.
+/// on the slot's index when the duty is custody: a drone handing over is on duty and is no custodian.
+///
+/// **A vehicle's slots.** Two where the operator's intent as the station holds it gives the vehicle's true position
+/// an area of at least `custody.high_priority`, and one otherwise (`Sim` hands them in). A track the operator sets to
+/// high priority has a second slot by its identity, which the truth cannot give to a vehicle: while such an order
+/// stands, the drone on that slot counts as one beyond the vehicle's slots.
 ///
 /// - `duplicate_custody`: v is duplicated on a tick when two or more of its custodians share a slot index, under one
-///   identity or under several. Its episodes are the spec's, and `over_30s` is the Identity gate's figure. Two
-///   custodians on slots 0 and 1 of one vehicle are not a duplicate.
-/// - `surplus_custodians`: a vehicle's slots are filled when its custodians number its slots, and each custodian
-///   beyond them is one too many: per tick, the sum over vehicles of its custodians less its slots, where that is
-///   positive. A vehicle has two slots where the operator's intent as the station holds it gives its true position an
-///   area of at least `custody.high_priority`, and one otherwise (`Sim` hands them in). A track the operator sets to
-///   high priority has a second slot by its identity, which the truth cannot give to a vehicle: while such an order
-///   stands, the custodian on that slot counts as one too many. `under_two_names` is the part on a vehicle whose
-///   custodians' slots name two or more identities, which the auction, reading a claim by its identity, takes for
-///   two vehicles.
+///   identity or under several. Its episodes are the spec's, and `over_30s` is the spec's gate figure. Two custodians
+///   on slots 0 and 1 of one vehicle are not a duplicate, and neither is a custodian beside a drone handing over.
+/// - `duplicate_custody_bridged`: the same duplicated ticks, as episodes that a gap of less than one allocation round
+///   (`custody.round_period_s`, in ticks) does not end. One duplicate that a tick of hand-over, a slot let go and
+///   taken again, or the mapping's change of vehicle at a pass cuts in two is one episode here.
+/// - `surplus_custodians`: per tick, the sum over vehicles of its custodians less its slots, where that is positive:
+///   the custodians, and no drone handing over. `under_two_names` is the part on a vehicle whose custodians' slots
+///   name two or more identities, which the auction, reading a claim by its identity, takes for two vehicles. It is
+///   an upper bound on what the names cost: it takes all the surplus of such a vehicle, a second custodian under one
+///   of the names with it.
+/// - `on_duty_beyond_slots`: per tick, the sum over vehicles of the drones on duty on it less its slots, where that
+///   is positive: the drones on a vehicle whose slots are already filled, a drone handing over among them. Two
+///   drones that take turns on one vehicle, each handing over to the other, are in this figure and in neither above.
 /// - `unattended_vehicles`: v is unattended on a tick when no drone is on duty on it, custodian or handing over.
-///   `never_attended` counts the vehicles unattended on every tick so far.
+///   `never_attended` counts the vehicles unattended on every tick so far. Most of the figure is the search: a
+///   vehicle not yet found is unattended. `from_first_attended` is the part after a vehicle's first attended tick,
+///   which is what rises when drones leave the vehicles they hold.
 /// - `names`, over every drone's confirmed tracks that stand for a vehicle, each (identity, vehicle) pair once:
 ///   `names_on_two_vehicles` counts the identities that stand for two or more vehicles, which is always at two
 ///   drones, a drone holding one track under one identity; `vehicles_under_two_names` counts the vehicles that stand
@@ -661,7 +795,9 @@ pub struct IdentitySummary {
     /// The ticks counted: the denominator of each per-tick mean.
     pub ticks: u64,
     pub duplicate_custody: EpisodeSummary,
+    pub duplicate_custody_bridged: BridgedSummary,
     pub surplus_custodians: SurplusSummary,
+    pub on_duty_beyond_slots: OnDutySummary,
     pub unattended_vehicles: UnattendedSummary,
     pub names: NamesSummary,
 }
@@ -828,7 +964,6 @@ impl Evaluator {
             rule,
             vehicles: vec![VehicleRecord::default(); vehicles],
             held_by_rule: vec![vec![0; vehicles]; CUSTODY_RULES.len()],
-            identity: Identity::new(vehicles),
             ..Self::default()
         }
     }
@@ -1111,22 +1246,38 @@ impl Evaluator {
         self.order_ticks_by_bin[bin][1] += without;
     }
 
-    /// Account one tick of duplicate custody, the custodians beyond a vehicle's slots and the vehicles with no drone on
-    /// duty (`IdentitySummary`). `on_duty` holds, for each drone whose duty is custody or hand-over and that holds a
-    /// track under its slot's identity, that slot with the drone's own estimate of the track's position, as its
-    /// heartbeat would report it; `slots[v]` is how many custody slots vehicle `v` has by the truth.
-    pub fn identity(&mut self, truth: &[VehicleTruth], slots: &[u8], on_duty: &[Held]) {
+    /// Account one tick of duplicate custody, the drones beyond a vehicle's slots and the vehicles with no drone on
+    /// duty (`IdentitySummary`).
+    /// - `on_duty` holds, for each drone whose duty is custody or hand-over and that holds a track under its slot's
+    ///   identity, that slot with the drone's own estimate of the track's position, as its heartbeat would report it.
+    /// - `slots[v]` is how many custody slots vehicle `v` has by the truth.
+    /// - `round_ticks` is one allocation round: a gap of fewer ticks does not end a bridged episode.
+    pub fn identity(
+        &mut self,
+        scratch: &mut IdentityScratch,
+        truth: &[VehicleTruth],
+        slots: &[u8],
+        on_duty: &[Held],
+        round_ticks: u64,
+    ) {
         debug_assert_eq!(truth.len(), slots.len(), "one slot count for each vehicle");
         let count = &mut self.identity;
+        count.size(truth.len());
         count.ticks += 1;
-        let mut attended = vec![false; truth.len()];
-        // Each custodian as (its vehicle, its slot's index, its slot's identity).
-        let mut custodians: Vec<(usize, u8, TrackId)> = Vec::with_capacity(on_duty.len());
+        count.bridged.under = round_ticks;
+        let IdentityScratch {
+            on_duty: on,
+            custodians,
+            ..
+        } = scratch;
+        on.clear();
+        on.resize(truth.len(), 0);
+        custodians.clear();
         for held in on_duty {
             let Some(v) = Self::vehicle_at(truth, held.pos) else {
                 continue;
             };
-            attended[v] = true;
+            on[v] += 1;
             if !held.handover {
                 custodians.push((v, held.slot.index, held.slot.track));
             }
@@ -1134,25 +1285,41 @@ impl Evaluator {
         // By vehicle, and within a vehicle by slot index: custodians that share an index are neighbours.
         custodians.sort_unstable();
         let mut rest = custodians.as_slice();
-        for (v, attended) in attended.into_iter().enumerate() {
-            let (on, later) = rest.split_at(rest.iter().take_while(|c| c.0 == v).count());
+        for (v, &drones) in on.iter().enumerate() {
+            let (holding, later) = rest.split_at(rest.iter().take_while(|c| c.0 == v).count());
             rest = later;
-            let duplicated = on.windows(2).any(|w| w[0].1 == w[1].1);
+            let duplicated = holding.windows(2).any(|w| w[0].1 == w[1].1);
             count.duplicated.tick(v, duplicated);
-            count.unattended.tick(v, !attended);
-            let surplus = (on.len() as u64).saturating_sub(u64::from(slots[v]));
+            count.bridged.tick(v, duplicated);
+            // A vehicle unattended on every tick before this one is attended for the first time: the episode that ends
+            // here is its search's.
+            let sought = count.unattended.open[v];
+            if drones > 0 && sought > 0 && sought + 1 == count.ticks {
+                count.sought += sought;
+                count.sought_long += u64::from(sought > LONG_EPISODE_TICKS);
+            }
+            count.unattended.tick(v, drones == 0);
+            let slots = u64::from(slots[v]);
+            let surplus = (holding.len() as u64).saturating_sub(slots);
             count.surplus += surplus;
-            if on.iter().any(|c| c.2 != on[0].2) {
+            if holding.iter().any(|c| c.2 != holding[0].2) {
                 count.surplus_two_names += surplus;
             }
+            count.on_duty_surplus += u64::from(drones).saturating_sub(slots);
         }
     }
 
     /// Account one tick's sample of the names the drones' tracks stand under (`IdentitySummary`'s `names`). `drones`
     /// gives each drone's own tracks, as its tracker keeps them.
-    pub fn names<'a>(&mut self, truth: &[VehicleTruth], drones: impl Iterator<Item = &'a [Track]>) {
+    pub fn names<'a>(
+        &mut self,
+        scratch: &mut IdentityScratch,
+        truth: &[VehicleTruth],
+        drones: impl Iterator<Item = &'a [Track]>,
+    ) {
+        let IdentityScratch { pairs, names, .. } = scratch;
         // Each (identity, vehicle) that some drone's confirmed track joins, once.
-        let mut pairs: Vec<(TrackId, usize)> = Vec::new();
+        pairs.clear();
         for tracks in drones {
             for t in tracks.iter().filter(|t| t.is_confirmed()) {
                 if let Some(v) = Self::vehicle_at(truth, t.est.pos()) {
@@ -1167,8 +1334,9 @@ impl Evaluator {
             .chunk_by(|a, b| a.0 == b.0)
             .filter(|of_one_name| of_one_name.len() > 1)
             .count() as u64;
-        let mut names = vec![0u32; truth.len()];
-        for &(_, v) in &pairs {
+        names.clear();
+        names.resize(truth.len(), 0);
+        for &(_, v) in pairs.iter() {
             names[v] += 1;
         }
         let split = names.iter().filter(|&&n| n > 1).count() as u64;
@@ -1515,6 +1683,8 @@ mod tests {
     use skein_model::msg::SlotId;
 
     const DT: f64 = 0.1;
+    /// One allocation round in ticks, as the committed scenarios have it.
+    const ROUND: u64 = 10;
 
     fn id(origin: u32, seq: u32) -> TrackId {
         TrackId { origin, seq }
@@ -3053,7 +3223,7 @@ mod tests {
     /// The identity count after one tick of `on_duty`, over vehicles with `slots` each.
     fn identity_of(v: &[VehicleTruth], slots: &[u8], on_duty: &[Held]) -> IdentitySummary {
         let mut ev = Evaluator::new(v.len());
-        ev.identity(v, slots, on_duty);
+        ev.identity(&mut IdentityScratch::default(), v, slots, on_duty, ROUND);
         ev.summary(DT).identity
     }
 
@@ -3186,7 +3356,13 @@ mod tests {
         let mut ev = Evaluator::new(3);
         // Ten ticks with a custodian on vehicle 0 alone; then ten with one on vehicle 1 too. Nobody is ever on vehicle 2.
         for _ in 0..10 {
-            ev.identity(&v, &[1, 1, 1], &[on(x, 0, 3.0)]);
+            ev.identity(
+                &mut IdentityScratch::default(),
+                &v,
+                &[1, 1, 1],
+                &[on(x, 0, 3.0)],
+                ROUND,
+            );
         }
         let s = ev.summary(DT).identity;
         assert_eq!(s.ticks, 10);
@@ -3203,7 +3379,13 @@ mod tests {
             (2, 20, 0, 0, 1.0)
         );
         for _ in 0..10 {
-            ev.identity(&v, &[1, 1, 1], &[on(x, 0, 3.0), on(id(2, 0), 0, 1003.0)]);
+            ev.identity(
+                &mut IdentityScratch::default(),
+                &v,
+                &[1, 1, 1],
+                &[on(x, 0, 3.0), on(id(2, 0), 0, 1003.0)],
+                ROUND,
+            );
         }
         let s = ev.summary(DT).identity;
         // Vehicle 1: 10 ticks; vehicle 2: 20. Over 20 ticks that is 1.5 vehicles a tick, and one never attended.
@@ -3219,7 +3401,13 @@ mod tests {
             (2, 30, 0, 0, 2.0)
         );
         // Left again, vehicle 1 opens a second episode: it was attended once, so it is not "never".
-        ev.identity(&v, &[1, 1, 1], &[on(x, 0, 3.0)]);
+        ev.identity(
+            &mut IdentityScratch::default(),
+            &v,
+            &[1, 1, 1],
+            &[on(x, 0, 3.0)],
+            ROUND,
+        );
         let s = ev.summary(DT).identity;
         assert_eq!(s.unattended_vehicles.never_attended, 1);
         assert_eq!(
@@ -3252,7 +3440,13 @@ mod tests {
         let x = id(1, 0);
         let attended = |e: f64| {
             let mut ev = Evaluator::new(3);
-            ev.identity(&v, &[1, 1, 1], &[on(x, 0, e)]);
+            ev.identity(
+                &mut IdentityScratch::default(),
+                &v,
+                &[1, 1, 1],
+                &[on(x, 0, e)],
+                ROUND,
+            );
             let open = &ev.identity.unattended.open;
             (0..3).filter(|&k| open[k] == 0).collect::<Vec<_>>()
         };
@@ -3271,10 +3465,22 @@ mod tests {
         let mut ev = Evaluator::new(3);
         let mut off_road = on(x, 0, -30.0);
         off_road.pos.n = 40.0;
-        ev.identity(&v, &[1, 1, 1], &[off_road]);
+        ev.identity(
+            &mut IdentityScratch::default(),
+            &v,
+            &[1, 1, 1],
+            &[off_road],
+            ROUND,
+        );
         assert_eq!(ev.identity.unattended.open, vec![0, 1, 1]);
         off_road.pos.n = 40.5;
-        ev.identity(&v, &[1, 1, 1], &[off_road]);
+        ev.identity(
+            &mut IdentityScratch::default(),
+            &v,
+            &[1, 1, 1],
+            &[off_road],
+            ROUND,
+        );
         assert_eq!(ev.identity.unattended.open, vec![1, 2, 2]);
         // A custodian that stands for no vehicle duplicates nothing: two of them on one slot, 80 m from vehicle 0.
         let s = identity_of(&v, &[1, 1, 1], &[on(x, 0, -80.0), on(x, 0, -80.0)]);
@@ -3295,7 +3501,7 @@ mod tests {
         ];
         let duties = if duplicated { &both[..] } else { &both[1..] };
         for _ in 0..ticks {
-            ev.identity(&v, &[1, 1], duties);
+            ev.identity(&mut IdentityScratch::default(), &v, &[1, 1], duties, ROUND);
         }
     }
 
@@ -3371,7 +3577,7 @@ mod tests {
             if (6..=20).contains(&t) {
                 duties.push(on(x, 0, 1001.0));
             }
-            ev.identity(&v, &[1, 1], &duties);
+            ev.identity(&mut IdentityScratch::default(), &v, &[1, 1], &duties, ROUND);
         }
         // Two episodes of 10 and 15 ticks, not one of 20: the longest is 1.5 s.
         assert_eq!(
@@ -3389,8 +3595,12 @@ mod tests {
         let duties = [on(id(1, 0), 0, 3.0), on(id(2, 0), 0, -4.0)];
         let tracks = [vec![track(id(1, 0), Vec2::new(0.0, 0.0), Vec2::ZERO, 0)]];
         let step = |ev: &mut Evaluator| {
-            ev.identity(&v, &[1, 1], &duties);
-            ev.names(&v, tracks.iter().map(Vec::as_slice));
+            ev.identity(&mut IdentityScratch::default(), &v, &[1, 1], &duties, ROUND);
+            ev.names(
+                &mut IdentityScratch::default(),
+                &v,
+                tracks.iter().map(Vec::as_slice),
+            );
         };
         let mut ev = Evaluator::new(2);
         (1..=200).for_each(|_| step(&mut ev));
@@ -3416,7 +3626,11 @@ mod tests {
     /// The names count after one sample of each drone's tracks: `(names on two vehicles, vehicles under two names)`.
     fn names_of(v: &[VehicleTruth], drones: &[Vec<Track>]) -> (u64, u64) {
         let mut ev = Evaluator::new(v.len());
-        ev.names(v, drones.iter().map(Vec::as_slice));
+        ev.names(
+            &mut IdentityScratch::default(),
+            v,
+            drones.iter().map(Vec::as_slice),
+        );
         let n = ev.summary(DT).identity.names;
         assert_eq!(n.samples, 1);
         // One sample: each count is its total, and the sample has any of it when it is not zero.
@@ -3523,7 +3737,11 @@ mod tests {
         // Three samples with X on two vehicles and vehicle 0 under two names, then one with neither.
         for k in 1..=4 {
             let drones = if k <= 3 { &apart } else { &agreed };
-            ev.names(&v, drones.iter().map(Vec::as_slice));
+            ev.names(
+                &mut IdentityScratch::default(),
+                &v,
+                drones.iter().map(Vec::as_slice),
+            );
         }
         let n = ev.summary(DT).identity.names;
         assert_eq!(n.samples, 4);
@@ -3535,5 +3753,480 @@ mod tests {
         let n = Evaluator::new(2).summary(DT).identity.names;
         let (a, b) = (n.names_on_two_vehicles, n.vehicles_under_two_names);
         assert_eq!((n.samples, a.mean, b.mean), (0, 0.0, 0.0));
+    }
+
+    /// `(episodes, over 30 s, longest in s)` of the bridged episodes.
+    fn bridged(i: &IdentitySummary) -> (u64, u64, f64) {
+        let b = &i.duplicate_custody_bridged;
+        (b.episodes, b.over_30s, b.longest_s)
+    }
+
+    /// Two drones on one vehicle for 200 s: 2,000 ticks, two vehicles 1 km apart with one slot each, drones 1 and 2
+    /// on vehicle 0 on every tick, 3 m and 4 m from it, under two names, and nobody on vehicle 1. `handing(t)` names
+    /// the drone, if any, whose duty on tick `t` is hand-over and not custody. Returns that schedule with the count.
+    fn two_on_one_vehicle(
+        handing: impl Fn(u64) -> Option<u32>,
+    ) -> (Vec<Option<u32>>, IdentitySummary) {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let mut ev = Evaluator::new(2);
+        let mut scratch = IdentityScratch::default();
+        let schedule: Vec<Option<u32>> = (1..=2000).map(handing).collect();
+        for who in &schedule {
+            let duty = |drone: u32, e: f64| Held {
+                handover: *who == Some(drone),
+                ..on(id(drone, 0), 0, e)
+            };
+            ev.identity(
+                &mut scratch,
+                &v,
+                &[1, 1],
+                &[duty(1, 3.0), duty(2, -4.0)],
+                ROUND,
+            );
+        }
+        (schedule, ev.summary(DT).identity)
+    }
+
+    /// What every figure reads of vehicle 1, which nobody is ever on, in `two_on_one_vehicle`: one vehicle a tick, never
+    /// attended, in one episode as long as the run, and none of it after a first attended tick.
+    fn assert_the_other_vehicle_is_bare(i: &IdentitySummary) {
+        let u = &i.unattended_vehicles;
+        assert_eq!((i.ticks, u.mean, u.never_attended), (2000, 1.0, 1));
+        assert_eq!(episodes(&u.episodes), (1, 2000, 1, 2000, 200.0));
+        let after = &u.from_first_attended;
+        assert_eq!(
+            (after.vehicle_ticks, after.mean, after.over_30s),
+            (0, 0.0, 0)
+        );
+    }
+
+    #[test]
+    fn two_custodians_of_one_vehicle_throughout_are_in_every_figure() {
+        let (schedule, i) = two_on_one_vehicle(|_| None);
+        // The fixture: nobody hands over on any tick, so both are custodians on all 2,000.
+        assert!(schedule.iter().all(Option::is_none));
+        // One duplicate of 200 s by the spec's episodes and by the bridged ones; one custodian too many, under a second
+        // name; and one drone on duty too many.
+        assert_eq!(episodes(&i.duplicate_custody), (1, 2000, 1, 2000, 200.0));
+        assert_eq!(bridged(&i), (1, 1, 200.0));
+        let c = &i.surplus_custodians;
+        assert_eq!(
+            (c.custodian_ticks, c.mean, c.mean_under_two_names),
+            (2000, 1.0, 1.0)
+        );
+        let d = &i.on_duty_beyond_slots;
+        assert_eq!((d.drone_ticks, d.mean), (2000, 1.0));
+        assert_the_other_vehicle_is_bare(&i);
+    }
+
+    #[test]
+    fn one_tick_of_hand_over_every_25_s_cuts_the_spec_episodes_and_not_the_bridged_one() {
+        let (schedule, i) = two_on_one_vehicle(|t| (t % 250 == 0).then_some(2));
+        // The fixture: drone 2 hands over on eight single ticks, 250, 500, … 2,000, and both are custodians on the
+        // other 1,992; between two of those ticks lie 249 with both in custody, under the 300 an episode must pass.
+        let handing: Vec<usize> = (0..2000).filter(|&k| schedule[k].is_some()).collect();
+        assert_eq!(handing, (1..=8).map(|n| 250 * n - 1).collect::<Vec<_>>());
+        assert!(schedule.iter().flatten().all(|&who| who == 2));
+        // By the spec's episodes the same two drones on the same vehicle read as eight duplicates of 24.9 s, none over
+        // 30 s. Bridged, each gap being one tick, it is one episode from tick 1 to tick 1,999, the last duplicated.
+        assert_eq!(episodes(&i.duplicate_custody), (8, 1992, 0, 0, 24.9));
+        assert_eq!(bridged(&i), (1, 1, 199.9));
+        // A custodian too many on the 1,992 duplicated ticks; a drone on duty too many on all 2,000.
+        let c = &i.surplus_custodians;
+        assert_eq!(
+            (c.custodian_ticks, c.mean, c.mean_under_two_names),
+            (1992, 0.996, 0.996)
+        );
+        let d = &i.on_duty_beyond_slots;
+        assert_eq!((d.drone_ticks, d.mean), (2000, 1.0));
+        assert_the_other_vehicle_is_bare(&i);
+    }
+
+    #[test]
+    fn two_drones_taking_turns_to_hand_over_are_in_no_figure_but_the_drones_on_duty() {
+        let (schedule, i) = two_on_one_vehicle(|t| Some(if (t / 250) % 2 == 0 { 1 } else { 2 }));
+        // The fixture: on every tick exactly one of the two hands over and the other holds the slot, and they change
+        // places every 250 ticks, 25 s, drone 1 first.
+        assert!(schedule.iter().all(Option::is_some));
+        let turns: Vec<usize> = schedule.chunk_by(|a, b| a == b).map(<[_]>::len).collect();
+        assert_eq!(turns, [vec![249], vec![250; 7], vec![1]].concat());
+        assert_eq!(
+            (schedule[0], schedule[249], schedule[1999]),
+            (Some(1), Some(2), Some(1))
+        );
+        // One custodian on every tick: no duplicate by either reading, and no custodian too many.
+        assert_eq!(episodes(&i.duplicate_custody), (0, 0, 0, 0, 0.0));
+        assert_eq!(bridged(&i), (0, 0, 0.0));
+        let c = &i.surplus_custodians;
+        assert_eq!(
+            (c.custodian_ticks, c.mean, c.mean_under_two_names),
+            (0, 0.0, 0.0)
+        );
+        // Two drones on duty on a vehicle with one slot, on every tick: the one figure that sees them.
+        let d = &i.on_duty_beyond_slots;
+        assert_eq!((d.drone_ticks, d.mean), (2000, 1.0));
+        assert_the_other_vehicle_is_bare(&i);
+    }
+
+    /// Run vehicle 0 of two through `spans`, each a number of ticks duplicated or not, with `round` ticks to a round.
+    fn run_spans(ev: &mut Evaluator, round: u64, spans: &[(u64, bool)]) {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let both = [
+            on(id(1, 0), 0, 3.0),
+            on(id(2, 0), 0, -4.0),
+            on(id(3, 0), 0, 1000.0),
+        ];
+        let mut scratch = IdentityScratch::default();
+        for &(ticks, duplicated) in spans {
+            let duties = if duplicated { &both[..] } else { &both[1..] };
+            for _ in 0..ticks {
+                ev.identity(&mut scratch, &v, &[1, 1], duties, round);
+            }
+        }
+    }
+
+    fn after_spans(round: u64, spans: &[(u64, bool)]) -> IdentitySummary {
+        let mut ev = Evaluator::new(2);
+        run_spans(&mut ev, round, spans);
+        ev.summary(DT).identity
+    }
+
+    #[test]
+    fn a_gap_shorter_than_a_round_is_bridged_and_a_gap_of_a_round_is_not() {
+        // 100 duplicated ticks, a gap of 9, 100 more: two episodes by the spec, and one of 209 ticks when gaps under
+        // the round of 10 are bridged. The gap's ticks are in its length and are not duplicated ticks.
+        let i = after_spans(ROUND, &[(100, true), (9, false), (100, true), (30, false)]);
+        assert_eq!(episodes(&i.duplicate_custody), (2, 200, 0, 0, 10.0));
+        assert_eq!(bridged(&i), (1, 0, 20.9));
+        assert_eq!(i.duplicate_custody_bridged.gaps_under_ticks, 10);
+        // A gap of 10, a whole round, ends it: two episodes, the longer 100 ticks.
+        let i = after_spans(ROUND, &[(100, true), (10, false), (60, true), (30, false)]);
+        assert_eq!(bridged(&i), (2, 0, 10.0));
+        // The round is the caller's: at 20 ticks to a round the same gap of 10 is bridged, and at one tick to a round
+        // no gap is, so the bridged episodes are the spec's.
+        let spans = [
+            (100, true),
+            (10, false),
+            (60, true),
+            (1, false),
+            (5, true),
+            (30, false),
+        ];
+        assert_eq!(bridged(&after_spans(20, &spans)), (1, 0, 17.6));
+        let unbridged = after_spans(1, &spans);
+        let d = &unbridged.duplicate_custody;
+        assert_eq!(bridged(&unbridged), (d.episodes, d.over_30s, d.longest_s));
+        assert_eq!(bridged(&unbridged), (3, 0, 10.0));
+        assert_eq!(unbridged.duplicate_custody_bridged.gaps_under_ticks, 1);
+        // Three parts joined by two short gaps are one episode: gaps are bridged one after another.
+        let i = after_spans(
+            ROUND,
+            &[
+                (50, true),
+                (9, false),
+                (50, true),
+                (1, false),
+                (50, true),
+                (30, false),
+            ],
+        );
+        assert_eq!(bridged(&i), (1, 0, 16.0));
+    }
+
+    #[test]
+    fn a_bridged_episode_is_over_30_s_when_first_to_last_is_more_than_300_ticks() {
+        // Two parts of 150 duplicated ticks a tick apart: neither is over 30 s by the spec, and bridged the episode is
+        // 301 ticks from its first to its last, which is.
+        let i = after_spans(ROUND, &[(150, true), (1, false), (150, true), (30, false)]);
+        assert_eq!(episodes(&i.duplicate_custody), (2, 300, 0, 0, 15.0));
+        assert_eq!(bridged(&i), (1, 1, 30.1));
+        // One tick fewer, 300 from first to last, is not.
+        let i = after_spans(ROUND, &[(150, true), (1, false), (149, true), (30, false)]);
+        assert_eq!(bridged(&i), (1, 0, 30.0));
+        // An episode still open ends on its last duplicated tick: the ticks after it are no part of its length, whether
+        // the gap they make is still short or has run on past a round.
+        let i = after_spans(ROUND, &[(150, true), (9, false), (142, true), (5, false)]);
+        assert_eq!(bridged(&i), (1, 1, 30.1));
+        let i = after_spans(ROUND, &[(150, true), (9, false), (141, true), (400, false)]);
+        assert_eq!(bridged(&i), (1, 0, 30.0));
+        // Open inside a duplicate, it is as long as it has run.
+        let i = after_spans(ROUND, &[(20, false), (150, true), (9, false), (142, true)]);
+        assert_eq!(bridged(&i), (1, 1, 30.1));
+        // A later, shorter episode leaves the longest standing.
+        let i = after_spans(ROUND, &[(301, true), (10, false), (7, true), (10, false)]);
+        assert_eq!(bridged(&i), (2, 1, 30.1));
+    }
+
+    #[test]
+    fn the_drones_on_duty_beyond_a_vehicles_slots_count_a_drone_handing_over() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let (x, y) = (id(1, 0), id(2, 0));
+        let read = |slots: &[u8], duties: &[Held]| {
+            let i = identity_of(&v, slots, duties);
+            let (c, d) = (&i.surplus_custodians, &i.on_duty_beyond_slots);
+            assert_eq!(d.mean, d.drone_ticks as f64);
+            (c.custodian_ticks, d.drone_ticks)
+        };
+        // A custodian and a drone handing over on a vehicle with one slot: no custodian too many, one drone on duty
+        // too many. With two slots, neither.
+        let pair = [on(x, 0, 3.0), handing_over(x, 0, -4.0)];
+        assert_eq!(read(&[1, 1], &pair), (0, 1));
+        assert_eq!(read(&[2, 1], &pair), (0, 0));
+        // Two custodians and one handing over on two slots: one drone beyond them, and it is not a custodian.
+        let three = [on(x, 0, 3.0), on(x, 1, 4.0), handing_over(y, 0, -4.0)];
+        assert_eq!(read(&[2, 1], &three), (0, 1));
+        assert_eq!(read(&[1, 1], &three), (1, 2));
+        // Two drones handing over and no custodian: one beyond the vehicle's one slot.
+        let leaving = [handing_over(x, 0, 3.0), handing_over(y, 0, -4.0)];
+        assert_eq!(read(&[1, 1], &leaving), (0, 1));
+        // The sum is over the vehicles, each against its own slots; a drone that stands for no vehicle is on none.
+        let spread = [
+            on(x, 0, 3.0),
+            on(y, 0, 4.0),
+            handing_over(y, 0, 5.0),
+            on(x, 0, 1003.0),
+            handing_over(x, 0, 1004.0),
+            handing_over(y, 0, 500.0),
+        ];
+        assert_eq!(read(&[1, 1], &spread), (1, 3));
+        assert_eq!(read(&[1, 2], &spread), (1, 2));
+        // Over a run it is drone-ticks, and the mean is over the ticks.
+        let mut ev = Evaluator::new(2);
+        let mut scratch = IdentityScratch::default();
+        for k in 0..8 {
+            let duties = if k < 6 { &pair[..] } else { &pair[..1] };
+            ev.identity(&mut scratch, &v, &[1, 1], duties, ROUND);
+        }
+        let d = ev.summary(DT).identity.on_duty_beyond_slots;
+        assert_eq!((d.drone_ticks, d.mean), (6, 0.75));
+    }
+
+    #[test]
+    fn unattended_time_is_split_at_each_vehicles_first_attended_tick() {
+        // Vehicle 0 has a drone on duty from the first tick. Vehicle 1 is found after 400 ticks, held for 100, left for
+        // 350, held for 10 and left for 20. Vehicle 2 is never attended. 880 ticks.
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let (alone, both) = (
+            [on(id(1, 0), 0, 3.0)],
+            [on(id(1, 0), 0, 3.0), handing_over(id(2, 0), 0, 1003.0)],
+        );
+        let mut ev = Evaluator::new(3);
+        let mut scratch = IdentityScratch::default();
+        let mut run = |ev: &mut Evaluator, ticks: u64, attended: bool| {
+            let duties = if attended { &both[..] } else { &alone[..] };
+            for _ in 0..ticks {
+                ev.identity(&mut scratch, &v, &[1, 1, 1], duties, ROUND);
+            }
+        };
+        run(&mut ev, 400, false);
+        // Not yet attended, both are open since tick 1: all of it is before a first attended tick.
+        let u = ev.summary(DT).identity.unattended_vehicles;
+        assert_eq!((u.mean, u.never_attended), (2.0, 2));
+        let after = &u.from_first_attended;
+        assert_eq!(
+            (after.vehicle_ticks, after.mean, after.over_30s),
+            (0, 0.0, 0)
+        );
+        run(&mut ev, 100, true);
+        run(&mut ev, 350, false);
+        run(&mut ev, 10, true);
+        run(&mut ev, 20, false);
+        let i = ev.summary(DT).identity;
+        let u = &i.unattended_vehicles;
+        // In all: vehicle 1 for 400 + 350 + 20 ticks and vehicle 2 for 880, three of the four episodes over 30 s.
+        assert_eq!(i.ticks, 880);
+        assert_eq!(episodes(&u.episodes), (4, 1650, 3, 1630, 88.0));
+        assert_eq!((u.mean, u.never_attended), (1650.0 / 880.0, 1));
+        // From first attended: vehicle 1's 350 and 20, one of them over 30 s. Vehicle 2 has no such tick.
+        let after = &u.from_first_attended;
+        assert_eq!((after.vehicle_ticks, after.over_30s), (370, 1));
+        assert_eq!(after.mean, 370.0 / 880.0);
+        // The two parts are the whole, over the one denominator: 1,280 vehicle-ticks before, 370 after.
+        assert_eq!(u.episodes.vehicle_ticks - after.vehicle_ticks, 400 + 880);
+        // A vehicle attended on the first tick has nothing before it, and one first attended on the second has a tick.
+        let mut ev = Evaluator::new(3);
+        run(&mut ev, 1, true);
+        run(&mut ev, 5, false);
+        let u = ev.summary(DT).identity.unattended_vehicles;
+        assert_eq!(
+            (
+                u.episodes.vehicle_ticks,
+                u.from_first_attended.vehicle_ticks
+            ),
+            (11, 5)
+        );
+        let mut ev = Evaluator::new(3);
+        run(&mut ev, 1, false);
+        run(&mut ev, 1, true);
+        run(&mut ev, 5, false);
+        let u = ev.summary(DT).identity.unattended_vehicles;
+        assert_eq!(
+            (
+                u.episodes.vehicle_ticks,
+                u.from_first_attended.vehicle_ticks
+            ),
+            (13, 5)
+        );
+        // A search of exactly 300 ticks is not an episode over 30 s, so it takes none from the count after it.
+        let mut ev = Evaluator::new(3);
+        run(&mut ev, 300, false);
+        run(&mut ev, 1, true);
+        run(&mut ev, 301, false);
+        let u = ev.summary(DT).identity.unattended_vehicles;
+        assert_eq!(
+            (u.episodes.over_30s, u.from_first_attended.over_30s),
+            (2, 1)
+        );
+        assert_eq!(u.from_first_attended.vehicle_ticks, 301);
+    }
+
+    #[test]
+    fn the_new_counts_resume_from_a_snapshot_inside_a_bridged_gap_and_a_search() {
+        // Saved five ticks into a gap after 100 duplicated ticks, with vehicle 1 not yet attended. After the restore the
+        // duplicate comes back for 250 ticks and vehicle 1 is found, held for a tick and left.
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let duties = [
+            on(id(1, 0), 0, 3.0),
+            on(id(2, 0), 0, -4.0),
+            handing_over(id(3, 0), 0, 1000.0),
+        ];
+        let mut scratch = IdentityScratch::default();
+        let mut run = |ev: &mut Evaluator, ticks: u64, duties: &[Held]| {
+            for _ in 0..ticks {
+                ev.identity(&mut scratch, &v, &[1, 1], duties, ROUND);
+            }
+        };
+        let mut ev = Evaluator::new(2);
+        run(&mut ev, 100, &duties[..2]);
+        run(&mut ev, 5, &duties[..1]);
+        let mut restored: Evaluator =
+            postcard::from_bytes(&postcard::to_allocvec(&ev).unwrap()).unwrap();
+        assert_eq!(restored, ev);
+        for e in [&mut ev, &mut restored] {
+            run(e, 250, &duties[..2]);
+            run(e, 1, &duties);
+            run(e, 40, &duties[..1]);
+        }
+        assert_eq!(restored, ev);
+        let i = restored.summary(DT).identity;
+        assert_eq!(i, ev.summary(DT).identity);
+        // One bridged episode of 100 + 5 + 251 ticks, over 30 s, where a count begun again at the save would have one
+        // of 251. Vehicle 1 was unattended for 355 ticks before it was found and 40 after.
+        assert_eq!(bridged(&i), (1, 1, 35.6));
+        assert_eq!(episodes(&i.duplicate_custody), (2, 351, 0, 0, 25.1));
+        let u = &i.unattended_vehicles;
+        assert_eq!((u.episodes.vehicle_ticks, u.episodes.over_30s), (395, 1));
+        let after = &u.from_first_attended;
+        assert_eq!(
+            (after.vehicle_ticks, after.over_30s, u.never_attended),
+            (40, 0, 0)
+        );
+        // One drone on duty beyond vehicle 0's slot on the 351 duplicated ticks, the one with the hand-over among them.
+        assert_eq!(i.on_duty_beyond_slots.drone_ticks, 351);
+    }
+
+    #[test]
+    fn the_counts_buffers_carry_nothing_from_one_tick_into_the_next() {
+        // Ticks that differ in everything the buffers hold: who is on duty where, under which slots, and which tracks
+        // stand for which vehicle. One pair of buffers through all of them reads as fresh ones on every call do.
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let at = |name: TrackId, e: f64| track(name, Vec2::new(e, 0.0), Vec2::ZERO, 0);
+        let (x, y, z) = (id(1, 0), id(2, 0), id(3, 0));
+        let duties = [
+            vec![
+                on(x, 0, 3.0),
+                on(y, 0, 4.0),
+                handing_over(z, 0, 2001.0),
+                handing_over(z, 1, 5.0),
+            ],
+            vec![],
+            vec![on(z, 1, 1003.0), on(x, 1, 1004.0), on(y, 0, 1005.0)],
+            vec![handing_over(x, 0, 2.0)],
+        ];
+        let tracks = [
+            vec![
+                vec![at(x, 3.0), at(y, 1001.0)],
+                vec![at(x, 1003.0), at(z, 2.0)],
+            ],
+            vec![vec![]],
+            vec![
+                vec![at(y, 2001.0)],
+                vec![at(z, 2002.0)],
+                vec![at(x, 2003.0)],
+            ],
+            vec![vec![at(x, 3.0)]],
+        ];
+        let (mut reused, mut fresh) = (Evaluator::new(3), Evaluator::new(3));
+        let mut scratch = IdentityScratch::default();
+        for k in 0..40 {
+            let (d, t) = (&duties[k % 4], &tracks[(k / 2) % 4]);
+            reused.identity(&mut scratch, &v, &[1, 2, 1], d, ROUND);
+            reused.names(&mut scratch, &v, t.iter().map(Vec::as_slice));
+            fresh.identity(&mut IdentityScratch::default(), &v, &[1, 2, 1], d, ROUND);
+            fresh.names(
+                &mut IdentityScratch::default(),
+                &v,
+                t.iter().map(Vec::as_slice),
+            );
+        }
+        assert_eq!(reused, fresh);
+        // The premise: the run has something of each figure, so a count carried over would show.
+        let i = fresh.summary(DT).identity;
+        assert!(i.duplicate_custody.vehicle_ticks > 0 && i.surplus_custodians.custodian_ticks > 0);
+        assert!(i.on_duty_beyond_slots.drone_ticks > i.surplus_custodians.custodian_ticks);
+        let u = &i.unattended_vehicles;
+        assert!(u.from_first_attended.vehicle_ticks > 0 && u.never_attended == 0);
+        let n = &i.names;
+        assert!(n.names_on_two_vehicles.total > 0 && n.vehicles_under_two_names.total > 0);
+        assert!(n.names_on_two_vehicles.samples_with_any < n.samples);
+    }
+
+    #[test]
+    fn an_evaluator_made_with_no_vehicles_counts_those_it_is_handed() {
+        // `Evaluator::default()` holds no vehicle: its first tick makes room for those of the truth, and it counts as
+        // one made for them does.
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let duties = [on(id(1, 0), 0, 3.0), on(id(2, 0), 0, -4.0)];
+        let tracks = [vec![track(id(1, 0), Vec2::new(0.0, 0.0), Vec2::ZERO, 0)]];
+        let (mut bare, mut sized) = (Evaluator::default(), Evaluator::new(2));
+        // Read before any tick, it has nothing to report and does not fail.
+        assert_eq!(bare.summary(DT).identity, sized.summary(DT).identity);
+        let mut scratch = IdentityScratch::default();
+        for ev in [&mut bare, &mut sized] {
+            for _ in 0..3 {
+                ev.identity(&mut scratch, &v, &[1, 1], &duties, ROUND);
+                ev.names(&mut scratch, &v, tracks.iter().map(Vec::as_slice));
+            }
+        }
+        let i = bare.summary(DT).identity;
+        assert_eq!(i, sized.summary(DT).identity);
+        assert_eq!((i.ticks, i.duplicate_custody.vehicle_ticks), (3, 3));
+        assert_eq!(i.unattended_vehicles.never_attended, 1);
+    }
+
+    #[test]
+    fn two_names_on_two_vehicles_in_one_sample_are_two_names_and_one_sample() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let at = |name: TrackId, e: f64| track(name, Vec2::new(e, 0.0), Vec2::ZERO, 0);
+        let (x, y) = (id(1, 0), id(2, 0));
+        // X is vehicles 0 and 1, and Y is vehicles 1 and 2: two names on two vehicles each, and vehicle 1 under two
+        // names. `names_of` holds the one sample to one sample with any, whatever the count in it.
+        let drones = vec![
+            vec![at(x, 0.0), at(y, 1000.0)],
+            vec![at(x, 1001.0), at(y, 2000.0)],
+        ];
+        assert_eq!(names_of(&v, &drones), (2, 1));
+        // Over two such samples and one with neither: four names and two vehicles in all, in two samples of the three.
+        let agreed = vec![vec![at(x, 0.0), at(y, 1000.0)]];
+        let mut ev = Evaluator::new(3);
+        let mut scratch = IdentityScratch::default();
+        for sample in [&drones, &agreed, &drones] {
+            ev.names(&mut scratch, &v, sample.iter().map(Vec::as_slice));
+        }
+        let n = ev.summary(DT).identity.names;
+        let (a, b) = (&n.names_on_two_vehicles, &n.vehicles_under_two_names);
+        assert_eq!((n.samples, a.total, a.samples_with_any), (3, 4, 2));
+        assert_eq!((b.total, b.samples_with_any), (2, 2));
+        assert_eq!((a.mean, b.mean), (4.0 / 3.0, 2.0 / 3.0));
     }
 }

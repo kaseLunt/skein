@@ -1,7 +1,7 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
-use crate::evaluator::{Evaluation, Evaluator, TeamWatch, VehicleTruth};
+use crate::evaluator::{Evaluation, Evaluator, IdentityScratch, TeamWatch, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
@@ -487,10 +487,11 @@ pub struct Sim {
     vehicle_ground: Vec<Vec2>,
     vehicle_truth: Vec<VehicleTruth>,
     /// Step 8's input to the evaluator's identity count, refilled every tick: how many custody slots each vehicle has
-    /// by the truth (`true_slots`), and each drone's duty with its own estimate of its slot's track. Scratch, outside
-    /// the state and the digest.
+    /// by the truth (`true_slots`), and each drone's duty with its own estimate of its slot's track; then the count's
+    /// own buffers. Scratch, outside the state and the digest.
     vehicle_slots: Vec<u8>,
     on_duty: Vec<Held>,
+    identity_scratch: IdentityScratch,
     /// The operator picture's identities and estimates before this tick's station step: a drop's coasted estimate, the
     /// duplicate rule's fallback; refilled from the state in step 7, so exact after a restore.
     picture_before: Vec<(TrackId, Vec2)>,
@@ -640,6 +641,7 @@ impl Sim {
             vehicle_truth: Vec::with_capacity(vehicle_count),
             vehicle_slots: Vec::with_capacity(vehicle_count),
             on_duty: Vec::with_capacity(n),
+            identity_scratch: IdentityScratch::default(),
             picture_before: Vec::new(),
             conditions: BTreeMap::new(),
             contact_before: vec![(false, None); n],
@@ -1272,9 +1274,15 @@ impl Sim {
         self.on_duty.clear();
         self.on_duty
             .extend(st.drones.iter().filter_map(|d| on_duty(d.brain.custody()?)));
-        st.evaluator
-            .identity(&self.vehicle_truth, &self.vehicle_slots, &self.on_duty);
+        st.evaluator.identity(
+            &mut self.identity_scratch,
+            &self.vehicle_truth,
+            &self.vehicle_slots,
+            &self.on_duty,
+            TrackingParams::ticks(custody.round_period_s, DT),
+        );
         st.evaluator.names(
+            &mut self.identity_scratch,
             &self.vehicle_truth,
             st.drones.iter().map(|d| d.brain.perception().tracks()),
         );
@@ -2426,6 +2434,8 @@ mod tests {
         let (mut duplicated, mut unattended) = (fresh(), fresh());
         let (mut surplus, mut surplus_two_names) = (0u64, 0u64);
         let (mut shared_names, mut split_vehicles) = (0u64, 0u64);
+        // Per vehicle and tick, for the figures made after the run: whether it was duplicated, and the drones on duty.
+        let mut history: Vec<Vec<(bool, u32)>> = vec![Vec::new(); n];
         // The true vehicle nearest `p`, ties to the lower index, if within 50 m.
         let stands_for = |truth: &[Vec2], p: Vec2| {
             truth
@@ -2481,6 +2491,7 @@ mod tests {
                     (0..c.len()).any(|i| (0..i).any(|j| c[i].index == c[j].index));
                 duplicated.tick(k, shares_an_index);
                 unattended.tick(k, on[k] == 0);
+                history[k].push((shares_an_index, on[k]));
                 // Crossing has no areas and this run no orders: every vehicle has the one slot.
                 let extra = (c.len() as u64).saturating_sub(1);
                 surplus += extra;
@@ -2526,12 +2537,74 @@ mod tests {
             ),
             (shared_names, split_vehicles)
         );
+        // The figures made from each vehicle's whole history, where the evaluator keeps a running state.
+        // The drones on duty beyond a vehicle's one slot, a drone handing over among them.
+        let on_duty_surplus: u64 = (history.iter().flatten())
+            .map(|&(_, on)| u64::from(on.saturating_sub(1)))
+            .sum();
+        assert_eq!(i.on_duty_beyond_slots.drone_ticks, on_duty_surplus);
+        // The duplicated ticks as episodes that a gap of less than a round does not end: each runs from its first
+        // duplicated tick to its last.
+        let round = TrackingParams::ticks(b.scenario.custody.round_period_s, DT) as usize;
+        let mut spans: Vec<usize> = Vec::new();
+        for of_vehicle in &history {
+            let ticks: Vec<usize> = (0..of_vehicle.len()).filter(|&t| of_vehicle[t].0).collect();
+            let mut first = ticks.first().copied();
+            for (j, &t) in ticks.iter().enumerate() {
+                let next = ticks.get(j + 1).copied();
+                // The ticks between this duplicated tick and the next: a round of them or more ends the episode.
+                let gap = next.map(|next| next - t - 1);
+                if gap.is_none_or(|gap| gap >= round) {
+                    spans.push(t - first.unwrap() + 1);
+                    first = next;
+                }
+            }
+        }
+        let bridged = &i.duplicate_custody_bridged;
+        assert_eq!(
+            (
+                bridged.gaps_under_ticks as usize,
+                bridged.episodes as usize,
+                bridged.over_30s as usize,
+                (bridged.longest_s * 10.0).round() as usize
+            ),
+            (
+                round,
+                spans.len(),
+                spans.iter().filter(|&&span| span > 300).count(),
+                spans.iter().copied().max().unwrap_or(0)
+            )
+        );
+        // The unattended ticks after each vehicle's first attended one, and the stretches of them over 30 s.
+        let (mut after_first, mut long_after_first) = (0u64, 0u64);
+        for of_vehicle in &history {
+            let Some(found) = of_vehicle.iter().position(|&(_, on)| on > 0) else {
+                continue;
+            };
+            for stretch in of_vehicle[found..].chunk_by(|a, b| (a.1 == 0) == (b.1 == 0)) {
+                if stretch[0].1 == 0 {
+                    after_first += stretch.len() as u64;
+                    long_after_first += u64::from(stretch.len() > 300);
+                }
+            }
+        }
+        let from_first = &i.unattended_vehicles.from_first_attended;
+        assert_eq!(
+            (from_first.vehicle_ticks, from_first.over_30s),
+            (after_first, long_after_first)
+        );
         // The premises: the run has what the count is for, a duplicate over 30 s among them.
         assert_eq!(i.ticks, s.duration_ticks());
         assert!(i.duplicate_custody.over_30s >= 1 && i.duplicate_custody.episodes > 10);
         assert!(i.unattended_vehicles.episodes.vehicle_ticks > 0);
         assert!(surplus_two_names > 0 && surplus_two_names < surplus);
         assert!(shared_names > 0 && split_vehicles > 0);
+        // A drone handing over stood beside a custodian; a gap was bridged, and one was too long to be; a vehicle was
+        // left after it was found, and the search before it was found is the rest.
+        assert!(on_duty_surplus > surplus);
+        assert_eq!(round, 10);
+        assert!(spans.len() > 1 && (spans.len() as u64) < i.duplicate_custody.episodes);
+        assert!(after_first > 0 && after_first < i.unattended_vehicles.episodes.vehicle_ticks);
         // The resumed run ends on the same count and the same state.
         let resumed = resumed.expect("a duplicate lasted 10 s");
         assert_eq!(resumed.evaluation().identity, i);
