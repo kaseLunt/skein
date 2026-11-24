@@ -9,8 +9,43 @@ import { CELLS, GATE, SEEDS, cellCommand, fail, gateRow, mean } from './identity
 /// and the gate on d². Twenty-seven points, the first constant the slowest to move.
 export const GRID = { claim_sigma_m: [10, 20, 30], claim_mismatch: [0, 4, 9], claim_gate: [9.21, 13.82, 18.42] };
 export const KEYS = Object.keys(GRID);
-/// The M2 spec's proposed point, which the note keeps unless another is plainly better.
+/// The M2 spec's proposed point, which the note keeps unless another is plainly better. It is the spec's, whatever
+/// the code has as its default: `defaultsOf` reads that.
 export const PROPOSED = { claim_sigma_m: 20, claim_mismatch: 4, claim_gate: 18.42 };
+
+/// Where the code declares its default for each constant, and under what name.
+export const PARAMS = 'crates/skein-model/src/params.rs';
+const DECLARED = { claim_sigma_m: 'CLAIM_SIGMA_M', claim_mismatch: 'CLAIM_MISMATCH', claim_gate: 'CLAIM_GATE' };
+
+/// The code's default point, from the text of `PARAMS`: the value of each constant's one declaration. A scenario
+/// that sets none of the three runs at this point, so a copy that sets these values runs as the scenario itself.
+export function defaultsOf(text) {
+  return Object.fromEntries(
+    KEYS.map((key) => {
+      const found = [...text.matchAll(new RegExp(`^pub const ${DECLARED[key]}: f64 = (\\S+);$`, 'gm'))];
+      if (found.length !== 1) fail(`${PARAMS} declares ${DECLARED[key]} ${found.length} times, not once`);
+      const value = Number(found[0][1]);
+      if (!Number.isFinite(value)) fail(`${PARAMS} declares ${DECLARED[key]} as ${found[0][1]}, which is no number`);
+      return [key, value];
+    }),
+  );
+}
+
+/// A point named on the command line, "SIGMA,MISMATCH,GATE": one of the grid's.
+export function pointNamed(text) {
+  const values = String(text).split(',').map(Number);
+  const point = Object.fromEntries(KEYS.map((key, k) => [key, values[k]]));
+  if (values.length !== KEYS.length || !points().some((p) => samePoint(p, point))) fail(`${text} is not a point of the grid, as ${KEYS.join(',')}`);
+  return point;
+}
+
+/// Where two JSON values differ: each place by its path, with both values. An empty list for equal ones.
+export function differences(a, b, path = '') {
+  const both = (x) => x !== null && typeof x === 'object';
+  if (!both(a) || !both(b) || Array.isArray(a) !== Array.isArray(b)) return a === b ? [] : [`${path || 'the whole'}: ${JSON.stringify(a)} against ${JSON.stringify(b)}`];
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return keys.flatMap((key) => differences(a[key], b[key], path ? `${path}.${key}` : key));
+}
 
 /// The two cells a rule is tuned on, as tools/metrics/identity-lib.mjs lists them and docs/perf/identity/before.json
 /// holds their "before": Valley Watch on the ideal channel, decentralized, at fifty drones on seeds 21 to 40, with

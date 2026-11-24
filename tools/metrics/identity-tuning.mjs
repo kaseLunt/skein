@@ -16,11 +16,22 @@
 // the three constants alone, written to a temporary directory: nothing committed selects a constant, and the choice
 // is not applied here. No seed of the gate's is run: seeds 1 to 20 and 101 to 120 are read once, after the code is
 // fixed.
+//
+// The proposed point is the M2 spec's, and the code's default point is whatever crates/skein-model/src/params.rs
+// declares: the two need not be one. Every run checks the copy at the code's defaults, where it must run as the
+// scenario itself, digest for digest.
 //   node tools/metrics/identity-tuning.mjs                  run the grid and rewrite docs/perf/identity/tuning.json
 //                                                            (the code committed; about half an hour)
 //   node tools/metrics/identity-tuning.mjs --verify [FILE]  no run: the file's figures are its counts', its
 //                                                            rehearsal rows their seeds' against the "before", and
 //                                                            its choice the rule's
+//   node tools/metrics/identity-tuning.mjs --points SIGMA,MISMATCH,GATE...
+//                                                            run those points of the grid again on the code as it
+//                                                            stands (committed) and set each beside the committed
+//                                                            file's: every count, figure and rehearsal row. Writes
+//                                                            nothing; exits 1 and names each difference if any. It
+//                                                            prints, with no rule, the fifty-drone cell's transfers
+//                                                            and those of them from a claim under another name
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,8 +39,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { IDEAL, SEEDS, cellCommand, fail } from './identity-lib.mjs';
-import { GRID, KEYS, PROPOSED, TUNING, cellOf, choose, pointOf, points, problems, samePoint, scenarioFor } from './identity-tuning-lib.mjs';
+import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName } from './identity-lib.mjs';
+import { GRID, KEYS, PARAMS, PROPOSED, TUNING, cellOf, choose, defaultsOf, differences, pointNamed, pointOf, points, problems, samePoint, scenarioFor } from './identity-tuning-lib.mjs';
 
 const here = process.cwd();
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -37,7 +48,7 @@ const BEFORE = 'docs/perf/identity/before.json';
 const TUNED = 'docs/perf/identity/tuning.json';
 /// What a reading is a reading of: a change under any of these is another behaviour's.
 const CODE = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
-const usage = 'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE]]';
+const usage = 'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE] | --points SIGMA,MISMATCH,GATE...]';
 const [mode, ...rest] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -49,7 +60,10 @@ const about =
   'before the file the rehearsal pairs with, by its SHA-256. grid lists the values of the three constants by which a ' +
   'claim is resolved to one of the reader\'s own tracks (M2 spec section 5.2): claim_sigma_m, the claimant\'s error ' +
   'in metres; claim_mismatch, the cost of a track of another identity than the claim names, in units of d2; ' +
-  'claim_gate, the gate on d2. proposed is the M2 spec\'s point, which the code has as its default. cells names the ' +
+  'claim_gate, the gate on d2. proposed is the M2 spec\'s point. defaults is the point the code had as its default ' +
+  'on that commit, where a scenario that sets none of the three runs: the copy at that point was checked to run as ' +
+  'the scenario itself. A file written before the two could differ has no defaults, and its were the proposed point. ' +
+  'cells names the ' +
   'two tuning cells: Valley Watch on the ideal channel, decentralized, run from launch to the scenario\'s end, at fifty ' +
   'drones on seeds 21 to 40 and at twelve on seeds 201 to 220, each with its index in the "before". No seed of the ' +
   'gate\'s is in this file. ' +
@@ -82,13 +96,18 @@ const about =
   'lowest is the point of the lowest figure; margin is a twentieth of that figure, within the points whose figure is ' +
   'at most the lowest and the margin more, proposed_kept whether the proposed point is one of them, and chosen the ' +
   'point the rule gives. absolute is the same rule with a twentieth read as 0.05 of the share, given so that either ' +
-  'reading of the sentence can be checked. The choice is reported and not applied: the code\'s defaults are the ' +
-  'proposed point until the note names another.';
+  'reading of the sentence can be checked. The choice is reported and not applied here: defaults says what the code ' +
+  'has.';
 
 /// Each array of numbers on one line, so that a row's twenty seeds are a line and not twenty.
 const text = (value) => `${JSON.stringify(value, null, 2).replace(/\[\n\s+(-?[\d.e+-]+(?:,\n\s+-?[\d.e+-]+)*)\n\s+\]/g, (_, list) => `[${list.split(/,\n\s+/).join(', ')}]`)}\n`;
 
-async function run() {
+const named = (point) => KEYS.map((key) => `${key} ${point[key]}`).join(', ');
+
+/// The points `list` read on the code as it stands, which must be committed: each point's reading of the two tuning
+/// cells, with the fifty-drone cell's transfers and those of them from a claim under another name beside it. The
+/// copy is checked where the code's defaults put it.
+async function readPoints(list) {
   const dirty = git('status', '--porcelain', '--', ...CODE);
   if (dirty) fail(`the code has changes that are not committed, so no commit names it:\n${dirty}`);
   // The commit the build is of: named now, since the runs take half an hour and HEAD may move under them.
@@ -97,8 +116,14 @@ async function run() {
   const SKEIN = join('target', 'release', 'skein');
   const skein = async (...args) => JSON.parse((await promisify(execFile)(SKEIN, args, { maxBuffer: 1 << 28 })).stdout);
   const before = read(BEFORE);
+  const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
   const scenarioText = readFileSync(IDEAL, 'utf8');
   const dir = mkdtempSync(join(tmpdir(), 'skein-identity-tuning-'));
+  const copyAt = (name, point) => {
+    const path = join(dir, `${name}.json`);
+    writeFileSync(path, scenarioFor(scenarioText, resolve(dirname(IDEAL)), point));
+    return path;
+  };
   /// A tuning cell's two commands on `scenario`: the count, and custody where the cell carries it.
   const cell = async (spec, scenario) => {
     const args = cellCommand({ ...spec, scenario }).args;
@@ -106,38 +131,55 @@ async function run() {
     const custody = spec.custody ? await skein('check-custody', '--scenario', scenario, '--seeds', String(SEEDS), '--first', String(spec.first), '--min', '0') : null;
     return { identity, custody };
   };
+  /// The copy changes nothing but the constants: with the code's own defaults written into it, its runs of a cell
+  /// are the scenario's own, digest for digest. `identity` is the copy's reading of the cell at the defaults.
+  const asItself = async (spec, identity) => {
+    const own = await skein('check-identity', ...cellCommand(spec).args);
+    if (JSON.stringify(own.seeds) !== JSON.stringify(identity.seeds)) fail(`the copy of the scenario with the code's default constants (${named(defaults)}) does not run as the scenario itself`);
+  };
   try {
     const all = [];
-    for (const [k, point] of points().entries()) {
-      const copy = join(dir, `point-${k}.json`);
-      writeFileSync(copy, scenarioFor(scenarioText, resolve(dirname(IDEAL)), point));
+    const transfers = [];
+    let checked = false;
+    for (const [k, point] of list.entries()) {
+      const copy = copyAt(`point-${k}`, point);
       const cells = [];
       for (const spec of TUNING) {
         const { identity, custody } = await cell(spec, copy);
-        if (samePoint(point, PROPOSED)) {
-          // The copy changes nothing but the constants: at the proposed point, which the code has as its default, its
-          // runs are the scenario's own, digest for digest.
-          const own = await skein('check-identity', ...cellCommand(spec).args);
-          if (JSON.stringify(own.seeds) !== JSON.stringify(identity.seeds)) fail('the proposed point\'s copy of the scenario does not run as the scenario itself');
+        if (samePoint(point, defaults)) {
+          await asItself(spec, identity);
+          checked = true;
         }
         cells.push(cellOf(spec, before.cells[spec.index], identity, custody));
+        if (custody) transfers[k] = transfersFromAnotherName(custody);
       }
       all.push(pointOf(point, cells));
-      console.error(`${k + 1}/27  ${KEYS.map((key) => `${key} ${point[key]}`).join(', ')}: figure ${all.at(-1).figure}`);
+      console.error(`${k + 1}/${list.length}  ${named(point)}: figure ${all.at(-1).figure}`);
     }
-    return {
-      about,
-      code_commit: commit,
-      before: { file: BEFORE, sha256: sha256(BEFORE), code_commit: before.code_commit },
-      grid: GRID,
-      proposed: PROPOSED,
-      cells: TUNING.map((spec) => ({ scenario: spec.scenario, arm: spec.arm, drones: spec.drones, seeds: [spec.first, spec.first + SEEDS - 1], before_cell: spec.index, rows: spec.custody ? 8 : 5 })),
-      points: all,
-      choice: choose(all),
-    };
+    if (!checked) {
+      // The defaults are none of the points read: a copy of their own, read for the check alone.
+      const copy = copyAt('defaults', defaults);
+      for (const spec of TUNING) await asItself(spec, (await cell({ ...spec, custody: false }, copy)).identity);
+    }
+    return { commit, before, defaults, all, transfers };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+async function run() {
+  const { commit, before, defaults, all } = await readPoints(points());
+  return {
+    about,
+    code_commit: commit,
+    before: { file: BEFORE, sha256: sha256(BEFORE), code_commit: before.code_commit },
+    grid: GRID,
+    proposed: PROPOSED,
+    defaults,
+    cells: TUNING.map((spec) => ({ scenario: spec.scenario, arm: spec.arm, drones: spec.drones, seeds: [spec.first, spec.first + SEEDS - 1], before_cell: spec.index, rows: spec.custody ? 8 : 5 })),
+    points: all,
+    choice: choose(all),
+  };
 }
 
 if (mode === undefined && rest.length === 0) {
@@ -160,6 +202,22 @@ if (mode === undefined && rest.length === 0) {
   }
   const c = tuning.choice;
   console.log(`${path}: its figures are its counts', its rehearsal its seeds', its choice the rule's: ${KEYS.map((k) => `${k} ${c.chosen[k]}`).join(', ')}${c.proposed_kept ? ' (the proposed point, kept)' : ''}`);
+} else if (mode === '--points' && rest.length >= 1) {
+  const list = rest.map(pointNamed);
+  const committed = read(TUNED);
+  if (committed.before?.sha256 !== sha256(BEFORE)) fail(`${TUNED} was paired with another "before" than ${BEFORE}`);
+  const { commit, defaults, all, transfers } = await readPoints(list);
+  console.log(`code ${commit}, its defaults ${named(defaults)}; ${TUNED} was read on ${committed.code_commit}`);
+  let differing = 0;
+  all.forEach((point, k) => {
+    const differs = differences(committed.points.find((p) => samePoint(p, point)), point);
+    differing += differs.length;
+    const fifty = point.cells.find((c) => c.drones === 50).rehearsal;
+    console.log(`${named(point)}: ${differs.length ? `DIFFERS from the committed file in ${differs.length} places` : 'equal to the committed file in every count, figure and rehearsal row'}`);
+    for (const d of differs.slice(0, 40)) console.log(`  ${d}`);
+    console.log(`  fifty drones: rows ${fifty.fails.length ? `${fifty.fails.join(', ')} fail` : 'all hold'}; beside row 7, with no rule: ${transfers[k].from_another_name} of ${transfers[k].transfers} transfers were from a claim under another name`);
+  });
+  process.exitCode = differing ? 1 : 0;
 } else {
   throw new Error(usage);
 }

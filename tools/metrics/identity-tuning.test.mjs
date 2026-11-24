@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SEEDS } from './identity-lib.mjs';
-import { GRID, KEYS, PROPOSED, TUNING, cellOf, choose, figure, pointOf, points, problems, rehearsal, samePoint, scenarioFor, wrong } from './identity-tuning-lib.mjs';
+import { GRID, KEYS, PARAMS, PROPOSED, TUNING, cellOf, choose, defaultsOf, differences, figure, pointNamed, pointOf, points, problems, rehearsal, samePoint, scenarioFor, wrong } from './identity-tuning-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'));
@@ -115,6 +115,48 @@ test('a point runs on a copy of the scenario that differs in the three constants
   // A point short of a constant, and a scenario that names no tile, are refused.
   assert.throws(() => scenarioFor(JSON.stringify(scenario), dir, { claim_sigma_m: 10, claim_mismatch: 9 }), /a point needs claim_gate/);
   assert.throws(() => scenarioFor(JSON.stringify({ roads: 'r.json' }), dir, point), /names no terrain/);
+});
+
+// ---- The code's defaults, and a point run again ----
+
+test('the code\'s default point is what params.rs declares, whatever the proposed point is', () => {
+  const declares = (sigma, mismatch, gate) => `/// The claimant's error.\npub const CLAIM_SIGMA_M: f64 = ${sigma};\npub const CLAIM_MISMATCH: f64 = ${mismatch};\npub const CLAIM_GATE: f64 = ${gate};\nfn is_claim_sigma(v: &f64) -> bool {\n    *v == CLAIM_SIGMA_M\n}\n`;
+  assert.deepEqual(defaultsOf(declares('20.0', '4.0', '18.42')), PROPOSED);
+  // Another default than the proposed point is read as it stands: the tool assumes neither.
+  assert.deepEqual(defaultsOf(declares('10.0', '0.0', '9.21')), { claim_sigma_m: 10, claim_mismatch: 0, claim_gate: 9.21 });
+  // A constant declared twice, not at all, or as no number, is refused.
+  assert.throws(() => defaultsOf(declares('20.0', '4.0', '18.42') + 'pub const CLAIM_GATE: f64 = 9.21;\n'), /declares CLAIM_GATE 2 times/);
+  assert.throws(() => defaultsOf('pub const CLAIM_SIGMA_M: f64 = 20.0;\npub const CLAIM_GATE: f64 = 18.42;\n'), /declares CLAIM_MISMATCH 0 times/);
+  assert.throws(() => defaultsOf(declares('20.0', 'f64::INFINITY', '18.42')), /declares CLAIM_MISMATCH as f64::INFINITY, which is no number/);
+  // The code as committed: three numbers, and a point the grid read, so the tuning file speaks for the defaults.
+  const defaults = defaultsOf(readFileSync(join(ROOT, PARAMS), 'utf8'));
+  assert.deepEqual(Object.keys(defaults), KEYS);
+  assert.equal(points().filter((p) => samePoint(p, defaults)).length, 1);
+});
+
+test('a point named on the command line is one of the grid\'s, or refused', () => {
+  assert.deepEqual(pointNamed('20,4,18.42'), PROPOSED);
+  assert.deepEqual(pointNamed('30,0,9.21'), { claim_sigma_m: 30, claim_mismatch: 0, claim_gate: 9.21 });
+  for (const text of ['20,4', '20,4,18.42,1', '20,4,18', '15,4,18.42', 'proposed', '']) assert.throws(() => pointNamed(text), /is not a point of the grid/, text);
+});
+
+test('two readings differ where a count, a figure or a row differs, each place named', () => {
+  const p = tuning().points[4];
+  assert.deepEqual(differences(p, structuredClone(p)), []);
+  const moved = structuredClone(p);
+  moved.cells[0].resolutions.by_rule.missed += 1;
+  moved.cells[1].rehearsal.rows[2].after[7] -= 10;
+  moved.wrong = 0;
+  assert.deepEqual(differences(p, moved), [
+    `wrong: ${p.wrong} against 0`,
+    'cells.0.resolutions.by_rule.missed: 0 against 1',
+    `cells.1.rehearsal.rows.2.after.7: ${p.cells[1].rehearsal.rows[2].after[7]} against ${p.cells[1].rehearsal.rows[2].after[7] - 10}`,
+  ]);
+  // A figure one side lacks, a list against a value, and a value against none.
+  assert.deepEqual(differences({ a: 1 }, { a: 1, b: 2 }), ['b: undefined against 2']);
+  assert.deepEqual(differences({ a: [1, 2] }, { a: 3 }), ['a: [1,2] against 3']);
+  assert.deepEqual(differences(1, 2), ['the whole: 1 against 2']);
+  assert.deepEqual(differences({ a: null }, { a: null }), []);
 });
 
 // ---- The figure and the choice ----
