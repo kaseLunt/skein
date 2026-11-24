@@ -162,7 +162,7 @@ Rows 2 to 8 are there because row 1 alone can pass with the fault in place:
 
 - the loser sits in hand-over, or two drones take turns on one vehicle (row 4);
 - a duplicate is broken for a tick or more at least every 30 s, by a tick of hand-over, a slot let go and taken again,
-  or the mapping's flip at a pass (rows 2 and 3);
+  or the mapping's flip at a pass (row 3, and row 2 where the break is shorter than a round);
 - the second drone takes a second slot on a vehicle that has one (row 4);
 - custodians give up their vehicles, so that fewer are doubled and more are unwatched (rows 5 and 6);
 - a claim resolved to the wrong one of two vehicles close together makes that vehicle's custodian yield (rows 5 and 6,
@@ -173,6 +173,48 @@ And row 1 can fail with the fault fixed. One long episode split in two raises it
 beside it and why neither replaces it. With a standard deviation of 3.1 on a mean of 4.55, a fall of less than about
 two fifths will not clear two standard errors on twenty seeds. The central arm, which assigns over one picture, has no
 episode over 30 s in any of its 60 runs: that is the size of fall a repair should show.
+
+### The gate as computed, and what its rows leave out
+
+`node tools/metrics/identity.mjs --gate AFTER.json` reads the table above. It was written, and tested on made-up
+readings with a holding and a failing case for each row, while no "after" existed. `tools/metrics/identity.test.mjs`
+holds `before.json` to its SHA-256, so the file the gate pairs against cannot change unseen. The "before" was read on
+`93c947e`, the last commit to touch the code before the rule changes.
+
+The gate cell's "before", a seed:
+
+| | Figure | Mean | Standard deviation |
+|---|---|---|---|
+| 1 | Episodes over 30 s | 4.55 | 3.12 |
+| 2 | The same, gaps under a round bridged | 3.00 | 2.03 |
+| 3 | Duplicated vehicle-ticks | 8,666 | 6,358 |
+| 4 | Drones on duty beyond slots, a tick | 0.850 | 0.542 |
+| 5 | Vehicles with no drone on duty, from first attended, a tick | 0.086 | 0.042 |
+| 6 | Custody | 0.8330 | 0.0386 |
+| 7 | Transfers | 59.65 | 16.1 |
+| 8 | Flips | 1.80 | 1.77 |
+
+Where the table left room, the computation reads it so:
+
+- Rows 1 to 3 are whole counts a seed, and rows 4 and 5 the mean a tick. The standard error has n − 1 below the line.
+- Rows 7 and 8 are read on the twenty seeds' sums. Row 7 fails when the "after" has more than 1,312 transfers against
+  the 1,193 before, and row 8 when it has more than 56 flips against 36. Exactly 10 % above, or exactly one a seed,
+  holds.
+
+Four things the rows do not do, known before any "after":
+
+- **Row 2 bridges a gap of one to nine ticks and no longer.** A slot let go and taken again comes back a round or
+  more later, and a pass can hold the mapping on the other vehicle for seconds. Both end the episode in row 2 as in
+  row 1. Neither lowers row 3, which counts the duplicated ticks themselves, or row 4.
+- **Row 5 is a count and not a rate.** It starts at each vehicle's first attended tick, so a team that finds a
+  vehicle sooner has longer in which to leave it, and the row can rise with no custodian leaving. That errs towards
+  failing, and the row is read as written. Beside it, with no rule, goes the same count over the vehicle-ticks from
+  first attended, which the file gives: in the "before" a vehicle once found has no drone on duty for 0.86 % of its
+  ticks.
+- **Row 6's custody rows carry no digest.** They are `check-custody`'s on the scenario, seeds and build of the
+  count's rows, and the file names one commit for both.
+- **The "after" is made whole.** The computation asks for all seven cells, so the cells on seeds 101 to 120 are read
+  in the one pass that reads the gate's, after the code is fixed.
 
 ### Seeds, and the order of work
 
