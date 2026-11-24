@@ -1809,12 +1809,12 @@ fn on_duty(brain: &CustodyBrain) -> Option<Held> {
 /// each custody brain's order, the newest station assignment that covers it (`central::Order`: `None` in every arm but
 /// the central comparison arm), the appended assignment payload, and the evaluator's counts per 10 s of what the team
 /// watches and of the drone-ticks spent with no live order (`Evaluator::watch`, `Evaluator::orders`); 12: the
-/// evaluator's identity count (`Evaluator::identity`, `Evaluator::names`): the ticks and samples counted, the episodes
-/// of duplicate custody and of vehicles with no drone on duty with each vehicle's open one, the custodian-ticks
-/// beyond a vehicle's slots, and the names on two vehicles and vehicles under two names).
-/// One number covers a milestone in progress, and its layout may change under that number as the milestone's state
-/// grows: 10 was M2c's and is released as v0.2, so the central arm's state takes 11, released as v0.3, and the
-/// identity count's takes 12. Nothing keeps a snapshot across builds.
+/// evaluator's identity count (`Evaluator::identity`, `Evaluator::names`): the ticks and samples counted; the episodes
+/// of duplicate custody, of the same with gaps under a round bridged (and that round) and of vehicles with no drone
+/// on duty, each vehicle's open one with them; the search's part of the last; the custodian-ticks and the drone-ticks
+/// on duty beyond a vehicle's slots; and the names on two vehicles and the vehicles under two names). One number
+/// covers a milestone in progress, and its layout may change under it as the state grows: 10 was M2c's, released as
+/// v0.2; the central arm's took 11, released as v0.3; the identity count's takes 12. No snapshot outlives a build.
 const SNAPSHOT_FORMAT: u32 = 12;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
