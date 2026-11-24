@@ -3392,7 +3392,7 @@ fn check_reconnect_starts_its_count_at_a_scripted_jammers_first_switch_on() {
 
 /// What a run exercised of the release and the relay (reported, not gated), on a world that reaches them: drones 5 and 6
 /// cut off from 20 to 80 s and again from 85 to 120 s, with the climb on. One of the pair climbs at 29 s. After the first
-/// cut the station names it, and on seed 1 it holds its slot for 1.7 s as the relay before a teammate's bid takes it. In
+/// cut the station names it, and on seed 1 it holds its slot for 1.6 s as the relay before a teammate's bid takes it. In
 /// the second cut it goes 10 s unnamed and lapses. After that cut its checks pass from 130 s, the station lists it at its
 /// sixth passing turn, and it starts down at 180.1 s.
 #[test]
@@ -3407,7 +3407,7 @@ fn check_reconnect_reports_what_a_run_exercised_of_the_release_and_the_relay() {
         climbs: 1,
         descents: 1,
         one_way_climbs: 0,
-        relay_slot_ticks: 17,
+        relay_slot_ticks: 16,
         relay_lapses: 1,
     };
     let seed_2 = Exercised {
@@ -3424,7 +3424,7 @@ fn check_reconnect_reports_what_a_run_exercised_of_the_release_and_the_relay() {
             climbs: 2,
             descents: 2,
             one_way_climbs: 0,
-            relay_slot_ticks: 17,
+            relay_slot_ticks: 16,
             relay_lapses: 2,
         }
     );

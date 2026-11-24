@@ -3746,8 +3746,8 @@ mod tests {
         // tick 600, replayed to the end, and at every tick that emits a transition event, replayed for 15 s, so that the
         // restored "before" (`conditions`) holds stale and unheld tracks. Every snapshot loads into a sim already run to
         // the end, a backward seek, whose own conditions must not survive it (C1). Test Ridges seed 3 is the first whose
-        // stale track is measured again; Crossing seed 3 is the first with a handoff after tick 600 since custodians keep
-        // station (OD17a); seed 1 hands off only before it.
+        // stale track is measured again; Crossing seed 5 is the first with a handoff after tick 600 since claims are
+        // resolved by position (v0.3.2); seeds 1 to 4 hand off only before it.
         const END: u64 = 3000;
         const WINDOW: u64 = 150;
         let transition = |k: &EventKind| {
@@ -3760,7 +3760,7 @@ mod tests {
             )
         };
         let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
-        for (world, (make, seed)) in worlds.into_iter().zip([3, 3]).enumerate() {
+        for (world, (make, seed)) in worlds.into_iter().zip([3, 5]).enumerate() {
             // The straight run: each tick's events, and at each restore point a snapshot and the conditions it ends on.
             let mut a = make(seed);
             let mut by_tick = vec![Vec::new()];
@@ -4426,7 +4426,8 @@ mod tests {
     /// case relies on it for. Without it the final digest differs, but the digest also hashes the
     /// pending inputs and `inputs_applied`, so that would hold for an input that did nothing; each
     /// input is also checked for its effect. The watch area changes how the drones behave. High
-    /// priority on (2, 5) changes the station's intent and its broadcasts only (see below).
+    /// priority on (2, 5) changes the station's intent and its broadcasts, and gives the one drone that
+    /// knows the track by that name its second slot (see below).
     #[test]
     fn crossing_parity_inputs_change_the_digest_and_do_what_they_are_for() {
         let bundle = committed("crossing");
@@ -4435,11 +4436,33 @@ mod tests {
         let mut all = scheduled(&bundle, 3, &log);
         let mut no_high = scheduled(&bundle, 3, &without(&log, is_track_priority));
         let mut high_ticks = 0;
+        // The first second slot a drone holds in each run: when, which drone, which slot.
+        let second_slot = |s: &Sim| {
+            (s.drones().iter()).find_map(|d| {
+                let slot = d.brain.custody()?.slot().filter(|slot| slot.index == 1)?;
+                Some((s.tick(), d.id, slot))
+            })
+        };
+        let (mut first_with, mut first_without) = (None, None);
+        // The drones that know a confirmed track under (2, 5), and the ticks drone 2 holds its second slot before the
+        // watch area's order.
+        let mut know: BTreeMap<NodeId, u64> = BTreeMap::new();
+        let mut held_second = 0;
         for _ in 0..all.duration_ticks() {
             all.step();
             no_high.step();
             high_ticks += u64::from(all.state.station.intent().is_high(track));
             assert!(no_high.state.station.intent().high.is_empty());
+            first_with = first_with.or_else(|| second_slot(&all));
+            first_without = first_without.or_else(|| second_slot(&no_high));
+            for d in all.drones() {
+                let brain = d.brain.custody().unwrap();
+                if (brain.perception().track(track)).is_some_and(|t| t.is_confirmed()) {
+                    *know.entry(d.id).or_default() += 1;
+                }
+            }
+            let slot = all.drone(2).unwrap().brain.custody().unwrap().slot();
+            held_second += u64::from(all.tick() < 2000 && slot == Some(SlotId { track, index: 1 }));
         }
 
         // The watch area changes how the drones behave.
@@ -4447,13 +4470,35 @@ mod tests {
         assert_ne!(all.digest(), no_area.digest());
         assert!(drones_behaved_differently(&all, &no_area));
 
-        // High priority on (2, 5). The track is in the operator picture from tick 789 to tick
-        // 5299 and drone 2 holds its slot 0, but no other drone knows the vehicle under the
-        // identity (2, 5), so none bids for the second slot (high priority is matched by
-        // identity) and the drones behave as without the input. It exercises the station's
-        // intent state and broadcasts only. The assertion pins that named limit (D22): when M2
-        // gives the drones the station's identities, it flips here rather than silently.
-        assert!(!drones_behaved_differently(&all, &no_high));
+        // High priority on (2, 5). The track is in the operator picture from tick 789, and drone 2 alone knows the
+        // vehicle under that identity for more than a tick: high priority is matched by identity (the limit D22), so
+        // the order reaches drone 2 and no other.
+        //
+        // Another drone holds the vehicle under its own name. Its claim resolves to drone 2's track by position, so
+        // drone 2 reads the first slot as held; with the order it counts a second, takes it at its first round after
+        // the order, tick 1008, and holds it. Without the order no drone holds a second slot before the watch area's
+        // order gives them, at tick 2000.
+        //
+        // Before claims carried position (v0.3.2) the input changed nothing the drones did: drone 2 held the first
+        // slot itself, beside the other custodian, whose claim it read by name as a claim on another slot. The order
+        // still reaches only a drone that knows the track by the station's name: M2 spec section 5.3's references,
+        // which carry the station's estimate, are not built.
+        assert!(know[&2] > 4000, "{know:?}");
+        assert!(
+            know.iter().all(|(&d, &ticks)| d == 2 || ticks <= 1),
+            "{know:?}"
+        );
+        let second = SlotId { track, index: 1 };
+        assert_eq!(first_with, Some((1008, 2, second)));
+        assert!(
+            first_without.is_some_and(|(tick, ..)| tick > 2000),
+            "{first_without:?}"
+        );
+        assert!(
+            held_second > 900,
+            "{held_second} ticks of the 992 to tick 2000"
+        );
+        assert!(drones_behaved_differently(&all, &no_high));
         assert_ne!(all.digest(), no_high.digest());
         // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
         assert_eq!(high_ticks, 2500);
@@ -5418,12 +5463,13 @@ mod tests {
     /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended, its members are
     /// back for 10 s and its checks have passed on six turns in a row (the first at tick 900, the sixth at 1,400), the
     /// drone starts down, and it is a helper, on its way down, until the station hears it level. On
-    /// seed 1 that is at its search height. On seed 2 it wins a slot 4 s into its descent and holds the height it had,
-    /// 132 m above the height it climbed from: read by height it would have been on its way down for the rest of the run.
+    /// seed 1 that is at its search height. On seed 46 it wins a slot on the tick its descent begins and holds the
+    /// height it had, 148 m above the height it climbed from: read by height it would have been on its way down for the
+    /// rest of the run.
     #[test]
     fn a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it()
     {
-        for (seed, level_agl) in [(1, 250.0), (2, 382.4)] {
+        for (seed, level_agl) in [(1, 250.0), (46, 398.4)] {
             let mut s = cut_pair_with_climb(seed);
             let releases = |s: &Sim| s.state.station.releases().clone();
             while releases(&s).released().is_empty() {
@@ -5458,8 +5504,16 @@ mod tests {
                 "seed {seed}: level at {agl:.1} m, sinking {sink:.2} m/s"
             );
             assert!(
-                (agl > pre_climb_agl + 100.0) == (seed == 2),
+                (agl > pre_climb_agl + 100.0) == (seed == 46),
                 "seed {seed}: {agl:.1} m against {pre_climb_agl:.1} m before the climb"
+            );
+            // What holds it up is a slot: the drone that levels off high is a custodian, and the other searches.
+            let brain = s.drone(id).unwrap().brain.custody().unwrap();
+            assert_eq!(
+                matches!(brain.duty(), Duty::Custody { .. }),
+                seed == 46,
+                "seed {seed}: {:?}",
+                brain.duty()
             );
             assert!(releases(&s).helpers().is_empty(), "seed {seed}");
         }
@@ -6379,7 +6433,12 @@ mod tests {
         assert!(shorts > 0, "a cut custodian's track goes short");
     }
 
+    // Every run moved when claims came to be resolved by position (v0.3.2), and this one's moment with it. Valley
+    // Watch seed 1 is one of the identity gate's seeds, which are read once, after the code is fixed
+    // (docs/specs/2026-11-24-identity-under-scarcity.md): the moment is found again by its premise then, and not
+    // before.
     #[test]
+    #[ignore = "v0.3.2: a moment of Valley Watch seed 1, a gate seed, to be found again once the gate has read it"]
     fn valley_watch_seed_1s_d2_links_t004_not_the_oncoming_t005_from_1641_to_1648() {
         // The traced case of review I-1 that pins the match at the report's tick. D2's last heartbeat (1,638) names its slot
         // on T004 (identity 13.6); from 1,641 to 1,648 T005, oncoming, stands nearer that report's position than T004 does
@@ -7204,7 +7263,9 @@ mod tests {
         // teammates, see their 5 s leases lapse, and take those slots on the tick the station's 5 s contact rule last hears
         // them, so no heartbeat ever reports the takes. The cut moves only so that a debug run takes seconds; the scenario at
         // full length is `the_log_names_no_take_the_station_never_heard_at_cut_off_or_on_valley_watch_radio` (ignored, for a
-        // release build). Before the fix, the log named 10 such takes, at ticks 640 to 648.
+        // release build). Before the fix, the log named 10 such takes, at ticks 640 to 648. Since claims are resolved by
+        // position (v0.3.2) the cut drones take 7 slots there, where they took 10: fewer of them take a vehicle another
+        // cut drone holds under another name.
         let mut b = (*committed("cut-off")).clone();
         let cut = &mut b.scenario.link_cuts[0];
         (cut.from_s, cut.to_s) = (60.0, 180.0);
@@ -7215,7 +7276,7 @@ mod tests {
         let lapsed: Vec<&(u64, NodeId, Option<NodeId>)> = (c.wins.iter())
             .filter(|w| (36..=50).contains(&w.1) && (640..=648).contains(&w.0))
             .collect();
-        assert!(lapsed.len() >= 10, "{lapsed:?}");
+        assert!(lapsed.len() >= 7, "{lapsed:?}");
         assert!(
             c.sound() && c.never.is_empty(),
             "{} logged, not shown on their tick {:?}, never heard {:?}, wrong previous holder {:?}, missed {:?}",

@@ -90,7 +90,12 @@ fn nearest(
     best
 }
 
+// Every run moved when claims came to be resolved by position (v0.3.2), and this drop with it. Valley Watch seed 8 is
+// one of the identity gate's seeds, which are read once, after the code is fixed
+// (docs/specs/2026-11-24-identity-under-scarcity.md): a seed that still drops a track beside another is picked then,
+// and not before.
 #[test]
+#[ignore = "v0.3.2: a moment of Valley Watch seed 8, a gate seed, to be found again once the gate has read it"]
 fn valley_watch_seed_8_drops_t007_where_it_was_last_measured_beside_t005() {
     let mut s = Sim::new(Arc::new(valley_watch()), 8);
     let mut rows = Vec::new();
