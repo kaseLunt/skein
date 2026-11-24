@@ -1084,10 +1084,10 @@ fn check_identity_counts_each_seed_as_the_run_does_and_averages_them_in_order() 
     let mut b = crossing_bundle();
     b.scenario.duration_s = 150.0;
     let bundle = Arc::new(b);
-    let c = check_identity(&bundle, 3, 2);
+    let c = check_identity(&bundle, 5, 2);
     assert_eq!(
         c.seeds.iter().map(|s| s.seed).collect::<Vec<_>>(),
-        vec![3, 4]
+        vec![5, 6]
     );
     assert_eq!(
         (c.scenario.as_str(), c.drones, c.vehicles, c.ticks, &c.arm),
@@ -3287,7 +3287,7 @@ fn export_run_replays_an_input_log() {
 }
 
 /// A run that is censored beside one that reconnects, through the gate itself: Stranded cut short at 50 s. Seed 1 is cut
-/// off at 24.9 s and heard again 12.9 s later; seed 2 is cut off at 38.8 s and is still cut off when the run ends. The
+/// off at 24.9 s and heard again 18.9 s later; seed 2 is cut off at 38.8 s and is still cut off when the run ends. The
 /// censored run sorts last among the two, so the median is seed 1's time and there is no p90, and no bound to gate on.
 #[test]
 fn check_reconnect_ranks_a_censored_run_last_among_its_seeds() {
@@ -3301,10 +3301,10 @@ fn check_reconnect_ranks_a_censored_run_last_among_its_seeds() {
             .iter()
             .map(|s| (s.episode_start_s, s.reconnect_s))
             .collect::<Vec<_>>(),
-        vec![(Some(24.9), Some(12.9)), (Some(38.8), None)]
+        vec![(Some(24.9), Some(18.9)), (Some(38.8), None)]
     );
     assert_eq!((c.no_episode, c.censored), (0, 1));
-    assert_eq!((c.median_s, c.p90_s), (Some(12.9), None));
+    assert_eq!((c.median_s, c.p90_s), (Some(18.9), None));
     assert_eq!((c.bounds.median_s, c.bounds.p90_s), (None, None));
     assert!(!c.passed);
 }

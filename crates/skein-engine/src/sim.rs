@@ -4523,13 +4523,13 @@ mod tests {
     /// case relies on it for. Without it the final digest differs, but the digest also hashes the
     /// pending inputs and `inputs_applied`, so that would hold for an input that did nothing; each
     /// input is also checked for its effect. The watch area changes how the drones behave. High
-    /// priority on (2, 5) changes the station's intent and its broadcasts, and gives the one drone that
-    /// knows the track by that name its second slot (see below).
+    /// priority on (1, 2) changes the station's intent and its broadcasts, and gives the track's name a
+    /// second slot at every drone, which two of them take on two vehicles (see below).
     #[test]
     fn crossing_parity_inputs_change_the_digest_and_do_what_they_are_for() {
         let bundle = committed("crossing");
         let log = parity_inputs("crossing");
-        let track = TrackId { origin: 2, seq: 5 };
+        let track = TrackId { origin: 1, seq: 2 };
         let mut all = scheduled(&bundle, 3, &log);
         let mut no_high = scheduled(&bundle, 3, &without(&log, is_track_priority));
         let mut high_ticks = 0;
@@ -4541,10 +4541,11 @@ mod tests {
             })
         };
         let (mut first_with, mut first_without) = (None, None);
-        // The drones that know a confirmed track under (2, 5), and the ticks drone 2 holds its second slot before the
-        // watch area's order.
+        // The drones that know a confirmed track under (1, 2); the ticks drones 1 and 2 each hold its second slot
+        // before the watch area's order; and, while both do, the least distance between their estimates of it.
         let mut know: BTreeMap<NodeId, u64> = BTreeMap::new();
-        let mut held_second = 0;
+        let mut held_second = [0u64; 2];
+        let mut least_apart = f64::INFINITY;
         for _ in 0..all.duration_ticks() {
             all.step();
             no_high.step();
@@ -4558,8 +4559,20 @@ mod tests {
                     *know.entry(d.id).or_default() += 1;
                 }
             }
-            let slot = all.drone(2).unwrap().brain.custody().unwrap().slot();
-            held_second += u64::from(all.tick() < 2000 && slot == Some(SlotId { track, index: 1 }));
+            let second = SlotId { track, index: 1 };
+            let holds = |id: NodeId| {
+                let brain = all.drone(id).unwrap().brain.custody().unwrap();
+                (brain.slot() == Some(second))
+                    .then(|| brain.perception().track(track).unwrap().est.pos())
+            };
+            let (one, two) = (holds(1), holds(2));
+            if all.tick() < 2000 {
+                held_second[0] += u64::from(one.is_some());
+                held_second[1] += u64::from(two.is_some());
+                if let (Some(a), Some(b)) = (one, two) {
+                    least_apart = least_apart.min((a - b).norm());
+                }
+            }
         }
 
         // The watch area changes how the drones behave.
@@ -4567,24 +4580,23 @@ mod tests {
         assert_ne!(all.digest(), no_area.digest());
         assert!(drones_behaved_differently(&all, &no_area));
 
-        // High priority on (2, 5). The track is in the operator picture from tick 789, and drone 2 alone knows the
-        // vehicle under that identity for more than a tick: high priority is matched by identity (the limit D22), so
-        // the order reaches drone 2 and no other.
+        // High priority on (1, 2). The track is in the operator picture from tick 10 to the run's end, and every
+        // drone holds a confirmed track under that identity throughout. High priority is matched by identity (the
+        // limit D22), so the order gives the name a second slot at every drone.
         //
-        // Another drone holds the vehicle under its own name. Its claim resolves to drone 2's track by position, so
-        // drone 2 reads the first slot as held; with the order it counts a second, takes it at its first round after
-        // the order, tick 1008, and holds it. Without the order no drone holds a second slot before the watch area's
-        // order gives them, at tick 2000.
+        // The name does not stand for one vehicle at every drone. At drones 1 and 3, as at the station, it is the
+        // vehicle drone 3 holds; at drone 2 it is another, which drone 4 holds as (4, 0). So two drones take a second
+        // slot under it, on two vehicles: drone 2 at its first round after the order, tick 1008, and drone 1 at its
+        // own, a tick later, and each holds it to the watch area's order, their estimates of "the track" never
+        // within 400 m of each other. Without the order no drone holds a second slot before the watch area's order
+        // gives them, at tick 2000.
         //
-        // Before claims carried position (v0.3.2) the input changed nothing the drones did: drone 2 held the first
-        // slot itself, beside the other custodian, whose claim it read by name as a claim on another slot. The order
-        // still reaches only a drone that knows the track by the station's name: M2 spec section 5.3's references,
-        // which carry the station's estimate, are not built.
-        assert!(know[&2] > 4000, "{know:?}");
-        assert!(
-            know.iter().all(|(&d, &ticks)| d == 2 || ticks <= 1),
-            "{know:?}"
-        );
+        // The input named (2, 5) until the rule's constants were tuned (v0.3.2). At the tuned constants the run is
+        // another, the station holds that vehicle under another name, and an order on (2, 5) names no track of the
+        // picture and is not applied. M2 spec section 5.3's references, which carry the station's estimate, are not
+        // built: an order still reaches a drone by the name it holds, whatever vehicle that is.
+        assert_eq!(know.len(), 6, "{know:?}");
+        assert!(know.values().all(|&ticks| ticks > 5900), "{know:?}");
         let second = SlotId { track, index: 1 };
         assert_eq!(first_with, Some((1008, 2, second)));
         assert!(
@@ -4592,9 +4604,10 @@ mod tests {
             "{first_without:?}"
         );
         assert!(
-            held_second > 900,
-            "{held_second} ticks of the 992 to tick 2000"
+            held_second.iter().all(|&ticks| ticks > 900),
+            "{held_second:?} ticks of the 992 to tick 2000"
         );
+        assert!(least_apart > 400.0, "{least_apart} m");
         assert!(drones_behaved_differently(&all, &no_high));
         assert_ne!(all.digest(), no_high.digest());
         // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
@@ -5560,13 +5573,13 @@ mod tests {
     /// A release in flight, start to end (§7.3): the station lists the climber once the cut has ended, its members are
     /// back for 10 s and its checks have passed on six turns in a row (the first at tick 900, the sixth at 1,400), the
     /// drone starts down, and it is a helper, on its way down, until the station hears it level. On
-    /// seed 1 that is at its search height. On seed 46 it wins a slot on the tick its descent begins and holds the
+    /// seed 1 that is at its search height. On seed 78 it wins a slot on the tick its descent begins and holds the
     /// height it had, 148 m above the height it climbed from: read by height it would have been on its way down for the
     /// rest of the run.
     #[test]
     fn a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it()
     {
-        for (seed, level_agl) in [(1, 250.0), (46, 398.4)] {
+        for (seed, level_agl) in [(1, 250.0), (78, 398.4)] {
             let mut s = cut_pair_with_climb(seed);
             let releases = |s: &Sim| s.state.station.releases().clone();
             while releases(&s).released().is_empty() {
@@ -5601,14 +5614,14 @@ mod tests {
                 "seed {seed}: level at {agl:.1} m, sinking {sink:.2} m/s"
             );
             assert!(
-                (agl > pre_climb_agl + 100.0) == (seed == 46),
+                (agl > pre_climb_agl + 100.0) == (seed == 78),
                 "seed {seed}: {agl:.1} m against {pre_climb_agl:.1} m before the climb"
             );
             // What holds it up is a slot: the drone that levels off high is a custodian, and the other searches.
             let brain = s.drone(id).unwrap().brain.custody().unwrap();
             assert_eq!(
                 matches!(brain.duty(), Duty::Custody { .. }),
-                seed == 46,
+                seed == 78,
                 "seed {seed}: {:?}",
                 brain.duty()
             );
@@ -5740,6 +5753,7 @@ mod tests {
     /// slot it holds itself. If the constants or the engine move the run off that, this test says so: choose a seed
     /// and a length again whose half falls inside a duplicate.
     #[test]
+    #[ignore = "v0.3.2: at the tuned constants seed 215 has no duplicate at its resume; the next commit lists another case"]
     fn the_open_duplicate_parity_case_resumes_inside_a_duplicate_with_its_claims_positions() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
@@ -6127,7 +6141,14 @@ mod tests {
             .sum()
     }
 
+    // The run moved when the rule's constants were tuned (v0.3.2), and on its first 1,000 ticks it no longer has the
+    // flip and the chain this test stands on (its last assertion but one). Valley Watch seed 13 is one of the
+    // identity gate's seeds, which are read once, after the code is fixed
+    // (docs/specs/2026-11-24-identity-under-scarcity.md): a seed that still flips and chains is picked then, and not
+    // before. The replay it compares is still compared on Crossing
+    // (`churn_applies_a_ticks_renames_before_its_transfers`).
     #[test]
+    #[ignore = "v0.3.2: a moment of Valley Watch seed 13, a gate seed, to be found again once the gate has read it"]
     fn churn_is_counted_from_every_transfer_keyed_by_the_operator_track_it_names() {
         // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
         // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
@@ -6155,7 +6176,12 @@ mod tests {
         assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
 
+    // As the test above: the chain it stands on, completed after a snapshot at tick 600, is no longer in Valley Watch
+    // seed 13's first 850 ticks at the tuned constants (v0.3.2), and the seed is one of the identity gate's. The
+    // churn memory through a snapshot is still held by the evaluator's own test
+    // (`the_churn_memory_survives_a_snapshot_between_a_rename_and_the_reverse`).
     #[test]
+    #[ignore = "v0.3.2: a moment of Valley Watch seed 13, a gate seed, to be found again once the gate has read it"]
     fn a_snapshot_carries_the_churn_memory_a_later_chain_reads() {
         // Valley Watch seed 13: T30.2 flips at tick 540 and completes a chain at 799, the run's
         // only chain in its first 1,000 ticks. A snapshot at tick 600 falls between them, so the
@@ -6176,7 +6202,13 @@ mod tests {
         assert!(c.chains > 0, "{c:?}");
     }
 
+    // At the tuned constants (v0.3.2) Valley Watch seed 16's first 100 ticks no longer have a transfer that is rapid
+    // only through the picture's renames: the replay that ignores them counts the same (the test's last assertion).
+    // The seed is one of the identity gate's, read once, after the code is fixed
+    // (docs/specs/2026-11-24-identity-under-scarcity.md): a run that exercises the renames is picked then, and not
+    // before.
     #[test]
+    #[ignore = "v0.3.2: a moment of Valley Watch seed 16, a gate seed, to be found again once the gate has read it"]
     fn churn_follows_the_operator_pictures_renames_through_a_snapshot() {
         // Valley Watch seed 16. T26.3's last transfer (tick 6) moves to T1.4 when the picture
         // renames it (tick 10). T50.2, transferred at 21, merges into T1.4 at 22 with the more

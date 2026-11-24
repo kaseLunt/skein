@@ -1054,7 +1054,7 @@ mod tests {
     }
 
     /// `--max-median` bounds the median and `--max-p90` the p90, not the other way round. Stranded cut short at 70 s,
-    /// seeds 1 and 2: heard again after 12.9 s and 21.1 s, so the median is 12.9 s and the p90 21.1 s.
+    /// seeds 1 and 2: heard again after 18.9 s and 22.9 s, so the median is 18.9 s and the p90 22.9 s.
     #[test]
     fn check_reconnect_holds_the_median_to_max_median_and_the_p90_to_max_p90() {
         let dir = World::new("skein-cli-reconnect-bounds");
@@ -1076,14 +1076,14 @@ mod tests {
                 p90,
             ]))
         };
-        assert!(check("13", "22").is_ok());
-        let err = check("12", "22").unwrap_err();
+        assert!(check("19", "23").is_ok());
+        let err = check("18", "23").unwrap_err();
         assert!(
             err.0
-                .starts_with("time to reconnect failed: median Some(12.9) s, p90 Some(21.1) s"),
+                .starts_with("time to reconnect failed: median Some(18.9) s, p90 Some(22.9) s"),
             "{err}"
         );
-        assert!(check("13", "21").is_err());
+        assert!(check("19", "22").is_err());
     }
 
     #[test]

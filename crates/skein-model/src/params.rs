@@ -466,9 +466,12 @@ pub struct CustodyParams {
     pub claim_gate: f64,
 }
 
-/// The M2 spec's proposals for resolving a claim (§5.2): a claimant's error of 20 m, 4.0 for another identity, and
-/// the chi-square gate of 2 degrees of freedom at 99.99 %.
-pub const CLAIM_SIGMA_M: f64 = 20.0;
+/// The constants for resolving a claim (M2 spec §5.2): a claimant's error of 10 m, 4.0 for another identity, and the
+/// chi-square gate of 2 degrees of freedom at 99.99 %. The spec proposed 20 m for the first and these for the other
+/// two. The grid of `docs/perf/identity/tuning.json` chose this point by the design note's rule: the proposed point's
+/// share of claims resolved wrongly or missed was more than a twentieth above the lowest of the grid, and of the
+/// points within a twentieth of the lowest this one resolved the fewest wrongly.
+pub const CLAIM_SIGMA_M: f64 = 10.0;
 pub const CLAIM_MISMATCH: f64 = 4.0;
 pub const CLAIM_GATE: f64 = 18.42;
 
@@ -755,14 +758,15 @@ mod tests {
         assert!(c(|p| p.claim_mismatch = f64::NAN).contains("custody.claim_mismatch"));
     }
 
-    /// The three constants by which a claim is resolved are the M2 spec's proposals by default, a scenario may set
-    /// any of them, and one that sets none writes none.
+    /// The three constants by which a claim is resolved are the tuned point by default (the M2 spec's proposals but
+    /// for the claimant's error, 10 m where the spec proposed 20), a scenario may set any of them, and one that sets
+    /// none writes none.
     #[test]
-    fn a_claims_resolution_has_the_specs_constants_unless_a_scenario_sets_them() {
+    fn a_claims_resolution_has_the_tuned_constants_unless_a_scenario_sets_them() {
         let d = CustodyParams::default();
         assert_eq!(
             (d.claim_sigma_m, d.claim_mismatch, d.claim_gate),
-            (20.0, 4.0, 18.42)
+            (10.0, 4.0, 18.42)
         );
         let written = serde_json::to_value(&d).unwrap();
         for key in ["claim_sigma_m", "claim_mismatch", "claim_gate"] {
@@ -772,12 +776,12 @@ mod tests {
             );
         }
         let set: CustodyParams = serde_json::from_str(
-            r#"{"claim_sigma_m":10.0,"claim_mismatch":0.0,"claim_gate":9.21}"#,
+            r#"{"claim_sigma_m":30.0,"claim_mismatch":0.0,"claim_gate":9.21}"#,
         )
         .unwrap();
         assert_eq!(
             (set.claim_sigma_m, set.claim_mismatch, set.claim_gate),
-            (10.0, 0.0, 9.21)
+            (30.0, 0.0, 9.21)
         );
         // Zero is a value of the first two: a claimant taken at its word, and an identity that weighs nothing.
         assert_eq!(set.validate(), Ok(()));
@@ -797,7 +801,7 @@ mod tests {
                 &again["claim_gate"]
             ),
             (
-                &serde_json::json!(10.0),
+                &serde_json::json!(30.0),
                 &serde_json::json!(0.0),
                 &serde_json::json!(9.21)
             )
