@@ -104,3 +104,66 @@ before the first would have shown. After: the readings and what is said of them.
 
 Any change to the engine or to an arm. Vehicles that arrive, drones that are lost, endurance, the record of a cut:
 the three slices after this one. A fleet of fewer than twelve drones. Anything in the app.
+
+## Addendum: the run is not made, and why
+
+Written after the pilot, the count of behaviour and the review before the run, with no study run made. What had been
+seen by then: what the decentralized team watches at each fleet with no cut (`docs/perf/scarce-fleet/pilot.json`);
+each arm's duties through the longest cut at the smallest fleet (`behaviour.json`); and the review's own counts of
+which true vehicle each custodian was on, read against the truth on the pilot's seeds. No custody and no watch figure
+of any arm with a controller had been computed, and nothing had been run on the study's seeds.
+
+### Under scarcity, identity binds before allocation does
+
+The count found two or more drones holding one slot, by the drones' own names for it, in 29 % of samples under the
+arms with a controller while orders arrive, against 0.4 % in the decentralized team; and through the cut in 76 % under
+the controller alone and 90 % under each for itself. Names cannot say whether that is two drones on one vehicle or
+two vehicles under one name, so the review read the truth. Its figures are from a probe that is not committed; the
+slice named below commits a count that makes them again.
+
+- **With orders arriving it is names, and harmless.** In 95 % of that time the two drones are on two vehicles that
+  their trackers call by one name. The station had given them two slots on two tracks of its picture.
+- **In the cut, under the two arms that read no claims, it is real.** Of twelve drones, 1.9 to 2.0 are on a vehicle
+  another already holds, while about three of the twelve vehicles have no drone on them. It begins when two vehicles
+  pass and a custodian's track is captured by the other vehicle; the names then merge, and with no claim read nothing
+  separates the two holders. No drone "loses its vehicle and searches", which is what this note expected: slots let go
+  are 0.1 to 0.3 a run.
+- **The decentralized team carries the same fault where it cannot see it.** 0.65 of twelve drones, and 1.7 of fifty,
+  are on a vehicle that another drone holds under another name. A claim names its slot by the track's identity, so
+  the auction takes them for two vehicles. The station assigns over one picture and carries 0.03.
+
+So on these arms question 1 would measure how each side copes with identities, in the central arm's favour and by more
+as the fleet shrinks, and question 3 partly the same. That is not what either asks. The fault is the one the M2 spec
+describes in its §5.1 and answers in §5.2, with claims that carry the track's position. It was designed and not built,
+and a dense fleet hid what it costs: at fifty drones a searcher is always passing.
+
+### What was wrong in this design
+
+- **Only the smallest fleet is scarce.** With no cut the decentralized team watches 0.998, 0.998, 0.992 and 0.887 of
+  the vehicles at 50, 24, 16 and 12 drones. Four of the six cells named for questions 2 and 3 start at the ceiling.
+- **Twelve drones is not one state.** Four of the ten pilot seeds watch everything, and three sit at 0.58 to 0.75 from
+  600 s to the end with whole groups of vehicles never found. The 0.887 is a mixture, and "settled" is the wrong word.
+- **The settle rule times the last noisy bin, not the end of the search.** By means over 300 s every fleet is level by
+  600 to 900 s. The opening it set, 2,400 s, is the cap.
+- **The cells are fewer than they look.** A fleet's three cells are one run for 2,400 of their 3,600 s, and the 240 s
+  window is the first 240 s of the 600 s one. No rule said how many cells make an answer.
+- **The measure for questions 2 and 3** counts a vehicle a searcher merely passes, and saturates where vehicles
+  cluster under one sensor. Neither was said.
+- **Each for itself loses its searchers over a long cut**, from 1.1 to 0.3 at twelve drones and from 10.8 to 2.2 at
+  twenty-four. It is the arm's definition and a milder form of what undid v0.3's second reading, and it belongs in the
+  note before a run, not after.
+
+### What is decided
+
+- **The study is not run on these arms.** Its 2,880 runs would be read as a result about allocation and would be one
+  about identity. What the pilot and the count show is this slice's finding, and it is reported as that.
+- **Identity comes first, as a slice of its own** with its own note: claims that carry position, as the M2 spec has
+  them; a count against the truth, in the evaluator, of drones on a vehicle already fully held and of vehicles with
+  no drone on them, read before the change and gated after it; and the two places where the central arm matches by
+  name what it should match by position.
+- **Then this study, defined again before it is run.** The pilot and the count are made again on the changed arms,
+  the count reading the truth so that a committed file tells names from vehicles. A second addendum then fixes the
+  family: fleets across the scarce range of 16 to 12 with one dense reference; one claim cell a fleet; the rule for
+  an answer; the opening stated outright; each seed's reading beside the mean; and what each arm does through a cut,
+  written as it was counted.
+- The tool, the pilot and the count stay as they are in the repository, and nothing here is a result of the study.

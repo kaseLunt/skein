@@ -181,6 +181,10 @@ if (mode === '--behaviour') {
 // The study, whole or sampled. The count of behaviour comes before any run of it (the note), on this timeline.
 const wrong = behaviourMismatches(read(BEHAVIOUR_FILE, ' --behaviour'), t);
 if (wrong.length > 0) fail(`${BEHAVIOUR_FILE} is not the count of behaviour on the pilot's timeline, at ${wrong.join(', ')}: run --behaviour again`);
+// The study is not run on these arms (the note's addendum, "the run is not made, and why"): under scarcity they differ
+// first in how they cope with track identities, and its runs would be read as a result about allocation. The family is
+// defined again in a second addendum before any run, and this refusal goes when that is written.
+fail('the scarce-fleet study is not run on these arms: see the addendum of docs/specs/2026-11-23-scarce-fleet.md');
 const made = new Map();
 /// Every arm of a cell on seeds `1..=seeds`, each arm's runs in seed order.
 function arms(cell, seeds) {

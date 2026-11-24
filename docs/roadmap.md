@@ -21,7 +21,9 @@ demo is built around:
 | **v0.1 Public cut** | Everything built so far, with a guided tour of the five moments, an About panel and this documentation | Built; not yet published |
 | **v0.2 Heal** | The station re-sends intent until every drone has it. A stranded team's drones climb to relay over terrain, the mesh heals, and the operator's pending order lands. A 34-seed gate on order delivery and a 100-seed gate on reconnection | Engine built ([release note](releases/m2c-heal.md)); the console's part built ([design note](specs/2026-11-21-heal-console.md)): the chevron, the relay's name, the order's receipt and the tour's last step. The alert queue's rows for a healed team and a receipt badge on the map wait |
 | **v0.3 Why decentralized** | The same scenarios run under a central controller, in four arms that differ in what a drone does when no order reaches it, over 14 settings and 60 paired seeds, with charts of custody against disruption | Built ([release note](releases/v0.3-why-decentralized.md) · [study note](study/v03-why-decentralized.md) · [design note](specs/2026-11-22-why-decentralized.md)). The decentralized team holds more than the controller in no setting, and the arms with a controller are not told apart. The scenes are dense, 50 drones to 12 vehicles, so an auction has little to decide in them |
-| **v0.3.1 Where an auction might matter** | The same four arms where the work is scarce or changes during a cut: a fleet of about as many drones as vehicles, and vehicles that arrive while the station is lost. Defined in a design note before it is run, as v0.3's last run was | Planned |
+| **v0.3.1 Where an auction might matter: a scarce fleet** | The same four arms on fleets of about as many drones as vehicles, with the station lost to every drone for up to ten minutes. Defined in a [design note](specs/2026-11-23-scarce-fleet.md) before it is run | The study's tool, its pilot and a count of what each arm's drones do are built. **The study is not run.** The count and the review before the run found that under scarcity the arms differ first in how they cope with track identities, not in how they allocate: drones double up on one vehicle under two names, or hold two vehicles under one. The note's addendum has the figures. The study waits for the slice below and is defined again before its run |
+| **v0.3.2 Identity under scarcity** | Two custodians of one vehicle under two names contend for it: claims carry the track's position, as the M2 spec designs (§5.2). A count against the truth of drones on a vehicle already held and of vehicles with no drone on them, read before the change and gated after it | Next |
+| **v0.3.3 A task that changes** | Vehicles that enter and leave by the roads at the terrain's edge, drones that are lost, and exercise inputs that cut links, lose a drone or send a vehicle in. Then endurance and relief, and a record of what the team saw while cut off | Planned |
 | **v0.4 Command** | The operator draws intent, sets how much the team decides for itself, and answers the questions drones escalate | Planned |
 
 ## Built so far
@@ -79,10 +81,10 @@ demo is built around:
 
 ## Not planned for now
 
-Resolving identity collisions between drones, multi-hop relay chains planned by the station, drone
-loss and mixed airframes, and voice tasking. Each is designed in the specs and waits until the
-releases above are out. Drone loss is also the third case in which v0.3's comparison might read
-differently, after a scarcer fleet and vehicles that arrive during a cut: it is not measured.
+Multi-hop relay chains planned by the station, mixed airframes, and voice tasking. Each is designed
+in the specs and waits until the releases above are out. Two that stood here have moved up, because
+the scarce-fleet pilot showed they bind: resolving identity collisions between drones is v0.3.2, and
+drone loss is part of v0.3.3.
 
 ## History
 
