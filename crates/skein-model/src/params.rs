@@ -451,6 +451,37 @@ pub struct CustodyParams {
     /// an arm opts into the controller-alone comparison arm.
     #[serde(skip_serializing_if = "Fallback::is_auction")]
     pub fallback: Fallback,
+    /// Resolving a claim to one of the reader's own tracks (M2 spec §5.2), and by the same rule a slot of the
+    /// station's assignment and the slot a heartbeat reports. σ_c, m: the error of the claimant's estimate of its
+    /// track's position, per axis, added to the reader's own covariance at the claim's tick. Each of the three is
+    /// written only where a scenario sets it, so a scenario that does not is unchanged when the default is.
+    #[serde(skip_serializing_if = "is_claim_sigma_m")]
+    pub claim_sigma_m: f64,
+    /// ... the cost, in units of d², of resolving a claim to a track of another identity than the claim names.
+    #[serde(skip_serializing_if = "is_claim_mismatch")]
+    pub claim_mismatch: f64,
+    /// ... the gate on d², the squared Mahalanobis distance of the claim's position from the track's at the claim's
+    /// tick: a claim resolves to no track beyond it.
+    #[serde(skip_serializing_if = "is_claim_gate")]
+    pub claim_gate: f64,
+}
+
+/// The M2 spec's proposals for resolving a claim (§5.2): a claimant's error of 20 m, 4.0 for another identity, and
+/// the chi-square gate of 2 degrees of freedom at 99.99 %.
+pub const CLAIM_SIGMA_M: f64 = 20.0;
+pub const CLAIM_MISMATCH: f64 = 4.0;
+pub const CLAIM_GATE: f64 = 18.42;
+
+fn is_claim_sigma_m(v: &f64) -> bool {
+    *v == CLAIM_SIGMA_M
+}
+
+fn is_claim_mismatch(v: &f64) -> bool {
+    *v == CLAIM_MISMATCH
+}
+
+fn is_claim_gate(v: &f64) -> bool {
+    *v == CLAIM_GATE
 }
 
 impl CustodyParams {
@@ -486,6 +517,9 @@ impl Default for CustodyParams {
             helpers: Helpers::None,
             allocation: Allocation::Auction,
             fallback: Fallback::Auction,
+            claim_sigma_m: CLAIM_SIGMA_M,
+            claim_mismatch: CLAIM_MISMATCH,
+            claim_gate: CLAIM_GATE,
         }
     }
 }
@@ -515,6 +549,22 @@ impl CustodyParams {
         ] {
             if !(value.is_finite() && (0.0..=1.0).contains(&value)) {
                 return Err(format!("custody.{name} must be in [0, 1], found {value}"));
+            }
+        }
+        if !(self.claim_gate.is_finite() && self.claim_gate > 0.0) {
+            return Err(format!(
+                "custody.claim_gate must be positive, found {}",
+                self.claim_gate
+            ));
+        }
+        for (name, value) in [
+            ("claim_sigma_m", self.claim_sigma_m),
+            ("claim_mismatch", self.claim_mismatch),
+        ] {
+            if !(value.is_finite() && value >= 0.0) {
+                return Err(format!(
+                    "custody.{name} must be zero or more, found {value}"
+                ));
             }
         }
         if !(self.planning_margin_deg >= 0.0 && self.planning_margin_deg < 30.0) {
@@ -699,6 +749,60 @@ mod tests {
         assert!(c(|p| p.ring_bearings = 0).contains("custody.ring_bearings"));
         assert!(c(|p| p.planning_margin_deg = 45.0).contains("custody.planning_margin_deg"));
         assert!(c(|p| p.ring_radii_m[1] = f64::NAN).contains("custody.ring_radii_m[1]"));
+        assert!(c(|p| p.claim_gate = 0.0).contains("custody.claim_gate"));
+        assert!(c(|p| p.claim_gate = f64::INFINITY).contains("custody.claim_gate"));
+        assert!(c(|p| p.claim_sigma_m = -1.0).contains("custody.claim_sigma_m"));
+        assert!(c(|p| p.claim_mismatch = f64::NAN).contains("custody.claim_mismatch"));
+    }
+
+    /// The three constants by which a claim is resolved are the M2 spec's proposals by default, a scenario may set
+    /// any of them, and one that sets none writes none.
+    #[test]
+    fn a_claims_resolution_has_the_specs_constants_unless_a_scenario_sets_them() {
+        let d = CustodyParams::default();
+        assert_eq!(
+            (d.claim_sigma_m, d.claim_mismatch, d.claim_gate),
+            (20.0, 4.0, 18.42)
+        );
+        let written = serde_json::to_value(&d).unwrap();
+        for key in ["claim_sigma_m", "claim_mismatch", "claim_gate"] {
+            assert!(
+                written.get(key).is_none(),
+                "{key} is written at its default"
+            );
+        }
+        let set: CustodyParams = serde_json::from_str(
+            r#"{"claim_sigma_m":10.0,"claim_mismatch":0.0,"claim_gate":9.21}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (set.claim_sigma_m, set.claim_mismatch, set.claim_gate),
+            (10.0, 0.0, 9.21)
+        );
+        // Zero is a value of the first two: a claimant taken at its word, and an identity that weighs nothing.
+        assert_eq!(set.validate(), Ok(()));
+        assert_eq!(
+            CustodyParams {
+                claim_sigma_m: 0.0,
+                ..set.clone()
+            }
+            .validate(),
+            Ok(())
+        );
+        let again = serde_json::to_value(&set).unwrap();
+        assert_eq!(
+            (
+                &again["claim_sigma_m"],
+                &again["claim_mismatch"],
+                &again["claim_gate"]
+            ),
+            (
+                &serde_json::json!(10.0),
+                &serde_json::json!(0.0),
+                &serde_json::json!(9.21)
+            )
+        );
+        assert_eq!(serde_json::from_value::<CustodyParams>(again).unwrap(), set);
     }
 
     #[test]

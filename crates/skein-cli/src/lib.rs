@@ -16,8 +16,8 @@ pub use reconnect::check_reconnect;
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{
-    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, IdentitySummary, SERIES_BIN_TICKS,
-    TeamWatch,
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, IdentitySummary, ResolutionSummary,
+    SERIES_BIN_TICKS, TeamWatch,
 };
 use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
@@ -588,7 +588,8 @@ impl IdentityMeans {
 
 /// `skein check-identity`: the identity count of each seed `first .. first + seeds`, run to the scenario's full
 /// duration, and their means. It reads the truth and reports it, with no bound: the gate is a paired reduction
-/// against a reading of this command committed before a change (M2 spec §13).
+/// against a reading of this command committed before a change (M2 spec §13). `resolutions` is the seeds' claims
+/// resolved as one count, each figure the sum of the seeds' (`ResolutionSummary`).
 #[derive(Debug, PartialEq, Serialize)]
 pub struct IdentityCheck {
     pub scenario: String,
@@ -599,6 +600,7 @@ pub struct IdentityCheck {
     pub vehicles: u32,
     pub ticks: u64,
     pub mean: IdentityMeans,
+    pub resolutions: ResolutionSummary,
     pub seeds: Vec<SeedIdentity>,
 }
 
@@ -623,6 +625,9 @@ pub fn check_identity(bundle: &Arc<ScenarioBundle>, first: u64, seeds: u64) -> I
         vehicles: bundle.scenario.vehicles.count,
         ticks,
         mean: IdentityMeans::of(&seeds),
+        resolutions: (seeds.iter()).fold(ResolutionSummary::default(), |sum, s| {
+            sum.plus(&s.identity.resolutions)
+        }),
         seeds,
     }
 }

@@ -12,7 +12,7 @@ use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::MissionIntent;
 use skein_model::msg::{
-    Assigned, Assignment, Claim, Dest, GROUND_STATION, Heartbeat, Held, Message, NodeId,
+    Assigned, Assignment, Claim, Claimed, Dest, GROUND_STATION, Heartbeat, Held, Message, NodeId,
     OperatorInput, Payload, SlotId, TrackId, TrackReport,
 };
 use skein_model::params::{Allocation, Fallback};
@@ -170,8 +170,10 @@ impl Run {
     }
 }
 
-/// Drone `from`'s allocation gossip holding one claim.
+/// Drone `from`'s allocation gossip holding one claim, on a slot whose track it holds where these tests' world has
+/// it: the vehicle's own place for `OWN`, and `THERE` for any other slot.
 fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
+    let pos = if s == OWN { vehicle(sent_tick) } else { THERE };
     Message {
         from,
         seq: 0,
@@ -180,7 +182,7 @@ fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
         payload: Payload::Allocation {
             claims: vec![Claim {
                 holder: from,
-                slot: Some(s),
+                on: Some(Claimed { slot: s, pos }),
                 bid,
                 tick: sent_tick,
             }],
@@ -206,7 +208,7 @@ fn a_drone_the_station_gives_no_slot_claims_none_and_takes_the_one_it_is_given()
         assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
     }
     assert_eq!(r.out.record.activity, Activity::Search);
-    assert_eq!(r.gossip().unwrap().0.slot, None);
+    assert_eq!(r.gossip().unwrap().0.slot(), None);
     // A searcher under an order still reports a vehicle nobody claims, which is how the station learns of it.
     r.watch(20, 24);
     assert_eq!(r.reports(), vec![OWN.track]);
@@ -236,7 +238,7 @@ fn a_drone_the_station_gives_no_slot_claims_none_and_takes_the_one_it_is_given()
     );
     // It gossips its claim as in the auction, so the claim table is current if it has to fall back.
     let (claim, _) = r.gossip().unwrap();
-    assert_eq!(claim.slot, Some(OWN));
+    assert_eq!(claim.slot(), Some(OWN));
     assert!(claim.bid > 0.0 && claim.bid.is_finite());
     // Its first claim on the slot is a newcomer's bid, with no continuity bonus; from its next round it bids as the
     // holder, as in the auction.
@@ -454,7 +456,7 @@ fn a_drone_handing_over_follows_the_station_to_a_new_successor_or_back_to_itself
             49
         )
     );
-    assert_eq!(r.gossip().unwrap().0.slot, Some(OWN));
+    assert_eq!(r.gossip().unwrap().0.slot(), Some(OWN));
 }
 
 #[test]
@@ -472,7 +474,7 @@ fn a_slot_the_station_gives_to_nobody_is_let_go_at_once() {
         (r.out.record.reason, r.out.record.last_change_tick),
         (released, 29)
     );
-    assert_eq!(r.gossip().unwrap().0.slot, None);
+    assert_eq!(r.gossip().unwrap().0.slot(), None);
     // Handing over: the same.
     let mut r = Run::custodian();
     r.hear(26, order(25, &[(OWN, 2, vehicle(25))], &[1]));
@@ -666,7 +668,7 @@ fn a_report_that_cannot_be_fused_still_says_where_to_fly() {
     let cell = r.w.mission.grid.cell_at(there);
     assert!(matches!(r.brain.duty(), Duty::Search { cell: c, .. } if c == cell));
     let (claim, search) = r.gossip().unwrap();
-    assert_eq!(claim.slot, None);
+    assert_eq!(claim.slot(), None);
     assert_eq!(search, cell.map(|c| r.w.mission.grid.center(c)));
     // It flies to the position itself, at full speed and the search altitude.
     let m = r.out.motion.unwrap();
@@ -754,7 +756,15 @@ fn a_vehicle_the_station_names_otherwise_is_taken_under_the_lower_name() {
     assert_eq!(r.brain.perception().tracks()[0].id, OWN.track);
     let kept = r.brain.order(21).unwrap();
     assert_eq!(kept.mine.map(|m| m.0), Some(OWN));
-    assert_eq!(kept.holders, vec![(OWN, 1), (slot(id(8, 8)), 2)]);
+    // The station's slots stand in its copy as the station made them, each with the station's position for it.
+    let made = |slot, pos| Claimed { slot, pos };
+    assert_eq!(
+        kept.holders,
+        vec![
+            (made(higher, vehicle(20)), 1),
+            (made(slot(id(8, 8)), HERE), 2)
+        ]
+    );
     r.watch(22, 29);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == OWN));
     // It holds the slot round after round, while the station goes on naming it its own way.
@@ -800,7 +810,17 @@ fn an_order_follows_the_track_to_a_new_identity_as_the_held_slot_does() {
     assert_eq!(brain.slot(), Some(now));
     let order = brain.order(16).unwrap();
     assert_eq!(order.mine.map(|m| m.0), Some(now));
-    assert_eq!(order.holders, vec![(now, 5)]);
+    // Its own slot follows; the station's entry stands as the station made it.
+    assert_eq!(
+        order.holders,
+        vec![(
+            Claimed {
+                slot: was,
+                pos: vehicle(14)
+            },
+            5
+        )]
+    );
     // Its rounds at ticks 25 and 35 keep the slot: the order still gives it.
     let held_since = step(&mut brain, 17, &[]).last_change_tick;
     for k in 18..=35 {
@@ -930,7 +950,7 @@ fn alone_a_drone_keeps_the_slot_it_was_last_given_whatever_a_teammate_claims() {
         unreachable!()
     };
     assert_eq!(r.out.motion.unwrap().goal, point.at);
-    assert_eq!(r.gossip().unwrap().0.slot, Some(OWN));
+    assert_eq!(r.gossip().unwrap().0.slot(), Some(OWN));
     // The claim is the holder's bid, continuity bonus and all, as when the order was live.
     let Alternative::Hold {
         continuity, score, ..
@@ -966,9 +986,9 @@ fn alone_a_drone_given_no_slot_takes_none_and_one_never_named_runs_the_auction()
         r.watch(k, k);
         assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
     }
-    assert_eq!(r.gossip().map(|g| g.0.slot), None, "tick 300 is no round");
+    assert_eq!(r.gossip().map(|g| g.0.slot()), None, "tick 300 is no round");
     r.watch(301, 309);
-    assert_eq!(r.gossip().unwrap().0.slot, None);
+    assert_eq!(r.gossip().unwrap().0.slot(), None);
     // It still reports the vehicle nobody claims: the station hears of it if it hears the drone.
     r.watch(310, 314);
     assert_eq!(r.reports(), vec![OWN.track]);
@@ -1036,7 +1056,7 @@ fn alone_a_drone_searches_once_its_slots_track_is_dropped_and_does_not_take_the_
             .track(OWN.track)
             .is_some_and(|t| t.is_confirmed())
     );
-    assert_eq!(r.gossip().map(|g| g.0.slot), None, "tick 400 is no round");
+    assert_eq!(r.gossip().map(|g| g.0.slot()), None, "tick 400 is no round");
 }
 
 #[test]
@@ -1432,13 +1452,15 @@ fn each_for_itself_a_drone_gossips_its_search_goal_and_no_claim() {
     r.hear(139, claim_msg(2, 138, OTHER, 1.0));
     let claims = gossiped(&r).unwrap();
     assert!(
-        claims.iter().any(|c| c.holder == 1 && c.slot == Some(OWN)),
+        claims
+            .iter()
+            .any(|c| c.holder == 1 && c.slot() == Some(OWN)),
         "{claims:?}"
     );
     assert!(
         claims
             .iter()
-            .any(|c| c.holder == 2 && c.slot == Some(OTHER)),
+            .any(|c| c.holder == 2 && c.slot() == Some(OTHER)),
         "{claims:?}"
     );
     // The order lapses after tick 229: no claim again.
@@ -1586,7 +1608,8 @@ struct Heartbeat3 {
 }
 
 impl Heartbeat3 {
-    fn holding(mut self, slot: SlotId, handover: bool) -> Self {
+    /// Reporting that it holds `slot`, or hands it over, on a track it holds at `pos`.
+    fn holding(mut self, slot: SlotId, pos: Vec2, handover: bool) -> Self {
         self.hb.activity = if handover {
             Activity::Handover
         } else {
@@ -1594,7 +1617,7 @@ impl Heartbeat3 {
         };
         self.hb.held = Some(Held {
             slot,
-            pos: Vec2::ZERO,
+            pos,
             handover,
         });
         self
@@ -1912,31 +1935,71 @@ fn equal_scores_go_to_the_lower_id_and_a_holder_keeps_its_slot() {
     );
     // The higher id reports holding it: the continuity bonus is its own bid's, and it keeps the slot.
     assert!(score(&w, east, s0, A, true) > tie);
+    let with = |held: Heartbeat3| holder_of(&[beat(1, 8, west).msg(), held.msg(), track.clone()]);
+    assert_eq!(with(beat(2, 8, east).holding(s0, A, false)), 2);
+    // It holds the vehicle under another name than the station's, a few metres from where the station has it: the
+    // slot it reports is the picture's track's by its position, and it keeps it. Read by name it would lose it.
+    let own_name = slot(id(9, 9));
     assert_eq!(
-        holder_of(&[
-            beat(1, 8, west).msg(),
-            beat(2, 8, east).holding(s0, false).msg(),
-            track.clone()
-        ]),
+        with(beat(2, 8, east).holding(own_name, A + Vec2::new(5.0, -3.0), false)),
         2
     );
-    // Holding another slot, or handing this one over, earns none: a drone handing over bids as a challenger.
-    assert_eq!(
-        holder_of(&[
-            beat(1, 8, west).msg(),
-            beat(2, 8, east).holding(slot(id(9, 9)), false).msg(),
-            track.clone()
-        ]),
-        1
-    );
-    assert_eq!(
-        holder_of(&[
-            beat(1, 8, west).msg(),
-            beat(2, 8, east).holding(s0, true).msg(),
-            track
-        ]),
-        1
-    );
+    // It holds another vehicle, 1 km east, under the name the station has for this one: no bonus. Read by name it
+    // would be given one, on a slot it does not hold.
+    assert_eq!(with(beat(2, 8, east).holding(s0, B, false)), 1);
+    // Holding another vehicle under another name earns none, nor does the track's second slot, nor handing this one
+    // over: a drone handing over bids as a challenger.
+    assert_eq!(with(beat(2, 8, east).holding(own_name, B, false)), 1);
+    let second = SlotId { index: 1, ..s0 };
+    assert_eq!(with(beat(2, 8, east).holding(second, A, false)), 1);
+    assert_eq!(with(beat(2, 8, east).holding(s0, A, true)), 1);
+}
+
+#[test]
+fn the_slot_a_heartbeat_reports_is_placed_at_the_heartbeats_tick() {
+    let w = central();
+    let s0 = slot(id(4, 0));
+    let (west, east) = (Vec2::new(700.0, 1500.0), Vec2::new(1300.0, 1500.0));
+    // The vehicle drives north at 40 m/s: at the round, tick 60, the picture has it 200 m north of where drone 2's
+    // heartbeat of tick 10 placed it, under the drone's own name.
+    let at = |tick: u64| A + Vec2::new(0.0, 4.0 * tick as f64);
+    let run = |held_at: Vec2| {
+        let mut s = StationBrain::default();
+        let mut sent = Vec::new();
+        for tick in 1..=60 {
+            let mut inbox = Vec::new();
+            // Drone 1's heartbeats keep it heard; drone 2's newest is the one of tick 10 until tick 59.
+            if tick % 10 == 1 {
+                inbox.push(beat(1, tick - 1, west).msg());
+            }
+            if tick == 11 {
+                inbox.push(
+                    beat(2, 10, east)
+                        .holding(slot(id(9, 9)), held_at, false)
+                        .msg(),
+                );
+            }
+            if tick % 5 == 1 {
+                inbox.push(report(
+                    4,
+                    tick - 1,
+                    id(4, 0),
+                    at(tick - 1),
+                    Vec2::new(0.0, 40.0),
+                ));
+            }
+            sent = assignments(&w, &mut s, tick, &inbox);
+        }
+        let now = s.picture()[0].est.pos();
+        assert!((now - at(60)).norm() < 5.0, "the picture has it at {now:?}");
+        sent.remove(0).slots[0].holder
+    };
+    assert_eq!(s0.track, id(4, 0));
+    // Where the vehicle was at tick 10: the drone holds the picture's track, and keeps the slot.
+    assert_eq!(run(at(10)), 2);
+    // Placed where the vehicle is at the round, the heartbeat's slot is 200 m from where the track was at the
+    // heartbeat's tick, outside its gate there, and the drone holds no slot of the picture's.
+    assert_eq!(run(at(60)), 1);
 }
 
 #[test]

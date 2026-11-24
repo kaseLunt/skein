@@ -176,7 +176,11 @@ export interface SlotId {
   index: number;
 }
 
-/** Mirrors `skein_model::msg::Claim`. */
+/**
+ * Mirrors `skein_model::view::ClaimRow`: a winning claim as a drone's decision record lists it, its slot under that
+ * drone's own name for the track. The claim itself (`skein_model::msg::Claim`) also carries a position, which stays
+ * in the auction.
+ */
 export interface Claim {
   holder: number;
   slot: SlotId | null;

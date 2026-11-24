@@ -11,7 +11,8 @@ use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, PatrolBrain, StationBrai
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{MissionArea, MissionIntent};
 use skein_model::msg::{
-    Claim, Dest, GROUND_STATION, Heartbeat, Message, OperatorInput, Payload, SlotId, TrackId,
+    Claim, Claimed, Dest, GROUND_STATION, Heartbeat, Message, OperatorInput, Payload, SlotId,
+    TrackId,
 };
 use skein_model::params::CustodyParams;
 use skein_model::view::{
@@ -83,7 +84,8 @@ fn intent_from(from: u32, sent_tick: u64, intent: MissionIntent) -> Message {
     }
 }
 
-fn claim_msg(from: u32, sent_tick: u64, slot: SlotId, bid: f64) -> Message {
+/// Drone `from`'s allocation gossip holding one claim: on `slot`, whose track it holds at `pos`.
+fn claim_msg(from: u32, sent_tick: u64, slot: SlotId, pos: Vec2, bid: f64) -> Message {
     Message {
         from,
         seq: 0,
@@ -92,7 +94,7 @@ fn claim_msg(from: u32, sent_tick: u64, slot: SlotId, bid: f64) -> Message {
         payload: Payload::Allocation {
             claims: vec![Claim {
                 holder: from,
-                slot: Some(slot),
+                on: Some(Claimed { slot, pos }),
                 bid,
                 tick: sent_tick,
             }],
@@ -380,10 +382,10 @@ fn a_high_priority_track_has_two_slots_until_the_operator_clears_it() {
         let mut inbox = vec![report(3, tick - 1, id(3, 0), far, Vec2::ZERO)];
         match tick {
             1 => {
-                inbox.push(claim_msg(2, 0, first, 10.0));
+                inbox.push(claim_msg(2, 0, first, far, 10.0));
                 inbox.push(intent_from(GROUND_STATION, 0, set(1, true)));
             }
-            11 => inbox.push(claim_msg(2, 10, first, 10.0)),
+            11 => inbox.push(claim_msg(2, 10, first, far, 10.0)),
             // The operator clears high priority before drone 1's round on tick 19.
             15 => inbox.push(intent_from(GROUND_STATION, 14, set(2, false))),
             _ => {}

@@ -28,7 +28,7 @@
 //! first and give it the custodian's identity). Everyone else stays quiet.
 
 use crate::DroneAutonomy;
-use crate::auction::{ClaimTable, choose, to_beat};
+use crate::auction::{ClaimTable, choose, rows, to_beat};
 use crate::central::Order;
 use crate::climb::{Climb, Stranded, Teammate};
 use crate::contact::{Own, StationContact, heartbeat};
@@ -36,13 +36,16 @@ use crate::intent::IntentSync;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::radio::RadioState;
+use crate::resolve::Reader;
 use crate::score::Scoring;
 use crate::search::{Coverage, best_cells, cell_of, slice_index};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId};
+use skein_model::msg::{
+    Claim, Claimed, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId,
+};
 use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
@@ -270,19 +273,41 @@ impl CustodyBrain {
         }
     }
 
-    /// Follow this step's identity changes for every stored claim (Review Focus 1), once this
-    /// step's inbox is merged: a claim naming the old identity can arrive in the very inbox
-    /// whose report causes the rename, so renaming claims before `ingest` would let `merge`
-    /// (which keeps a claim only when it is strictly newer) store the old identity again, and a
-    /// teammate that renamed the same track would then see the new identity's slot as unclaimed,
-    /// free for it to win before the holder's next round.
-    fn rename_claims(&mut self) {
+    /// Follow this step's identity changes in this drone's own claim and in its own slot of the station's order: both
+    /// name a slot by this drone's name for its track. A teammate's claim, and the order's other slots, stand as their
+    /// authors made them, and are resolved to this drone's tracks by position each round (`resolve.rs`): a rename
+    /// here says nothing of what another node's name stands for.
+    fn rename_claims(&mut self, me: NodeId) {
         for &(old, new) in self.perception.renames() {
-            self.claims.rename(old, new);
+            self.claims.rename(me, old, new);
             if let Some(order) = &mut self.order {
                 order.rename(old, new);
             }
         }
+    }
+
+    /// This drone as a reader of references to tracks (`resolve.rs`): its own tracks, at this tick.
+    fn reader(&self, view: &LocalView<'_>) -> Reader<'_> {
+        Reader::new(
+            self.perception.tracks(),
+            view.tick,
+            view.dt,
+            view.tracking,
+            view.custody,
+        )
+    }
+
+    /// What this drone's claim on `slot` is on (M2 spec §5.2): the slot, and its own estimate, at this tick, of where
+    /// the slot's track is.
+    fn claimed(&self, slot: SlotId) -> Option<Claimed> {
+        let t = self
+            .perception
+            .track(slot.track)
+            .expect("a slot is claimed on a track this drone holds");
+        Some(Claimed {
+            slot,
+            pos: t.est.pos(),
+        })
     }
 
     /// Merge teammates' coverage and allocation gossip.
@@ -524,17 +549,22 @@ impl CustodyBrain {
         self.record.alternatives = alternatives;
     }
 
-    /// One allocation round (spec §6.5): settle the held slot, then bid for one or search.
-    fn round(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+    /// One allocation round (spec §6.5): settle the held slot, then bid for one or search. Returns the winning claims
+    /// this drone knows once its own claim is made, by its own slots.
+    fn round(&mut self, view: &LocalView<'_>, out: &mut Intents) -> BTreeMap<SlotId, Claim> {
         let c = view.custody;
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
-        let winners = self.claims.winners(view.tick, lease);
         let me = view.id;
+        // Every teammate's claim, resolved to this drone's own tracks (M2 spec §5.2): the winners are keyed by this
+        // drone's slots, whatever name each claimant holds the track under.
+        let read = self.claims.read(&self.reader(view), me, lease);
+        let winners = self.claims.winners(&read, me, view.tick, lease);
+        out.resolutions.clone_from(&read.resolutions);
         // Under a live order (the central arm) the held slot is settled against the station's holders, and the slot the
         // station gave this drone is taken, in place of the auction's winners and a bid. With none, `settle` is the
         // auction's winners and every branch below marked "an order" is skipped.
         let order = self.order(view.tick).cloned();
-        let ordered = order.as_ref().map(Order::winners);
+        let ordered = order.as_ref().map(|o| o.winners(&self.reader(view), me));
         let settle = ordered.as_ref().unwrap_or(&winners);
         // Until its first order a drone of any arm runs the auction: the two arms below begin when an order has been
         // heard and has lapsed.
@@ -567,7 +597,7 @@ impl CustodyBrain {
         let mut bids: Vec<Alternative> = Vec::new();
         let mut my_claim = Claim {
             holder: me,
-            slot: None,
+            on: None,
             bid: 0.0,
             tick: view.tick,
         };
@@ -591,7 +621,7 @@ impl CustodyBrain {
                 let (_, point, bid, alt) = self.rebid(view, slot, point, true);
                 held = alt;
                 self.duty = Duty::Custody { slot, point };
-                my_claim.slot = Some(slot);
+                my_claim.on = self.claimed(slot);
                 my_claim.bid = if relay { 0.0 } else { bid };
             }
             // Alone: a hand-over begun under a live order runs its course, to the successor that order named: it ends
@@ -654,7 +684,7 @@ impl CustodyBrain {
                     None if order.is_some() => self.released_by_the_station(view),
                     _ => {
                         self.duty = Duty::Custody { slot, point };
-                        my_claim.slot = Some(slot);
+                        my_claim.on = self.claimed(slot);
                         my_claim.bid = bid;
                     }
                 }
@@ -674,14 +704,14 @@ impl CustodyBrain {
                     None => {
                         self.duty = Duty::Custody { slot, point };
                         self.change(view.tick, Reason::Won { slot, from: None });
-                        my_claim.slot = Some(slot);
+                        my_claim.on = self.claimed(slot);
                         my_claim.bid = if relay { 0.0 } else { bid };
                     }
                     // An order that gives the slot back to this drone: it takes it back likewise.
                     Some(w) if order.is_some() && w.holder == me => {
                         self.duty = Duty::Custody { slot, point };
                         self.change(view.tick, Reason::Won { slot, from: None });
-                        my_claim.slot = Some(slot);
+                        my_claim.on = self.claimed(slot);
                         my_claim.bid = if relay { 0.0 } else { bid };
                     }
                     Some(w) => {
@@ -724,7 +754,7 @@ impl CustodyBrain {
                 (Some(_), None) => None,
             };
             if let Some((slot, bid, alt)) = taken {
-                my_claim.slot = Some(slot);
+                my_claim.on = self.claimed(slot);
                 my_claim.bid = bid;
                 chosen = Some(alt);
             }
@@ -764,9 +794,14 @@ impl CustodyBrain {
             self.claims.merge(my_claim);
         }
         self.explain(view, &winners, chosen, &bids, &cells);
-        let winners = self.claims.winners(view.tick, lease);
-        self.record.claims = winners.values().copied().collect();
-        let mut claims = self.record.claims.clone();
+        let winners = self.claims.winners(&read, me, view.tick, lease);
+        // The card lists each winner under this drone's own name for the slot. The gossip passes each claim on as its
+        // claimant made it, name and position: the winners, the claims about a vehicle this drone holds no track of
+        // under their name, and its own.
+        self.record.claims = rows(&winners);
+        let mut claims: Vec<Claim> = (winners.values().copied())
+            .chain(read.elsewhere())
+            .collect();
         if !claims.iter().any(|w| w.holder == me) {
             claims.push(my_claim);
         }
@@ -783,6 +818,7 @@ impl CustodyBrain {
             to: Dest::Broadcast,
             payload: Payload::Allocation { claims, search },
         });
+        winners
     }
 
     /// Under an order: the slot this drone held, or was handing over, is the station's to give, and it gave it to no
@@ -895,7 +931,7 @@ impl CustodyBrain {
                 slot,
                 from: Some(w.holder),
             },
-            None if self.claims.expired_slots(view.tick, lease).contains(&slot) => {
+            None if (self.claims).lapsed_on(slot, &self.reader(view), me, lease) => {
                 Reason::LeaseExpired { slot }
             }
             None => Reason::Won { slot, from: None },
@@ -1056,7 +1092,7 @@ impl DroneAutonomy for CustodyBrain {
             && let Some(order) = &mut self.order
             && let Some(&(_, id)) = (self.perception.fused().iter()).find(|f| f.0 == GROUND_STATION)
         {
-            order.name_mine(id, view.id);
+            order.name_mine(id);
         }
         self.follow_renames();
         self.contact.hear(view.inbox);
@@ -1072,7 +1108,7 @@ impl DroneAutonomy for CustodyBrain {
             );
         }
         self.ingest(view);
-        self.rename_claims();
+        self.rename_claims(view.id);
         self.check_duty(view);
 
         if view.on_phase(TrackingParams::ticks(view.search.gossip_period_s, view.dt)) {
@@ -1095,9 +1131,9 @@ impl DroneAutonomy for CustodyBrain {
                 },
             });
         }
-        if view.on_phase(TrackingParams::ticks(view.custody.round_period_s, view.dt)) {
-            self.round(view, out);
-        }
+        let rounded = view
+            .on_phase(TrackingParams::ticks(view.custody.round_period_s, view.dt))
+            .then(|| self.round(view, out));
         self.stranded.step(
             view.tick,
             view.id,
@@ -1130,17 +1166,27 @@ impl DroneAutonomy for CustodyBrain {
             ));
             self.guard_latch = false;
         }
-        let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
-        let winners = self.claims.winners(view.tick, lease);
-        let wanted: Vec<TrackId> = self
-            .perception
-            .tracks()
-            .iter()
-            .filter(|t| self.wants_report(view, t, &winners))
-            .map(|t| t.id)
-            .collect();
-        self.perception
-            .reports(view, |t| wanted.contains(&t.id), &mut out.outbox);
+        // Reporting authority reads the winners by this drone's own slots, as its round does. Only on its report
+        // phase, the one tick `Perception::reports` reports on: off it nothing is read. A round on this tick has
+        // read them already, from the same table and tracks.
+        if (view.tick + u64::from(view.id))
+            .is_multiple_of(view.tracking.report_period_ticks(view.dt))
+        {
+            let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
+            let winners = rounded.unwrap_or_else(|| {
+                let read = self.claims.read(&self.reader(view), view.id, lease);
+                self.claims.winners(&read, view.id, view.tick, lease)
+            });
+            let wanted: Vec<TrackId> = self
+                .perception
+                .tracks()
+                .iter()
+                .filter(|t| self.wants_report(view, t, &winners))
+                .map(|t| t.id)
+                .collect();
+            self.perception
+                .reports(view, |t| wanted.contains(&t.id), &mut out.outbox);
+        }
 
         self.record.slot = self.slot();
         self.record.nis = self

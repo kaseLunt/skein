@@ -8,7 +8,10 @@
 //! - *the slots*: every slot of every confirmed track of its picture, by `track_priority` with its own intent;
 //! - *the weight of a drone on a slot*: the drone's own bid as `Scoring::bid` scores it, from the drone's last reported
 //!   position and the picture's track, with the continuity bonus where the drone's heartbeat reports holding that slot,
-//!   and only within `custody.bid_radius_m`. The same function the drone bids with (`score.rs`), not a copy;
+//!   and only within `custody.bid_radius_m`. The same function the drone bids with (`score.rs`), not a copy. The slot
+//!   a heartbeat reports is named as the drone names its track, with the drone's position for it: the station
+//!   resolves the two to a track of its picture, as a drone resolves a teammate's claim (`resolve.rs`), and the bonus
+//!   goes to that track's slot of the same index;
 //! - *the assignment*: the greatest total there is, exactly, a tie going to the lower drone id (`assignment.rs`).
 //!
 //! It keeps no state for this, and uses none of the auction's mechanics: no hysteresis, no lease.
@@ -24,7 +27,10 @@
 //! **A drone** keeps the newest assignment that covers it (`Order`), and follows it while it is at most 10 s old
 //! (`ORDER_LIVE_TICKS`). Following changes two steps of its allocation round and nothing else (`custody.rs`): the slot it
 //! holds is settled against the station's holders in place of the auction's winners, and it takes the slot the station
-//! gave it in place of bidding. It still chooses its own observation point, hands a slot over by the same
+//! gave it in place of bidding. The station's holders are named as the station names their tracks, each with the
+//! station's position for it, and the drone resolves each to a track of its own by the rule it resolves a claim by
+//! (`Order::winners`, `resolve.rs`): so it knows its successor on a vehicle the two name differently, and takes no
+//! slot of another vehicle for its own because the names agree. It still chooses its own observation point, hands a slot over by the same
 //! make-before-break rule, searches when it has no slot, and gossips its claim, so that the auction's table is current
 //! when it has to fall back. With no live order its round is the auction, the same code as in every other arm.
 //!
@@ -39,6 +45,7 @@
 use crate::assignment::{MAX_SIDE, MAX_WEIGHT, best_assignment};
 use crate::observe::Planner;
 use crate::release::DEAF_TICKS;
+use crate::resolve::Reader;
 use crate::score::Scoring;
 use crate::station::{Contact, FleetEntry};
 use crate::track::Track;
@@ -46,11 +53,11 @@ use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::MissionIntent;
 use skein_model::msg::{
-    Assigned, Assignment, Claim, GROUND_STATION, Message, NodeId, Payload, SlotId, TrackId,
-    TrackReport,
+    Assigned, Assignment, Claim, Claimed, GROUND_STATION, Message, NodeId, Payload, SlotId,
+    TrackId, TrackReport,
 };
 use skein_model::params::TrackingParams;
-use skein_model::view::{Activity, StationView};
+use skein_model::view::{Activity, Resolved, StationView};
 use std::collections::BTreeMap;
 
 /// A drone follows an assignment for this long after the station made it: 10 s (the design note; D27's 10 s, after
@@ -130,13 +137,30 @@ pub fn assign_within(
         .take(most_slots)
         .collect();
     let (n, m) = (drones.len(), slots.len());
+    // The slot of the picture each drone holds, by its last heartbeat: the slot it reports, under its own name for
+    // the track and with its own position for it at that heartbeat's tick, resolved to a track of the picture. A drone
+    // handing its slot over holds none, and neither does one whose slot resolves to no track of the picture.
+    let reader = Reader::new(picture, view.tick, view.dt, view.tracking, view.custody);
+    let holds: Vec<Option<SlotId>> = drones
+        .iter()
+        .map(|(_, e)| {
+            let held = e.held.filter(|h| !h.handover)?;
+            match reader.resolve(held.slot.track, held.pos, e.reported_tick) {
+                Resolved::Track(track) => Some(SlotId {
+                    track,
+                    index: held.slot.index,
+                }),
+                Resolved::Unknown | Resolved::Elsewhere => None,
+            }
+        })
+        .collect();
     let mut weights: Vec<Option<i64>> = vec![None; n * m];
     for (r, (_, e)) in drones.iter().enumerate() {
         for (c, (slot, t)) in slots.iter().enumerate() {
             if scoring.reach(e.pos.horiz(), t.est.pos()).is_none() {
                 continue;
             }
-            let holder = e.held.is_some_and(|h| h.slot == *slot && !h.handover);
+            let holder = holds[r] == Some(*slot);
             weights[r * m + c] = scoring
                 .bid(e.pos, t.id, t.est.pos(), t.est.vel(), *slot, 0.0, holder)
                 .and_then(|(_, alt)| weight(alt.score()));
@@ -181,12 +205,15 @@ pub type Told<'a> = (&'a TrackReport, u64);
 /// with the station's position for its track, and who holds each slot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Order {
-    /// The assignment's `sent_tick`.
+    /// The assignment's `sent_tick`: the tick the station's positions hold at, since its report of a track is its
+    /// picture's estimate on the tick it decides.
     pub tick: u64,
-    /// This drone's slot and where the station holds its track; `None`: counted on, and given no slot.
+    /// This drone's slot, under the drone's own name for its track (`name_mine`), and where the station holds that
+    /// track; `None`: counted on, and given no slot.
     pub mine: Option<(SlotId, Vec2)>,
-    /// Every slot the assignment gives and its holder, in slot order.
-    pub holders: Vec<(SlotId, NodeId)>,
+    /// Every slot the assignment gives, as the station made it, and its holder, in the station's slot order: the
+    /// slot under the station's name for its track, and where the station held that track at `tick`.
+    pub holders: Vec<(Claimed, NodeId)>,
 }
 
 impl Order {
@@ -205,10 +232,19 @@ impl Order {
                 continue;
             }
             let mine = a.slots.iter().find(|s| s.holder == me);
+            let held_at = |s: &Assigned| Vec2::new(s.report.state[0], s.report.state[1]);
             *kept = Some(Self {
                 tick: m.sent_tick,
-                mine: mine.map(|s| (s.slot, Vec2::new(s.report.state[0], s.report.state[1]))),
-                holders: a.slots.iter().map(|s| (s.slot, s.holder)).collect(),
+                mine: mine.map(|s| (s.slot, held_at(s))),
+                holders: (a.slots.iter())
+                    .map(|s| {
+                        let on = Claimed {
+                            slot: s.slot,
+                            pos: held_at(s),
+                        };
+                        (on, s.holder)
+                    })
+                    .collect(),
             });
             told = mine.map(|s| (&s.report, m.sent_tick));
         }
@@ -217,22 +253,12 @@ impl Order {
 
     /// This drone's slot is on its own track `id`: the track the station's report of the slot fused into, or started,
     /// in the drone's tracker. Where that is another name than the station's, the drone's stands in its copy of the
-    /// order, for its own slot alone; an entry the station made under that name for another drone gives way to it, since
-    /// by the drone's tracker the two are one vehicle and the station gave this drone a slot on it.
-    pub fn name_mine(&mut self, id: TrackId, me: NodeId) {
-        let Some((slot, _)) = &mut self.mine else {
-            return;
-        };
-        let was = *slot;
-        if was.track == id {
-            return;
+    /// order, for its own slot alone. The station's other slots stand as it made them: which of the drone's tracks
+    /// each is on is resolved by position, round by round (`winners`).
+    pub fn name_mine(&mut self, id: TrackId) {
+        if let Some((slot, _)) = &mut self.mine {
+            slot.track = id;
         }
-        slot.track = id;
-        let now = *slot;
-        self.holders
-            .retain(|&(s, holder)| s != now && (s, holder) != (was, me));
-        self.holders.push((now, me));
-        self.holders.sort_by_key(|h| h.0);
     }
 
     /// Whether the drone still follows this order at `now`: through 10 s after the station made it.
@@ -240,45 +266,61 @@ impl Order {
         now.saturating_sub(self.tick) <= ORDER_LIVE_TICKS
     }
 
-    /// The order's holders as the auction's winners are held, so that the round settles a held slot against either by
-    /// the same code. A holder the station named cannot be outbid: its bid stands at infinity.
-    pub fn winners(&self) -> BTreeMap<SlotId, Claim> {
-        self.holders
-            .iter()
-            .map(|&(slot, holder)| {
-                (
-                    slot,
-                    Claim {
-                        holder,
-                        slot: Some(slot),
-                        bid: f64::INFINITY,
-                        tick: self.tick,
-                    },
-                )
-            })
-            .collect()
+    /// The order's holders as the auction's winners are held, by drone `me`'s own slots, so that its round settles a
+    /// held slot against either by the same code. A holder the station named cannot be outbid: its bid stands at
+    /// infinity.
+    ///
+    /// Each of the station's slots is resolved to one of the drone's tracks as a teammate's claim is (`resolve.rs`),
+    /// at the tick the station made the order, and stands on that track's slot of the same index; one about another
+    /// vehicle than the drone's track of that name stands on none. Two that land on one slot (the station holds one
+    /// vehicle as two tracks) leave the lower drone id. The drone's own slot is not resolved: it is the slot `mine`
+    /// names, and there the drone stands, whoever else the station's names put on it, since the station gave it that
+    /// slot.
+    pub fn winners(&self, reader: &Reader<'_>, me: NodeId) -> BTreeMap<SlotId, Claim> {
+        let standing = |on: Claimed, holder: NodeId| Claim {
+            holder,
+            on: Some(on),
+            bid: f64::INFINITY,
+            tick: self.tick,
+        };
+        let mut out: BTreeMap<SlotId, Claim> = BTreeMap::new();
+        for &(on, holder) in &self.holders {
+            if holder == me {
+                continue;
+            }
+            let Some(slot) = reader.slot(&on, self.tick).1 else {
+                continue;
+            };
+            if out.get(&slot).is_none_or(|w| holder < w.holder) {
+                out.insert(slot, standing(on, holder));
+            }
+        }
+        if let Some((slot, pos)) = self.mine {
+            out.insert(slot, standing(Claimed { slot, pos }, me));
+        }
+        out
     }
 
-    /// Follow one of this drone's own identity changes, as its claim table does (`ClaimTable::rename`).
+    /// Follow one of this drone's own identity changes in its own slot, as its own claim does
+    /// (`ClaimTable::rename`). The station's slots keep the station's names.
     pub fn rename(&mut self, from: TrackId, to: TrackId) {
         if let Some((slot, _)) = &mut self.mine
             && slot.track == from
         {
             slot.track = to;
         }
-        for (slot, _) in &mut self.holders {
-            if slot.track == from {
-                slot.track = to;
-            }
-        }
-        self.holders.sort_by_key(|h| h.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::track::kf::Estimate;
+    use skein_model::linalg;
     use skein_model::msg::Dest;
+    use skein_model::params::CustodyParams;
+
+    const DT: f64 = 0.1;
 
     fn slot(seq: u32) -> SlotId {
         SlotId {
@@ -295,6 +337,14 @@ mod tests {
             cov: [[0.0; 4]; 4],
             meas_tick: 0,
             source: GROUND_STATION,
+        }
+    }
+
+    /// The station's slot on track `seq` as an order keeps it: under the station's name, where `report` has it.
+    fn made(seq: u32) -> Claimed {
+        Claimed {
+            slot: slot(seq),
+            pos: Vec2::new(f64::from(seq), 0.0),
         }
     }
 
@@ -323,6 +373,24 @@ mod tests {
         }
     }
 
+    /// A confirmed track of the drone's at `pos`, moving at `vel`, 4 m and 3 m/s per axis.
+    fn track(id: TrackId, pos: Vec2, vel: Vec2) -> Track {
+        Track::confirmed(
+            id,
+            Estimate {
+                x: [pos.e, pos.n, vel.e, vel.n],
+                p: linalg::diag([16.0, 16.0, 9.0, 9.0]),
+            },
+            0,
+        )
+    }
+
+    /// The order's winners as drone `me` reads them at `now` through `tracks`.
+    fn winners(o: &Order, tracks: &[Track], me: NodeId, now: u64) -> BTreeMap<SlotId, Claim> {
+        let (tracking, custody) = (TrackingParams::default(), CustodyParams::default());
+        o.winners(&Reader::new(tracks, now, DT, &tracking, &custody), me)
+    }
+
     #[test]
     fn a_score_is_weighed_to_one_part_in_2_to_the_32_and_only_if_positive() {
         assert_eq!(weight(1.0), Some(1 << 32));
@@ -343,12 +411,13 @@ mod tests {
         let first = [assignment(0, 100, &[(7, 2)], &[3])];
         assert_eq!(Order::hear(&mut kept, &first, 4), None);
         assert_eq!(kept, None);
-        // Drone 3 is idle in it: kept, and with no slot there is no report for it.
+        // Drone 3 is idle in it: kept, and with no slot there is no report for it. Every slot is kept as the station
+        // made it, with the station's position for its track.
         assert_eq!(Order::hear(&mut kept, &first, 3), None);
         let idle = Order {
             tick: 100,
             mine: None,
-            holders: vec![(slot(7), 2)],
+            holders: vec![(made(7), 2)],
         };
         assert_eq!(kept, Some(idle.clone()));
         // An older one, and one of the same tick, change nothing; nor does a newer one that does not cover it, nor one
@@ -372,7 +441,7 @@ mod tests {
             Some(Order {
                 tick: 110,
                 mine: Some((slot(9), Vec2::new(9.0, 0.0))),
-                holders: vec![(slot(7), 2), (slot(9), 3)],
+                holders: vec![(made(7), 2), (made(9), 3)],
             })
         );
     }
@@ -394,12 +463,165 @@ mod tests {
         let o = Order {
             tick: 40,
             mine: None,
-            holders: vec![(slot(1), 6), (slot(2), 3)],
+            holders: vec![(made(1), 6), (made(2), 3)],
         };
-        let w = o.winners();
+        // A drone with no track of its own: each slot stands under the station's name for it.
+        let w = winners(&o, &[], 9, 45);
         assert_eq!(w.len(), 2);
         assert_eq!((w[&slot(1)].holder, w[&slot(2)].holder), (6, 3));
         assert!(w.values().all(|c| c.bid == f64::INFINITY && c.tick == 40));
+        assert_eq!(w[&slot(1)].on, Some(made(1)), "as the station made it");
+    }
+
+    /// The central arm's half of the fault (design note `2026-11-24-identity-under-scarcity`, "What is built", 3): a
+    /// drone read the station's holders by name. The station and a drone name one vehicle differently, so by name the
+    /// drone did not know its successor; and where the station's name for another vehicle was the drone's own for
+    /// its track, by name the drone gave its vehicle up.
+    #[test]
+    fn an_orders_slots_are_read_through_the_drones_own_tracks() {
+        let (x, s, far) = (slot(4).track, slot(9).track, Vec2::new(5000.0, 0.0));
+        let here = Vec2::new(2000.0, 3000.0);
+        let on = |track, pos| Claimed {
+            slot: SlotId { track, index: 0 },
+            pos,
+        };
+        // The drone, 5, holds a vehicle as X. The station holds it as S, and gives its slot to drone 6.
+        let tracks = [track(x, here, Vec2::ZERO)];
+        let o = Order {
+            tick: 40,
+            mine: None,
+            holders: vec![(on(s, here + Vec2::new(6.0, -3.0)), 6)],
+        };
+        assert!(
+            tracks.iter().all(|t| t.id != s),
+            "the premise: the drone has no track S"
+        );
+        let w = winners(&o, &tracks, 5, 40);
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[&slot(4)].holder, 6, "on the drone's slot of its track X");
+        // The station gives drone 3 a slot it names X, on another vehicle 3 km off: by name it is the drone's slot,
+        // and by position it is on no track of the drone's, and stands on none of its slots.
+        let o = Order {
+            tick: 40,
+            mine: None,
+            holders: vec![(on(x, far), 3)],
+        };
+        assert_eq!(
+            o.holders[0].0.slot,
+            slot(4),
+            "the premise: the drone's own name"
+        );
+        assert!(winners(&o, &tracks, 5, 40).is_empty());
+        // The slot's index is the station's.
+        let second = Claimed {
+            slot: SlotId { track: s, index: 1 },
+            pos: here,
+        };
+        let o = Order {
+            tick: 40,
+            mine: None,
+            holders: vec![(on(s, here), 6), (second, 7)],
+        };
+        let w = winners(&o, &tracks, 5, 40);
+        let at = |index| SlotId { track: x, index };
+        assert_eq!((w[&at(0)].holder, w[&at(1)].holder, w.len()), (6, 7, 2));
+    }
+
+    #[test]
+    fn two_of_the_stations_slots_on_one_of_the_drones_leave_the_lower_id() {
+        let (x, s, t) = (slot(4).track, slot(8).track, slot(9).track);
+        let here = Vec2::new(2000.0, 3000.0);
+        let tracks = [track(x, here, Vec2::ZERO)];
+        let on = |track| Claimed {
+            slot: SlotId { track, index: 0 },
+            pos: here,
+        };
+        // The station holds the vehicle as two tracks, and gives one to drone 7 and one to drone 6.
+        for holders in [vec![(on(s), 7), (on(t), 6)], vec![(on(s), 6), (on(t), 7)]] {
+            let o = Order {
+                tick: 40,
+                mine: None,
+                holders,
+            };
+            let w = winners(&o, &tracks, 5, 40);
+            assert_eq!((w.len(), w[&slot(4)].holder), (1, 6));
+        }
+    }
+
+    #[test]
+    fn a_drone_stands_on_its_own_slot_whoever_else_the_stations_names_put_there() {
+        let (x, s, t) = (slot(4).track, slot(8).track, slot(9).track);
+        let here = Vec2::new(2000.0, 3000.0);
+        let tracks = [track(x, here, Vec2::ZERO)];
+        let on = |track| Claimed {
+            slot: SlotId { track, index: 0 },
+            pos: here,
+        };
+        // The station holds the drone's vehicle as S and as T. It gave the drone the slot on S, which the drone took
+        // under its own name X; the slot on T it gave to another drone, of a lower id or a higher.
+        for (me, other) in [(5, 3), (5, 7)] {
+            let o = Order {
+                tick: 40,
+                mine: Some((slot(4), here)),
+                holders: vec![(on(s), me), (on(t), other)],
+            };
+            let reader_alone = Order {
+                mine: None,
+                ..o.clone()
+            };
+            assert_eq!(
+                winners(&reader_alone, &tracks, 0, 40)[&slot(4)].holder,
+                me.min(other),
+                "the premise: resolved like any other, the lower id would stand"
+            );
+            let w = winners(&o, &tracks, me, 40);
+            assert_eq!((w.len(), w[&slot(4)].holder), (1, me), "other {other}");
+            assert_eq!(
+                w[&slot(4)].on,
+                Some(Claimed {
+                    slot: slot(4),
+                    pos: here
+                })
+            );
+        }
+        // Its own entry is not resolved: the station places its track 3 km from where the drone holds it, and it
+        // stands on its slot all the same. The station's entry for it, by the station's name, is not read twice.
+        let o = Order {
+            tick: 40,
+            mine: Some((slot(4), Vec2::new(5000.0, 3000.0))),
+            holders: vec![(
+                Claimed {
+                    slot: SlotId { track: s, index: 0 },
+                    pos: Vec2::new(5000.0, 3000.0),
+                },
+                5,
+            )],
+        };
+        let w = winners(&o, &tracks, 5, 40);
+        assert_eq!((w.len(), w[&slot(4)].holder), (1, 5));
+    }
+
+    #[test]
+    fn the_stations_position_is_compared_at_the_tick_the_order_was_made() {
+        let (x, s) = (slot(4).track, slot(9).track);
+        // The drone's track is at 2,150 m east at tick 100, driving east at 15 m/s: 10 s before, when the station made
+        // the order, it was at 2,000 m, which is where the station held it.
+        let tracks = [track(x, Vec2::new(2150.0, 3000.0), Vec2::new(15.0, 0.0))];
+        let o = Order {
+            tick: 0,
+            mine: None,
+            holders: vec![(
+                Claimed {
+                    slot: SlotId { track: s, index: 0 },
+                    pos: Vec2::new(2000.0, 3000.0),
+                },
+                6,
+            )],
+        };
+        assert_eq!(winners(&o, &tracks, 5, 100)[&slot(4)].holder, 6);
+        // The premise: read as the track's place now, 150 m off, it is outside the gate (d² is 54).
+        let stale = Order { tick: 100, ..o };
+        assert!(!winners(&stale, &tracks, 5, 100).contains_key(&slot(4)));
     }
 
     #[test]
@@ -408,22 +630,24 @@ mod tests {
         let order = || Order {
             tick: 40,
             mine: Some((slot(9), Vec2::ZERO)),
-            holders: vec![(slot(2), other), (slot(9), me)],
+            holders: vec![(made(2), other), (made(9), me)],
         };
         let track = |seq| slot(seq).track;
         // The same name: nothing moves.
         let mut o = order();
-        o.name_mine(track(9), me);
+        o.name_mine(track(9));
         assert_eq!(o, order());
-        // The drone holds the vehicle as track 4: its slot is on that track, and the station's other slots stand.
-        o.name_mine(track(4), me);
+        // The drone holds the vehicle as track 4: its slot is on that track, and the station's slots stand as the
+        // station made them, its own for this drone among them.
+        o.name_mine(track(4));
         assert_eq!(o.mine, Some((slot(4), Vec2::ZERO)));
-        assert_eq!(o.holders, vec![(slot(2), other), (slot(4), me)]);
-        // The station gave another drone a slot under the drone's name for its own: this drone's stands.
+        assert_eq!(o.holders, order().holders);
+        // The station gave another drone a slot under the drone's name for its own: that entry stands too, and is
+        // read by its position.
         let mut o = order();
-        o.name_mine(track(2), me);
+        o.name_mine(track(2));
         assert_eq!(o.mine, Some((slot(2), Vec2::ZERO)));
-        assert_eq!(o.holders, vec![(slot(2), me)]);
+        assert_eq!(o.holders, order().holders);
         // The slot's index is the station's: the second slot of a track stays its second.
         let second = SlotId {
             track: track(9),
@@ -432,9 +656,9 @@ mod tests {
         let mut o = Order {
             tick: 40,
             mine: Some((second, Vec2::ZERO)),
-            holders: vec![(slot(9), other), (second, me)],
+            holders: vec![],
         };
-        o.name_mine(track(4), me);
+        o.name_mine(track(4));
         assert_eq!(
             o.mine.unwrap().0,
             SlotId {
@@ -442,38 +666,33 @@ mod tests {
                 ..slot(4)
             }
         );
-        assert_eq!(
-            o.holders,
-            vec![
-                (
-                    SlotId {
-                        index: 1,
-                        ..slot(4)
-                    },
-                    me
-                ),
-                (slot(9), other)
-            ]
-        );
         // Counted on and given no slot: nothing to name.
         let mut idle = Order {
             tick: 40,
             mine: None,
-            holders: vec![(slot(9), other)],
+            holders: vec![(made(9), other)],
         };
-        idle.name_mine(track(4), me);
-        assert_eq!(idle.holders, vec![(slot(9), other)]);
+        idle.name_mine(track(4));
+        assert_eq!((idle.mine, idle.holders), (None, vec![(made(9), other)]));
     }
 
     #[test]
-    fn an_order_follows_the_drones_own_renames() {
+    fn an_order_follows_the_drones_own_renames_in_its_own_slot_alone() {
         let mut o = Order {
             tick: 40,
             mine: Some((slot(9), Vec2::ZERO)),
-            holders: vec![(slot(2), 3), (slot(9), 5)],
+            holders: vec![(made(2), 3), (made(9), 5)],
         };
         o.rename(TrackId { origin: 1, seq: 9 }, TrackId { origin: 1, seq: 0 });
         assert_eq!(o.mine, Some((slot(0), Vec2::ZERO)));
-        assert_eq!(o.holders, vec![(slot(0), 5), (slot(2), 3)], "in slot order");
+        assert_eq!(
+            o.holders,
+            vec![(made(2), 3), (made(9), 5)],
+            "the station's names stand"
+        );
+        // A rename of a track the drone's slot is not on moves nothing.
+        let before = o.clone();
+        o.rename(TrackId { origin: 1, seq: 2 }, TrackId { origin: 1, seq: 7 });
+        assert_eq!(o, before);
     }
 }

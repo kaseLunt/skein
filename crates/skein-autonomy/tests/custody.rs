@@ -7,7 +7,7 @@ use common::{DT, GROUND_M, World, det, drone_view, id, report, world};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{
-    Claim, Dest, GROUND_STATION, Heartbeat, Message, NodeId, Payload, SlotId, TrackId,
+    Claim, Claimed, Dest, GROUND_STATION, Heartbeat, Message, NodeId, Payload, SlotId, TrackId,
 };
 use skein_model::params::Helpers;
 use skein_model::radio_observation::{RadioNeighbor, RadioReport};
@@ -25,8 +25,8 @@ fn slot(track: TrackId) -> SlotId {
     SlotId { track, index: 0 }
 }
 
-/// Drone `from`'s allocation gossip holding one claim.
-fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
+/// Drone `from`'s allocation gossip holding one claim: on slot `s`, whose track it holds at `pos`.
+fn claim_msg(from: u32, sent_tick: u64, s: SlotId, pos: Vec2, bid: f64) -> Message {
     Message {
         from,
         seq: 0,
@@ -35,7 +35,7 @@ fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
         payload: Payload::Allocation {
             claims: vec![Claim {
                 holder: from,
-                slot: Some(s),
+                on: Some(Claimed { slot: s, pos }),
                 bid,
                 tick: sent_tick,
             }],
@@ -284,7 +284,7 @@ fn a_searching_relay_holds_its_position_and_keeps_no_search_goal() {
     // its heartbeat's value is 0.
     let r = stranded_searcher(159, &[1, 2]);
     let (claim, goal) = gossip(&r).expect("drone 1's round is on tick 159");
-    assert_eq!((claim.slot, goal), (None, None));
+    assert_eq!((claim.slot(), goal), (None, None));
     assert_eq!(
         r.brain.duty(),
         Duty::Search {
@@ -330,7 +330,7 @@ fn the_relay_gives_up_its_slot_make_before_break_and_bids_again_only_once_it_is_
             inbox.push(station_heartbeat(k - 1, &[1, 2]));
         }
         if (462..=502).contains(&k) && k % 10 == 2 {
-            inbox.push(claim_msg(2, k - 1, held, 0.5));
+            inbox.push(claim_msg(2, k - 1, held, vehicle(k - 1), 0.5));
         }
         if k == 475 {
             inbox.push(report(2, 474, id(1, 0), vehicle(474), Vec2::new(10.0, 0.0)));
@@ -343,7 +343,7 @@ fn the_relay_gives_up_its_slot_make_before_break_and_bids_again_only_once_it_is_
             200..=408 => assert_eq!(r.brain.slot(), None, "{case}: 30 s from its climb"),
             409 => {
                 let (claim, _) = gossip(&r).expect("a round");
-                assert_eq!(claim.slot, Some(held), "{case}");
+                assert_eq!(claim.slot(), Some(held), "{case}");
                 assert!(claim.bid > 0.0);
             }
             450 => assert!(!hold(&r).0, "{case}: not named yet, it flies its custody"),
@@ -353,7 +353,7 @@ fn the_relay_gives_up_its_slot_make_before_break_and_bids_again_only_once_it_is_
             }
             459 => {
                 let (claim, _) = gossip(&r).expect("a round");
-                assert_eq!((claim.slot, claim.bid), (Some(held), 0.0), "{case}");
+                assert_eq!((claim.slot(), claim.bid), (Some(held), 0.0), "{case}");
                 assert!(matches!(r.brain.duty(), Duty::Custody { .. }), "{case}");
                 assert_eq!(r.out.record.target, None, "{case}: it flies to no point");
             }
@@ -364,7 +364,7 @@ fn the_relay_gives_up_its_slot_make_before_break_and_bids_again_only_once_it_is_
                     r.brain.duty()
                 );
                 assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
-                assert_eq!(gossip(&r).expect("a round").0.slot, None, "{case}");
+                assert_eq!(gossip(&r).expect("a round").0.slot(), None, "{case}");
             }
             474 => assert!(matches!(r.brain.duty(), Duty::Handover { .. }), "{case}"),
             475 => {
@@ -407,12 +407,12 @@ fn a_relay_takes_back_a_slot_its_taker_drops_at_a_zero_bid() {
         }
         // Teammate 2 claims the slot at tick 461 and withdraws at 471.
         if k == 462 {
-            inbox.push(claim_msg(2, 461, held, 0.5));
+            inbox.push(claim_msg(2, 461, held, vehicle(461), 0.5));
         }
         if k == 472 {
-            let mut withdrawn = claim_msg(2, 471, held, 0.0);
+            let mut withdrawn = claim_msg(2, 471, held, vehicle(471), 0.0);
             if let Payload::Allocation { claims, .. } = &mut withdrawn.payload {
-                claims[0].slot = None;
+                claims[0].on = None;
             }
             inbox.push(withdrawn);
         }
@@ -432,7 +432,7 @@ fn a_relay_takes_back_a_slot_its_taker_drops_at_a_zero_bid() {
         }
     );
     let (claim, _) = gossip(&r).expect("a round on tick 479");
-    assert_eq!((claim.slot, claim.bid), (Some(held), 0.0));
+    assert_eq!((claim.slot(), claim.bid), (Some(held), 0.0));
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn a_custodians_record_shows_the_slot_and_the_cell_it_passed_over() {
     for k in 1..=29 {
         let mut inbox = vec![report(3, k - 1, id(3, 0), other, Vec2::ZERO)];
         if k % 10 == 1 {
-            inbox.push(claim_msg(2, k - 1, theirs, 10.0));
+            inbox.push(claim_msg(2, k - 1, theirs, other, 10.0));
         }
         r.tick(k, &inbox, &[det(k, vehicle(k))]);
     }
@@ -528,7 +528,7 @@ fn a_searchers_record_scores_a_slot_it_cannot_win() {
     for k in 1..=9 {
         let mut inbox = vec![report(3, k - 1, id(3, 0), other, Vec2::ZERO)];
         if k == 1 {
-            inbox.push(claim_msg(2, 0, theirs, 10.0));
+            inbox.push(claim_msg(2, 0, theirs, other, 10.0));
         }
         r.tick(k, &inbox, &[]);
     }
@@ -556,7 +556,7 @@ fn an_outbid_custodian_keeps_watching_until_the_new_one_reports() {
     // Drone 2 claims the slot with a far higher bid.
     r.tick(
         26,
-        &[claim_msg(2, 25, slot(id(1, 0)), 10.0)],
+        &[claim_msg(2, 25, slot(id(1, 0)), vehicle(25), 10.0)],
         &[det(26, vehicle(26))],
     );
     r.watch(27, 29);
@@ -580,7 +580,11 @@ fn an_outbid_custodian_gives_up_when_the_new_one_never_reports() {
     let s = slot(id(1, 0));
     // Drone 2 outbids drone 1 and keeps its claim alive every round, but never reports the
     // vehicle: the handover cannot complete.
-    r.tick(26, &[claim_msg(2, 25, s, 10.0)], &[det(26, vehicle(26))]);
+    r.tick(
+        26,
+        &[claim_msg(2, 25, s, vehicle(25), 10.0)],
+        &[det(26, vehicle(26))],
+    );
     r.watch(27, 29);
     let Duty::Handover { until, .. } = r.brain.duty() else {
         panic!("handover expected, found {:?}", r.brain.duty());
@@ -589,7 +593,7 @@ fn an_outbid_custodian_gives_up_when_the_new_one_never_reports() {
     assert_eq!(until, 29 + 300);
     for k in 30..until {
         let inbox = if k % 10 == 5 {
-            vec![claim_msg(2, k - 1, s, 10.0)]
+            vec![claim_msg(2, k - 1, s, vehicle(k - 1), 10.0)]
         } else {
             Vec::new()
         };
@@ -612,7 +616,11 @@ fn a_custodian_handing_over_takes_the_slot_back_when_the_new_claim_lapses() {
     let mut r = Run::new();
     r.watch(1, 25);
     let s = slot(id(1, 0));
-    r.tick(26, &[claim_msg(2, 25, s, 10.0)], &[det(26, vehicle(26))]);
+    r.tick(
+        26,
+        &[claim_msg(2, 25, s, vehicle(25), 10.0)],
+        &[det(26, vehicle(26))],
+    );
     r.watch(27, 29);
     assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
     // Drone 2 falls silent: its claim, made at tick 25, expires once it is more than 50 ticks
@@ -658,7 +666,7 @@ fn an_outbid_drone_that_never_saw_the_vehicle_lets_go_at_once() {
     assert!(matches!(r.brain.duty(), Duty::Custody { .. }));
     let inbox = [
         report(3, 18, id(3, 0), far, Vec2::ZERO),
-        claim_msg(2, 18, slot(id(3, 0)), 10.0),
+        claim_msg(2, 18, slot(id(3, 0)), far, 10.0),
     ];
     r.tick(19, &inbox, &[]);
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
@@ -672,7 +680,7 @@ fn a_slot_whose_lease_expired_is_free_to_claim() {
     // Drone 2 claimed the track at tick 5 and then fell silent.
     let first = [
         report(3, 4, id(3, 0), far, Vec2::ZERO),
-        claim_msg(2, 5, slot(id(3, 0)), 10.0),
+        claim_msg(2, 5, slot(id(3, 0)), far, 10.0),
     ];
     r.tick(6, &first, &[]);
     for k in (9..=59).step_by(10) {
@@ -698,7 +706,7 @@ fn outbidding_a_live_holder_is_a_win_from_it_even_after_an_earlier_lease_expired
     // Drone 2 (A) claimed the slot at tick 5 and then fell silent.
     let first = [
         report(3, 4, id(3, 0), far, Vec2::ZERO),
-        claim_msg(2, 5, s, 10.0),
+        claim_msg(2, 5, s, far, 10.0),
     ];
     r.tick(6, &first, &[]);
     for k in (9..=49).step_by(10) {
@@ -710,7 +718,7 @@ fn outbidding_a_live_holder_is_a_win_from_it_even_after_an_earlier_lease_expired
     // however long ago A's claim expired.
     let inbox = [
         report(3, 58, id(3, 0), far, Vec2::ZERO),
-        claim_msg(4, 58, s, 0.001),
+        claim_msg(4, 58, s, far, 0.001),
     ];
     r.tick(59, &inbox, &[]);
     assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == s));
@@ -729,7 +737,7 @@ fn only_the_custodian_reports_a_held_track() {
     // Drone 2 holds the vehicle as (2, 0) and reports it; drone 1 sees it too.
     for k in 1..=40 {
         let theirs = report(2, k - 1, id(2, 0), vehicle(k - 1), Vec2::new(10.0, 0.0));
-        let claim = claim_msg(2, k - 1, slot(id(2, 0)), 10.0);
+        let claim = claim_msg(2, k - 1, slot(id(2, 0)), vehicle(k - 1), 10.0);
         r.tick(k, &[theirs, claim], &[det(k, vehicle(k))]);
         assert!(r.reports().is_empty(), "drone 1 reported at tick {k}");
     }
@@ -792,7 +800,7 @@ fn a_custodians_slot_follows_its_track_to_a_new_identity() {
     assert!(
         claims
             .iter()
-            .any(|c| c.holder == 5 && c.slot == Some(slot(id(3, 4))))
+            .any(|c| c.holder == 5 && c.slot() == Some(slot(id(3, 4))))
     );
 }
 
@@ -848,7 +856,7 @@ fn a_second_slot_is_retired_when_the_track_leaves_the_high_priority_area() {
     for k in 1..=9 {
         let mut inbox = vec![report(3, k - 1, id(3, 0), far, Vec2::ZERO)];
         if k == 1 {
-            inbox.push(claim_msg(2, 1, slot(id(3, 0)), 10.0));
+            inbox.push(claim_msg(2, 1, slot(id(3, 0)), far, 10.0));
         }
         r.tick(k, &inbox, &[]);
     }
@@ -883,24 +891,50 @@ fn a_renamed_slots_claim_still_shows_its_holder_to_a_teammate() {
     let mut r = Run::new();
     // Drone 1 first knows the vehicle as (5, 0), reported and claimed by drone 5.
     let theirs = report(5, 1, id(5, 0), vehicle(1), Vec2::new(10.0, 0.0));
-    let claim = claim_msg(5, 1, slot(id(5, 0)), 10.0);
+    let claim = claim_msg(5, 1, slot(id(5, 0)), vehicle(1), 10.0);
     r.tick(1, &[theirs, claim], &[]);
     // Drone 3 reports the same vehicle under the lower identity (3, 4): drone 1's own copy of
-    // the track renames (as in `a_custodians_slot_follows_its_track_to_a_new_identity`), and its
-    // stored claim on (5, 0) follows at once, keeping drone 5 as the slot's holder.
+    // the track renames (as in `a_custodians_slot_follows_its_track_to_a_new_identity`). Drone 5's
+    // claim stands as drone 5 made it, on (5, 0), a name drone 1 now holds no track under.
     let theirs2 = report(3, 2, id(3, 4), vehicle(2), Vec2::new(10.0, 0.0));
     r.tick(2, &[theirs2], &[]);
     assert_eq!(
-        r.brain.claims().get(5).and_then(|c| c.slot),
-        Some(slot(id(3, 4)))
+        r.brain
+            .perception()
+            .tracks()
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>(),
+        vec![id(3, 4)]
     );
-    // At its own next allocation round, drone 1 is still a searcher: the renamed slot's holder
-    // is visible in its claim table, so it cannot claim the slot for free in the window before
-    // drone 5's next round.
+    assert_eq!(
+        r.brain.claims().get(5).and_then(|c| c.slot()),
+        Some(slot(id(5, 0)))
+    );
+    // At its own next allocation round, drone 1 is still a searcher: the claim's position resolves it to
+    // drone 1's renamed track, so the slot's holder is visible and it cannot claim the slot for free in
+    // the window before drone 5's next round. Its card lists drone 5 on the slot by drone 1's own name.
     for k in 3..=9 {
         r.tick(k, &[], &[]);
     }
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    let rows = &r.out.record.claims;
+    assert_eq!(
+        rows.iter().map(|c| (c.holder, c.slot)).collect::<Vec<_>>(),
+        vec![(5, Some(slot(id(3, 4))))]
+    );
+    // And it passes the claim on as drone 5 made it.
+    let relayed = r.out.outbox.iter().find_map(|o| match &o.payload {
+        Payload::Allocation { claims, .. } => claims.iter().find(|c| c.holder == 5).copied(),
+        _ => None,
+    });
+    assert_eq!(
+        relayed.and_then(|c| c.on),
+        Some(Claimed {
+            slot: slot(id(5, 0)),
+            pos: vehicle(1)
+        })
+    );
 }
 
 #[test]
@@ -913,14 +947,14 @@ fn a_claim_arriving_with_the_renaming_report_still_shows_its_holder() {
         &[],
     );
     // Drone 3's renaming report and drone 5's claim on the pre-rename identity (5, 0) arrive in
-    // the very same inbox: `ingest` must not merge the claim's old identity after the rename has
-    // already run, or the merged claim would be stuck naming a slot nothing tracks any more.
+    // the very same inbox. The claim is kept as it was made, naming a slot drone 1 tracks nothing
+    // under any more, and is read through the track it resolves to.
     let theirs = report(3, 2, id(3, 4), vehicle(2), Vec2::new(10.0, 0.0));
-    let claim = claim_msg(5, 1, slot(id(5, 0)), 10.0);
+    let claim = claim_msg(5, 1, slot(id(5, 0)), vehicle(1), 10.0);
     r.tick(2, &[theirs, claim], &[]);
     assert_eq!(
-        r.brain.claims().get(5).and_then(|c| c.slot),
-        Some(slot(id(3, 4)))
+        r.brain.claims().get(5).and_then(|c| c.slot()),
+        Some(slot(id(5, 0)))
     );
     // At its own next allocation round, drone 1 is still a searcher: it must not win the renamed
     // slot for free before drone 5's next round.

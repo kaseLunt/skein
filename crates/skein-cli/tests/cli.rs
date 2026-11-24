@@ -6,7 +6,7 @@ use skein_cli::{
 };
 use skein_engine::evaluator::{
     BridgedSummary, EpisodeSummary, FromFirstAttended, IdentitySummary, NameCount, NamesSummary,
-    OnDutySummary, SurplusSummary, UnattendedSummary,
+    OnDutySummary, ResolutionCounts, ResolutionSummary, SurplusSummary, UnattendedSummary,
 };
 use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
 use skein_engine::scenario::{
@@ -995,7 +995,30 @@ fn identity_figures(seed: u64, k: u64) -> SeedIdentity {
                 names_on_two_vehicles: count(60),
                 vehicles_under_two_names: count(70),
             },
+            resolutions: resolution_figures(k),
         },
+    }
+}
+
+/// A count of the claims resolved with a different number in every figure, each a multiple of `k`.
+fn resolution_figures(k: u64) -> ResolutionSummary {
+    let counts = |base: u64| ResolutionCounts {
+        right_same_name: base * k,
+        right_other_name: (base + 1) * k,
+        wrong_same_name: (base + 2) * k,
+        wrong_other_name: (base + 3) * k,
+        missed: (base + 4) * k,
+        unresolved: (base + 5) * k,
+        claimant_on_no_vehicle: (base + 6) * k,
+        track_on_no_vehicle: (base + 7) * k,
+    };
+    ResolutionSummary {
+        read: 80 * k,
+        by_rule: counts(81),
+        by_name: counts(91),
+        set_against_none_missed: 101 * k,
+        set_against_none_unresolved: 102 * k,
+        claims_not_kept: 103 * k,
     }
 }
 
@@ -1068,6 +1091,16 @@ fn check_identity_counts_each_seed_as_the_run_does_and_averages_them_in_order() 
     let (a, b) = (&c.seeds[0].identity, &c.seeds[1].identity);
     assert!(a.duplicate_custody.episodes > 0 && b.unattended_vehicles.episodes.vehicle_ticks > 0);
     assert_ne!(a, b);
+    // The claims resolved are the seeds' as one count: each figure is the sum of theirs. Both seeds read claims, in
+    // different numbers, and some under another name than the track they were read as on.
+    assert_eq!(c.resolutions, a.resolutions.plus(&b.resolutions));
+    assert!(a.resolutions.read > 0 && b.resolutions.read > 0);
+    assert_ne!(a.resolutions.read, b.resolutions.read);
+    assert!(c.resolutions.by_rule.right_other_name > 0);
+    assert_eq!(
+        c.resolutions.by_rule.right_other_name,
+        a.resolutions.by_rule.right_other_name + b.resolutions.by_rule.right_other_name
+    );
     // As written it names no arm; the figures are integers and seconds under the names a reader pairs them by.
     let json = serde_json::to_value(&c).unwrap();
     assert!(json.get("arm").is_none());
@@ -1075,6 +1108,24 @@ fn check_identity_counts_each_seed_as_the_run_does_and_averages_them_in_order() 
     assert!(first["duplicate_custody"]["over_30s"].is_u64());
     assert!(first["unattended_vehicles"]["episodes"]["longest_s"].is_f64());
     assert!(json["mean"]["duplicate_over_30s"].is_f64());
+    assert!(json["resolutions"]["by_rule"]["wrong_other_name"].is_u64());
+    assert!(first["resolutions"]["by_name"]["missed"].is_u64());
+    assert!(first["resolutions"]["read"].is_u64());
+}
+
+#[test]
+fn several_seeds_claims_resolved_are_summed_figure_by_figure() {
+    // Three seeds whose every figure is 2, 6 and 1 times a number of its own: each sum is 9 times that number, so a
+    // figure summed into another's field shows.
+    let seeds = [
+        identity_figures(1, 2),
+        identity_figures(2, 6),
+        identity_figures(3, 1),
+    ];
+    let sum = (seeds.iter()).fold(ResolutionSummary::default(), |sum, s| {
+        sum.plus(&s.identity.resolutions)
+    });
+    assert_eq!(sum, resolution_figures(9));
 }
 
 #[test]

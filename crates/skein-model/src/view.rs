@@ -2,7 +2,7 @@
 
 use crate::geom::{Vec2, Vec3};
 use crate::mission::{CellGrid, MissionArea, SearchCell, search_cells};
-use crate::msg::{Claim, Dest, Message, NodeId, OperatorInput, PatrolArea, Payload, SlotId};
+use crate::msg::{Dest, Message, NodeId, OperatorInput, PatrolArea, Payload, SlotId, TrackId};
 use crate::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use crate::radio::RadioParams;
 use crate::radio_observation::RadioObservation;
@@ -195,6 +195,18 @@ impl Alternative {
     }
 }
 
+/// A winning claim as a drone's decision record lists it: who holds the slot, at what bid, claimed when. `slot` is
+/// the drone's own name for it: the track of its own that the claim resolved to (M2 spec §5.2) with the claim's
+/// index, or the claimant's name where the claim resolved to no track of this drone's. The claim's position stays
+/// in the auction (`msg::Claim`): the card needs none.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClaimRow {
+    pub holder: NodeId,
+    pub slot: Option<SlotId>,
+    pub bid: f64,
+    pub tick: u64,
+}
+
 /// Why a drone is doing what it is doing (spec §6.7). Powers the "why?" panel.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DecisionRecord {
@@ -214,8 +226,8 @@ pub struct DecisionRecord {
     /// The index in `alternatives` of the option the drone is carrying out: the slot it holds or
     /// hands over, or its search goal. `None` before the first round, or when it has neither.
     pub chosen: Option<u8>,
-    /// The winning claims this drone knows, in slot order.
-    pub claims: Vec<Claim>,
+    /// The winning claims this drone knows, in slot order, each slot under this drone's own name for it.
+    pub claims: Vec<ClaimRow>,
     /// Normalized innovation squared of the held track's latest own update.
     pub nis: Option<f64>,
 }
@@ -226,12 +238,39 @@ pub struct Outgoing {
     pub payload: Payload,
 }
 
+/// What another node's reference to a track resolved to among the reader's own tracks (M2 spec §5.2;
+/// `skein_autonomy::resolve` holds the rule).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolved {
+    /// The reader's own track of this identity.
+    Track(TrackId),
+    /// No track of the reader's, and none of them bears the reference's name: it stands under that name, as in M1.
+    Unknown,
+    /// No track of the reader's, though one bears the reference's name: the reference is about another vehicle than
+    /// that track's, and is set against none.
+    Elsewhere,
+}
+
+/// One claim of another drone's as a drone's allocation round read it: the claim, by its holder and the tick it was
+/// made on, the identity it names, and what that resolved to. A round lists every one it read, for the evaluator to
+/// set against the truth. No decision reads the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub holder: NodeId,
+    pub tick: u64,
+    pub named: TrackId,
+    pub to: Resolved,
+}
+
 /// A drone's outputs for one tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Intents {
     pub motion: Option<MotionCommand>,
     pub outbox: Vec<Outgoing>,
     pub record: DecisionRecord,
+    /// On the tick of an allocation round, each claim of another drone's that the round read (`Resolution`); empty
+    /// on every other tick.
+    pub resolutions: Vec<Resolution>,
 }
 
 impl Intents {
@@ -239,6 +278,7 @@ impl Intents {
         self.motion = None;
         self.outbox.clear();
         self.record = DecisionRecord::default();
+        self.resolutions.clear();
     }
 }
 

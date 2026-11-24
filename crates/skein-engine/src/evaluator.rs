@@ -38,7 +38,8 @@
 //! also reads, against the truth, which true vehicle each drone on duty stands on (`identity`) and which each drone's
 //! tracks stand for (`names`), and counts duplicate custody, custodians beyond a vehicle's slots, vehicles with no
 //! drone on duty, and names that diverge between drones (`IdentitySummary` defines each). Integer counts in the state,
-//! as the others are.
+//! as the others are. And it sets each claim a drone's round resolved to one of its own tracks (M2 spec §5.2) against
+//! the vehicle the claimant held (`claims`, `resolutions`; `ResolutionSummary`).
 
 use serde::{Deserialize, Serialize};
 use skein_autonomy::Track;
@@ -47,6 +48,7 @@ use skein_model::geom::Vec2;
 use skein_model::linalg;
 use skein_model::msg::{Held, NodeId, TrackId};
 use skein_model::stats::mean_bounds_95;
+use skein_model::view::{Resolution, Resolved};
 use std::collections::BTreeMap;
 
 /// A vehicle is held when a track contains its true position within Mahalanobis distance 3
@@ -590,6 +592,11 @@ struct Identity {
     samples_sharing: u64,
     split_vehicles: u64,
     samples_split: u64,
+    /// By drone id, its claims on a slot that a teammate may still read: the tick each was made on and the vehicle
+    /// its position stood for on that tick, oldest first (`Evaluator::claims`).
+    claimed: Vec<Vec<(u64, Option<u32>)>>,
+    /// The claims the drones' rounds read, and how each stands against the truth (`Evaluator::resolutions`).
+    resolutions: ResolutionSummary,
 }
 
 impl Identity {
@@ -651,6 +658,7 @@ impl Identity {
                     samples_with_any: self.samples_split,
                 },
             },
+            resolutions: self.resolutions.clone(),
         }
     }
 }
@@ -668,6 +676,8 @@ pub struct IdentityScratch {
     pairs: Vec<(TrackId, usize)>,
     /// Per vehicle, the identities it stands under.
     names: Vec<u32>,
+    /// One drone's confirmed tracks, in identity order, each with the vehicle it stands for.
+    stands: Vec<(TrackId, Option<usize>)>,
 }
 
 /// Episodes as a run reports them (M2 spec §13): how many and their vehicle-ticks, those over 30 s (more than
@@ -749,6 +759,106 @@ pub struct NamesSummary {
     pub vehicles_under_two_names: NameCount,
 }
 
+/// One reading of the claims the drones' rounds read, each set against the truth. The claimant's vehicle is the one
+/// its claim's position stood for on the tick the claim was made. A claim is
+/// - *right* when it is read as on a track of the reader's that stands for that vehicle now: `right_same_name` where
+///   that track bears the claim's own identity, `right_other_name` where it bears another;
+/// - *wrong* when it is read as on a track of the reader's that stands for another vehicle, split likewise;
+/// - *missed* when it is read as on no track of the reader's while the reader holds a confirmed track that stands
+///   for that vehicle;
+/// - *unresolved*, rightly, when it is read as on none and the reader holds no such track.
+///
+/// Counted apart, and in none of those: `claimant_on_no_vehicle`, a claim whose position stood for no vehicle when
+/// it was made; and `track_on_no_vehicle`, a claim read as on a track of the reader's that stands for none now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResolutionCounts {
+    pub right_same_name: u64,
+    pub right_other_name: u64,
+    pub wrong_same_name: u64,
+    pub wrong_other_name: u64,
+    pub missed: u64,
+    pub unresolved: u64,
+    pub claimant_on_no_vehicle: u64,
+    pub track_on_no_vehicle: u64,
+}
+
+/// How one claim stands in one reading (`ResolutionCounts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Standing {
+    Right { same_name: bool },
+    Wrong { same_name: bool },
+    Missed,
+    Unresolved,
+    ClaimantOnNoVehicle,
+    TrackOnNoVehicle,
+}
+
+impl ResolutionCounts {
+    /// These counts and `other`'s, added figure by figure.
+    pub fn plus(&self, other: &Self) -> Self {
+        Self {
+            right_same_name: self.right_same_name + other.right_same_name,
+            right_other_name: self.right_other_name + other.right_other_name,
+            wrong_same_name: self.wrong_same_name + other.wrong_same_name,
+            wrong_other_name: self.wrong_other_name + other.wrong_other_name,
+            missed: self.missed + other.missed,
+            unresolved: self.unresolved + other.unresolved,
+            claimant_on_no_vehicle: self.claimant_on_no_vehicle + other.claimant_on_no_vehicle,
+            track_on_no_vehicle: self.track_on_no_vehicle + other.track_on_no_vehicle,
+        }
+    }
+
+    fn count(&mut self, standing: Standing) {
+        *match standing {
+            Standing::Right { same_name: true } => &mut self.right_same_name,
+            Standing::Right { same_name: false } => &mut self.right_other_name,
+            Standing::Wrong { same_name: true } => &mut self.wrong_same_name,
+            Standing::Wrong { same_name: false } => &mut self.wrong_other_name,
+            Standing::Missed => &mut self.missed,
+            Standing::Unresolved => &mut self.unresolved,
+            Standing::ClaimantOnNoVehicle => &mut self.claimant_on_no_vehicle,
+            Standing::TrackOnNoVehicle => &mut self.track_on_no_vehicle,
+        } += 1;
+    }
+}
+
+/// The claims the drones' allocation rounds read, against the truth (M2 spec §5.2's misresolutions; design note
+/// `2026-11-24-identity-under-scarcity`, its addendum's rule for the constants). `read` counts each claim of another
+/// drone's on a slot that a drone's round resolved, once for each round that read it.
+/// - `by_rule`: the claim as the round read it, resolved by position and name to one of the reader's confirmed
+///   tracks, or to none.
+/// - `by_name`: the same claim as it was read before claims carried position, in the same run: on the reader's
+///   confirmed track of the claim's own identity, if it holds one, and on none otherwise. It moves no decision.
+/// - `set_against_none_missed` and `set_against_none_unresolved`: of `by_rule`'s missed and unresolved claims, those
+///   set against none of the reader's slots because the reader holds a track of the claim's name and the claim fell
+///   outside its gate. The rest of the two stand under their own name.
+/// - `claims_not_kept`: claims read whose claimant's vehicle was not kept, which are in neither reading. None in a
+///   run from its first tick: a claim is kept while a round may read it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResolutionSummary {
+    pub read: u64,
+    pub by_rule: ResolutionCounts,
+    pub by_name: ResolutionCounts,
+    pub set_against_none_missed: u64,
+    pub set_against_none_unresolved: u64,
+    pub claims_not_kept: u64,
+}
+
+impl ResolutionSummary {
+    /// This summary and `other`'s, added figure by figure: several runs' claims as one count.
+    pub fn plus(&self, other: &Self) -> Self {
+        Self {
+            read: self.read + other.read,
+            by_rule: self.by_rule.plus(&other.by_rule),
+            by_name: self.by_name.plus(&other.by_name),
+            set_against_none_missed: self.set_against_none_missed + other.set_against_none_missed,
+            set_against_none_unresolved: self.set_against_none_unresolved
+                + other.set_against_none_unresolved,
+            claims_not_kept: self.claims_not_kept + other.claims_not_kept,
+        }
+    }
+}
+
 /// Duplicate custody and the counts beside it, against the truth, on the state at the end of each tick. Every one
 /// reads a drone's own state and the true vehicles' positions, and nothing reads them back. Every one runs from the
 /// first tick, so a run's figures hold its opening search with the rest.
@@ -772,8 +882,10 @@ pub struct NamesSummary {
 ///   identity or under several. Its episodes are the spec's, and `over_30s` is the spec's gate figure. Two custodians
 ///   on slots 0 and 1 of one vehicle are not a duplicate, and neither is a custodian beside a drone handing over.
 /// - `duplicate_custody_bridged`: the same duplicated ticks, as episodes that a gap of less than one allocation round
-///   (`custody.round_period_s`, in ticks) does not end. One duplicate that a tick of hand-over, a slot let go and
-///   taken again, or the mapping's change of vehicle at a pass cuts in two is one episode here.
+///   (`custody.round_period_s`, in ticks) does not end. One duplicate that a tick of hand-over cuts in two is one
+///   episode here. A gap of a round or more ends the episode here as it does in `duplicate_custody`: a slot let go
+///   and taken again comes back a round or more later, and a pass can hold the mapping on the other vehicle for
+///   seconds. Neither of those lowers the duplicated vehicle-ticks or `on_duty_beyond_slots`.
 /// - `surplus_custodians`: per tick, the sum over vehicles of its custodians less its slots, where that is positive:
 ///   the custodians, and no drone handing over. `under_two_names` is the part on a vehicle whose custodians' slots
 ///   name two or more identities, which the auction, reading a claim by its identity, takes for two vehicles. It is
@@ -790,6 +902,8 @@ pub struct NamesSummary {
 ///   `names_on_two_vehicles` counts the identities that stand for two or more vehicles, which is always at two
 ///   drones, a drone holding one track under one identity; `vehicles_under_two_names` counts the vehicles that stand
 ///   under two or more identities.
+/// - `resolutions`: each claim a drone's round read, by what it was resolved to and by what its name alone gives
+///   (`ResolutionSummary`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct IdentitySummary {
     /// The ticks counted: the denominator of each per-tick mean.
@@ -800,6 +914,7 @@ pub struct IdentitySummary {
     pub on_duty_beyond_slots: OnDutySummary,
     pub unattended_vehicles: UnattendedSummary,
     pub names: NamesSummary,
+    pub resolutions: ResolutionSummary,
 }
 
 /// The team's watch is sampled once a second, where custody is counted every tick. A sample runs the custody
@@ -1346,6 +1461,91 @@ impl Evaluator {
         count.samples_sharing += u64::from(shared > 0);
         count.split_vehicles += split;
         count.samples_split += u64::from(split > 0);
+    }
+
+    /// Account the claims made on this tick, so that a round that reads one later can be set against the truth
+    /// (`ResolutionSummary`): `made` gives each drone that made a claim on a slot this tick, with the claim's
+    /// position, its own estimate of the slot's track. The vehicle that position stands for now is kept beside the
+    /// tick, for as long as a teammate may read the claim: `lease` ticks.
+    pub fn claims(
+        &mut self,
+        tick: u64,
+        lease: u64,
+        truth: &[VehicleTruth],
+        made: impl Iterator<Item = (NodeId, Vec2)>,
+    ) {
+        let kept = &mut self.identity.claimed;
+        for (drone, pos) in made {
+            let i = drone as usize;
+            if kept.len() <= i {
+                kept.resize(i + 1, Vec::new());
+            }
+            kept[i].retain(|&(made, _)| tick.saturating_sub(made) <= lease);
+            kept[i].push((tick, Self::vehicle_at(truth, pos).map(|v| v as u32)));
+        }
+    }
+
+    /// Account one drone's allocation round (`ResolutionSummary`): `resolutions` lists each claim the round read and
+    /// what it resolved to, and `tracks` are that drone's own tracks, as its tracker keeps them at the end of the
+    /// tick, which is as the round read them.
+    pub fn resolutions(
+        &mut self,
+        scratch: &mut IdentityScratch,
+        truth: &[VehicleTruth],
+        tracks: &[Track],
+        resolutions: &[Resolution],
+    ) {
+        let stands = &mut scratch.stands;
+        stands.clear();
+        stands.extend(
+            (tracks.iter().filter(|t| t.is_confirmed()))
+                .map(|t| (t.id, Self::vehicle_at(truth, t.est.pos()))),
+        );
+        // The reader's confirmed track of an identity, with the vehicle it stands for.
+        let of = |id: TrackId| {
+            (stands.binary_search_by(|s| s.0.cmp(&id)).ok()).map(|i| (id, stands[i].1))
+        };
+        let Identity {
+            claimed,
+            resolutions: count,
+            ..
+        } = &mut self.identity;
+        for r in resolutions {
+            count.read += 1;
+            let kept =
+                (claimed.get(r.holder as usize)).and_then(|c| c.iter().find(|c| c.0 == r.tick));
+            let Some(&(_, claimant)) = kept else {
+                count.claims_not_kept += 1;
+                continue;
+            };
+            let claimant = claimant.map(|v| v as usize);
+            let holds = claimant.is_some_and(|v| stands.iter().any(|s| s.1 == Some(v)));
+            let stand = |to: Option<(TrackId, Option<usize>)>| match (claimant, to) {
+                (None, _) => Standing::ClaimantOnNoVehicle,
+                (Some(_), Some((_, None))) => Standing::TrackOnNoVehicle,
+                (Some(v), Some((track, Some(on)))) => {
+                    let same_name = track == r.named;
+                    if on == v {
+                        Standing::Right { same_name }
+                    } else {
+                        Standing::Wrong { same_name }
+                    }
+                }
+                (Some(_), None) if holds => Standing::Missed,
+                (Some(_), None) => Standing::Unresolved,
+            };
+            let by_rule = stand(match r.to {
+                // A track the round resolved to is one of the reader's confirmed tracks.
+                Resolved::Track(id) => Some(of(id).unwrap_or((id, None))),
+                Resolved::Unknown | Resolved::Elsewhere => None,
+            });
+            count.by_rule.count(by_rule);
+            if r.to == Resolved::Elsewhere {
+                count.set_against_none_missed += u64::from(by_rule == Standing::Missed);
+                count.set_against_none_unresolved += u64::from(by_rule == Standing::Unresolved);
+            }
+            count.by_name.count(stand(of(r.named)));
+        }
     }
 
     /// What the team watched (`watch`): over the run, and per `SERIES_BIN_TICKS` as the custody series is.
@@ -4228,5 +4428,383 @@ mod tests {
         assert_eq!((n.samples, a.total, a.samples_with_any), (3, 4, 2));
         assert_eq!((b.total, b.samples_with_any), (2, 2));
         assert_eq!((a.mean, b.mean), (4.0 / 3.0, 2.0 / 3.0));
+    }
+
+    /// A claim drone `holder` made on tick `tick`, naming `named`, as a round resolved it.
+    fn read(holder: NodeId, tick: u64, named: TrackId, to: Resolved) -> Resolution {
+        Resolution {
+            holder,
+            tick,
+            named,
+            to,
+        }
+    }
+
+    /// The count of the claims resolved after one round: the claims `made` (drone, tick, where it held its track)
+    /// against the truth `v`, then a round that read `resolutions` through `tracks`, against the same truth.
+    fn resolved(
+        v: &[VehicleTruth],
+        tracks: &[Track],
+        made: &[(NodeId, u64, f64)],
+        resolutions: &[Resolution],
+    ) -> ResolutionSummary {
+        let mut ev = Evaluator::new(v.len());
+        for &(drone, tick, e) in made {
+            ev.claims(tick, 50, v, [(drone, Vec2::new(e, 0.0))].into_iter());
+        }
+        ev.resolutions(&mut IdentityScratch::default(), v, tracks, resolutions);
+        ev.summary(DT).identity.resolutions
+    }
+
+    /// A count with `by_rule` and `by_name` as given and `read` their one claim each.
+    fn one(by_rule: ResolutionCounts, by_name: ResolutionCounts) -> ResolutionSummary {
+        ResolutionSummary {
+            read: 1,
+            by_rule,
+            by_name,
+            ..ResolutionSummary::default()
+        }
+    }
+
+    const NONE: ResolutionCounts = ResolutionCounts {
+        right_same_name: 0,
+        right_other_name: 0,
+        wrong_same_name: 0,
+        wrong_other_name: 0,
+        missed: 0,
+        unresolved: 0,
+        claimant_on_no_vehicle: 0,
+        track_on_no_vehicle: 0,
+    };
+
+    #[test]
+    fn a_claim_read_as_on_a_track_is_right_or_wrong_by_the_vehicle_that_track_stands_for() {
+        // Vehicles 0, 1 and 2 a kilometre apart. The reader holds vehicle 0 as A and vehicle 1 as B, and a track C far
+        // from every vehicle.
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let (a, b, c, x) = (id(1, 0), id(1, 1), id(1, 2), id(7, 7));
+        let tracks = [
+            track(a, Vec2::new(3.0, 0.0), Vec2::ZERO, 0),
+            track(b, Vec2::new(1004.0, 0.0), Vec2::ZERO, 0),
+            track(c, Vec2::new(5000.0, 0.0), Vec2::ZERO, 0),
+        ];
+        // Drone 2 holds vehicle 0 and drone 3 vehicle 1, each a few metres off.
+        let made = [(2, 10, 2.0), (3, 10, 1001.0)];
+        let right_same = ResolutionCounts {
+            right_same_name: 1,
+            ..NONE
+        };
+        let right_other = ResolutionCounts {
+            right_other_name: 1,
+            ..NONE
+        };
+        let wrong_same = ResolutionCounts {
+            wrong_same_name: 1,
+            ..NONE
+        };
+        let wrong_other = ResolutionCounts {
+            wrong_other_name: 1,
+            ..NONE
+        };
+        let missed = ResolutionCounts { missed: 1, ..NONE };
+        // Drone 2's claim on vehicle 0, under the reader's own name for it, read as on A: right by both readings.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, a, Resolved::Track(a))]),
+            one(right_same.clone(), right_same.clone())
+        );
+        // Under a name the reader has no track of, read as on A: right by the rule, and by name on no track, with a
+        // track of the vehicle in hand: missed.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, x, Resolved::Track(a))]),
+            one(right_other.clone(), missed.clone())
+        );
+        // Under the reader's name for vehicle 1, read as on A: right by the rule; by name it is on B, the wrong
+        // vehicle's track.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, b, Resolved::Track(a))]),
+            one(right_other, wrong_same.clone())
+        );
+        // Drone 3's claim on vehicle 1, read as on A under A's own name: wrong by both.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(3, 10, a, Resolved::Track(a))]),
+            one(wrong_same.clone(), wrong_same)
+        );
+        // The same under another name: wrong by the rule; by name, missed.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(3, 10, x, Resolved::Track(a))]),
+            one(wrong_other, missed)
+        );
+        // Read as on C, which stands for no vehicle: counted apart, in neither right nor wrong.
+        let on_none = ResolutionCounts {
+            track_on_no_vehicle: 1,
+            ..NONE
+        };
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, c, Resolved::Track(c))]),
+            one(on_none.clone(), on_none)
+        );
+    }
+
+    #[test]
+    fn a_claim_read_as_on_no_track_is_missed_only_if_the_reader_holds_the_vehicle() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let (a, x) = (id(1, 0), id(7, 7));
+        // The reader holds vehicle 0 as A, and nothing of vehicles 1 and 2.
+        let tracks = [track(a, Vec2::new(3.0, 0.0), Vec2::ZERO, 0)];
+        // Drone 2 holds vehicle 0, drone 3 vehicle 1, and drone 5's claim is 400 m from any vehicle.
+        let made = [(2, 10, 2.0), (3, 10, 1001.0), (5, 10, 1500.0)];
+        let missed = ResolutionCounts { missed: 1, ..NONE };
+        let unresolved = ResolutionCounts {
+            unresolved: 1,
+            ..NONE
+        };
+        let wrong_same = ResolutionCounts {
+            wrong_same_name: 1,
+            ..NONE
+        };
+        // On vehicle 0, which the reader holds: missed, whichever way it came to no track.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, x, Resolved::Unknown)]),
+            one(missed.clone(), missed.clone())
+        );
+        // On vehicle 1, which the reader holds no track of: rightly unresolved.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(3, 10, x, Resolved::Unknown)]),
+            one(unresolved.clone(), unresolved.clone())
+        );
+        // Under the reader's name A and set against none, since A is another vehicle: rightly unresolved by the rule,
+        // and counted among the claims set against none. By name it is on A: the wrong vehicle.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(3, 10, a, Resolved::Elsewhere)]),
+            ResolutionSummary {
+                set_against_none_unresolved: 1,
+                ..one(unresolved, wrong_same)
+            }
+        );
+        // Set against none though the reader's A is the claimant's vehicle: missed by the rule, and right by name.
+        assert_eq!(
+            resolved(&v, &tracks, &made, &[read(2, 10, a, Resolved::Elsewhere)]),
+            ResolutionSummary {
+                set_against_none_missed: 1,
+                ..one(
+                    missed,
+                    ResolutionCounts {
+                        right_same_name: 1,
+                        ..NONE
+                    }
+                )
+            }
+        );
+        // A claim whose position stood for no vehicle is counted apart, whatever it was read as.
+        let apart = ResolutionCounts {
+            claimant_on_no_vehicle: 1,
+            ..NONE
+        };
+        for to in [Resolved::Track(a), Resolved::Unknown, Resolved::Elsewhere] {
+            assert_eq!(
+                resolved(&v, &tracks, &made, &[read(5, 10, a, to)]),
+                one(apart.clone(), apart.clone()),
+                "{to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_confirmed_track_is_the_readers_track_of_a_name_or_of_a_vehicle() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let x = id(7, 7);
+        // The reader's one track is on vehicle 0 under the claim's name, and tentative: by name the claim is on no
+        // track, and the reader holds no track of the vehicle to have missed.
+        let mut tentative = track(x, Vec2::new(3.0, 0.0), Vec2::ZERO, 0);
+        tentative.status = TrackStatus::Tentative;
+        let unresolved = ResolutionCounts {
+            unresolved: 1,
+            ..NONE
+        };
+        assert_eq!(
+            resolved(
+                &v,
+                &[tentative],
+                &[(2, 10, 2.0)],
+                &[read(2, 10, x, Resolved::Unknown)]
+            ),
+            one(unresolved.clone(), unresolved)
+        );
+    }
+
+    #[test]
+    fn the_claimants_vehicle_is_the_one_its_claim_stood_for_when_it_was_made() {
+        // Drone 2 claims at tick 10, holding its track at 2 m: vehicle 0 is there then. By the round that reads the
+        // claim the vehicles have changed places, and vehicle 1 is there.
+        let then = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let now = [truth(1000.0, 0.0), truth(0.0, 0.0)];
+        let a = id(1, 0);
+        // The reader's track A follows vehicle 0 to where it is now.
+        let tracks = [track(a, Vec2::new(1003.0, 0.0), Vec2::ZERO, 0)];
+        let mut ev = Evaluator::new(2);
+        ev.claims(10, 50, &then, [(2, Vec2::new(2.0, 0.0))].into_iter());
+        ev.resolutions(
+            &mut IdentityScratch::default(),
+            &now,
+            &tracks,
+            &[read(2, 10, a, Resolved::Track(a))],
+        );
+        let r = ev.summary(DT).identity.resolutions;
+        assert_eq!(
+            (r.by_rule.right_same_name, r.by_rule.wrong_same_name),
+            (1, 0),
+            "vehicle 0 then, and the reader's track stands for vehicle 0 now"
+        );
+        // The premise: read against the vehicle at the claim's position now, it would be wrong.
+        let mut late = Evaluator::new(2);
+        late.claims(10, 50, &now, [(2, Vec2::new(2.0, 0.0))].into_iter());
+        late.resolutions(
+            &mut IdentityScratch::default(),
+            &now,
+            &tracks,
+            &[read(2, 10, a, Resolved::Track(a))],
+        );
+        assert_eq!(
+            late.summary(DT)
+                .identity
+                .resolutions
+                .by_rule
+                .wrong_same_name,
+            1
+        );
+    }
+
+    #[test]
+    fn a_claim_is_kept_through_its_lease_and_found_by_its_holder_and_tick() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let a = id(1, 0);
+        let tracks = [track(a, Vec2::new(3.0, 0.0), Vec2::ZERO, 0)];
+        let mut ev = Evaluator::new(2);
+        let claim = |ev: &mut Evaluator, drone: NodeId, tick: u64, e: f64| {
+            ev.claims(tick, 50, &v, [(drone, Vec2::new(e, 0.0))].into_iter());
+        };
+        // Drone 2 claims on vehicle 0 at tick 10 and on vehicle 1 at tick 20; drone 3 on vehicle 1 at tick 10.
+        claim(&mut ev, 2, 10, 2.0);
+        claim(&mut ev, 3, 10, 1001.0);
+        claim(&mut ev, 2, 20, 1001.0);
+        let count = |ev: &mut Evaluator, r: Resolution| {
+            let before = ev.summary(DT).identity.resolutions;
+            ev.resolutions(&mut IdentityScratch::default(), &v, &tracks, &[r]);
+            let after = ev.summary(DT).identity.resolutions;
+            (
+                after.by_rule.right_same_name - before.by_rule.right_same_name,
+                after.by_rule.wrong_same_name - before.by_rule.wrong_same_name,
+                after.claims_not_kept - before.claims_not_kept,
+            )
+        };
+        // Each claim read is set against its own claimant's vehicle at its own tick.
+        assert_eq!(
+            count(&mut ev, read(2, 10, a, Resolved::Track(a))),
+            (1, 0, 0)
+        );
+        assert_eq!(
+            count(&mut ev, read(2, 20, a, Resolved::Track(a))),
+            (0, 1, 0)
+        );
+        assert_eq!(
+            count(&mut ev, read(3, 10, a, Resolved::Track(a))),
+            (0, 1, 0)
+        );
+        // A claim nobody made, by a drone that made others or by one that made none: in neither reading.
+        assert_eq!(
+            count(&mut ev, read(2, 15, a, Resolved::Track(a))),
+            (0, 0, 1)
+        );
+        assert_eq!(
+            count(&mut ev, read(9, 10, a, Resolved::Track(a))),
+            (0, 0, 1)
+        );
+        // A claim is kept while it is at most a lease old at its holder's next claim, and dropped after: at tick 60
+        // the claim of tick 10 is 50 ticks old and stays; at tick 61 it would be 51.
+        claim(&mut ev, 2, 60, 2.0);
+        assert_eq!(
+            count(&mut ev, read(2, 10, a, Resolved::Track(a))),
+            (1, 0, 0)
+        );
+        claim(&mut ev, 3, 61, 2.0);
+        assert_eq!(
+            count(&mut ev, read(3, 10, a, Resolved::Track(a))),
+            (0, 0, 1)
+        );
+        assert_eq!(
+            ev.identity.claimed[2],
+            vec![(10, Some(0)), (20, Some(1)), (60, Some(0))]
+        );
+        assert_eq!(ev.identity.claimed[3], vec![(61, Some(0))]);
+        let r = ev.summary(DT).identity.resolutions;
+        assert_eq!(r.read, 7);
+        assert_eq!(r.claims_not_kept, 3);
+    }
+
+    #[test]
+    fn the_count_of_claims_resolved_resumes_from_a_snapshot_between_a_claim_and_its_reading() {
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let a = id(1, 0);
+        let tracks = [track(a, Vec2::new(3.0, 0.0), Vec2::ZERO, 0)];
+        let mut ev = Evaluator::new(2);
+        ev.claims(10, 50, &v, [(2, Vec2::new(2.0, 0.0))].into_iter());
+        ev.resolutions(
+            &mut IdentityScratch::default(),
+            &v,
+            &tracks,
+            &[read(2, 10, a, Resolved::Track(a))],
+        );
+        // Saved with the claim of tick 10 kept and one reading of it counted.
+        let mut restored: Evaluator =
+            postcard::from_bytes(&postcard::to_allocvec(&ev).unwrap()).unwrap();
+        assert_eq!(restored, ev);
+        for e in [&mut ev, &mut restored] {
+            e.resolutions(
+                &mut IdentityScratch::default(),
+                &v,
+                &tracks,
+                &[read(2, 10, id(7, 7), Resolved::Track(a))],
+            );
+        }
+        assert_eq!(restored, ev);
+        let r = restored.summary(DT).identity.resolutions;
+        assert_eq!(
+            (
+                r.read,
+                r.by_rule.right_same_name,
+                r.by_rule.right_other_name,
+                r.claims_not_kept
+            ),
+            (2, 1, 1, 0),
+            "a count begun again at the save would not know the claim"
+        );
+    }
+
+    #[test]
+    fn several_runs_claims_add_figure_by_figure() {
+        let numbered = |k: u64| ResolutionCounts {
+            right_same_name: k,
+            right_other_name: 2 * k,
+            wrong_same_name: 3 * k,
+            wrong_other_name: 4 * k,
+            missed: 5 * k,
+            unresolved: 6 * k,
+            claimant_on_no_vehicle: 7 * k,
+            track_on_no_vehicle: 8 * k,
+        };
+        let summary = |k: u64| ResolutionSummary {
+            read: 100 * k,
+            by_rule: numbered(k),
+            by_name: numbered(10 * k),
+            set_against_none_missed: 9 * k,
+            set_against_none_unresolved: 11 * k,
+            claims_not_kept: 13 * k,
+        };
+        assert_eq!(summary(1).plus(&summary(2)), summary(3));
+        assert_eq!(
+            ResolutionSummary::default().plus(&summary(4)),
+            summary(4),
+            "nothing added to a count is the count"
+        );
     }
 }

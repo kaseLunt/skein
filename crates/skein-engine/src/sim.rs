@@ -1286,6 +1286,28 @@ impl Sim {
             &self.vehicle_truth,
             st.drones.iter().map(|d| d.brain.perception().tracks()),
         );
+        // The claims resolved against the truth (M2 spec §5.2). Each claim made this tick is kept with the vehicle its
+        // position stands for, and each round of this tick hands over the claims it read with what each resolved to:
+        // the brain resolves, and only here is the truth set beside it.
+        st.evaluator.claims(
+            t,
+            TrackingParams::ticks(custody.lease_s, DT),
+            &self.vehicle_truth,
+            st.drones.iter().filter_map(|d| {
+                let claim = d.brain.custody()?.claims().get(d.id)?;
+                (claim.tick == t).then_some((d.id, claim.on?.pos))
+            }),
+        );
+        for (d, out) in st.drones.iter().zip(&self.intents) {
+            if !out.resolutions.is_empty() {
+                st.evaluator.resolutions(
+                    &mut self.identity_scratch,
+                    &self.vehicle_truth,
+                    d.brain.perception().tracks(),
+                    &out.resolutions,
+                );
+            }
+        }
         // How many custody drones have no live order of the station's: all of them, unless the station allocates.
         let (mut custody_drones, mut without_order) = (0, 0);
         for c in st.drones.iter().filter_map(|d| d.brain.custody()) {
@@ -1812,9 +1834,15 @@ fn on_duty(brain: &CustodyBrain) -> Option<Held> {
 /// evaluator's identity count (`Evaluator::identity`, `Evaluator::names`): the ticks and samples counted; the episodes
 /// of duplicate custody, of the same with gaps under a round bridged (and that round) and of vehicles with no drone
 /// on duty, each vehicle's open one with them; the search's part of the last; the custodian-ticks and the drone-ticks
-/// on duty beyond a vehicle's slots; and the names on two vehicles and the vehicles under two names). One number
-/// covers a milestone in progress, and its layout may change under it as the state grows: 10 was M2c's, released as
-/// v0.2; the central arm's took 11, released as v0.3; the identity count's takes 12. No snapshot outlives a build.
+/// on duty beyond a vehicle's slots; and the names on two vehicles and the vehicles under two names), and, still 12,
+/// the identity slice's second step: a claim's position (`msg::Claimed`), in each brain's claim table and in the
+/// allocation gossip in flight, with every claim stored as its claimant made it; an order's slots as the station made
+/// them, each with the station's position for its track (`central::Order::holders`); a decision record's claims as
+/// rows by the drone's own slots (`view::ClaimRow`); and the evaluator's count of the claims resolved, with each
+/// drone's claims of the last lease and the vehicle each stood for (`Evaluator::claims`, `Evaluator::resolutions`).
+/// One number covers a milestone in progress, and its layout may change under it as the state grows: 10 was M2c's,
+/// released as v0.2; the central arm's took 11, released as v0.3; the identity slice's takes 12. No snapshot outlives
+/// a build.
 const SNAPSHOT_FORMAT: u32 = 12;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -2104,6 +2132,7 @@ mod tests {
     use crate::frame::{CONTACT_STRIDE, LINK_STRIDE, TRACK_STRIDE};
     use crate::scenario::{Fleet, FleetSpec, LinkCut, MastSpec};
     use crate::testworld::{crossing_bundle, radio_crossing_bundle, test_ridges_bundle};
+    use skein_autonomy::resolve::Reader;
     use skein_autonomy::search::Coverage;
     use skein_autonomy::station::Contact;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
@@ -2111,7 +2140,7 @@ mod tests {
     use skein_model::mission::MissionArea;
     use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
     use skein_model::params::{Helpers, TrackingParams};
-    use skein_model::view::{Activity, Reason};
+    use skein_model::view::{Activity, Reason, Resolved};
 
     fn sim(seed: u64) -> Sim {
         Sim::new(Arc::new(test_ridges_bundle()), seed)
@@ -2385,13 +2414,28 @@ mod tests {
 
     #[test]
     fn the_identity_count_is_a_recount_of_the_drones_own_state_against_the_truth() {
-        // Crossing, seed 3, to its end: six drones and four vehicles that pass each other. The evaluator's count is
+        // Crossing, seed 215, to its end: six drones and four vehicles that pass each other. The evaluator's count is
         // made again here from each drone's duty and tracks and the vehicles' true poses, tick by tick, as M1b's
         // `custody_quality` read them, and from a snapshot taken inside a duplicate, and all three agree.
-        let b = Arc::new(crossing_bundle());
-        let mut s = Sim::new(Arc::clone(&b), 3);
+        //
+        // The seed is the one of Crossing's first 300 that still has a duplicate over 30 s once claims are resolved
+        // by position, at the constants written here: the run is this test's, whatever the defaults become.
+        let mut b = crossing_bundle();
+        let c = &mut b.scenario.custody;
+        (c.claim_sigma_m, c.claim_mismatch, c.claim_gate) = (20.0, 4.0, 18.42);
+        b.validate().unwrap();
+        let b = Arc::new(b);
+        const SEED: u64 = 215;
+        let mut s = Sim::new(Arc::clone(&b), SEED);
         let mut resumed: Option<Sim> = None;
         let n = s.vehicles().len();
+        // The claims resolved, counted again: each claim made, by its holder and tick, with the vehicle its position
+        // stood for then; and the two readings of each claim a round read, as (right under the claim's name, right
+        // under another, wrong under its name, wrong under another, missed, unresolved, claimant on no vehicle,
+        // track on no vehicle).
+        let mut made: BTreeMap<(NodeId, u64), Option<usize>> = BTreeMap::new();
+        let (mut by_rule, mut by_name, mut claims_read) = ([0u64; 8], [0u64; 8], 0u64);
+        let (mut none_missed, mut none_unresolved) = (0u64, 0u64);
         // One run-length count: the episodes that ended (their lengths) and each vehicle's open one.
         #[derive(Default)]
         struct Runs {
@@ -2503,9 +2547,59 @@ mod tests {
             shared_names += (vehicles_of.into_values())
                 .filter(|on| distinct(on.clone()) > 1)
                 .count() as u64;
+            // The claims resolved. A drone's own claim in its own table, stamped this tick, is the claim it made
+            // this tick; a drone whose round fell on this tick read its table through its own tracks, and reading it
+            // again now gives what its round read, since nothing has reached the table or the tracks since.
+            let (t, sc) = (s.tick(), &b.scenario);
+            let lease = TrackingParams::ticks(sc.custody.lease_s, DT);
+            for d in s.drones() {
+                let brain = d.brain.custody().expect("Crossing flies the custody brain");
+                if let Some(claim) = brain.claims().get(d.id).filter(|c| c.tick == t)
+                    && let Some(on) = claim.on
+                {
+                    made.insert((d.id, t), stands_for(&truth, on.pos));
+                }
+            }
+            for d in s.drones() {
+                if !(t + u64::from(d.id)).is_multiple_of(10) {
+                    continue;
+                }
+                let brain = d.brain.custody().expect("Crossing flies the custody brain");
+                let tracks = brain.perception().tracks();
+                let reader = Reader::new(tracks, t, DT, &sc.tracking, &sc.custody);
+                // The vehicle one of this drone's confirmed tracks stands for.
+                let vehicle_of = |id: TrackId| {
+                    let track = tracks.iter().find(|x| x.id == id && x.is_confirmed());
+                    track.map(|x| stands_for(&truth, x.est.pos()))
+                };
+                for r in brain.claims().read(&reader, d.id, lease).resolutions {
+                    claims_read += 1;
+                    let claimant = made[&(r.holder, r.tick)];
+                    let holds = (tracks.iter().filter(|x| x.is_confirmed()))
+                        .any(|x| claimant.is_some() && stands_for(&truth, x.est.pos()) == claimant);
+                    let class = |on: Option<(TrackId, Option<usize>)>| match (claimant, on) {
+                        (None, _) => 6,
+                        (Some(_), Some((_, None))) => 7,
+                        (Some(v), Some((id, Some(k)))) => {
+                            2 * usize::from(k != v) + usize::from(id != r.named)
+                        }
+                        (Some(_), None) => 4 + usize::from(!holds),
+                    };
+                    let ruled = class(match r.to {
+                        Resolved::Track(id) => {
+                            Some((id, vehicle_of(id).expect("a confirmed track")))
+                        }
+                        Resolved::Unknown | Resolved::Elsewhere => None,
+                    });
+                    by_rule[ruled] += 1;
+                    none_missed += u64::from(r.to == Resolved::Elsewhere && ruled == 4);
+                    none_unresolved += u64::from(r.to == Resolved::Elsewhere && ruled == 5);
+                    by_name[class(vehicle_of(r.named).map(|k| (r.named, k)))] += 1;
+                }
+            }
             // Inside a duplicate that has lasted 10 s: a second run goes on from a snapshot of this one.
             if resumed.is_none() && duplicated.open.iter().any(|&run| run >= 100) {
-                let mut r = Sim::new(Arc::clone(&b), 3);
+                let mut r = Sim::new(Arc::clone(&b), SEED);
                 r.load_snapshot(&s.snapshot()).unwrap();
                 resumed = Some(r);
             }
@@ -2605,6 +2699,38 @@ mod tests {
         assert_eq!(round, 10);
         assert!(spans.len() > 1 && (spans.len() as u64) < i.duplicate_custody.episodes);
         assert!(after_first > 0 && after_first < i.unattended_vehicles.episodes.vehicle_ticks);
+        // The claims resolved, in both readings, and the premises: claims were read as on a track under another name
+        // than their own, rightly and wrongly; read by name, such claims are missed; and every claim read was kept.
+        let listed = |c: &crate::evaluator::ResolutionCounts| {
+            [
+                c.right_same_name,
+                c.right_other_name,
+                c.wrong_same_name,
+                c.wrong_other_name,
+                c.missed,
+                c.unresolved,
+                c.claimant_on_no_vehicle,
+                c.track_on_no_vehicle,
+            ]
+        };
+        let r = &i.resolutions;
+        assert_eq!((listed(&r.by_rule), listed(&r.by_name)), (by_rule, by_name));
+        assert_eq!(
+            (
+                r.read,
+                r.set_against_none_missed,
+                r.set_against_none_unresolved,
+                r.claims_not_kept
+            ),
+            (claims_read, none_missed, none_unresolved, 0)
+        );
+        assert_eq!(by_rule.iter().sum::<u64>(), claims_read);
+        assert!(by_rule[1] > 0 && by_rule[2] + by_rule[3] > 0, "{by_rule:?}");
+        assert!(
+            by_name[4] > 0 && by_name[1] == 0 && by_name[3] == 0,
+            "{by_name:?}"
+        );
+        assert!(by_name[4] > by_rule[4] && by_name[2] > by_rule[2] + by_rule[3]);
         // The resumed run ends on the same count and the same state.
         let resumed = resumed.expect("a duplicate lasted 10 s");
         assert_eq!(resumed.evaluation().identity, i);
