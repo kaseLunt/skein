@@ -262,3 +262,248 @@ against 0.15; and no episode over 30 s under the station at either. It was count
 search. The two cells are dropped from the file, since the gate does not use them and nothing more is to be read
 there, and they stay in the history at that commit. The scarce-fleet study's second addendum lists them among what
 had been seen when it was defined. That study's own seeds, 1 to 60 on Cut Off's world at those fleets, are unread.
+
+## Addendum: the rule as built, its constants, and the commit the gate is read on
+
+Written after the rule was built, tuned and reviewed, and before any run of it on the gate's seeds. What has been seen
+of those seeds on the new code is five tests' failures, listed near the end.
+
+### The constants: (10 m, 4.0, 18.42)
+
+`docs/perf/identity/tuning.json` holds the grid's twenty-seven points on the two tuning cells, read on `460e085`, and
+the rule's choice computed from its own counts.
+
+| Point: σ_c, cost of another identity, gate | Wrong or missed, by the rule | Resolved wrongly |
+|---|---|---|
+| (30 m, 0, 18.42), the lowest figure | 0.384 % | 67,871 |
+| (10 m, 4, 18.42), chosen | 0.393 % | 63,522 |
+| (20 m, 4, 18.42), the spec's proposal | 0.411 % | 69,143 |
+
+Read by name, as the code read them before, the same claims in the chosen point's runs are wrong or missed 6.3 % of
+the time. Over the grid the figure runs from 0.384 % to 0.511 %.
+
+**The rule's sentence admitted two readings, and which one holds was settled after the grid had been seen.** "Within
+a twentieth of the lowest" does not say a twentieth of what. Read as a twentieth of the lowest figure, the proposed
+point is 6.8 % above the lowest and is not kept; eight points are within the margin, and of them (10 m, 4, 18.42)
+resolved the fewest wrongly. Read as a twentieth of the share, five claims in a hundred, every point of the grid is
+within the margin and the proposed point is kept. The first reading is taken: the second can keep nothing out, and
+the sentence was written to choose. The file gives both, as `choice` and `choice.absolute`.
+
+When that was settled it was known that the point it gives holds all eight rows of the rehearsal on the fifty-drone
+tuning cell, and that the proposed point fails one: row 7, with 1,278 transfers against a limit of 1,269. The
+rehearsal chose nothing by the rule, and the reading of the sentence does not rest on it. The ruling should be
+weighed knowing both.
+
+**The choice is inside the seeds' noise.** By the review's bootstrap over seeds (20,000 draws, not committed), a
+point's figure has a standard error of about 8.5 % of itself. The proposed point's figure over the lowest is 1.068,
+with a 95 % interval of 1.003 to 1.141, and over the chosen point's 1.047, with 0.975 to 1.124. The rule picked a
+point. The figure does not tell the chosen point from the proposed one.
+
+What does tell 10 m from 20 m is outside the figure, and is in the file:
+
+- Claims whose claimant's track stood for no vehicle when the claim was made are in none of right, wrong or missed.
+  At fifty drones they are read 12,049, 29,606 and 39,281 times at 10, 20 and 30 m, as means over the nine points of
+  each: a wider gate keeps such a claim in play.
+- Row 5 after, at fifty drones, reads 0.051, 0.062 and 0.069 over the same nine points, against 0.099 before.
+- Not every figure favours 10 m. At twelve drones row 5 after reads 0.518, 0.497 and 0.486, and the chosen point's
+  0.561 against the proposed point's 0.476 (0.710 before).
+
+**The gate's "99.99 %" is nominal.** d² is taken with a claimant's error of 10 m between estimates that differ by a
+few metres, so it is not chi-square distributed, and no test says it is. 18.42 is a constant that was tuned.
+
+The constants are applied in `04192a4`, which holds the one value that changed (σ_c), the tests that assert it and
+the moments it moved, and nothing else.
+
+### What the rehearsal read, and what is expected of the gate
+
+At the chosen point on the tuning cells, the "before" first:
+
+| | Figure | Fifty drones, seeds 21 to 40 | Twelve drones, seeds 201 to 220 |
+|---|---|---|---|
+| 1 | Episodes over 30 s | 6.05 → 0 | 2.45 → 0 |
+| 2 | The same, gaps under a round bridged | 4.05 → 0 | 1.90 → 0 |
+| 3 | Duplicated vehicle-ticks | 10,575 → 691 | 3,594 → 273 |
+| 4 | Drones on duty beyond slots, a tick | 1.015 → 0.115 | 0.305 → 0.033 |
+| 5 | Vehicles with no drone on duty, from first attended | 0.099 → 0.055 | 0.710 → 0.561 |
+| 6 | Custody | 0.8349 → 0.8359 | |
+| 7 | Transfers, the twenty seeds' sum | 1,154 → 1,114 | |
+| 8 | Flips, the twenty seeds' sum | 45 → 40 | |
+
+Expected on the gate's seeds, written before they are read, and no rule: rows 1 to 4 fall as here, row 5 does not
+rise, and custody moves by about a tenth of a point. That last bears on this note's third reason for the slice. The
+tuning cell does not favour the prediction that the team's custody rises by enough to close the controller's lead.
+The prediction stands as written and is read on the study's rerun.
+
+### Row 7 counts part of the repair, said before it is read
+
+A transfer is a win that displaces a holder the winner read on its slot. Before this slice a drone that took a
+vehicle a teammate held under another name read no claim on its slot: a plain win, and no transfer. It reads that
+claim now, so the same take is a transfer, and part of an "after"'s transfers is the repair itself.
+
+The row stays as written. Beside it the gate prints, with no rule, the transfers in which the displaced claim named
+another track than the taker's own for the slot (`churn.transfers_from_another_name`): 88 of the 1,114 on the
+fifty-drone tuning cell at the chosen point, and 129 of 1,278 at the proposed one.
+
+The row can fail with nothing wrong. Over the eighteen points of the grid that give another identity a cost, the
+"after" has 1.058 of the "before"'s transfers on average, with a standard deviation of 0.042, against the row's
+limit of 1.10, and three of the eighteen fail. The chosen point reads 0.965, the lowest of the eighteen, and on other
+seeds it should be expected nearer the middle. All nine points at which another identity costs nothing fail the row.
+
+If row 7 fails alone on the gate's seeds, the gate has failed and that is what is reported. The count beside it will
+say how much of the excess is takes that were not counted before. That is an explanation and not a pass. A second
+attempt is a new addendum, read on seeds 41 to 60.
+
+### What the rule does not do, known before the read
+
+1. **Crossed names closer than about 21 m are resolved by name, wrongly, for good.** Names are crossed when one
+   drone's name for one vehicle is another drone's name for a second. The cost of another identity then outweighs
+   d², which happens when the vehicles are closer than about √(cost × (P + σ_c²)). On static worlds with exact
+   detections a crossed pair up to 20.6 m apart leaves one vehicle with two custodians and the other with none, and
+   from 20.7 m to 250 m the pair heals. With 5 m of noise an axis on every detection, 35 m to 150 m is clean; from
+   25 m to 35 m the heal's duplicate ends within three rounds, and 22 of 255 worlds then have later episodes of a
+   round or less, 28 in all, with a vehicle unheld for up to 5 ticks. The same worlds under each drone's own names
+   have none, so this is the rule's limit and not the auction's. Below 25 m noise costs the tracker the pair. At the
+   spec's 20 m a crossed pair 30 m apart is left duplicated for good.
+   `crates/skein-engine/tests/heal_convergence.rs` pins each.
+2. **The spec's heal row is of a world without noise, and holds without this slice.** With exact detections every
+   drone's estimate is the same, σ_c and the gate never bind, and with claims read by name alone the row still
+   passes: the names converge as reports are fused. What needs position is the crossed family above. With noise
+   (256 worlds, pairs 25 m to 45 m apart, 40 rounds watched) the heal's duplicate ends within three rounds on all
+   812 vehicles, and the row's ten rounds have none. Later there are seven episodes in three worlds, 81 ticks in
+   all, the longest 30: a custodian outbid by a bid that moved holds on for up to three rounds. The same worlds read
+   by name on `d6ce1ee` have seven too, six of them on the same ticks. Position ends the heal's own duplicate
+   sooner: within one round on 724 of the 812 vehicles, against 529 by name.
+3. **The gate reaches further the older the thing it places.** Process noise over the time since a claim was made
+   is added to its covariance, as the spec designs. By the review's figures, around a track with 4 m of error the
+   gate reaches 46 m for a fresh claim and 118 m at the lease's 5 s. A wider gate shrinks d², so the cost of another
+   identity weighs more and an old claim is resolved more nearly by name: by the formula of the first limit, the
+   distance under which crossed names are resolved wrongly is about 55 m at 5 s. That is computed, not measured.
+   `ClaimTable::lapsed_on`, which read a lapsed claim of any age and so could record a plain win as a lease
+   expiring, now reads one for a lease after it expired. The central arm follows an order for 10 s, where the gate
+   reaches between 280 m and 300 m: a slot of the station's on another vehicle that near resolves to the drone's
+   track. That is stated, pinned by a test, and not bounded in code.
+4. **Names converge less than they did at a scarce fleet.** By the review's reading of the tuning cells, vehicles
+   under two names a tick are 2.15 before and 1.64 after at fifty drones, and 0.84 before and 1.02 after at twelve.
+   Its account, not traced further: a drone that reads its track's slot as held stays quiet, so a custodian under
+   one name need not hear the other's, and both names stand. The rule takes a name as evidence, so names that stay
+   apart cost it something.
+5. **An operator's order is still matched by name.** The spec's §5.3 is not built. On Crossing seed 3, high
+   priority on a name that stands for one vehicle at the station and for another at one of the drones gives the
+   name's second slot on both, over 400 m apart
+   (`crossing_parity_inputs_change_the_digest_and_do_what_they_are_for`). It is not new: the test's input had to
+   name another track when the run moved, and the new one shows it.
+6. **What the count of resolutions covers.** Every claim a drone's round read, in every round, including rounds
+   under a live order or alone, where the reading decides nothing. Not the order's own resolutions at a drone, and
+   not the station's of a heartbeat. The reading by name beside it is made inside the new run, and is not exactly
+   what the old code read, which rewrote stored claims when the reader renamed a track.
+7. **The rule mends what is heard.** See the next section.
+
+### The radio channel, and a jammed one
+
+Both tuning cells are on the ideal channel, where a claim is read within a second of being made. Two readings off
+it, on seeds 21 to 40 at fifty drones, with no rule and no part in the choice:
+
+- **Valley Watch on the radio channel** (`docs/perf/identity/radio-probe.json`): 0.429 % wrong or missed by the
+  rule against 0.432 % on the ideal cell, and 7.4 % by name; no episode over 30 s on any of the twenty seeds;
+  rows 3 to 5 at 705, 0.116 and 0.055, against 691, 0.115 and 0.055 on the ideal cell. The count has no reading by a
+  claim's age, and this cell reads so nearly like the ideal one that it may hold few old claims. It shows the rule
+  is not broken on the radio's path. It does not measure it at 5 s.
+- **Valley Watch with the jammers on** (`scenarios/valley-watch-contested.json`; `skein check-identity --seeds 20
+  --first 21` on `d6ce1ee` and on `1b6545d`, paired by seed; a probe that is not committed):
+
+  | | Figure | Before | After |
+  |---|---|---|---|
+  | 1 | Episodes over 30 s | 14.15 | 7.65 |
+  | 2 | The same, bridged | 11.80 | 7.15 |
+  | 3 | Duplicated vehicle-ticks | 23,372 | 14,104 |
+  | 4 | Drones on duty beyond slots, a tick | 4.04 | 2.69 |
+  | 5 | Vehicles with no drone on duty, from first attended | 0.104 | 0.052 |
+
+  Row 1's mean fall is 6.50 with a standard error of 1.16. The claims that are read there are resolved as well as
+  on the quiet channel: 0.52 % wrong or missed by the rule, 14.5 % by name. The fall is about the whole of the fault
+  on the ideal channel on the same seeds (6.05), and what remains is about what the jammers add to the "before"
+  (14.15 against 6.05). The reading offered is that what remains is custodians that do not hear each other's
+  claims, which no way of reading a claim can mend. That is an inference from these sums: the count does not say
+  whether a duplicate's two custodians heard each other.
+
+So the gate, which is on the ideal channel, measures the repair where every claim is heard. Under jamming about half
+of the long duplicates remain, and that is said wherever the result is.
+
+### What was reviewed, and what changed after
+
+The rule as built in `d6ce1ee..79fe7b8` was reviewed by a reviewer held to the same seeds. It found no fault in the
+auction, the central arm's two places or the count that would spoil one read. The count's existing rows are
+unchanged in definition, so rows 1 to 5 pair honestly with the "before". Of its 37 mutants, 31 died to a test that
+states the rule, four died only to a pinned moment or not at all, and two were equivalent.
+
+What it asked for before the read, and where each went:
+
+- the constants as a commit of their own (`04192a4`);
+- row 7, as above (`23d6ff2`, `7f1ad22`);
+- the noise in the choice and what the figure leaves out, as above;
+- a bound on the age `lapsed_on` reads, and the order's reach stated (`ffa01dc`);
+- tests that state the four rules its surviving mutants broke (`a5c3573`);
+- the heal row's premise stated, a variant with noise, and the limits pinned at the constants chosen (`85d26e2`,
+  `98f28eb`).
+
+Two more changes came with them. `SNAPSHOT_FORMAT` is 13: the count's step took 12 and may be merged alone, and two
+layouts under one number is what the number is there to prevent. The parity case that resumes inside an open
+duplicate stands on Crossing seed 2509 (`05d3d22`): at the constants chosen, of Crossing's first 3,000 seeds 33 have
+a duplicate open at the resume, the longest 13 ticks.
+
+The changes made after the review were not put to a second reviewer. Three of them change what the code does: the
+bound in `lapsed_on`, which changes a recorded reason and no decision; the count beside row 7, which adds to no
+other count; and σ_c. They were read in full for this addendum. Two checks show they moved nothing the gate reads.
+At `85d26e2`, before the constants changed, the points (20, 4, 18.42), (10, 4, 18.42) and (30, 0, 18.42) were run
+again and each equalled `tuning.json` in every count, figure and rehearsal row. At `1b6545d` the scenario as
+committed equals the file's (10, 4, 18.42) point likewise
+(`node tools/metrics/identity-tuning.mjs --points 10,4,18.42`). The whole slice is reviewed again before it merges.
+
+### What has been seen of the gate's seeds
+
+Besides the "before", which is the design: no command that shows a custody, churn or identity figure is reported run
+on Valley Watch seeds 1 to 20 or 101 to 120 since the rule was built, and none was run in writing this. The suite's
+own tests did touch them:
+
+- Two tests pinned a tracker's moment on seeds 1 and 8
+  (`valley_watch_seed_1s_d2_links_t004_not_the_oncoming_t005_from_1641_to_1648`,
+  `valley_watch_seed_8_drops_t007_where_it_was_last_measured_beside_t005`). Each failed on its premise when the rule
+  was built and is ignored. A failure says that the moment is not in the new run, and no more.
+- Three tests of the churn count run seed 13 for its first 1,000 and 850 ticks and seed 16 for its first 100, of
+  12,000. They passed at the proposed constants, which said that seed 13's first 1,000 ticks had a flip and a chain.
+  At the chosen constants each fails on its premise and is ignored: seed 13's first 1,000 ticks no longer have both,
+  no chain completes between its ticks 600 and 850, and seed 16's first 100 ticks have no transfer that is rapid
+  only through a rename.
+- In those failures' output the churn counts of the two partial runs were printed, and the implementer of that step
+  saw them. They are in no file and were not read in writing this.
+
+None of it could steer a choice. The constants were settled from the tuning grid before those tests were run at
+them, and after `04192a4` nothing under `crates/` changed but tests. What was seen bears on rows 7 and 8 alone, and
+is 100 s and 10 s of two of the twenty runs' 1,200 s. The five tests are found again by their premises once the
+gate has been read.
+
+### The commit to be fixed
+
+`1b6545d`. The gate will hold for an "after" read on a commit whose `crates/`, `scenarios/`, `Cargo.toml`,
+`Cargo.lock`, `rust-toolchain.toml`, `tools/metrics/identity.mjs` and `tools/metrics/identity-lib.mjs` are that
+commit's.
+
+It is not fixed yet, because one condition of this note is not met on it: every existing gate passes on the new
+code. The other scenarios' gates (Ridge Handoff, Cut Off's contact and intent, Far Valleys' mast, Stranded's
+reconnect, the contested region) have not been run since the rule was built. The suite's tests show Stranded's time
+to reconnect moved on the two seeds they pin, cut short: 12.9 s to 18.9 s, and 21.1 s to 22.9 s. That gate's bounds
+are a median of 20 s and a p90 of 26 s over 100 seeds, so it is run first.
+
+If a gate fails and the code changes for it, the change is made blind to the identity gate's seeds, like every
+change before it, and this section names the new commit and what changed. When the gates have passed, a line is
+added here saying that the code is fixed and at which commit. Only then is the "after" read.
+
+### Where this departs from the M2 spec, further
+
+- **σ_c is 10 m, not 20.** The gate then reaches about 46 m around a tight track where the spec says about 86 m,
+  and position outweighs a name beyond about 21 m where the spec says about 40 m.
+- **A partition does not create collisions by construction** (§5.1). M1b's collision is one name on two vehicles.
+  Each side naming new tracks by itself gives one vehicle two names, since the origins differ, and that is the fault
+  this slice repairs. One name comes to stand for two vehicles another way: a track captured by a passing vehicle,
+  or a report fused into the wrong track. The heal tests are built so: each side's own names, and crossed names as
+  the family that needs position.
