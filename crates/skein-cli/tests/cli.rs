@@ -1,8 +1,11 @@
 use skein_cli::{
-    Arm, CONTACT_BOUND_S, base64, bench_links, bench_los, bench_steps, bench_steps_on,
-    check_contact, check_custody, check_interference, custody_series, custody_svg, digest_stream,
-    export_run, handoff, load_bundle, read_inputs, ridge_world, run, run_with_team_watch,
-    station_coverage, test_worlds, write_test_world,
+    Arm, CONTACT_BOUND_S, IdentityMeans, SeedIdentity, base64, bench_links, bench_los, bench_steps,
+    bench_steps_on, check_contact, check_custody, check_identity, check_interference,
+    custody_series, custody_svg, digest_stream, export_run, handoff, load_bundle, read_inputs,
+    ridge_world, run, run_with_team_watch, station_coverage, test_worlds, write_test_world,
+};
+use skein_engine::evaluator::{
+    EpisodeSummary, IdentitySummary, NameCount, NamesSummary, SurplusSummary, UnattendedSummary,
 };
 use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
 use skein_engine::scenario::{
@@ -913,6 +916,208 @@ fn check_custody_reports_churn_per_seed() {
             .all(|s| s.churn.rapid <= s.churn.transfers && s.churn.flips <= s.churn.transfers)
     );
     assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
+}
+
+/// A seed's identity count with a different number in every figure, each a multiple of `k`.
+fn identity_figures(seed: u64, k: u64) -> SeedIdentity {
+    let f = k as f64;
+    let episodes = |base: u64| EpisodeSummary {
+        episodes: base * k,
+        vehicle_ticks: (base + 1) * k,
+        over_30s: (base + 2) * k,
+        over_30s_vehicle_ticks: (base + 3) * k,
+        longest_s: (base + 4) as f64 * f,
+    };
+    let count = |base: u64| NameCount {
+        mean: base as f64 * f,
+        total: (base + 1) * k,
+        samples_with_any: (base + 2) * k,
+    };
+    SeedIdentity {
+        seed,
+        final_digest: format!("digest {seed}"),
+        identity: IdentitySummary {
+            ticks: 100 * k,
+            duplicate_custody: episodes(10),
+            surplus_custodians: SurplusSummary {
+                mean: 20.0 * f,
+                custodian_ticks: 21 * k,
+                mean_under_two_names: 22.0 * f,
+                custodian_ticks_under_two_names: 23 * k,
+            },
+            unattended_vehicles: UnattendedSummary {
+                mean: 30.0 * f,
+                never_attended: 31 * k,
+                episodes: episodes(40),
+            },
+            names: NamesSummary {
+                samples: 50 * k,
+                names_on_two_vehicles: count(60),
+                vehicles_under_two_names: count(70),
+            },
+        },
+    }
+}
+
+#[test]
+fn the_identity_means_are_each_figures_mean_over_the_seeds_and_the_longest_in_any() {
+    // Three seeds whose every figure is 1, 2 and 6 times a number of its own: each mean is 3 times that number, and
+    // each longest 6 times it, so a figure read from another's field shows.
+    let seeds = [
+        identity_figures(1, 2),
+        identity_figures(2, 6),
+        identity_figures(3, 1),
+    ];
+    assert_eq!(
+        IdentityMeans::of(&seeds),
+        IdentityMeans {
+            duplicate_episodes: 30.0,
+            duplicate_vehicle_ticks: 33.0,
+            duplicate_over_30s: 36.0,
+            duplicate_over_30s_vehicle_ticks: 39.0,
+            duplicate_longest_s: 84.0,
+            surplus_custodians: 60.0,
+            surplus_custodians_under_two_names: 66.0,
+            unattended_vehicles: 90.0,
+            never_attended: 93.0,
+            unattended_over_30s: 126.0,
+            unattended_longest_s: 264.0,
+            names_on_two_vehicles: 180.0,
+            vehicles_under_two_names: 210.0,
+        }
+    );
+    // One seed's means are its own figures.
+    let one = IdentityMeans::of(&seeds[..1]);
+    assert_eq!(
+        (one.duplicate_over_30s, one.duplicate_longest_s),
+        (24.0, 28.0)
+    );
+}
+
+#[test]
+fn check_identity_counts_each_seed_as_the_run_does_and_averages_them_in_order() {
+    let mut b = crossing_bundle();
+    b.scenario.duration_s = 150.0;
+    let bundle = Arc::new(b);
+    let c = check_identity(&bundle, 3, 2);
+    assert_eq!(
+        c.seeds.iter().map(|s| s.seed).collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    assert_eq!(
+        (c.scenario.as_str(), c.drones, c.vehicles, c.ticks, &c.arm),
+        ("Crossing", 6, 4, 1500, &None)
+    );
+    // Each seed's count is `skein run`'s for that seed, beside the digest that names the run.
+    for s in &c.seeds {
+        let r = run(Arc::clone(&bundle), s.seed, 1500, &[]).unwrap();
+        assert_eq!(
+            (&s.final_digest, &s.identity),
+            (&r.final_digest, &r.evaluation.identity)
+        );
+        assert_eq!((s.identity.ticks, s.identity.names.samples), (1500, 1500));
+    }
+    assert_eq!(c.mean, IdentityMeans::of(&c.seeds));
+    // The premise: there is something to count, and the two seeds do not count the same.
+    let (a, b) = (&c.seeds[0].identity, &c.seeds[1].identity);
+    assert!(a.duplicate_custody.episodes > 0 && b.unattended_vehicles.episodes.vehicle_ticks > 0);
+    assert_ne!(a, b);
+    // As written it names no arm; the figures are integers and seconds under the names a reader pairs them by.
+    let json = serde_json::to_value(&c).unwrap();
+    assert!(json.get("arm").is_none());
+    let first = &json["seeds"][0]["identity"];
+    assert!(first["duplicate_custody"]["over_30s"].is_u64());
+    assert!(first["unattended_vehicles"]["episodes"]["longest_s"].is_f64());
+    assert!(json["mean"]["duplicate_over_30s"].is_f64());
+}
+
+#[test]
+fn the_drones_arm_changes_the_fleets_count_and_nothing_else() {
+    let valley = scenario_file("valley-watch.json");
+    let arm = Arm {
+        drones: Some(12),
+        ..Arm::default()
+    };
+    assert_eq!(arm.name().as_deref(), Some("drones 12"));
+    let twelve = arm.apply(&valley).unwrap();
+    // The scenario file with its count edited, read: the same scenario, on the same ground.
+    let text = std::fs::read_to_string(repo().join("scenarios/valley-watch.json")).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["fleet"]["count"], 50);
+    json["fleet"]["count"] = 12.into();
+    assert_eq!(
+        twelve.scenario,
+        Scenario::from_json(&json.to_string()).unwrap()
+    );
+    assert!(same_ground(&twelve, &valley));
+    // At its own size it is the scenario as written, though the arm is still named.
+    let fifty = Arm {
+        drones: Some(50),
+        ..Arm::default()
+    };
+    assert_eq!(fifty.apply(&valley).unwrap(), valley);
+    assert_eq!(fifty.name().as_deref(), Some("drones 50"));
+    // The smaller fleet is the first twelve drones of the fifty, launched where they were, over the same vehicles.
+    let (small, full) = (Sim::new(Arc::new(twelve), 7), Sim::new(Arc::new(valley), 7));
+    assert_eq!((small.drones().len(), full.drones().len()), (12, 50));
+    for (a, b) in small.drones().iter().zip(full.drones()) {
+        assert_eq!((a.id, a.kin), (b.id, b.kin));
+    }
+    assert_eq!(small.vehicles(), full.vehicles());
+}
+
+#[test]
+fn the_drones_arm_refuses_a_cut_naming_a_drone_it_drops_and_a_fleet_of_groups() {
+    let cut_off = scenario_file("cut-off.json");
+    let drones = |n: u32| Arm {
+        drones: Some(n),
+        ..Arm::default()
+    };
+    // Cut Off's cut names drones a fleet of twelve has not got: refused by name, as the file would be.
+    let err = drones(12).apply(&cut_off).unwrap_err().0;
+    assert!(
+        err.contains("link_cuts[0].nodes names node")
+            && err.contains("but the fleet has 12 drones"),
+        "{err}"
+    );
+    // The cut names the fleet's last drone, so no smaller fleet is taken with it, and a larger one is.
+    let highest = (cut_off.scenario.link_cuts.iter())
+        .flat_map(|c| &c.nodes)
+        .copied()
+        .max()
+        .unwrap();
+    assert_eq!(highest, cut_off.scenario.fleet.count());
+    let err = drones(highest - 1).apply(&cut_off).unwrap_err().0;
+    assert!(err.contains(&format!("names node {highest}")), "{err}");
+    assert!(drones(highest).apply(&cut_off).is_ok());
+    assert!(drones(highest + 10).apply(&cut_off).is_ok());
+    // With the cuts switched off the smaller fleet is taken: the fleet's size is set after the other switches.
+    let uncut = Arm {
+        cuts_off: true,
+        ..drones(12)
+    };
+    assert_eq!(uncut.name().as_deref(), Some("cuts off, drones 12"));
+    let b = uncut.apply(&cut_off).unwrap();
+    assert_eq!(
+        (b.scenario.fleet.count(), b.scenario.link_cuts.len()),
+        (12, 0)
+    );
+    // A list of groups is refused: the flag does not choose which group shrinks.
+    let mut grouped = test_ridges_bundle();
+    let g = grouped.scenario.fleet.groups()[0].clone();
+    grouped.scenario.fleet = Fleet::Groups(vec![
+        FleetSpec {
+            count: 2,
+            ..g.clone()
+        },
+        FleetSpec { count: 3, ..g },
+    ]);
+    let err = drones(4).apply(&grouped).unwrap_err().0;
+    assert!(err.contains("--drones needs a one-group fleet"), "{err}");
+    assert!(Arm::default().apply(&grouped).is_ok());
+    // The scenario's other bounds on a fleet still hold: more drones than the engine takes are refused.
+    let err = drones(10_001).apply(&test_ridges_bundle()).unwrap_err().0;
+    assert!(err.contains("fleet.count must be at most 10000"), "{err}");
 }
 
 fn watch_area_input() -> skein_model::msg::OperatorInput {

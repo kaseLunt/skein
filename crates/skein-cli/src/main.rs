@@ -4,9 +4,9 @@ use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::reconnect::ReconnectBounds;
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_intent, check_interference, check_mast, check_reconnect, coverage_map, custody_series,
-    custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs, ridge_world,
-    run, run_with_team_watch, write_test_world, write_web_fixtures,
+    check_identity, check_intent, check_interference, check_mast, check_reconnect, coverage_map,
+    custody_series, custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs,
+    ridge_world, run, run_with_team_watch, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -27,6 +27,7 @@ commands:
   probe-jammers --scenario FILE [--powers 1,10] [--out FILE]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
+  check-identity --scenario FILE --seeds N [--first N] [--out FILE] [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
   check-intent  --scenario FILE --inputs FILE --seeds N [--max-p90 S]
@@ -39,10 +40,10 @@ commands:
   web-fixtures  --out DIR
   help
 
-ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central] [--fallback auction|none|solo]";
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off] [--jammers off] [--helpers none|climb] [--altitudes default] [--allocation auction|central] [--fallback auction|none|solo] [--drones N]";
 
 /// The flags that pick a paired arm (`ARM` in `USAGE`).
-const ARM_FLAGS: [&str; 8] = [
+const ARM_FLAGS: [&str; 9] = [
     "channel",
     "mast",
     "cuts",
@@ -51,6 +52,7 @@ const ARM_FLAGS: [&str; 8] = [
     "altitudes",
     "allocation",
     "fallback",
+    "drones",
 ];
 
 struct Flags(BTreeMap<String, String>);
@@ -172,6 +174,17 @@ fn arm(flags: &Flags) -> Result<Arm, CliError> {
                     "--fallback takes auction, none or solo, found {v}"
                 )));
             }
+        },
+        drones: match flags.get("drones") {
+            None => None,
+            Some(v) => match v.parse::<u32>() {
+                Ok(n) if n >= 1 => Some(n),
+                _ => {
+                    return Err(CliError(format!(
+                        "--drones takes a whole number of at least 1, found {v}"
+                    )));
+                }
+            },
         },
     })
 }
@@ -348,6 +361,26 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 )));
             }
             Ok(())
+        }
+        "check-identity" => {
+            flags.accept(
+                command,
+                &[&["scenario", "seeds", "first", "out"][..], &ARM_FLAGS].concat(),
+            )?;
+            // Refused before the scenario is read, so a typo costs no run.
+            let seeds: u64 = flags
+                .required("seeds")?
+                .parse()
+                .map_err(|_| CliError("--seeds: not a number".into()))?;
+            if seeds == 0 {
+                return Err(CliError("--seeds must be at least 1".into()));
+            }
+            let first = flags.number("first", 1u64)?;
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let mut c = check_identity(&bundle, first, seeds);
+            c.arm = arm.name();
+            emit(to_json(&c), flags.get("out"))
         }
         "check-contact" => {
             flags.accept(command, &["scenario", "seeds"])?;
@@ -662,6 +695,52 @@ mod tests {
     }
 
     #[test]
+    fn check_identity_writes_each_seeds_count_for_the_arm_and_refuses_what_it_cannot_run() {
+        let dir = World::new("skein-cli-check-identity");
+        let scenario = dir.join("crossing.json");
+        let out = dir.join("identity.json");
+        cli(&args(&[
+            "check-identity",
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--seeds",
+            "2",
+            "--first",
+            "5",
+            "--drones",
+            "4",
+            "--out",
+            out.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let c: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!((&c["arm"], &c["drones"]), (&"drones 4".into(), &4.into()));
+        let seeds: Vec<&serde_json::Value> = c["seeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| &s["seed"])
+            .collect();
+        assert_eq!(seeds, [5, 6]);
+        assert_eq!(c["seeds"][1]["identity"]["ticks"], c["ticks"]);
+        // Refused before any scenario is read: `x.json` does not exist.
+        let refused = |list: &[&str]| {
+            let mut all = vec!["check-identity", "--scenario", "x.json"];
+            all.extend(list);
+            cli(&args(&all)).unwrap_err().0
+        };
+        assert_eq!(refused(&["--seeds", "0"]), "--seeds must be at least 1");
+        assert_eq!(refused(&["--seeds", "many"]), "--seeds: not a number");
+        assert!(refused(&[]).starts_with("missing --seeds"));
+        assert!(refused(&["--seeds", "2", "--min", "0.8"]).starts_with("unknown flag --min"));
+        assert_eq!(
+            refused(&["--seeds", "2", "--drones", "0"]),
+            "--drones takes a whole number of at least 1, found 0"
+        );
+    }
+
+    #[test]
     fn handoff_refuses_a_bundle_that_is_not_the_ridge_world() {
         let dir = World::new("skein-cli-not-ridge");
         // The ridge world without its vehicle: the check would read vehicle 0.
@@ -699,8 +778,21 @@ mod tests {
                 default_altitudes: false,
                 allocation: None,
                 fallback: None,
+                drones: None,
             }
         );
+        let twelve = pick(&["--allocation", "central", "--drones", "12"]).unwrap();
+        assert_eq!(twelve.drones, Some(12));
+        assert_eq!(
+            twelve.name().as_deref(),
+            Some("allocation central, drones 12")
+        );
+        for refused in ["0", "-3", "12.5", "many", ""] {
+            assert_eq!(
+                pick(&["--drones", refused]).unwrap_err().0,
+                format!("--drones takes a whole number of at least 1, found {refused}")
+            );
+        }
         assert_eq!(
             pick(&["--channel", "radio"]).unwrap(),
             Arm {

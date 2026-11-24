@@ -16,7 +16,8 @@ pub use reconnect::check_reconnect;
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{
-    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS, TeamWatch,
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, IdentitySummary, SERIES_BIN_TICKS,
+    TeamWatch,
 };
 use skein_engine::export::{self, EndRecord, Exporter, RunInfo, TerrainGrid};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
@@ -136,6 +137,12 @@ pub fn read_inputs(
 ///   scenario written for that arm (design note `2026-11-22-why-decentralized`).
 /// - `fallback` sets what a drone does under the central allocation with no live assignment, `custody.fallback`: the
 ///   auction, each for itself, or nothing of its own (the arms of the note's addenda).
+/// - `drones` sets the fleet's size, `fleet.count`, and nothing else of the fleet: drone ids run from 1 and launch
+///   draws are keyed by id, so a smaller fleet is the first drones of the larger one, launched where they were (design
+///   note `2026-11-24-identity-under-scarcity`). Only a one-group fleet takes it, and a list of groups is refused, as
+///   `bench --drones` refuses one: which group would shrink is a choice no flag makes. It is applied after the
+///   switches above and the scenario is validated again, so a scripted cut that names a drone the smaller fleet has
+///   not got is refused by name unless `cuts_off` drops it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arm {
     pub ideal: bool,
@@ -147,6 +154,7 @@ pub struct Arm {
     pub default_altitudes: bool,
     pub allocation: Option<Allocation>,
     pub fallback: Option<Fallback>,
+    pub drones: Option<u32>,
 }
 
 impl Arm {
@@ -184,6 +192,15 @@ impl Arm {
         if let Some(f) = self.fallback {
             s.custody.fallback = f;
         }
+        if let Some(n) = self.drones {
+            let Some(group) = s.fleet.one_mut() else {
+                return Err(CliError(
+                    "--drones needs a one-group fleet, and this scenario's is a list of groups"
+                        .into(),
+                ));
+            };
+            group.count = n;
+        }
         b.validate().map_err(|e| CliError(e.to_string()))?;
         Ok(b)
     }
@@ -213,10 +230,12 @@ impl Arm {
             (self.fallback == Some(Fallback::None), "fallback none"),
             (self.fallback == Some(Fallback::Solo), "fallback solo"),
         ];
-        let parts: Vec<&str> = on
+        let mut parts: Vec<String> = on
             .into_iter()
-            .filter_map(|(on, name)| on.then_some(name))
+            .filter(|(on, _)| *on)
+            .map(|(_, name)| name.to_owned())
             .collect();
+        parts.extend(self.drones.map(|n| format!("drones {n}")));
         (!parts.is_empty()).then(|| parts.join(", "))
     }
 }
@@ -467,6 +486,113 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
         threshold,
         passed: mean >= threshold,
         arm: None,
+    }
+}
+
+/// One seed of `check-identity`: the evaluator's identity count over the run (`IdentitySummary` defines each figure),
+/// and the final digest that names the run, `skein run`'s for the same scenario, arm and seed.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SeedIdentity {
+    pub seed: u64,
+    pub final_digest: String,
+    pub identity: IdentitySummary,
+}
+
+/// `check-identity`'s figures over its seeds: each the mean over the seeds of the per-seed figure it is named after,
+/// but the two `longest_s`, which are the longest episode in any seed.
+/// - `duplicate_*`: `duplicate_custody`'s episodes, their vehicle-ticks, the episodes over 30 s (the M2 spec's Identity
+///   gate reads this figure seed by seed) and their vehicle-ticks.
+/// - `surplus_custodians` and `surplus_custodians_under_two_names`: the two per-tick means of `surplus_custodians`.
+/// - `unattended_vehicles`: `unattended_vehicles.mean`; `never_attended`, `unattended_over_30s` and
+///   `unattended_longest_s` from the same section.
+/// - `names_on_two_vehicles`, `vehicles_under_two_names`: the two per-sample means of `names`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct IdentityMeans {
+    pub duplicate_episodes: f64,
+    pub duplicate_vehicle_ticks: f64,
+    pub duplicate_over_30s: f64,
+    pub duplicate_over_30s_vehicle_ticks: f64,
+    pub duplicate_longest_s: f64,
+    pub surplus_custodians: f64,
+    pub surplus_custodians_under_two_names: f64,
+    pub unattended_vehicles: f64,
+    pub never_attended: f64,
+    pub unattended_over_30s: f64,
+    pub unattended_longest_s: f64,
+    pub names_on_two_vehicles: f64,
+    pub vehicles_under_two_names: f64,
+}
+
+impl IdentityMeans {
+    pub fn of(seeds: &[SeedIdentity]) -> Self {
+        let n = seeds.len().max(1) as f64;
+        // In seed order, so the sum is the same on every machine.
+        let mean = |figure: &dyn Fn(&IdentitySummary) -> f64| {
+            seeds.iter().map(|s| figure(&s.identity)).sum::<f64>() / n
+        };
+        let longest = |figure: &dyn Fn(&IdentitySummary) -> f64| {
+            (seeds.iter().map(|s| figure(&s.identity))).fold(0.0, f64::max)
+        };
+        Self {
+            duplicate_episodes: mean(&|i| i.duplicate_custody.episodes as f64),
+            duplicate_vehicle_ticks: mean(&|i| i.duplicate_custody.vehicle_ticks as f64),
+            duplicate_over_30s: mean(&|i| i.duplicate_custody.over_30s as f64),
+            duplicate_over_30s_vehicle_ticks: mean(&|i| {
+                i.duplicate_custody.over_30s_vehicle_ticks as f64
+            }),
+            duplicate_longest_s: longest(&|i| i.duplicate_custody.longest_s),
+            surplus_custodians: mean(&|i| i.surplus_custodians.mean),
+            surplus_custodians_under_two_names: mean(&|i| {
+                i.surplus_custodians.mean_under_two_names
+            }),
+            unattended_vehicles: mean(&|i| i.unattended_vehicles.mean),
+            never_attended: mean(&|i| i.unattended_vehicles.never_attended as f64),
+            unattended_over_30s: mean(&|i| i.unattended_vehicles.episodes.over_30s as f64),
+            unattended_longest_s: longest(&|i| i.unattended_vehicles.episodes.longest_s),
+            names_on_two_vehicles: mean(&|i| i.names.names_on_two_vehicles.mean),
+            vehicles_under_two_names: mean(&|i| i.names.vehicles_under_two_names.mean),
+        }
+    }
+}
+
+/// `skein check-identity`: the identity count of each seed `first .. first + seeds`, run to the scenario's full
+/// duration, and their means. It reads the truth and reports it, with no bound: the gate is a paired reduction
+/// against a reading of this command committed before a change (M2 spec §13).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct IdentityCheck {
+    pub scenario: String,
+    /// The paired arm run (`Arm::name`); absent for the scenario as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
+    pub drones: u32,
+    pub vehicles: u32,
+    pub ticks: u64,
+    pub mean: IdentityMeans,
+    pub seeds: Vec<SeedIdentity>,
+}
+
+pub fn check_identity(bundle: &Arc<ScenarioBundle>, first: u64, seeds: u64) -> IdentityCheck {
+    let list: Vec<u64> = (first..first.saturating_add(seeds)).collect();
+    let ticks = bundle.duration_ticks();
+    let seeds: Vec<SeedIdentity> = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        for _ in 0..ticks {
+            sim.step();
+        }
+        SeedIdentity {
+            seed,
+            final_digest: sim.digest_hex(),
+            identity: sim.evaluation().identity,
+        }
+    });
+    IdentityCheck {
+        scenario: bundle.scenario.name.clone(),
+        arm: None,
+        drones: bundle.scenario.fleet.count(),
+        vehicles: bundle.scenario.vehicles.count,
+        ticks,
+        mean: IdentityMeans::of(&seeds),
+        seeds,
     }
 }
 
