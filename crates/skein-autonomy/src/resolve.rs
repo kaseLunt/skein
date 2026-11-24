@@ -2,9 +2,10 @@
 //! `docs/specs/2026-11-24-identity-under-scarcity.md`).
 //!
 //! A track's identity is the name one node gave it, and names diverge: two drones hold one vehicle under two names,
-//! and one name stands for two vehicles at two drones (a partition makes both by construction, since each side names
-//! new tracks by itself). So a reference that crosses between nodes carries, beside the name, where its author held
-//! the track and when, and the reader takes the two as evidence of which of ITS tracks is meant:
+//! and one name stands for two vehicles at two drones. A partition makes the first by construction, since each side
+//! names new tracks by itself; a pass that exchanges two tracks at one node makes the second. So a reference that
+//! crosses between nodes carries, beside the name, where its author held the track and when, and the reader takes the
+//! two as evidence of which of its own tracks is meant:
 //!
 //! - **Comparison tick.** The reader's track is taken back to the reference's tick along its velocity. Its position
 //!   covariance there is the linear map's, plus process noise over the time between. So `claim_sigma_m` (σ_c) covers
