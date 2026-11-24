@@ -618,8 +618,8 @@ pub struct NameCount {
 
 /// The names the drones' tracks stand under, against the truth, one sample a tick. Every tick, where the team's watch
 /// is sampled once a second: a sample is one pass over the drones' tracks with no association to solve, and the
-/// browser's tick does not show it (`docs/perf/identity/wasm-tick.json` beside `wasm-tick-before.json`, measured in
-/// one session).
+/// whole identity count, this the most of it, adds about 0.03 ms to a browser's tick of 2.0 ms
+/// (`docs/perf/identity/wasm-tick.json` beside `wasm-tick-before.json`, measured in one session).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NamesSummary {
     pub samples: u64,
