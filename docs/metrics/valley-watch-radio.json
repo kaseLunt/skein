@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (radio) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "0dae078e3dbd542d6f05f26052dc2e5ce7cea4a5e8eb3b4bf98f9ff725c378c9",
+  "final_digest": "5d70b9662be20cbbb6278ad6b5610fda057ab459761cb80906f892560e276197",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -467,15 +467,30 @@
         "over_30s_vehicle_ticks": 7011,
         "longest_s": 325.9
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 103,
+        "over_30s": 3,
+        "longest_s": 400.3
+      },
       "surplus_custodians": {
         "mean": 0.7650833333333333,
         "custodian_ticks": 9181,
         "mean_under_two_names": 0.6756666666666666,
         "custodian_ticks_under_two_names": 8108
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.79225,
+        "drone_ticks": 9507
+      },
       "unattended_vehicles": {
         "mean": 1.3685833333333333,
         "never_attended": 0,
+        "from_first_attended": {
+          "mean": 0.06383333333333334,
+          "vehicle_ticks": 766,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 111,
           "vehicle_ticks": 16423,

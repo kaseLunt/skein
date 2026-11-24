@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "6767c593e7b9c2290aed0516532b4fe22dfc2b0f4dfabbae3f729ddcab2ba144",
+  "final_digest": "46c5ac6d2e2c792108804140e6dc18fe66db18e25d9b7bcd39208a5567128247",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -297,15 +297,30 @@
         "over_30s_vehicle_ticks": 0,
         "longest_s": 0.0
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
       "surplus_custodians": {
         "mean": 0.0,
         "custodian_ticks": 0,
         "mean_under_two_names": 0.0,
         "custodian_ticks_under_two_names": 0
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
       "unattended_vehicles": {
         "mean": 0.001,
         "never_attended": 0,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 1,
           "vehicle_ticks": 4,

@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "9d4bc6c4534febfca8049183274f6d67b6d23cf87a6b1404714010628193c957",
+  "final_digest": "982041d95fbb1b6e56c4e1e990d4c815a75f62a3f13345af885c412c8d4dc5a2",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
@@ -319,15 +319,30 @@
         "over_30s_vehicle_ticks": 395,
         "longest_s": 39.5
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 20,
+        "over_30s": 1,
+        "longest_s": 47.3
+      },
       "surplus_custodians": {
         "mean": 0.18116666666666667,
         "custodian_ticks": 1087,
         "mean_under_two_names": 0.17333333333333334,
         "custodian_ticks_under_two_names": 1040
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.184,
+        "drone_ticks": 1104
+      },
       "unattended_vehicles": {
         "mean": 0.059833333333333336,
         "never_attended": 0,
+        "from_first_attended": {
+          "mean": 0.057,
+          "vehicle_ticks": 342,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 43,
           "vehicle_ticks": 359,

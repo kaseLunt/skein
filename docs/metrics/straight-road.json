@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "21d41436523cfc175c2fe21745d10da2c697415e4165adeb52ab631eae1180c1",
+  "final_digest": "7483a841864b3f3becf1190b2f269f688a7b5ad42b73250b99b13cea543192a1",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -313,15 +313,30 @@
         "over_30s_vehicle_ticks": 0,
         "longest_s": 0.0
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
       "surplus_custodians": {
         "mean": 0.0,
         "custodian_ticks": 0,
         "mean_under_two_names": 0.0,
         "custodian_ticks_under_two_names": 0
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
       "unattended_vehicles": {
         "mean": 1.0,
         "never_attended": 1,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 1,
           "vehicle_ticks": 6000,

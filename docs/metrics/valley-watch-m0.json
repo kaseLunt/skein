@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (M0) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "f3af7f85db18de694cf38885c3d5402339e97c8503d4b2609c27f351de90f30f",
+  "final_digest": "e8146a6314da2b32b60a8788b6255ebca8472a0a251eba52fcd36afc0120987c",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -467,15 +467,30 @@
         "over_30s_vehicle_ticks": 0,
         "longest_s": 0.0
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
       "surplus_custodians": {
         "mean": 0.0,
         "custodian_ticks": 0,
         "mean_under_two_names": 0.0,
         "custodian_ticks_under_two_names": 0
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
       "unattended_vehicles": {
         "mean": 12.0,
         "never_attended": 12,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 12,
           "vehicle_ticks": 144000,

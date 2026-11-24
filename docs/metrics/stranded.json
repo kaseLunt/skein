@@ -2,7 +2,7 @@
   "scenario": "Stranded — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9000,
-  "final_digest": "f3fd67182ff8c58f969a36ea6ca33fbdc46c96b745a3f0375f11827bbf2baacb",
+  "final_digest": "9583885c734e4baf3f07e9c6c40b77b562f3089aa6b14f711463361cc5831c2d",
   "drones": 6,
   "vehicles": 3,
   "metrics": {
@@ -349,15 +349,30 @@
         "over_30s_vehicle_ticks": 1900,
         "longest_s": 190.0
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 20,
+        "over_30s": 1,
+        "longest_s": 190.0
+      },
       "surplus_custodians": {
         "mean": 0.2288888888888889,
         "custodian_ticks": 2060,
         "mean_under_two_names": 0.22066666666666668,
         "custodian_ticks_under_two_names": 1986
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.23333333333333334,
+        "drone_ticks": 2100
+      },
       "unattended_vehicles": {
         "mean": 0.2051111111111111,
         "never_attended": 0,
+        "from_first_attended": {
+          "mean": 0.11655555555555555,
+          "vehicle_ticks": 1049,
+          "over_30s": 1
+        },
         "episodes": {
           "episodes": 34,
           "vehicle_ticks": 1846,

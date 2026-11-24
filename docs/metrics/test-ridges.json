@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "50bd0038866f8c428e270b78bfb8dae1db94d7e7e2044ac0ae37845b968859fc",
+  "final_digest": "b9e5f0f2fa4e5decaf563b3d7a54320e88c9382b621e945deaeeac9eaa362b52",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -323,15 +323,30 @@
         "over_30s_vehicle_ticks": 0,
         "longest_s": 0.0
       },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
       "surplus_custodians": {
         "mean": 0.0,
         "custodian_ticks": 0,
         "mean_under_two_names": 0.0,
         "custodian_ticks_under_two_names": 0
       },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
       "unattended_vehicles": {
         "mean": 4.0,
         "never_attended": 4,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
         "episodes": {
           "episodes": 4,
           "vehicle_ticks": 24000,
