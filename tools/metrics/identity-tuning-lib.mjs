@@ -1,0 +1,184 @@
+// The pure parts of tools/metrics/identity-tuning.mjs: the grid the identity rule's constants are tuned on, the figure
+// a point is judged by, the rule that chooses a point, and what a tuning file must hold (design note
+// docs/specs/2026-11-24-identity-under-scarcity.md, its addendum's "Seeds, and the order of work"). Tested by
+// tools/metrics/identity-tuning.test.mjs (node --test). Nothing here runs the engine.
+import { isAbsolute, resolve } from 'node:path';
+import { CELLS, GATE, SEEDS, cellCommand, fail, gateRow, mean } from './identity-lib.mjs';
+
+/// The grid, as the note fixes it: the claimant's error σ_c in metres, the cost of another identity in units of d²,
+/// and the gate on d². Twenty-seven points, the first constant the slowest to move.
+export const GRID = { claim_sigma_m: [10, 20, 30], claim_mismatch: [0, 4, 9], claim_gate: [9.21, 13.82, 18.42] };
+export const KEYS = Object.keys(GRID);
+/// The M2 spec's proposed point, which the note keeps unless another is plainly better.
+export const PROPOSED = { claim_sigma_m: 20, claim_mismatch: 4, claim_gate: 18.42 };
+
+/// The two cells a rule is tuned on, as tools/metrics/identity-lib.mjs lists them and docs/perf/identity/before.json
+/// holds their "before": Valley Watch on the ideal channel, decentralized, at fifty drones on seeds 21 to 40, with
+/// custody beside it, and at twelve on seeds 201 to 220.
+export const TUNING = CELLS.map((cell, index) => ({ ...cell, index })).filter((cell) => cell.role === 'tuning');
+
+export const samePoint = (a, b) => KEYS.every((k) => a[k] === b[k]);
+
+/// The grid's points in order.
+export function points() {
+  const [sigmas, mismatches, gates] = KEYS.map((k) => GRID[k]);
+  return sigmas.flatMap((claim_sigma_m) => mismatches.flatMap((claim_mismatch) => gates.map((claim_gate) => ({ claim_sigma_m, claim_mismatch, claim_gate }))));
+}
+
+/// A copy of a scenario that differs in the three constants alone: `text` is the scenario file's, `dir` the
+/// directory it lies in. The copy is written somewhere else, so the tile and roads it names are named by their full
+/// paths. Nothing committed selects a constant: the copy lives in a temporary directory for the length of a run.
+export function scenarioFor(text, dir, point) {
+  const scenario = JSON.parse(text);
+  for (const key of ['terrain', 'roads']) {
+    if (typeof scenario[key] !== 'string') fail(`the scenario names no ${key}`);
+    if (!isAbsolute(scenario[key])) scenario[key] = resolve(dir, scenario[key]);
+  }
+  for (const key of KEYS) if (!Number.isFinite(point[key])) fail(`a point needs ${key}`);
+  scenario.custody = { ...(scenario.custody ?? {}), ...Object.fromEntries(KEYS.map((k) => [k, point[k]])) };
+  return `${JSON.stringify(scenario, null, 2)}\n`;
+}
+
+const right = (c) => c.right_same_name + c.right_other_name;
+/// The claims resolved to a track that stands for another vehicle than the claimant's.
+export const wrong = (c) => c.wrong_same_name + c.wrong_other_name;
+
+/// The figure the note judges a point by, in one cell: of the claims resolved rightly, wrongly or missed, the share
+/// that is wrong or missed. `counts` is one reading of skein check-identity's `resolutions`, by_rule or by_name.
+export function figure(counts) {
+  const judged = right(counts) + wrong(counts) + counts.missed;
+  if (!(judged > 0)) fail('a cell with no claim resolved rightly, wrongly or missed has no figure');
+  return (wrong(counts) + counts.missed) / judged;
+}
+
+/// A cell of the "before" or of a point's run, as the gate's rows read one: a row a seed, and custody where the cell
+/// carries it.
+const asCell = (identity, custody) => ({ by_seed: identity.seeds, ...(custody ? { custody: { seeds: custody.seeds } } : {}) });
+
+/// The gate's rows on a tuning cell, as a rehearsal: `before` is that cell of the "before", `identity` and `custody`
+/// skein check-identity's and check-custody's output on a point's copy of the scenario. The cell with no custody
+/// block has rows 1 to 5, and the other all eight. Each row keeps its seeds' figures after, in seed order: the
+/// figures before are the "before" file's.
+export function rehearsal(before, identity, custody) {
+  const after = asCell(identity, custody);
+  const seeds = before.by_seed.map((r) => r.seed);
+  if (after.by_seed.length !== seeds.length || !after.by_seed.every((r, k) => r.seed === seeds[k])) fail('a point was not run on the seeds of its cell\'s before');
+  if (Boolean(before.custody) !== Boolean(custody)) fail('custody stands beside a cell in the before and in a point alike, or in neither');
+  if (custody && !custody.seeds.every((r, k) => r.seed === seeds[k])) fail('a point\'s custody was not read on its cell\'s seeds');
+  const rows = GATE.filter((spec) => custody || spec.row <= 5).map((spec) => {
+    const { pairs, figure: _, ...row } = gateRow(spec, before, after);
+    return { ...row, after: pairs.map((p) => p.after) };
+  });
+  return { holds: rows.filter((r) => r.holds).map((r) => r.row), fails: rows.filter((r) => !r.holds).map((r) => r.row), rows };
+}
+
+/// One point's reading of one cell: the claims resolved, summed over its seeds, the figure by the rule and by name,
+/// and the rehearsal.
+export function cellOf(spec, before, identity, custody) {
+  const { args } = cellCommand(spec);
+  if (identity.drones !== spec.drones || identity.seeds.length !== SEEDS || identity.seeds[0].seed !== spec.first) fail(`a point's cell is not ${spec.drones} drones on ${SEEDS} seeds from ${spec.first}`);
+  return {
+    drones: spec.drones,
+    seeds: [spec.first, spec.first + SEEDS - 1],
+    skein_check_identity: args.slice(2).join(' '),
+    resolutions: identity.resolutions,
+    figure: figure(identity.resolutions.by_rule),
+    figure_by_name: figure(identity.resolutions.by_name),
+    wrong: wrong(identity.resolutions.by_rule),
+    rehearsal: rehearsal(before, identity, custody),
+  };
+}
+
+/// A point of the grid from its cells: its figure is the mean of its cells' figures, and its wrong resolutions the
+/// sum of theirs.
+export function pointOf(point, cells) {
+  return {
+    ...Object.fromEntries(KEYS.map((k) => [k, point[k]])),
+    figure: mean(cells.map((c) => c.figure)),
+    figure_by_name: mean(cells.map((c) => c.figure_by_name)),
+    wrong: cells.reduce((sum, c) => sum + c.wrong, 0),
+    cells,
+  };
+}
+
+const constants = (p) => Object.fromEntries(KEYS.map((k) => [k, p[k]]));
+
+/// The note's rule of choice, over the grid's points: "The spec's proposed point is kept if its figure is within a
+/// twentieth of the lowest. Otherwise the point chosen is, among those within a twentieth of the lowest, the one with
+/// the fewest resolved wrongly." A twentieth of the lowest is read as a twentieth of that figure: a point is within
+/// it when its figure is at most the lowest and a twentieth of the lowest more. Two points with equally few resolved
+/// wrongly are told apart by the lower figure, and then by the grid's order.
+///
+/// `absolute` is the other reading of the sentence, a twentieth of the whole, 0.05 as a share, given beside it so
+/// that a reader who takes it that way sees what it chooses. The choice is `chosen`.
+export function choose(all) {
+  const proposed = all.find((p) => samePoint(p, PROPOSED));
+  if (!proposed) fail('the grid has not the proposed point');
+  const lowest = all.reduce((least, p) => (p.figure < least.figure ? p : least));
+  const by = (margin) => {
+    const within = all.filter((p) => p.figure <= lowest.figure + margin);
+    const kept = within.includes(proposed);
+    const fewest = within.reduce((best, p) => (p.wrong < best.wrong || (p.wrong === best.wrong && p.figure < best.figure) ? p : best));
+    return { margin, within: within.map(constants), proposed_kept: kept, chosen: constants(kept ? proposed : fewest) };
+  };
+  const relative = by(lowest.figure / 20);
+  return {
+    lowest: { ...constants(lowest), figure: lowest.figure },
+    proposed: { ...constants(proposed), figure: proposed.figure, wrong: proposed.wrong },
+    ...relative,
+    absolute: by(1 / 20),
+  };
+}
+
+const sumOf = (xs) => xs.reduce((a, b) => a + b, 0);
+/// Stands for a point's cell where a rehearsal row is made again from the figures the file keeps.
+const AFTER = {};
+
+/// Everything wrong with a tuning file that needs no run to find: an empty list for a sound one.
+/// - Its points are the grid's, in order, each with the two tuning cells.
+/// - Each cell's figures are its counts', each point's are its cells', and the choice is the rule's over the points.
+/// - Each count adds up: the claims read are those of the eight classes and the claims not kept.
+/// - Each rehearsal row's means are its seeds', against the "before" given, and it holds or fails by its rule.
+export function problems(tuning, before) {
+  const found = [];
+  if (!/^[0-9a-f]{40}$/.test(tuning.code_commit ?? '')) found.push('code_commit is not a commit hash');
+  const grid = points();
+  const all = tuning.points ?? [];
+  if (all.length !== grid.length || !all.every((p, k) => samePoint(p, grid[k]))) return [...found, 'the points are not the grid\'s twenty-seven, in order'];
+  for (const p of all) {
+    const name = `point ${KEYS.map((k) => p[k]).join(', ')}`;
+    if (p.cells?.length !== TUNING.length) {
+      found.push(`${name} has not the two tuning cells`);
+      continue;
+    }
+    p.cells.forEach((cell, c) => {
+      const spec = TUNING[c];
+      const at = `${name}, ${spec.drones} drones`;
+      if (cell.drones !== spec.drones || cell.seeds?.[0] !== spec.first || cell.seeds?.[1] !== spec.first + SEEDS - 1) return void found.push(`${at}: not that cell`);
+      const r = cell.resolutions;
+      for (const reading of ['by_rule', 'by_name']) {
+        if (sumOf(Object.values(r[reading])) + r.claims_not_kept !== r.read) found.push(`${at}: ${reading} does not add up to the claims read`);
+      }
+      if (cell.figure !== figure(r.by_rule) || cell.figure_by_name !== figure(r.by_name) || cell.wrong !== wrong(r.by_rule)) found.push(`${at}: its figures are not its counts'`);
+      const beforeCell = before.cells[spec.index];
+      const rows = cell.rehearsal?.rows ?? [];
+      const specs = GATE.filter((g) => spec.custody || g.row <= 5);
+      if (rows.length !== specs.length) return void found.push(`${at}: the rehearsal has not rows 1 to ${specs.length}`);
+      rows.forEach((row, k) => {
+        // The row made again: the figures before from the "before", where the gate reads them, and the figures after
+        // from the row's own list.
+        const again = gateRow({ ...specs[k], of: (cell, i) => (cell === AFTER ? row.after[i] : specs[k].of(cell, i)) }, beforeCell, AFTER);
+        for (const key of ['row', 'rule', 'holds', 'before_mean', 'after_mean', 'mean_before_less_after', 'standard_error']) {
+          if (row[key] !== again[key]) found.push(`${at}: rehearsal row ${specs[k].row}'s ${key} is ${row[key]}, and its seeds give ${again[key]}`);
+        }
+      });
+      const holds = rows.filter((row) => row.holds).map((row) => row.row);
+      if (JSON.stringify(cell.rehearsal.holds) !== JSON.stringify(holds) || cell.rehearsal.holds.length + cell.rehearsal.fails.length !== rows.length) found.push(`${at}: the rehearsal's lists are not its rows'`);
+    });
+    if (found.length === 0 && (p.figure !== mean(p.cells.map((c) => c.figure)) || p.figure_by_name !== mean(p.cells.map((c) => c.figure_by_name)) || p.wrong !== sumOf(p.cells.map((c) => c.wrong)))) {
+      found.push(`${name}: its figures are not its cells'`);
+    }
+  }
+  if (found.length === 0 && JSON.stringify(tuning.choice) !== JSON.stringify(choose(all))) found.push('the choice is not the rule\'s over these points');
+  return found;
+}
