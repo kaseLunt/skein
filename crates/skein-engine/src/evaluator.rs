@@ -3149,6 +3149,8 @@ mod tests {
             (c.custodian_ticks, c.custodian_ticks_under_two_names),
             (2, 1)
         );
+        // Each mean is its own count over the ticks, one here.
+        assert_eq!((c.mean, c.mean_under_two_names), (2.0, 1.0));
     }
 
     #[test]
@@ -3333,16 +3335,17 @@ mod tests {
     fn an_episode_open_at_the_runs_end_ends_there() {
         let mut ev = Evaluator::new(2);
         run_duplicated(&mut ev, 20, false);
-        run_duplicated(&mut ev, 5, true);
-        // Open after 5 ticks: the summary counts it as it stands, and reading it changes nothing.
+        run_duplicated(&mut ev, 3, true);
+        // Open after 3 ticks: the summary counts it as it stands, and reading it changes nothing. Its length is its
+        // ticks over the tick rate in one division, 0.3 s, where 3 × 0.1 is 0.30000000000000004.
         let before = ev.clone();
         assert_eq!(
             episodes(&ev.summary(DT).identity.duplicate_custody),
-            (1, 5, 0, 0, 0.5)
+            (1, 3, 0, 0, 0.3)
         );
         assert_eq!(ev, before);
         // It runs on to 300 ticks, still one episode and not over 30 s; one tick more and it is.
-        run_duplicated(&mut ev, 295, true);
+        run_duplicated(&mut ev, 297, true);
         assert_eq!(
             episodes(&ev.summary(DT).identity.duplicate_custody),
             (1, 300, 0, 0, 30.0)

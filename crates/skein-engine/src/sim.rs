@@ -2536,6 +2536,113 @@ mod tests {
         let resumed = resumed.expect("a duplicate lasted 10 s");
         assert_eq!(resumed.evaluation().identity, i);
         assert_eq!(resumed.digest(), s.digest());
+
+        // A drone on duty is read as its heartbeat would report it: its slot, and its own estimate of the track it
+        // holds under the slot's identity. With no track under that identity it is not on duty, whatever its duty
+        // says: here a custodian's brain with its tracks taken away.
+        let brain = (s.drones().iter())
+            .filter_map(|d| d.brain.custody())
+            .find(|c| matches!(c.duty(), Duty::Custody { .. }))
+            .expect("a custodian at the run's end");
+        let slot = brain.slot().unwrap();
+        assert_eq!(
+            on_duty(brain),
+            Some(Held {
+                slot,
+                pos: brain.perception().track(slot.track).unwrap().est.pos(),
+                handover: false,
+            })
+        );
+        let mut bare = serde_json::to_value(brain).unwrap();
+        bare["perception"]["tracks"] = serde_json::json!([]);
+        let bare: CustodyBrain = serde_json::from_value(bare).unwrap();
+        assert_eq!(bare.slot(), Some(slot));
+        assert_eq!(on_duty(&bare), None);
+    }
+
+    /// Each vehicle's custodians at the end of the latest tick, counted from the drones' own state: the drones
+    /// whose duty is custody of a slot of a track they hold, whose estimate lies within 50 m of the vehicle and
+    /// nearer it than any other.
+    fn custodians_by_vehicle(s: &Sim) -> Vec<u64> {
+        let b = s.bundle();
+        let truth: Vec<Vec2> = s
+            .vehicles()
+            .iter()
+            .map(|v| vehicles::pose(v, &b.roads, &b.terrain).0.horiz())
+            .collect();
+        let mut on = vec![0u64; truth.len()];
+        for brain in s.drones().iter().filter_map(|d| d.brain.custody()) {
+            let Duty::Custody { slot, .. } = brain.duty() else {
+                continue;
+            };
+            let at = brain.perception().track(slot.track).unwrap().est.pos();
+            let nearest = (0..truth.len())
+                .min_by(|&a, &b| (truth[a] - at).norm().total_cmp(&(truth[b] - at).norm()))
+                .unwrap();
+            if (truth[nearest] - at).norm() <= 50.0 {
+                on[nearest] += 1;
+            }
+        }
+        on
+    }
+
+    #[test]
+    fn a_vehicles_slots_are_read_from_the_scenarios_areas_and_from_the_operators_at_the_station() {
+        let whole_tile = |b: &ScenarioBundle| MissionArea {
+            name: "everywhere".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(0.0, 0.0),
+                Vec2::new(b.terrain.width_m(), 0.0),
+                Vec2::new(b.terrain.width_m(), b.terrain.depth_m()),
+                Vec2::new(0.0, b.terrain.depth_m()),
+            ],
+        };
+        // The custodians beyond a vehicle's slots, summed over a run, were every vehicle to have `slots(tick)`.
+        let surplus = |ticks: &[Vec<u64>], slots: &dyn Fn(usize) -> u64| -> u64 {
+            (ticks.iter().enumerate())
+                .map(|(t, on)| on.iter().map(|n| n.saturating_sub(slots(t))).sum::<u64>())
+                .sum()
+        };
+        let counted = |s: &Sim| s.evaluation().identity.surplus_custodians.custodian_ticks;
+
+        // Crossing with a priority-2 area over the whole tile in its scenario: every vehicle has two slots, so a
+        // second custodian is not one too many, and a third is.
+        let mut b = crossing_bundle();
+        b.scenario.areas = vec![whole_tile(&b)];
+        let mut s = Sim::new(Arc::new(b), 3);
+        let mut ticks = Vec::new();
+        for _ in 0..2500 {
+            s.step();
+            ticks.push(custodians_by_vehicle(&s));
+        }
+        assert_eq!(counted(&s), surplus(&ticks, &|_| 2));
+        // The premise: by one slot a vehicle the count would differ, and some vehicle had three custodians.
+        assert!(surplus(&ticks, &|_| 1) > counted(&s) && counted(&s) > 0);
+
+        // Crossing as written, and the operator draws that area at tick 3,000: one slot a vehicle until the station
+        // holds the order, two from that tick on, by the station's copy of the intent and no drone's.
+        let b = Arc::new(crossing_bundle());
+        let mut s = Sim::new(Arc::clone(&b), 3);
+        s.schedule(ScheduledInput {
+            tick: 3000,
+            input: OperatorInput::AddWatchArea(whole_tile(&b)),
+        })
+        .unwrap();
+        let (mut ticks, mut held_from) = (Vec::new(), None);
+        for _ in 0..s.duration_ticks() {
+            s.step();
+            if held_from.is_none() && !s.station_intent().areas.is_empty() {
+                held_from = Some(ticks.len());
+            }
+            ticks.push(custodians_by_vehicle(&s));
+        }
+        // Tick 3,000 is the 3,000th counted, at index 2,999.
+        assert_eq!(held_from, Some(2999));
+        let by_the_order = surplus(&ticks, &|t| if t < 2999 { 1 } else { 2 });
+        assert_eq!(counted(&s), by_the_order);
+        // The premise: both spans count, so neither one slot nor two throughout gives the same.
+        assert!(surplus(&ticks, &|_| 1) > by_the_order && by_the_order > surplus(&ticks, &|_| 2));
     }
 
     #[test]
