@@ -14,9 +14,9 @@ it was put off, because at fifty drones a wasted custodian costs little: a searc
 Three things have changed.
 
 1. **A scarce fleet makes it the first thing that matters.** The scarce-fleet pilot's review counted, at twelve
-   drones, 0.65 drones on a vehicle another already holds under another name while 2.65 of the twelve vehicles have no drone on them
-   ([its note's addendum](2026-11-23-scarce-fleet.md)). The figure is from a probe that is not committed. This slice
-   commits the count.
+   drones, 0.65 drones on a vehicle another already holds under another name while 2.65 of the twelve vehicles have
+   no drone on them ([its note's addendum](2026-11-23-scarce-fleet.md)). The figure is from a probe that is not
+   committed. This slice commits the count.
 2. **No comparison of the arms can be read until it is fixed.** The station assigns over one picture and carries 0.03
    such drones. Any question that sets the auction against the controller measures this first.
 3. **It is a candidate for something v0.3 left open.** The controller led the auction by a third of a point of custody
@@ -33,9 +33,10 @@ custodian and a duplicated vehicle:
 - vehicles with no drone on duty, as a mean over the run and as episodes over 30 s;
 - how often one identity stands for two vehicles at two drones, and how often one vehicle stands under two.
 
-It is read on the code as it is and committed as the "before": Valley Watch on the ideal channel, seeds 1 to 20, at
-its fifty drones and at sixteen and twelve. The count changes no decision, so no committed run changes but for its
-final digest.
+It is read on the code as it is and committed as the "before": Valley Watch on the ideal channel, from launch, at
+its fifty drones on seeds 1 to 20, which are the gate's, and at sixteen and twelve drones on seeds 101 to 120. The
+smaller fleets take other seeds so that the scarce-fleet study's own, 1 to 60, stay unread at those sizes until that
+study is defined again. The count changes no decision, so no committed run changes but for its final digest.
 
 **2. Claims carry position** (M2 spec §5.2, as designed): a claim gains the claimant's estimate of the track's
 position at the claim's tick; each round a receiver resolves every claim it knows to one of its own tracks by gated
