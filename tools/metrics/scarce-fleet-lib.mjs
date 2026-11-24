@@ -268,14 +268,14 @@ const FLEET_STYLE = ARM_NAMES.map((arm) => STYLE[arm]);
 export function pilotChart(p) {
   const [W, X0, X1, Y0, Y1] = [720, 64, 700, 92, 312];
   const t = p.timeline;
+  const a = axis(p.fleets.flatMap((f) => f.watched_by_10s), { min: 0, max: 1 });
   const said = [
     `A point is a fleet's settle time: the start of the first ${p.rule.bin_s} s from which its watch stays within ${p.rule.within} of its`,
     `mean over the last ${p.rule.last_s} s. A full point is one by ${clock(p.rule.latest_opening_s)}, a ring a later one, and a fleet with no point never settles.`,
     `The cut opens at the next multiple of ${clock(p.rule.multiple_s)} after the slowest settle time, and no later than ${clock(p.rule.latest_opening_s)}.`,
-    'The axis does not start at 0. The level of this watch is never set against the level of the operator\'s picture.',
+    `${a.lo > 0 ? 'The axis does not start at 0. ' : ''}The level of this watch is never set against the level of the operator's picture.`,
   ];
   const H = Y1 + 54 + 15 * said.length;
-  const a = axis(p.fleets.flatMap((f) => f.watched_by_10s), { min: 0, max: 1 });
   const x = (s) => X0 + ((X1 - X0) * s) / p.rule.run_s;
   const y = (v) => Y1 - ((Y1 - Y0) * (v - a.lo)) / (a.hi - a.lo);
   let out = frame(

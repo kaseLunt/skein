@@ -348,7 +348,14 @@ test('the pilot\'s chart draws each fleet\'s watch with its settle time, the ope
   const early = pilotChart(calm());
   assert.ok(early.includes('>the cut opens 5:00</text>') && early.includes('>a run ends 25:00</text>'));
   assert.ok(svg.includes('>0:00</text>') && svg.includes('>60:00</text>') && svg.includes('time since the run began, m:ss') && svg.includes('share watched'));
-  assert.ok(svg.includes('within 0.02 of its') && svg.includes('no later than 40:00.') && svg.includes('never set against the level of the operator\'s picture'));
+  assert.ok(svg.includes('within 0.02 of its') && svg.includes('no later than 40:00.'));
+  // An axis that does not start at 0 is said not to: here the fleets run from 0.25 up, and the axis with them.
+  assert.ok(svg.includes('>0.25</text>') && !svg.includes('>0.00</text>'));
+  assert.ok(svg.includes('>The axis does not start at 0. The level of this watch is never set against the level of the operator\'s picture.</text>'));
+  // A fleet that starts with nothing watched brings the axis down to 0, and the note says no such thing.
+  const grounded = pilotChart(uneven({ 12: steps([0, 0], [10, 0.875]) }));
+  assert.ok(grounded.includes('>0.00</text>') && !grounded.includes('The axis does not start at 0.'));
+  assert.ok(grounded.includes('>The level of this watch is never set against the level of the operator\'s picture.</text>'));
   // The chart is of the file: the same bytes from the file as read back, and others where a value differs.
   assert.equal(pilotChart(JSON.parse(compactJson(p))), svg);
   assert.deepEqual(chartFiles({ pilot: p }), [['pilot.svg', svg]]);
