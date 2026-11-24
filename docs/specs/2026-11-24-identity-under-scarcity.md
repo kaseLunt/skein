@@ -100,3 +100,112 @@ then the behaviour.
 - The scarce-fleet study. Its second addendum is written after this slice, on a new pilot and a new count.
 - Anything new on the console. A drone's card and the map are checked for what they now say, and a change that is
   needed for them to stay true is in; a new feature is not.
+
+## Addendum: what the gate reads, fixed before anything decides differently
+
+Written after the count was built and reviewed, on code that still decides as v0.3's does. No run has been made with
+a change to any decision.
+
+### What the review of the count found
+
+The count is the M2 spec's, clause for clause: a recount written from the spec's text agreed with it on 100 runs. It
+changes no behaviour: 24 runs across the scenarios and arms are byte-equal on the two builds but for the final digest
+and the new section. As the "before" of a gate it had four gaps.
+
+1. **A drone handing over is in neither figure.** The spec leaves it out of duplicate custody, and the count left it
+   out of the surplus too. A hand-over lasts up to 30 s, which is the length an episode must pass to count, and it is
+   where the loser of a contended slot goes. Two drones on one vehicle that take turns of 25 s read as no duplicate
+   at all.
+2. **The gate's figure moves with the mapping.** An estimate stands for the vehicle nearest it on each tick, with no
+   memory, so when two vehicles pass, one episode can be cut in two. The 4.55 episodes over 30 s a seed read 3.1 to
+   3.4 under four mappings that do not flip at a pass. The duplicated vehicle-ticks move by under 1 %.
+3. **The vehicles with no drone on duty are mostly vehicles not yet found.** Of 1.93 a tick at fifty drones, 1.84 are
+   before the vehicle was first attended. As counted, the figure could not show custodians dropping out.
+4. **The file sets the arms side by side at scarce fleets.** See the last section.
+
+### What the count gains first
+
+Each of these is read on the code as it is, and is in `docs/perf/identity/before.json` before anything decides
+differently:
+
+- the drones on duty beyond a vehicle's slots, a drone handing over included, beside the custodians alone;
+- the episodes over 30 s with a gap of less than one allocation round, ten ticks, bridged: such an episode runs from
+  its first duplicated tick to its last, and the gap's ticks are not duplicated ticks;
+- the vehicles with no drone on duty, counted from each vehicle's first attended tick;
+- Valley Watch on the radio channel, seeds 1 to 20, which the spec asks to be reported;
+- two cells to tune on, decentralized, each with its own "before": fifty drones on seeds 21 to 40, and twelve on
+  seeds 201 to 220;
+- the commit the file was read on.
+
+### The gate
+
+Valley Watch, ideal channel, fifty drones, decentralized, seeds 1 to 20. Each seed's "after" is paired with its
+"before" in `before.json`. For a figure, d is before less after on a seed, and SE is the sample standard deviation of
+the twenty d over √20.
+
+| | Figure | Rule |
+|---|---|---|
+| 1 | Duplicate-custody episodes over 30 s, by the spec's mapping: the spec's gate | passes if mean d − 2 SE > 0 |
+| 2 | The same with gaps under one round bridged | passes if mean d − 2 SE > 0 |
+| 3 | Duplicated vehicle-ticks | passes if mean d − 2 SE > 0 |
+| 4 | Drones on duty beyond a vehicle's slots, hand-over included | passes if mean d − 2 SE > 0 |
+| 5 | Vehicles with no drone on duty, from first attended | fails if the mean rise − 2 SE > 0 |
+| 6 | Custody in the operator's picture | fails if the mean fall − 2 SE > 0 |
+| 7 | Custody transfers | fails if the mean is more than 10 % above its "before" |
+| 8 | Flips | fails if the mean is more than one a seed above its "before" |
+
+The gate passes when all eight hold. Every figure is reported with its mean, its standard error and each seed's pair,
+whichever way it reads. Reported with no rule: every count at sixteen and twelve drones, the radio channel, the claims
+resolved to the wrong vehicle, the names, and the other churn figures.
+
+Rows 2 to 8 are there because row 1 alone can pass with the fault in place:
+
+- the loser sits in hand-over, or two drones take turns on one vehicle (row 4);
+- a duplicate is broken for a tick or more at least every 30 s, by a tick of hand-over, a slot let go and taken again,
+  or the mapping's flip at a pass (rows 2 and 3);
+- the second drone takes a second slot on a vehicle that has one (row 4);
+- custodians give up their vehicles, so that fewer are doubled and more are unwatched (rows 5 and 6);
+- a claim resolved to the wrong one of two vehicles close together makes that vehicle's custodian yield (rows 5 and 6,
+  and the count of claims resolved wrongly);
+- two custodians trade a slot back and forth (rows 7 and 8).
+
+And row 1 can fail with the fault fixed. One long episode split in two raises it, which is why rows 2 and 3 stand
+beside it and why neither replaces it. With a standard deviation of 3.1 on a mean of 4.55, a fall of less than about
+two fifths will not clear two standard errors on twenty seeds. The central arm, which assigns over one picture, has no
+episode over 30 s in any of its 60 runs: that is the size of fall a repair should show.
+
+### Seeds, and the order of work
+
+- The rule is tuned on the two cells named for it, where anything may be read. Its constants are chosen by the claims
+  resolved rightly, wrongly and not at all, and are written into this note with the reason.
+- The code is then fixed at a commit this note names. Only after that is it run on seeds 1 to 20 at fifty drones, or
+  on seeds 101 to 120.
+- If the gate fails, that is what is reported. A second attempt is a new addendum, and is read on seeds not read
+  before, 41 to 60.
+
+### Where this departs from the M2 spec
+
+- **The "before" is the code before this change, not the M1 release.** M2a changed which custodian keeps a vehicle,
+  and a pairing against M1 would credit this slice with that.
+- **Claims are kept and passed on as their claimant made them.** Today a drone that renames one of its own tracks
+  rewrites every stored claim on the old name, another drone's too, and passes the rewritten claim on. Whether another
+  drone's name and its own are one vehicle is what resolving by position decides, each round, so the rewriting goes.
+- **A claim that resolves to nothing is not always left under its identity.** The spec leaves it there, "as in M1".
+  Where the receiver holds a track of that identity and the claim's position fell outside its gate, the claim is
+  about another vehicle by the receiver's own evidence: it is kept and passed on, and set against none of the
+  receiver's slots. Left under its identity it would be read as a claim on the wrong vehicle, which is the fault this
+  slice is for.
+- **The central arm needs no new bytes.** The station's assignment already carries its estimate of every slot's
+  track, and a heartbeat already carries the drone's estimate of the track it holds. A drone kept the first for its
+  own slot alone, and the station compared the second by name. Both are resolved by the one rule.
+
+### What has been seen at scarce fleets
+
+The first committed `before.json` (`4def35d`) held the central arm at sixteen and twelve drones beside the
+decentralized team, on Valley Watch, ideal, seeds 101 to 120. That is a contrast between arms at a scarce fleet, which
+the scarce-fleet note had kept unread: vehicles with no drone on duty, 3.88 a tick under the team against 3.67 under
+the station at twelve drones, and 2.84 against 2.58 at sixteen; vehicles never attended, 1.25 against 1.10 and 0.25
+against 0.15; and no episode over 30 s under the station at either. It was counted from launch, so it is mostly the
+search. The two cells are dropped from the file, since the gate does not use them and nothing more is to be read
+there, and they stay in the history at that commit. The scarce-fleet study's second addendum lists them among what
+had been seen when it was defined. That study's own seeds, 1 to 60 on Cut Off's world at those fleets, are unread.
