@@ -183,7 +183,45 @@ export function differences(a, b, at = '') {
   return [at];
 }
 
-const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
+export const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
+
+/// A gate that lets at most `workers` of the tasks given to it run at once; the rest wait their turn, in order.
+export function limiter(workers) {
+  let running = 0;
+  const waiting = [];
+  return async (task) => {
+    if (running >= workers) await new Promise((go) => waiting.push(go));
+    running += 1;
+    try {
+      return await task();
+    } finally {
+      running -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+/// `skein`'s arguments for one run of the scenario at `path` in `arm` on `seed`, with what the team watched.
+export const runArgs = (path, arm, seed) => ['run', '--scenario', path, '--seed', String(seed), '--team-watch', 'true', ...ARMS[arm].flags];
+
+/// Every arm of one scenario on seeds 1 to `seeds`, each arm's runs in seed order, as `runFigures` reads them.
+/// `run(path, arm, seed)` resolves to `skein run`'s summary of the scenario at `path`, whose text is `text`. A
+/// scenario's text, an arm and a seed fix a run, so a run already in `made`, a map keyed by the three, is not made again.
+/// A summary that names another arm or seed than was asked for is refused.
+export async function armRuns(run, made, path, text, seeds) {
+  const one = (arm, seed) => {
+    const key = JSON.stringify([text, arm, seed]);
+    if (!made.has(key)) {
+      made.set(key, run(path, arm, seed).then((r) => {
+        if (r.arm !== ARMS[arm].run || r.seed !== seed) fail(`${path}: the ${arm} run of seed ${seed} is named ${r.arm}, seed ${r.seed}`);
+        return runFigures(r);
+      }));
+    }
+    return made.get(key);
+  };
+  const runs = await Promise.all(ARM_NAMES.map((arm) => Promise.all(Array.from({ length: seeds }, (_, i) => one(arm, i + 1)))));
+  return Object.fromEntries(ARM_NAMES.map((arm, i) => [arm, runs[i]]));
+}
 
 /// One run's figures (`skein run --team-watch true`): custody by the evaluator in the operator's picture, what the
 /// team watched from its drones' own tracks, the share of drone-ticks with no live order, and what was sent.
@@ -256,6 +294,19 @@ export const MEASURES = [
   ['watched_after_the_window', 'watched by the team from the window\'s end to the end of the run', 'watched', 'after'],
 ];
 
+/// How each of `MEASURES` reads one run of a step: its span in seconds, `null` for the whole run, and the run's value
+/// over it. `window` is the disruption's [from, to], `null` for a step with none. A measure the step does not have is
+/// `null`: one that needs a window where there is none, and "after the window" where the window ends with the run.
+export function readings(window, runS) {
+  const after = window && window[1] < runS ? [window[1], runS] : null;
+  const spans = { run: null, inside: window, after };
+  return Object.fromEntries(MEASURES.map(([key, , series, which]) => {
+    const span = spans[which];
+    if (which !== 'run' && !span) return [key, null];
+    return [key, { span, value: span ? (r) => windowCustody(r[`${series}_by_10s`], span, 10).mean : (r) => r[series] }];
+  }));
+}
+
 /// A step's figures from its runs in each arm, all on the same seeds from 1.
 /// - `measures`: the four arms by each of `MEASURES`. `window` is the disruption's [from, to] in seconds, `null` for a
 ///   step with none; the measures that need one are then `null`, as is "after the window" where the window ends with
@@ -276,18 +327,14 @@ export function stepFigures(runs, window, runS, undisturbed = null) {
     if (undisturbed && (undisturbed[arm].length !== n || undisturbed[arm].some((r, i) => r.seed !== i + 1))) fail('the undisturbed step is not the same seeds');
   }
   if (window && !(Number.isInteger(window[0] / 10) && window[0] >= 10)) fail(`a window that opens at ${window[0]} s has no whole 10 s before it`);
-  const after = window && window[1] < runS ? [window[1], runS] : null;
-  const spans = { run: null, inside: window, after };
-  const reading = (series, span) => (span ? (r) => windowCustody(r[`${series}_by_10s`], span, 10).mean : (r) => r[series]);
   const measures = {};
-  for (const [key, , series, which] of MEASURES) {
-    const span = spans[which];
-    if (which !== 'run' && !span) {
+  for (const [key, read] of Object.entries(readings(window, runS))) {
+    if (!read) {
       measures[key] = null;
       continue;
     }
-    const m = measure(runs, reading(series, span), undisturbed, reading(series, span));
-    measures[key] = span ? { window_s: span, ...m } : m;
+    const m = measure(runs, read.value, undisturbed, read.value);
+    measures[key] = read.span ? { window_s: read.span, ...m } : m;
   }
   const each = (value) => Object.fromEntries(ARM_NAMES.map((arm) => [arm, mean(runs[arm].map(value))]));
   const series = (key) => Object.fromEntries(
@@ -518,18 +565,18 @@ export function baselineReading(b) {
 }
 
 // The charts, in the style of `skein custody-series --svg` (crates/skein-cli/src/lib.rs, `custody_svg`).
-const INK = '#1f2933';
-const MUTED = '#616e7c';
-const GRID = '#e4e7eb';
+export const INK = '#1f2933';
+export const MUTED = '#616e7c';
+export const GRID = '#e4e7eb';
 const BLUE = '#2a78d6';
 const GREY = '#52606d';
 const TEAL = '#0f766e';
 const AMBER = '#b45309';
-const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const n1 = (x) => x.toFixed(1);
+export const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const n1 = (x) => x.toFixed(1);
 
 /// How each arm is drawn, in the order of the legend.
-const STYLE = {
+export const STYLE = {
   decentralized: { color: BLUE, dash: '' },
   central: { color: GREY, dash: ' stroke-dasharray="6 4"' },
   each_for_itself: { color: TEAL, dash: ' stroke-dasharray="8 3 2 3"' },
@@ -566,21 +613,32 @@ export function axis(values, { min = -Infinity, max = Infinity } = {}) {
 /// A difference as an axis label: signed, and a plain 0 at zero.
 const difference = (x, decimals) => (Math.abs(x) < 1e-12 ? '0' : `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(decimals)}`);
 
-/// A chart's head: its frame, title, subtitle and the four arms' legend.
-function head(W, H, title, subtitle) {
-  let out =
+/// A chart's frame: its opening tag, title and subtitle.
+export function frame(W, H, title, subtitle) {
+  return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" ` +
     `font-family="IBM Plex Sans, Arial, sans-serif" font-size="12" fill="${INK}">\n` +
     `<title>${xml(title)}</title>\n` +
     `<rect width="${W}" height="${H}" fill="#ffffff"/>\n` +
     `<text x="64" y="22" font-size="14" font-weight="600">${xml(title)}</text>\n` +
-    `<text x="64" y="40" fill="${MUTED}">${xml(subtitle)}</text>\n`;
-  for (const [i, x] of [64, 192, 290, 482].entries()) {
-    const arm = ARM_NAMES[i];
-    out += `<line x1="${n1(x)}" x2="${n1(x + 28)}" y1="56" y2="56" stroke="${STYLE[arm].color}" stroke-width="2"${STYLE[arm].dash}/>\n`;
-    out += `<text x="${n1(x + 34)}" y="60">${ARMS[arm].label}</text>\n`;
+    `<text x="64" y="40" fill="${MUTED}">${xml(subtitle)}</text>\n`
+  );
+}
+
+/// A legend under a chart's subtitle: each entry `[x, { color, dash }, label]` is a stroke as its line is drawn, from
+/// `x`, and the line's name.
+export function legend(entries) {
+  let out = '';
+  for (const [x, style, label] of entries) {
+    out += `<line x1="${n1(x)}" x2="${n1(x + 28)}" y1="56" y2="56" stroke="${style.color}" stroke-width="2"${style.dash}/>\n`;
+    out += `<text x="${n1(x + 34)}" y="60">${label}</text>\n`;
   }
   return out;
+}
+
+/// A chart's head: its frame, title, subtitle and the four arms' legend.
+function head(W, H, title, subtitle) {
+  return frame(W, H, title, subtitle) + legend([64, 192, 290, 482].map((x, i) => [x, STYLE[ARM_NAMES[i]], ARMS[ARM_NAMES[i]].label]));
 }
 
 /// The three columns of a chart, a family each, and where a step falls across one: in proportion to its seconds, or to
@@ -643,7 +701,7 @@ function foot({ f, x0, x1, x }, y) {
 }
 
 /// A chart's closing notes, a line each, ending `H - 8` from the top.
-function notes(H, lines) {
+export function notes(H, lines) {
   return lines.map((line, i) => `<text x="64" y="${H - 8 - 15 * (lines.length - 1 - i)}" fill="${MUTED}">${xml(line)}</text>\n`).join('');
 }
 
@@ -722,7 +780,7 @@ export function watchedChart(sweep) {
   );
 }
 
-const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /// The chart of the return after a cut: custody in the operator's picture per 10 s through the run, a line an arm, at
 /// two steps of the cut-size family, the cut's window shaded. A panel a step. Its closing note says what share of the

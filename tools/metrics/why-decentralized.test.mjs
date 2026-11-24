@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   ARMS, ARM_NAMES, BAND_SE, CONTRASTS, CONTROLLER_ARMS, DESCRIBED, DETECTABLE_SE, FAMILIES, MEASURES, QUESTIONS, SEEDS,
-  axis, baselineReading, chart, chartFiles, claimRestsOn, compactJson, contrastReading, derivedMismatches, differences,
-  lossReading, measure, openingReading, returnChart, runFigures, stepFigures, stepMoves, stepScenario, stepWindow,
-  sweepFigures, undecided, watchedAtOpening, watchedChart,
+  armRuns, axis, baselineReading, chart, chartFiles, claimRestsOn, compactJson, contrastReading, derivedMismatches,
+  differences, limiter, lossReading, measure, openingReading, readings, returnChart, runArgs, runFigures, stepFigures,
+  stepMoves, stepScenario, stepWindow, sweepFigures, undecided, watchedAtOpening, watchedChart,
 } from './why-decentralized-lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -150,6 +150,71 @@ test('a run\'s figures are custody, the team\'s watch, the share with no order, 
   const bare = run(3);
   delete bare.team_watch;
   assert.throws(() => runFigures(bare), /without --team-watch true/);
+});
+
+test('the gate lets a set number of tasks run at once, in order, and gives each its result or its error', async () => {
+  const limit = limiter(2);
+  let [now, most] = [0, 0];
+  const started = [];
+  const task = (value, ms) => () => new Promise((done, bad) => {
+    started.push(value);
+    now += 1;
+    most = Math.max(most, now);
+    setTimeout(() => {
+      now -= 1;
+      if (value === 2) bad(new Error('no'));
+      else done(value);
+    }, ms);
+  });
+  const results = await Promise.allSettled([limit(task(1, 30)), limit(task(2, 5)), limit(task(3, 5)), limit(task(4, 1)), limit(task(5, 1))]);
+  // A task that fails gives its place up like any other, and its error is its own.
+  assert.deepEqual(results.map((r) => (r.status === 'fulfilled' ? r.value : r.reason.message)), [1, 'no', 3, 4, 5]);
+  assert.deepEqual([most, now, started], [2, 0, [1, 2, 3, 4, 5]]);
+  // One at a time is one after another.
+  const one = limiter(1);
+  most = 0;
+  assert.deepEqual(await Promise.all([one(task(6, 5)), one(task(7, 1))]), [6, 7]);
+  assert.equal(most, 1);
+});
+
+test('a run\'s arguments name its scenario, seed and arm, and every arm of a scenario is run once on each seed', async () => {
+  assert.deepEqual(runArgs('x.json', 'decentralized', 1), ['run', '--scenario', 'x.json', '--seed', '1', '--team-watch', 'true']);
+  assert.deepEqual(runArgs('x.json', 'each_for_itself', 7), ['run', '--scenario', 'x.json', '--seed', '7', '--team-watch', 'true', '--allocation', 'central', '--fallback', 'solo']);
+  const calls = [];
+  const fake = async (path, arm, seed) => {
+    calls.push([path, arm, seed]);
+    return { ...run(seed, { custody: 0.5 + 0.125 * ARM_NAMES.indexOf(arm) }), arm: ARMS[arm].run };
+  };
+  const made = new Map();
+  const runs = await armRuns(fake, made, 'a.json', 'text a', 3);
+  // Each arm's runs in seed order, as `runFigures` reads them.
+  assert.deepEqual(Object.keys(runs), ARM_NAMES);
+  assert.deepEqual(runs.central.map((r) => [r.seed, r.custody, r.final_digest]), [[1, 0.625, 'd1'], [2, 0.625, 'd2'], [3, 0.625, 'd3']]);
+  assert.deepEqual(runs.controller_alone[2], runFigures(run(3, { custody: 0.875 })));
+  assert.equal(calls.length, 12);
+  assert.deepEqual(calls.filter(([, arm]) => arm === 'each_for_itself'), [['a.json', 'each_for_itself', 1], ['a.json', 'each_for_itself', 2], ['a.json', 'each_for_itself', 3]]);
+  // The same text at another path is the same runs, and none is made again; a seed more, or another text, is new runs.
+  assert.deepEqual(await armRuns(fake, made, 'b.json', 'text a', 3), runs);
+  assert.equal(calls.length, 12);
+  await armRuns(fake, made, 'b.json', 'text a', 4);
+  assert.deepEqual(calls.slice(12), ARM_NAMES.map((name) => ['b.json', name, 4]));
+  await armRuns(fake, made, 'c.json', 'text c', 2);
+  assert.equal(calls.length, 24);
+  // A summary of another arm or seed than was asked for is refused.
+  await assert.rejects(armRuns(async (path, name, seed) => ({ ...run(seed), arm: 'allocation central' }), new Map(), 'a.json', 't', 2), /a\.json: the decentralized run of seed 1 is named allocation central, seed 1/);
+  await assert.rejects(armRuns(async (path, name, seed) => ({ ...run(seed + 1), arm: ARMS[name].run }), new Map(), 'a.json', 't', 2), /the decentralized run of seed 1 is named undefined, seed 2/);
+});
+
+test('each measure reads a run over its own seconds, and a step has only the measures its window allows', () => {
+  const r = runFigures(run(1, { custody: 0.5, series: [1, 1, 0.25, 0.125, ...flat(0.5, 8)], watched: 0.75, watchedSeries: [1, 1, 0.5, 0.25, ...flat(0.625, 8)] }));
+  const read = readings([20, 40], 120);
+  assert.deepEqual(Object.keys(read), MEASURES.map(([key]) => key));
+  // Over the run a run's own share; inside (20, 40] s bins 2 and 3; after it, (40, 120] s, bins 4 to 11.
+  assert.deepEqual(Object.values(read).map((x) => x.span), [null, [20, 40], [40, 120], null, [20, 40], [40, 120]]);
+  assert.deepEqual(Object.values(read).map((x) => x.value(r)), [0.5, 0.1875, 0.5, 0.75, 0.375, 0.625]);
+  // With no window, only the measures over the run; with one that ends with the run, nothing after it.
+  assert.deepEqual(Object.entries(readings(null, 120)).filter(([, x]) => x).map(([key]) => key), ['over_the_run', 'watched_over_the_run']);
+  assert.deepEqual(Object.entries(readings([20, 120], 120)).filter(([, x]) => !x).map(([key]) => key), ['after_the_window', 'watched_after_the_window']);
 });
 
 /// Four arms of two seeds, each arm's runs from (custody, series) pairs.
