@@ -262,6 +262,15 @@ test('the gate refuses readings it cannot pair', () => {
   assert.throws(() => gate(before, edited((c) => delete c.custody)), /has no custody block/);
   assert.throws(() => gate(before, edited((c) => c.custody.seeds.pop())), /custody has not one row for each of its seeds/);
   assert.throws(() => gate(before, edited((c, r) => r.cells.shift())), /no gate cell to pair/);
+  // A later count that reports more, a figure a seed with its mean, still pairs: the rows read what they read.
+  const more = edited((c) => {
+    c.by_seed.forEach((r) => (r.identity.claims_resolved_wrongly = r.seed));
+    c.mean.claims_resolved_wrongly = 10.5;
+  });
+  assert.deepEqual(problems(more), []);
+  assert.deepEqual(gate(before, more), gate(before, sound));
+  // A mean the count has now that is missing is not a sound reading.
+  assert.throws(() => gate(before, edited((c) => delete c.mean.duplicate_bridged_over_30s)), /mean.duplicate_bridged_over_30s is undefined/);
   // Runs of another length are not the same runs.
   assert.throws(() => gate(before, edited((c) => { c.ticks = 6000; c.by_seed.forEach((r) => (r.identity.ticks = 6000)); })), /not runs of one length/);
   // A figure that is not a number is refused, not read as a pass.

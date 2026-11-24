@@ -104,9 +104,8 @@ export function problems(reading) {
     if (rows.length !== SEEDS || !rows.every((r, i) => r.seed === spec.first + i)) found.push(`${name} has not one row for each of seeds ${spec.first} to ${last}, in order`);
     else {
       if (!rows.every((r) => r.identity.ticks === cell.ticks)) found.push(`${name} has a row that did not run ${cell.ticks} ticks`);
+      // Each mean the count has now. A later count may list more, of figures it has added, and they are not read here.
       const again = meansOf(rows);
-      const listed = Object.keys(cell.mean ?? {});
-      if (listed.join() !== Object.keys(MEANS).join()) found.push(`${name} lists other means than the count's`);
       for (const key of Object.keys(MEANS)) if (cell.mean?.[key] !== again[key]) found.push(`${name}: mean.${key} is ${cell.mean?.[key]}, and its rows give ${again[key]}`);
     }
     if (Boolean(cell.custody) !== Boolean(spec.custody)) found.push(`${name} ${spec.custody ? 'has no custody block' : 'has a custody block it should not'}`);
