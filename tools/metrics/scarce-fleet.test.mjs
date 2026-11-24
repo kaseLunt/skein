@@ -287,6 +287,12 @@ test('the pilot\'s file gives each fleet\'s watch, its settle time and whether i
   assert.deepEqual(q.timeline, { slowest_settle_s: 1520, opening_s: 1800, opening_is_the_latest_allowed: false, run_s: 3000 });
   assert.match(q.reading, /The slowest settle time is 1520 s, so the cut opens at 1800 s and a run of the study lasts 3000 s\.$/);
   assert.deepEqual(calm().timeline, { slowest_settle_s: 0, opening_s: 300, opening_is_the_latest_allowed: false, run_s: 1500 });
+  // Settled by 2,400 s takes in 2,400 s itself: a watch that settles as the latest cut opens has settled, and one
+  // that settles 10 s on has not. Either way the cut opens at 2,400 s.
+  const edge = (bin) => uneven({ 24: steps([0, 0.25], [bin, 0.75]), 12: SERIES[50] });
+  assert.deepEqual([240, 241].map((bin) => { const f = edge(bin).fleets[1]; return [f.settle_s, f.settled_by_the_latest_opening]; }), [[2400, true], [2410, false]]);
+  assert.deepEqual([240, 241].map((bin) => edge(bin).timeline.opening_s), [2400, 2400]);
+  assert.match(edge(240).reading, /24 drones: the team's watch settles at 2400 s \(level/);
   // Other seeds than the pilot's, too few of them, and a run of another length are refused.
   assert.throws(() => pilotFigures((fleet) => pilotRuns(SERIES[fleet]).map((r) => ({ ...r, seed: r.seed - 100 }))), /50 drones: the pilot's runs are not seeds 101 to 110/);
   assert.throws(() => pilotFigures((fleet) => pilotRuns(SERIES[fleet]).slice(0, fleet === 16 ? 9 : 10)), /16 drones: the pilot's runs are not seeds 101 to 110/);
