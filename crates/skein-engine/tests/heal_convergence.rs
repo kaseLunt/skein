@@ -32,8 +32,19 @@
 //! heal frees can outbid no custodian. So the only custody to settle is the heal's, which is what the row gates. A
 //! world of drones in flight goes on trading slots as they move, each trade two custodians for less than a round, and
 //! the tuning cells are where that is read (`docs/perf/identity/tuning.json`).
+//!
+//! **Detections are exact in both families.** Every drone sees each vehicle where it is, on every tick, so every
+//! drone's estimate of a vehicle is the same point: a claim's position is its reader's own estimate of the same
+//! vehicle, d² is nothing, and neither the claimant's error (`custody.claim_sigma_m`) nor the gate
+//! (`custody.claim_gate`) ever binds. In the spec's row, as the first family tests it, the rule's constants decide
+//! nothing; in the second the cost of another name does, and the other two still do not.
+//! `with_noise_on_every_detection_the_heals_duplicate_ends_within_three_rounds` is the row again with the error on
+//! every detection that its covariance declares, where estimates differ from drone to drone, and says what then
+//! holds and what does not.
 
 use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use proptest::test_runner::TestRunner;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty};
 use skein_engine::evaluator::{Evaluator, IdentityScratch, VehicleTruth};
 use skein_model::geom::{Vec2, Vec3};
@@ -45,7 +56,7 @@ use skein_model::params::{
     SensorParams, TrackingParams,
 };
 use skein_model::radio::RadioParams;
-use skein_model::rng::AgentKey;
+use skein_model::rng::{AgentKey, Stream, draw, normal};
 use skein_model::roads::RoadGraph;
 use skein_model::sensor::{Detection, sort_detections};
 use skein_model::terrain::Terrain;
@@ -70,14 +81,38 @@ struct Drone {
     side: bool,
 }
 
-/// A static world: the vehicles, two to a cluster, the drones, the tick of the first delivery across the sides, and
-/// whether the sides hold each pair's names crossed.
+/// The error of a detection an axis, m: what its covariance declares (25 m² an axis).
+const NOISE_M: f64 = 5.0;
+
+/// A static world: the vehicles, two to a cluster, the drones, the tick of the first delivery across the sides,
+/// whether the sides hold each pair's names crossed, the key of the detections' errors, or `None` for exact
+/// detections, and the rounds it is watched for after the heal's three.
 #[derive(Clone, Debug)]
 struct Case {
     vehicles: Vec<Vec2>,
     drones: Vec<Drone>,
     heal: u64,
     crossed: bool,
+    noise: Option<u64>,
+    watched: u64,
+}
+
+/// The error of drone `drone`'s detection of its cluster's vehicle `k` on a tick: normal, `NOISE_M` an axis,
+/// independent from drone to drone, tick to tick and vehicle to vehicle.
+fn error(key: u64, drone: NodeId, tick: u64, k: u64) -> Vec2 {
+    let axis = |i: u64| {
+        let bits = |j: u64| {
+            draw(
+                key,
+                Stream::SensorNoise,
+                u64::from(drone),
+                tick,
+                4 * k + 2 * i + j,
+            )
+        };
+        NOISE_M * normal(bits(0), bits(1))
+    };
+    Vec2::new(axis(0), axis(1))
 }
 
 /// `v` at length `len`; east when `v` has none.
@@ -104,16 +139,17 @@ fn cluster(apart: std::ops::Range<f64>) -> impl Strategy<Value = ClusterDraw> {
 }
 
 /// A world of one or two clusters, each pair `apart` metres apart.
-fn case(apart: std::ops::Range<f64>, crossed: bool) -> impl Strategy<Value = Case> {
+fn case(apart: std::ops::Range<f64>, crossed: bool, noisy: bool) -> impl Strategy<Value = Case> {
     (1usize..=2)
         .prop_flat_map(move |clusters| {
             (
                 proptest::collection::vec(cluster(apart.clone()), clusters),
                 Just((1..=4 * clusters as NodeId).collect::<Vec<NodeId>>()).prop_shuffle(),
                 150u64..170,
+                any::<u64>(),
             )
         })
-        .prop_map(move |(clusters, ids, heal)| {
+        .prop_map(move |(clusters, ids, heal, key)| {
             let (mut vehicles, mut drones) = (Vec::new(), Vec::new());
             for (c, (separation, along, hover)) in clusters.into_iter().enumerate() {
                 // Clusters 6 km apart: beyond a drone's bidding reach of the other's vehicles.
@@ -136,8 +172,18 @@ fn case(apart: std::ops::Range<f64>, crossed: bool) -> impl Strategy<Value = Cas
                 drones,
                 heal,
                 crossed,
+                noise: noisy.then_some(key),
+                watched: WATCHED_ROUNDS,
             }
         })
+}
+
+/// `n` worlds of a family, drawn once: the generator's seed is fixed, so they are the same worlds on every run.
+fn drawn_once(family: impl Strategy<Value = Case>, n: usize) -> Vec<Case> {
+    let mut runner = TestRunner::deterministic();
+    (0..n)
+        .map(|_| family.new_tree(&mut runner).unwrap().current())
+        .collect()
 }
 
 /// A drone's duty as duplicate custody reads it (M2 spec §13): the slot it holds or hands over, with its own estimate
@@ -185,6 +231,43 @@ struct Found {
     /// custodians any vehicle had on any of them.
     duplicated_after: u64,
     fewest_custodians: usize,
+    /// From the heal's tick to the run's end, a row a tick: each vehicle's custodians.
+    since_heal: Vec<Vec<usize>>,
+}
+
+/// One vehicle's duplicate custody from the heal on: how many ticks the duplicate open at the heal went on for, and
+/// each later episode as (the ticks after the heal it began, its length in ticks).
+fn duplicates_of(found: &Found, vehicle: usize) -> (usize, Vec<(usize, usize)>) {
+    let duplicated: Vec<bool> = (found.since_heal.iter())
+        .map(|custodians| custodians[vehicle] >= 2)
+        .collect();
+    let heals = duplicated.iter().take_while(|&&d| d).count();
+    let mut later = Vec::new();
+    let mut open: Option<usize> = None;
+    for (tick, &d) in duplicated.iter().enumerate().skip(heals) {
+        match (d, open) {
+            (true, None) => open = Some(tick),
+            (false, Some(began)) => {
+                later.push((began, tick - began));
+                open = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(began) = open {
+        later.push((began, duplicated.len() - began));
+    }
+    (heals, later)
+}
+
+/// The longest run of ticks on which the vehicle had no custodian, from three rounds after the heal.
+fn longest_unheld(found: &Found, vehicle: usize) -> usize {
+    let (mut longest, mut run) = (0, 0);
+    for custodians in &found.since_heal[(HEAL_ROUNDS * ROUND) as usize..] {
+        run = if custodians[vehicle] == 0 { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    longest
 }
 
 fn run(case: &Case, custody: &CustodyParams) -> Found {
@@ -225,7 +308,7 @@ fn run(case: &Case, custody: &CustodyParams) -> Found {
     let mut sent: Vec<Message> = Vec::new();
     let mut out = Intents::default();
     let after = case.heal + HEAL_ROUNDS * ROUND;
-    let end = after + WATCHED_ROUNDS * ROUND;
+    let end = after + case.watched * ROUND;
     let (mut before, mut watched) = (Evaluator::new(truth.len()), Evaluator::new(truth.len()));
     let mut scratch = IdentityScratch::default();
     let mut found = Found {
@@ -234,6 +317,7 @@ fn run(case: &Case, custody: &CustodyParams) -> Found {
         names_crossed: false,
         duplicated_after: 0,
         fewest_custodians: usize::MAX,
+        since_heal: Vec::new(),
     };
     for tick in 1..=end {
         // What was sent last tick, to each drone that hears its sender: its own side until the heal, every drone
@@ -254,12 +338,14 @@ fn run(case: &Case, custody: &CustodyParams) -> Found {
                 inbox.push(named_by_the_gone(first, pair[a]));
                 inbox.push(named_by_the_gone(first + 1, pair[b]));
             }
-            // Each drone sees the two vehicles of its cluster on every tick, where they are.
-            let mut seen: Vec<Detection> = (pair.iter())
-                .map(|&pos| Detection {
+            // Each drone sees the two vehicles of its cluster on every tick: where they are, or, in a noisy world,
+            // with the error its covariance declares.
+            let mut seen: Vec<Detection> = (pair.iter().enumerate())
+                .map(|(k, &pos)| Detection {
                     tick,
-                    pos,
-                    cov: [[25.0, 0.0], [0.0, 25.0]],
+                    pos: pos
+                        + (case.noise).map_or(Vec2::ZERO, |key| error(key, d.id, tick, k as u64)),
+                    cov: [[NOISE_M * NOISE_M, 0.0], [0.0, NOISE_M * NOISE_M]],
                 })
                 .collect();
             sort_detections(&mut seen);
@@ -337,6 +423,10 @@ fn run(case: &Case, custody: &CustodyParams) -> Found {
                     && name(second, false) == name(first, true)
             });
         }
+        if tick >= case.heal {
+            let row = (0..truth.len()).map(|v| custodians(v).len()).collect();
+            found.since_heal.push(row);
+        }
         if tick >= after {
             watched.identity(&mut scratch, &truth, &slots, &duties, ROUND);
             let fewest = (0..truth.len()).map(|v| custodians(v).len()).min().unwrap();
@@ -345,7 +435,7 @@ fn run(case: &Case, custody: &CustodyParams) -> Found {
     }
     found.duplicated_before = before.summary(DT).identity.duplicate_custody.vehicle_ticks;
     let after = watched.summary(DT).identity;
-    assert_eq!(after.ticks, WATCHED_ROUNDS * ROUND + 1);
+    assert_eq!(after.ticks, case.watched * ROUND + 1);
     found.duplicated_after = after.duplicate_custody.vehicle_ticks;
     found
 }
@@ -355,7 +445,7 @@ proptest! {
 
     /// The spec's row: each side names the pair for itself.
     #[test]
-    fn after_a_heal_no_vehicle_is_duplicated_within_three_allocation_rounds(case in case(25.0..45.0, false)) {
+    fn after_a_heal_no_vehicle_is_duplicated_within_three_allocation_rounds(case in case(25.0..45.0, false, false)) {
         let found = run(&case, &CustodyParams::default());
         // The premise: at the heal every vehicle is duplicated, by one custodian of each side under two names, and
         // has been on each of the 20 ticks before it. No name is on two vehicles.
@@ -369,7 +459,7 @@ proptest! {
     /// The sides hold each pair's names crossed, the pair 50 m to 90 m apart: the worlds that need claims read by
     /// position. Read by name, a claim on one vehicle lands on the other's slot.
     #[test]
-    fn after_a_heal_of_crossed_names_no_vehicle_is_duplicated_within_three_rounds(case in case(50.0..90.0, true)) {
+    fn after_a_heal_of_crossed_names_no_vehicle_is_duplicated_within_three_rounds(case in case(50.0..90.0, true, false)) {
         let found = run(&case, &CustodyParams::default());
         // The premise: every vehicle is duplicated at the heal as above, and each pair's two names are each on both
         // of its vehicles, one at each side.
@@ -378,6 +468,78 @@ proptest! {
         prop_assert_eq!(found.duplicated_after, 0, "{:?}", found);
         prop_assert_eq!(found.fewest_custodians, 1, "{:?}", found);
     }
+}
+
+/// The spec's row with noise: every detection carries the error its covariance declares, 5 m an axis, drawn afresh
+/// for each drone, tick and vehicle. So each drone's estimate of a vehicle is its own, a claim's position is some
+/// metres from its reader's estimate, and a bid moves from round to round with the estimate it is made from. The
+/// worlds are 256 of the first family (each side names the pair for itself, 25 m to 45 m apart), drawn once, and
+/// each is watched for 40 rounds after the heal's three, not ten.
+///
+/// What holds as it does with exact detections: every vehicle is duplicated at the heal, and its duplicate ends
+/// within three rounds. In the ten rounds after them, the row's own window, no vehicle is duplicated on any tick.
+///
+/// What does not, and the tolerance as found on these worlds: over the 40 rounds, seven later episodes of
+/// duplicate custody in three of the 256 worlds, 57 vehicle-ticks in all, the longest 16 ticks, the first of them
+/// 236 ticks after the heal; and in one world a vehicle with no custodian for 3 ticks. Five of the seven are in one
+/// world, its pair 25.6 m apart, which is where the tracker begins to lose a pair. They are new duplicates and not
+/// the heal's: a custodian is outbid by a bid that moved, and holds on for up to a round or two before it yields.
+///
+/// They are not the rule's doing. The same 256 worlds, run on the code as it was before claims carried position
+/// (`d6ce1ee`, claims read by name), give the same seven episodes on the same ticks and the same 3 ticks unheld.
+/// What reading by position changes here is how soon the heal's own duplicate ends: within one round on 724 of the
+/// 812 vehicles, against 529 read by name.
+#[test]
+fn with_noise_on_every_detection_the_heals_duplicate_ends_within_three_rounds() {
+    const WATCHED: u64 = 40;
+    let custody = CustodyParams::default();
+    let (mut vehicles, mut worlds_with_later, mut unheld) = (0, 0, 0);
+    let mut later: Vec<(usize, usize)> = Vec::new();
+    for mut case in drawn_once(case(25.0..45.0, false, true), 256) {
+        case.watched = WATCHED;
+        let found = run(&case, &custody);
+        // The premise, as in the exact worlds: at the heal every vehicle is duplicated, by one custodian of each
+        // side under two names, and has been on each of the 20 ticks before it.
+        assert!(
+            found.two_names_a_side_each && !found.names_crossed,
+            "{case:?}: {found:?}"
+        );
+        assert_eq!(found.duplicated_before, 20 * case.vehicles.len() as u64);
+        assert_eq!(
+            found.since_heal.len() as u64,
+            (HEAL_ROUNDS + WATCHED) * ROUND + 1
+        );
+        let before = later.len();
+        for v in 0..case.vehicles.len() {
+            let (heals, after) = duplicates_of(&found, v);
+            assert!(
+                heals as u64 <= HEAL_ROUNDS * ROUND,
+                "the heal's duplicate went on for {heals} ticks: {case:?}"
+            );
+            later.extend(after);
+            unheld = unheld.max(longest_unheld(&found, v));
+            vehicles += 1;
+        }
+        worlds_with_later += usize::from(later.len() > before);
+    }
+    assert_eq!(vehicles, 812);
+    // The row's own window: nothing in the ten rounds after the three.
+    let window = ((HEAL_ROUNDS + WATCHED_ROUNDS) * ROUND) as usize;
+    assert!(later.iter().all(|&(began, _)| began > window), "{later:?}");
+    // The tolerance over the 40 rounds, as found.
+    let ticks: usize = later.iter().map(|&(_, length)| length).sum();
+    let longest = later.iter().map(|&(_, length)| length).max().unwrap_or(0);
+    assert!(
+        later.len() <= 7 && worlds_with_later <= 3 && ticks <= 57 && longest <= 16,
+        "{} later episodes in {worlds_with_later} worlds, {ticks} ticks, the longest {longest}: {later:?}",
+        later.len()
+    );
+    assert!(
+        unheld <= 3,
+        "a vehicle went {unheld} ticks with no custodian"
+    );
+    // The premise of the tolerance: noise does bring later duplicates on these worlds, so the bounds are read.
+    assert!(!later.is_empty());
 }
 
 /// One cluster: a pair `apart` metres apart along the east axis, drones 3 and 1 on one side and 4 and 2 on the other.
@@ -404,6 +566,8 @@ fn one_pair(apart: f64, crossed: bool) -> Case {
         drones,
         heal: 160,
         crossed,
+        noise: None,
+        watched: WATCHED_ROUNDS,
     }
 }
 
