@@ -2633,6 +2633,25 @@ mod tests {
         assert_eq!(on_duty(&bare), None);
     }
 
+    #[test]
+    fn a_bridged_gap_is_shorter_than_the_scenarios_own_allocation_round() {
+        // Crossing as written allocates once a second, ten ticks: the count bridges gaps of fewer. With a round of 2 s
+        // in the scenario, it bridges gaps of fewer than twenty.
+        let bridges = |round_period_s: f64| {
+            let mut b = crossing_bundle();
+            b.scenario.custody.round_period_s = round_period_s;
+            b.validate().unwrap();
+            let mut s = Sim::new(Arc::new(b), 3);
+            for _ in 0..3 {
+                s.step();
+            }
+            let bridged = s.evaluation().identity.duplicate_custody_bridged;
+            bridged.gaps_under_ticks
+        };
+        assert_eq!(crossing_bundle().scenario.custody.round_period_s, 1.0);
+        assert_eq!((bridges(1.0), bridges(2.0), bridges(0.5)), (10, 20, 5));
+    }
+
     /// Each vehicle's custodians at the end of the latest tick, counted from the drones' own state: the drones
     /// whose duty is custody of a slot of a track they hold, whose estimate lies within 50 m of the vehicle and
     /// nearer it than any other.
