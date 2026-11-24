@@ -1,0 +1,5731 @@
+{
+  "about": "The identity count before claims carry position (docs/specs/2026-11-24-identity-under-scarcity.md, step 1), from tools/metrics/identity.mjs at the commit that holds this file: the \"before\" its gate pairs an \"after\" against, seed by seed. Every run is scenarios/valley-watch.json, ideal channel, to its end. cells holds one reading per arm and fleet: arm is decentralized (the drones allocate custody among themselves, the scenario as written) or central (the station assigns it, --allocation central); drones is the fleet, the scenario's fifty or its first sixteen or twelve (--drones); seeds is the first and last seed, 1 to 20 at fifty drones and 101 to 120 at sixteen and twelve; skein_check_identity is the command's arguments and arm_flags the arm as it names it. The rest of a cell is that command's output: vehicles, ticks, mean, and under by_seed each seed with the final digest that names its run and its count under identity. The count is the evaluator's, against the truth, on the state at the end of each tick. An estimate stands for the true vehicle nearest it over the ground (ties to the lower vehicle id) when that vehicle is at most 50 m away, and for none otherwise. A drone is on duty on a vehicle when its duty is custody or hand-over of a slot of a track, it holds a track under that slot's identity, and its own estimate of that track stands for the vehicle; it is a custodian of the vehicle on the slot's index when the duty is custody, and a drone handing over is on duty and no custodian. identity.ticks is the ticks counted, the denominator of each per-tick mean. duplicate_custody (M2 spec section 13): a vehicle is duplicated on a tick when two or more of its custodians share a slot index; an episode is a maximal run of consecutive duplicated ticks of one vehicle, and one open at the run's end ends there; episodes and vehicle_ticks count them all, over_30s and over_30s_vehicle_ticks those of more than 300 ticks, and longest_s is the longest. over_30s is the gate's figure for a seed. surplus_custodians: a vehicle has two slots where its true position lies in an area of priority 2 or more and one elsewhere; custodian_ticks sums, over ticks and vehicles, a vehicle's custodians less its slots where that is positive, and mean is that per tick: the drones on a vehicle whose slots are already filled. custodian_ticks_under_two_names and mean_under_two_names are the part on a vehicle whose custodians' slots name two or more identities. unattended_vehicles: a vehicle is unattended on a tick when no drone is on duty on it; mean is the unattended vehicles per tick, never_attended the vehicles unattended on every tick, and episodes the runs of consecutive unattended ticks of one vehicle, counted as duplicate custody's are. names, one sample a tick over every drone's confirmed tracks that stand for a vehicle, each identity and vehicle pair once: names_on_two_vehicles counts the identities that stand for two or more vehicles (at two drones, since a drone holds one track under one identity) and vehicles_under_two_names the vehicles that stand under two or more identities; each has its mean per sample, its total over the samples and samples_with_any, the samples on which it was not zero. mean holds, over a cell's seeds, the mean of the per-seed figure each entry is named after (duplicate_over_30s is the mean of duplicate_custody.over_30s, surplus_custodians of surplus_custodians.mean, unattended_vehicles of unattended_vehicles.mean, and so on), but for duplicate_longest_s and unattended_longest_s, which are the longest episode in any seed. custody_at_fifty_drones_decentralized is skein check-custody on the same scenario and seeds 1 to 20, for that one cell: per seed the custody fraction (the share of vehicle-ticks held in the operator's picture under the M1 rule) and churn (custody transfers, those per held vehicle-minute, and the rapid, sub-second and same-tick ones, flips and chains, as docs/metrics reports them), with mean the mean custody fraction. No custody figure of the central arm or of a fleet of sixteen or twelve is in this file, and none was computed to make it.",
+  "scenario": "scenarios/valley-watch.json",
+  "cells": [
+    {
+      "arm": "decentralized",
+      "drones": 50,
+      "seeds": [
+        1,
+        20
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 1",
+      "arm_flags": null,
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 105.15,
+        "duplicate_vehicle_ticks": 8665.6,
+        "duplicate_over_30s": 4.55,
+        "duplicate_over_30s_vehicle_ticks": 7896.65,
+        "duplicate_longest_s": 1039,
+        "surplus_custodians": 0.8146583333333333,
+        "surplus_custodians_under_two_names": 0.7527458333333332,
+        "unattended_vehicles": 1.9251416666666668,
+        "never_attended": 0,
+        "unattended_over_30s": 9.3,
+        "unattended_longest_s": 494.9,
+        "names_on_two_vehicles": 1.002175,
+        "vehicles_under_two_names": 1.6116125000000001
+      },
+      "by_seed": [
+        {
+          "seed": 1,
+          "final_digest": "e8544c9d6e41ac8f362b5ba24d2f85ac147db67b4e9425590f68846c8672a1f2",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 131,
+              "vehicle_ticks": 3121,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 2398,
+              "longest_s": 239.8
+            },
+            "surplus_custodians": {
+              "mean": 0.31575,
+              "custodian_ticks": 3789,
+              "mean_under_two_names": 0.23383333333333334,
+              "custodian_ticks_under_two_names": 2806
+            },
+            "unattended_vehicles": {
+              "mean": 1.36875,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 107,
+                "vehicle_ticks": 16425,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 14909,
+                "longest_s": 379.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.27158333333333334,
+                "total": 3259,
+                "samples_with_any": 3015
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.4595,
+                "total": 5514,
+                "samples_with_any": 2903
+              }
+            }
+          }
+        },
+        {
+          "seed": 2,
+          "final_digest": "1570daa98e3ce9128408d0796ff071660a6aac0a4228cf3ddf2b62dff644e629",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 93,
+              "vehicle_ticks": 20742,
+              "over_30s": 8,
+              "over_30s_vehicle_ticks": 20266,
+              "longest_s": 585.4
+            },
+            "surplus_custodians": {
+              "mean": 1.7481666666666666,
+              "custodian_ticks": 20978,
+              "mean_under_two_names": 1.7128333333333334,
+              "custodian_ticks_under_two_names": 20554
+            },
+            "unattended_vehicles": {
+              "mean": 2.5445,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 80,
+                "vehicle_ticks": 30534,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 29272,
+                "longest_s": 401.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.8071666666666666,
+                "total": 21686,
+                "samples_with_any": 9970
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.358,
+                "total": 40296,
+                "samples_with_any": 9973
+              }
+            }
+          }
+        },
+        {
+          "seed": 3,
+          "final_digest": "e75114372bd6c347ea87b4136bac4ebc1a78fed2c6166522f33c267553b5ed18",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 100,
+              "vehicle_ticks": 3397,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 2644,
+              "longest_s": 193
+            },
+            "surplus_custodians": {
+              "mean": 0.30983333333333335,
+              "custodian_ticks": 3718,
+              "mean_under_two_names": 0.2574166666666667,
+              "custodian_ticks_under_two_names": 3089
+            },
+            "unattended_vehicles": {
+              "mean": 1.736,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 93,
+                "vehicle_ticks": 20832,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 19724,
+                "longest_s": 402.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.4235833333333333,
+                "total": 5083,
+                "samples_with_any": 3334
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.9046666666666666,
+                "total": 10856,
+                "samples_with_any": 3329
+              }
+            }
+          }
+        },
+        {
+          "seed": 4,
+          "final_digest": "1d3b18381828dbe94e0f4476ebc080c1a2cd6475bdb985d2255fde142cba5bc3",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 119,
+              "vehicle_ticks": 5257,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 4490,
+              "longest_s": 344.2
+            },
+            "surplus_custodians": {
+              "mean": 0.7839166666666667,
+              "custodian_ticks": 9407,
+              "mean_under_two_names": 0.72325,
+              "custodian_ticks_under_two_names": 8679
+            },
+            "unattended_vehicles": {
+              "mean": 2.252083333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 99,
+                "vehicle_ticks": 27025,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 25148,
+                "longest_s": 427.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.53625,
+                "total": 6435,
+                "samples_with_any": 5729
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.0235,
+                "total": 12282,
+                "samples_with_any": 5732
+              }
+            }
+          }
+        },
+        {
+          "seed": 5,
+          "final_digest": "0bd7077a9bf1ef8f50cf32e68dff293fd3ae63b299006c2dc39da6ab996f617b",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 128,
+              "vehicle_ticks": 18372,
+              "over_30s": 11,
+              "over_30s_vehicle_ticks": 17318,
+              "longest_s": 332.2
+            },
+            "surplus_custodians": {
+              "mean": 1.5783333333333334,
+              "custodian_ticks": 18940,
+              "mean_under_two_names": 1.51875,
+              "custodian_ticks_under_two_names": 18225
+            },
+            "unattended_vehicles": {
+              "mean": 1.36775,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 93,
+                "vehicle_ticks": 16413,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 15474,
+                "longest_s": 412.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.3294166666666665,
+                "total": 27953,
+                "samples_with_any": 9259
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.2950833333333334,
+                "total": 39541,
+                "samples_with_any": 9458
+              }
+            }
+          }
+        },
+        {
+          "seed": 6,
+          "final_digest": "10aa10c3a2987508316fcf7d2d5bd48b9261e09cad93da82f87d084afb7cf626",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 64,
+              "vehicle_ticks": 4970,
+              "over_30s": 3,
+              "over_30s_vehicle_ticks": 4558,
+              "longest_s": 178.7
+            },
+            "surplus_custodians": {
+              "mean": 0.5853333333333334,
+              "custodian_ticks": 7024,
+              "mean_under_two_names": 0.5388333333333334,
+              "custodian_ticks_under_two_names": 6466
+            },
+            "unattended_vehicles": {
+              "mean": 1.4498333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 50,
+                "vehicle_ticks": 17398,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 16440,
+                "longest_s": 344.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.39425,
+                "total": 4731,
+                "samples_with_any": 4639
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.78,
+                "total": 9360,
+                "samples_with_any": 4740
+              }
+            }
+          }
+        },
+        {
+          "seed": 7,
+          "final_digest": "327b7744d47116bf018928e1fdd76c5af62434d4ec5a76f8dbdf0c1c9406fd48",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 142,
+              "vehicle_ticks": 3009,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 2083,
+              "longest_s": 85.9
+            },
+            "surplus_custodians": {
+              "mean": 0.38258333333333333,
+              "custodian_ticks": 4591,
+              "mean_under_two_names": 0.2728333333333333,
+              "custodian_ticks_under_two_names": 3274
+            },
+            "unattended_vehicles": {
+              "mean": 1.5733333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 100,
+                "vehicle_ticks": 18880,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 17334,
+                "longest_s": 480.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.162,
+                "total": 1944,
+                "samples_with_any": 1425
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.2455,
+                "total": 2946,
+                "samples_with_any": 1448
+              }
+            }
+          }
+        },
+        {
+          "seed": 8,
+          "final_digest": "03751f3233f6868cff637c7988e213bc296854229801d03738029f85426ddc54",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 112,
+              "vehicle_ticks": 17725,
+              "over_30s": 11,
+              "over_30s_vehicle_ticks": 17088,
+              "longest_s": 424.6
+            },
+            "surplus_custodians": {
+              "mean": 1.56275,
+              "custodian_ticks": 18753,
+              "mean_under_two_names": 1.5144166666666667,
+              "custodian_ticks_under_two_names": 18173
+            },
+            "unattended_vehicles": {
+              "mean": 2.04825,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 113,
+                "vehicle_ticks": 24579,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 22680,
+                "longest_s": 425.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.6236666666666666,
+                "total": 19484,
+                "samples_with_any": 10559
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.614333333333333,
+                "total": 43372,
+                "samples_with_any": 10693
+              }
+            }
+          }
+        },
+        {
+          "seed": 9,
+          "final_digest": "693860ded2c070db9c99e10fccff836209292e64cb34c366245e40c442fd05b0",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 133,
+              "vehicle_ticks": 9393,
+              "over_30s": 6,
+              "over_30s_vehicle_ticks": 8545,
+              "longest_s": 442
+            },
+            "surplus_custodians": {
+              "mean": 0.9013333333333333,
+              "custodian_ticks": 10816,
+              "mean_under_two_names": 0.8155833333333333,
+              "custodian_ticks_under_two_names": 9787
+            },
+            "unattended_vehicles": {
+              "mean": 1.8689166666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 119,
+                "vehicle_ticks": 22427,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 21045,
+                "longest_s": 422
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0868333333333333,
+                "total": 13042,
+                "samples_with_any": 7908
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4001666666666666,
+                "total": 16802,
+                "samples_with_any": 7981
+              }
+            }
+          }
+        },
+        {
+          "seed": 10,
+          "final_digest": "bcb52ec128575c313aefb449da998cc19d0225abbdc3ffcc07e9e99c883bb5a7",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 67,
+              "vehicle_ticks": 8433,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 8052,
+              "longest_s": 700.2
+            },
+            "surplus_custodians": {
+              "mean": 0.7438333333333333,
+              "custodian_ticks": 8926,
+              "mean_under_two_names": 0.6850833333333334,
+              "custodian_ticks_under_two_names": 8221
+            },
+            "unattended_vehicles": {
+              "mean": 1.0476666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 50,
+                "vehicle_ticks": 12572,
+                "over_30s": 6,
+                "over_30s_vehicle_ticks": 11924,
+                "longest_s": 288.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.3626666666666667,
+                "total": 16352,
+                "samples_with_any": 8154
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.3631666666666666,
+                "total": 16358,
+                "samples_with_any": 8137
+              }
+            }
+          }
+        },
+        {
+          "seed": 11,
+          "final_digest": "baebd7314d7b7449d54ba9b0de1d4244a801240d3372f756b2c3da17baa5e6b9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 108,
+              "vehicle_ticks": 1431,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 460,
+              "longest_s": 46
+            },
+            "surplus_custodians": {
+              "mean": 0.17166666666666666,
+              "custodian_ticks": 2060,
+              "mean_under_two_names": 0.09608333333333334,
+              "custodian_ticks_under_two_names": 1153
+            },
+            "unattended_vehicles": {
+              "mean": 1.67725,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 72,
+                "vehicle_ticks": 20127,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 18836,
+                "longest_s": 494.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.0965,
+                "total": 1158,
+                "samples_with_any": 1077
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.167,
+                "total": 2004,
+                "samples_with_any": 1135
+              }
+            }
+          }
+        },
+        {
+          "seed": 12,
+          "final_digest": "485ea0ee972a5ff9673dc2aece4b753a2cb52d464c28eca7f7d82cdab5b22f20",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 83,
+              "vehicle_ticks": 2776,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 2270,
+              "longest_s": 165.7
+            },
+            "surplus_custodians": {
+              "mean": 0.24316666666666667,
+              "custodian_ticks": 2918,
+              "mean_under_two_names": 0.20733333333333334,
+              "custodian_ticks_under_two_names": 2488
+            },
+            "unattended_vehicles": {
+              "mean": 2.437333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 69,
+                "vehicle_ticks": 29248,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 28349,
+                "longest_s": 445.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9096666666666666,
+                "total": 10916,
+                "samples_with_any": 6342
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.71975,
+                "total": 20637,
+                "samples_with_any": 6384
+              }
+            }
+          }
+        },
+        {
+          "seed": 13,
+          "final_digest": "1025e6f5b9514f1c9d78c5b1517ce1a758fdb289b0ee13bed8a4b450751f3af8",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 133,
+              "vehicle_ticks": 4349,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 3463,
+              "longest_s": 158.1
+            },
+            "surplus_custodians": {
+              "mean": 0.4191666666666667,
+              "custodian_ticks": 5030,
+              "mean_under_two_names": 0.34808333333333336,
+              "custodian_ticks_under_two_names": 4177
+            },
+            "unattended_vehicles": {
+              "mean": 2.23925,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 128,
+                "vehicle_ticks": 26871,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 25163,
+                "longest_s": 438.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.4974166666666667,
+                "total": 5969,
+                "samples_with_any": 3841
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.7218333333333333,
+                "total": 8662,
+                "samples_with_any": 3907
+              }
+            }
+          }
+        },
+        {
+          "seed": 14,
+          "final_digest": "0d5407f12ac8d73e9bcac60309ea04d1243b8888ad17e1620b608dcce530b2b5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 101,
+              "vehicle_ticks": 7012,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 5927,
+              "longest_s": 271.1
+            },
+            "surplus_custodians": {
+              "mean": 0.966,
+              "custodian_ticks": 11592,
+              "mean_under_two_names": 0.8826666666666667,
+              "custodian_ticks_under_two_names": 10592
+            },
+            "unattended_vehicles": {
+              "mean": 1.6888333333333334,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 59,
+                "vehicle_ticks": 20266,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 19440,
+                "longest_s": 432.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0505833333333334,
+                "total": 12607,
+                "samples_with_any": 7792
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4794166666666666,
+                "total": 17753,
+                "samples_with_any": 7805
+              }
+            }
+          }
+        },
+        {
+          "seed": 15,
+          "final_digest": "ccca182e93dba41a7a2c2be4ed6fc9800b58917b2f1a959f7e431644de16fd45",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 90,
+              "vehicle_ticks": 11974,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 11379,
+              "longest_s": 583.7
+            },
+            "surplus_custodians": {
+              "mean": 1.0315,
+              "custodian_ticks": 12378,
+              "mean_under_two_names": 0.9800833333333333,
+              "custodian_ticks_under_two_names": 11761
+            },
+            "unattended_vehicles": {
+              "mean": 1.60925,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 81,
+                "vehicle_ticks": 19311,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 18898,
+                "longest_s": 369
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.43975,
+                "total": 17277,
+                "samples_with_any": 8951
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.425666666666667,
+                "total": 29108,
+                "samples_with_any": 8957
+              }
+            }
+          }
+        },
+        {
+          "seed": 16,
+          "final_digest": "f398e3bf93f1be96778b32edff8d51016ef02610ba879a9fd6be155c88b7ba56",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 142,
+              "vehicle_ticks": 19025,
+              "over_30s": 8,
+              "over_30s_vehicle_ticks": 17240,
+              "longest_s": 513.8
+            },
+            "surplus_custodians": {
+              "mean": 1.6915,
+              "custodian_ticks": 20298,
+              "mean_under_two_names": 1.6179166666666667,
+              "custodian_ticks_under_two_names": 19415
+            },
+            "unattended_vehicles": {
+              "mean": 2.0941666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 132,
+                "vehicle_ticks": 25130,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 23427,
+                "longest_s": 413.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.579,
+                "total": 30948,
+                "samples_with_any": 11998
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.139,
+                "total": 37668,
+                "samples_with_any": 11999
+              }
+            }
+          }
+        },
+        {
+          "seed": 17,
+          "final_digest": "6459c17ecca84b00a4f300bf46c7e8da3e6405904523c4ca9c6d60f0f7a8d596",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 112,
+              "vehicle_ticks": 11011,
+              "over_30s": 7,
+              "over_30s_vehicle_ticks": 10115,
+              "longest_s": 340.1
+            },
+            "surplus_custodians": {
+              "mean": 0.9903333333333333,
+              "custodian_ticks": 11884,
+              "mean_under_two_names": 0.9290833333333334,
+              "custodian_ticks_under_two_names": 11149
+            },
+            "unattended_vehicles": {
+              "mean": 2.6770833333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 90,
+                "vehicle_ticks": 32125,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 30890,
+                "longest_s": 429.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.3474166666666667,
+                "total": 16169,
+                "samples_with_any": 9853
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.23975,
+                "total": 26877,
+                "samples_with_any": 10069
+              }
+            }
+          }
+        },
+        {
+          "seed": 18,
+          "final_digest": "73d6a0da58daa35672c3ba9220f106c1c42a5708f4509fafdf09d1117c243e82",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 72,
+              "vehicle_ticks": 1207,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 429,
+              "longest_s": 42.9
+            },
+            "surplus_custodians": {
+              "mean": 0.12808333333333333,
+              "custodian_ticks": 1537,
+              "mean_under_two_names": 0.08383333333333333,
+              "custodian_ticks_under_two_names": 1006
+            },
+            "unattended_vehicles": {
+              "mean": 2.60325,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 68,
+                "vehicle_ticks": 31239,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 29974,
+                "longest_s": 487.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.1145,
+                "total": 1374,
+                "samples_with_any": 1190
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.20366666666666666,
+                "total": 2444,
+                "samples_with_any": 1492
+              }
+            }
+          }
+        },
+        {
+          "seed": 19,
+          "final_digest": "16572c7a2418f38d1c062e02e7b77f6e60792dd1bd39cd6e4f98e872cdc2fbf4",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 99,
+              "vehicle_ticks": 14404,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 13891,
+              "longest_s": 1039
+            },
+            "surplus_custodians": {
+              "mean": 1.24575,
+              "custodian_ticks": 14949,
+              "mean_under_two_names": 1.1799166666666667,
+              "custodian_ticks_under_two_names": 14159
+            },
+            "unattended_vehicles": {
+              "mean": 2.0004166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 137,
+                "vehicle_ticks": 24005,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 22670,
+                "longest_s": 449
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.3845,
+                "total": 16614,
+                "samples_with_any": 11998
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.515416666666667,
+                "total": 30185,
+                "samples_with_any": 11999
+              }
+            }
+          }
+        },
+        {
+          "seed": 20,
+          "final_digest": "020edf4e4a17f0f63a9c76482808f7e5759a435c255915b2d0b8cabb4159e429",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 74,
+              "vehicle_ticks": 5704,
+              "over_30s": 6,
+              "over_30s_vehicle_ticks": 5317,
+              "longest_s": 153.3
+            },
+            "surplus_custodians": {
+              "mean": 0.49416666666666664,
+              "custodian_ticks": 5930,
+              "mean_under_two_names": 0.45708333333333334,
+              "custodian_ticks_under_two_names": 5485
+            },
+            "unattended_vehicles": {
+              "mean": 2.218916666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 48,
+                "vehicle_ticks": 26627,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 25786,
+                "longest_s": 422.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.62675,
+                "total": 7521,
+                "samples_with_any": 7142
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1768333333333334,
+                "total": 14122,
+                "samples_with_any": 7154
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "arm": "central",
+      "drones": 50,
+      "seeds": [
+        1,
+        20
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 1 --allocation central",
+      "arm_flags": "allocation central",
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 86.2,
+        "duplicate_vehicle_ticks": 390.25,
+        "duplicate_over_30s": 0,
+        "duplicate_over_30s_vehicle_ticks": 0,
+        "duplicate_longest_s": 14,
+        "surplus_custodians": 0.03912083333333334,
+        "surplus_custodians_under_two_names": 0.01489583333333333,
+        "unattended_vehicles": 1.962525,
+        "never_attended": 0,
+        "unattended_over_30s": 9.4,
+        "unattended_longest_s": 499.4,
+        "names_on_two_vehicles": 0.5635458333333334,
+        "vehicles_under_two_names": 0.8946000000000002
+      },
+      "by_seed": [
+        {
+          "seed": 1,
+          "final_digest": "8e27fb567b3910247540d1945a9b60f1383a8693e0f85f7d7eeb95c62d3eb577",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 94,
+              "vehicle_ticks": 354,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.8
+            },
+            "surplus_custodians": {
+              "mean": 0.03991666666666667,
+              "custodian_ticks": 479,
+              "mean_under_two_names": 0.020833333333333332,
+              "custodian_ticks_under_two_names": 250
+            },
+            "unattended_vehicles": {
+              "mean": 1.3853333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 117,
+                "vehicle_ticks": 16624,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 14642,
+                "longest_s": 358.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7408333333333333,
+                "total": 8890,
+                "samples_with_any": 8401
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4563333333333333,
+                "total": 17476,
+                "samples_with_any": 8299
+              }
+            }
+          }
+        },
+        {
+          "seed": 2,
+          "final_digest": "497da49bd413525414a75884241badd6cb0e994916910cfa518217e71e354c3c",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 121,
+              "vehicle_ticks": 326,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1
+            },
+            "surplus_custodians": {
+              "mean": 0.028333333333333332,
+              "custodian_ticks": 340,
+              "mean_under_two_names": 0.008083333333333333,
+              "custodian_ticks_under_two_names": 97
+            },
+            "unattended_vehicles": {
+              "mean": 2.6053333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 175,
+                "vehicle_ticks": 31264,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 29682,
+                "longest_s": 431.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.12816666666666668,
+                "total": 1538,
+                "samples_with_any": 1369
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.21533333333333332,
+                "total": 2584,
+                "samples_with_any": 1392
+              }
+            }
+          }
+        },
+        {
+          "seed": 3,
+          "final_digest": "b0142090a9c9560e618a1ad44d45868d9d6a0d75e9836d6750ce8b9f65318bc5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 70,
+              "vehicle_ticks": 328,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.6
+            },
+            "surplus_custodians": {
+              "mean": 0.03225,
+              "custodian_ticks": 387,
+              "mean_under_two_names": 0.014833333333333334,
+              "custodian_ticks_under_two_names": 178
+            },
+            "unattended_vehicles": {
+              "mean": 1.7039166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 90,
+                "vehicle_ticks": 20447,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 19753,
+                "longest_s": 385.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.28125,
+                "total": 3375,
+                "samples_with_any": 3232
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.52675,
+                "total": 6321,
+                "samples_with_any": 3246
+              }
+            }
+          }
+        },
+        {
+          "seed": 4,
+          "final_digest": "5337ad6dfc5e9bdb257cb8382574c357545f3119bbf87f687e2a0de78ae4e619",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 176,
+              "vehicle_ticks": 1008,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3
+            },
+            "surplus_custodians": {
+              "mean": 0.09058333333333334,
+              "custodian_ticks": 1087,
+              "mean_under_two_names": 0.023666666666666666,
+              "custodian_ticks_under_two_names": 284
+            },
+            "unattended_vehicles": {
+              "mean": 2.4558333333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 232,
+                "vehicle_ticks": 29470,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 26566,
+                "longest_s": 440
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9443333333333334,
+                "total": 11332,
+                "samples_with_any": 7380
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4575,
+                "total": 17490,
+                "samples_with_any": 7442
+              }
+            }
+          }
+        },
+        {
+          "seed": 5,
+          "final_digest": "cad340a6c86c02e826535d18281e74c715a1d989d7bec64b7d58c39494a2d788",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 73,
+              "vehicle_ticks": 352,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.1
+            },
+            "surplus_custodians": {
+              "mean": 0.035583333333333335,
+              "custodian_ticks": 427,
+              "mean_under_two_names": 0.02033333333333333,
+              "custodian_ticks_under_two_names": 244
+            },
+            "unattended_vehicles": {
+              "mean": 1.3476666666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 135,
+                "vehicle_ticks": 16172,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 14666,
+                "longest_s": 370
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 3.00575,
+                "total": 36069,
+                "samples_with_any": 11522
+              },
+              "vehicles_under_two_names": {
+                "mean": 4.05625,
+                "total": 48675,
+                "samples_with_any": 11524
+              }
+            }
+          }
+        },
+        {
+          "seed": 6,
+          "final_digest": "5ec364c7a3a66ac9a3da6fd140f25cfe503b9a381795b3ba2f0db9f6f1fc3911",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 45,
+              "vehicle_ticks": 147,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.7
+            },
+            "surplus_custodians": {
+              "mean": 0.019666666666666666,
+              "custodian_ticks": 236,
+              "mean_under_two_names": 0.006,
+              "custodian_ticks_under_two_names": 72
+            },
+            "unattended_vehicles": {
+              "mean": 1.4499166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 47,
+                "vehicle_ticks": 17399,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 16822,
+                "longest_s": 356.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.015083333333333334,
+                "total": 181,
+                "samples_with_any": 141
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.022166666666666668,
+                "total": 266,
+                "samples_with_any": 219
+              }
+            }
+          }
+        },
+        {
+          "seed": 7,
+          "final_digest": "9600a4115cc59137654794592691987120016fd979ac5c3bae19d72b4b8a4f63",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 96,
+              "vehicle_ticks": 332,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.9
+            },
+            "surplus_custodians": {
+              "mean": 0.03141666666666667,
+              "custodian_ticks": 377,
+              "mean_under_two_names": 0.013333333333333334,
+              "custodian_ticks_under_two_names": 160
+            },
+            "unattended_vehicles": {
+              "mean": 1.64725,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 136,
+                "vehicle_ticks": 19767,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 17361,
+                "longest_s": 499.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.30575,
+                "total": 3669,
+                "samples_with_any": 2598
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.4105,
+                "total": 4926,
+                "samples_with_any": 2550
+              }
+            }
+          }
+        },
+        {
+          "seed": 8,
+          "final_digest": "be606a04d3da240e5d3f66b9094be551f169205aae3694c129bf0c4646678a53",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 87,
+              "vehicle_ticks": 416,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.7
+            },
+            "surplus_custodians": {
+              "mean": 0.043916666666666666,
+              "custodian_ticks": 527,
+              "mean_under_two_names": 0.015416666666666667,
+              "custodian_ticks_under_two_names": 185
+            },
+            "unattended_vehicles": {
+              "mean": 2.2330833333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 139,
+                "vehicle_ticks": 26797,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 24962,
+                "longest_s": 441.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.18716666666666668,
+                "total": 2246,
+                "samples_with_any": 2125
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.32558333333333334,
+                "total": 3907,
+                "samples_with_any": 2127
+              }
+            }
+          }
+        },
+        {
+          "seed": 9,
+          "final_digest": "12eb5291db6053944db6ba7d129de509022b94e516faf49c8706584557c2d073",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 68,
+              "vehicle_ticks": 364,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 5
+            },
+            "surplus_custodians": {
+              "mean": 0.03375,
+              "custodian_ticks": 405,
+              "mean_under_two_names": 0.011916666666666667,
+              "custodian_ticks_under_two_names": 143
+            },
+            "unattended_vehicles": {
+              "mean": 1.9611666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 136,
+                "vehicle_ticks": 23534,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 21553,
+                "longest_s": 414.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.1730833333333333,
+                "total": 14077,
+                "samples_with_any": 7804
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7503333333333333,
+                "total": 21004,
+                "samples_with_any": 8115
+              }
+            }
+          }
+        },
+        {
+          "seed": 10,
+          "final_digest": "4ab0b82a0cfa027903f025dd547de14ebef9d15ce0611abaca44749a588e61b4",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 41,
+              "vehicle_ticks": 181,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2
+            },
+            "surplus_custodians": {
+              "mean": 0.02775,
+              "custodian_ticks": 333,
+              "mean_under_two_names": 0.010416666666666666,
+              "custodian_ticks_under_two_names": 125
+            },
+            "unattended_vehicles": {
+              "mean": 0.9244166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 52,
+                "vehicle_ticks": 11093,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 10545,
+                "longest_s": 232
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.023583333333333335,
+                "total": 283,
+                "samples_with_any": 208
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.0265,
+                "total": 318,
+                "samples_with_any": 210
+              }
+            }
+          }
+        },
+        {
+          "seed": 11,
+          "final_digest": "9551029e55991ada23a5fd7c07cdba840f8d95e60d13e8cfbfdda9089f077070",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 63,
+              "vehicle_ticks": 224,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.2
+            },
+            "surplus_custodians": {
+              "mean": 0.023583333333333335,
+              "custodian_ticks": 283,
+              "mean_under_two_names": 0.009416666666666667,
+              "custodian_ticks_under_two_names": 113
+            },
+            "unattended_vehicles": {
+              "mean": 1.6730833333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 95,
+                "vehicle_ticks": 20077,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 18249,
+                "longest_s": 428.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.18975,
+                "total": 2277,
+                "samples_with_any": 2196
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.3468333333333333,
+                "total": 4162,
+                "samples_with_any": 2168
+              }
+            }
+          }
+        },
+        {
+          "seed": 12,
+          "final_digest": "881f3e5f4747c05e77a4175453098029c516d3ca95f6b03e2b57dd49ab20adca",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 82,
+              "vehicle_ticks": 406,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4.6
+            },
+            "surplus_custodians": {
+              "mean": 0.03966666666666667,
+              "custodian_ticks": 476,
+              "mean_under_two_names": 0.014083333333333333,
+              "custodian_ticks_under_two_names": 169
+            },
+            "unattended_vehicles": {
+              "mean": 2.4134166666666665,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 110,
+                "vehicle_ticks": 28961,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 27215,
+                "longest_s": 390.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.23758333333333334,
+                "total": 2851,
+                "samples_with_any": 2703
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.4205833333333333,
+                "total": 5047,
+                "samples_with_any": 2867
+              }
+            }
+          }
+        },
+        {
+          "seed": 13,
+          "final_digest": "18b6868b31588d762115a00b879772f268adf2dcf7a38e169aa9f2f9b91ae093",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 134,
+              "vehicle_ticks": 639,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.8
+            },
+            "surplus_custodians": {
+              "mean": 0.05541666666666667,
+              "custodian_ticks": 665,
+              "mean_under_two_names": 0.010916666666666667,
+              "custodian_ticks_under_two_names": 131
+            },
+            "unattended_vehicles": {
+              "mean": 2.103,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 200,
+                "vehicle_ticks": 25236,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 22695,
+                "longest_s": 368.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.6295,
+                "total": 7554,
+                "samples_with_any": 4578
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.01575,
+                "total": 12189,
+                "samples_with_any": 4634
+              }
+            }
+          }
+        },
+        {
+          "seed": 14,
+          "final_digest": "d033c9814e200dc97a7eac4fa8b9427ae51fa3eda4271cd303c6c59180eab00c",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 81,
+              "vehicle_ticks": 284,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.4
+            },
+            "surplus_custodians": {
+              "mean": 0.03233333333333333,
+              "custodian_ticks": 388,
+              "mean_under_two_names": 0.01625,
+              "custodian_ticks_under_two_names": 195
+            },
+            "unattended_vehicles": {
+              "mean": 1.6258333333333332,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 71,
+                "vehicle_ticks": 19510,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 18721,
+                "longest_s": 417.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.41308333333333336,
+                "total": 4957,
+                "samples_with_any": 3685
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.7066666666666667,
+                "total": 8480,
+                "samples_with_any": 3732
+              }
+            }
+          }
+        },
+        {
+          "seed": 15,
+          "final_digest": "aa3047cc6f5452be3fba0948f360a8544789e4c09d0dad9eda6c55528893f04d",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 54,
+              "vehicle_ticks": 415,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 14
+            },
+            "surplus_custodians": {
+              "mean": 0.043083333333333335,
+              "custodian_ticks": 517,
+              "mean_under_two_names": 0.012166666666666666,
+              "custodian_ticks_under_two_names": 146
+            },
+            "unattended_vehicles": {
+              "mean": 1.7760833333333332,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 92,
+                "vehicle_ticks": 21313,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 20366,
+                "longest_s": 475.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.03333333333333333,
+                "total": 400,
+                "samples_with_any": 339
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.03891666666666667,
+                "total": 467,
+                "samples_with_any": 386
+              }
+            }
+          }
+        },
+        {
+          "seed": 16,
+          "final_digest": "e2b6c441e6d145a674758386686c28c814439ff7870d696ee4f6c8f779960624",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 85,
+              "vehicle_ticks": 595,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 7.9
+            },
+            "surplus_custodians": {
+              "mean": 0.06775,
+              "custodian_ticks": 813,
+              "mean_under_two_names": 0.020583333333333332,
+              "custodian_ticks_under_two_names": 247
+            },
+            "unattended_vehicles": {
+              "mean": 2.2958333333333334,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 130,
+                "vehicle_ticks": 27550,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 25482,
+                "longest_s": 476.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.43225,
+                "total": 5187,
+                "samples_with_any": 4793
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.8279166666666666,
+                "total": 9935,
+                "samples_with_any": 4933
+              }
+            }
+          }
+        },
+        {
+          "seed": 17,
+          "final_digest": "2a96cb6d614d22c962fec0ec42adee03e1b32f37283750858ad8de09046a07f7",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 91,
+              "vehicle_ticks": 496,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.8
+            },
+            "surplus_custodians": {
+              "mean": 0.0455,
+              "custodian_ticks": 546,
+              "mean_under_two_names": 0.0315,
+              "custodian_ticks_under_two_names": 378
+            },
+            "unattended_vehicles": {
+              "mean": 2.572583333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 164,
+                "vehicle_ticks": 30871,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 29367,
+                "longest_s": 407.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.26275,
+                "total": 3153,
+                "samples_with_any": 2309
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.5295833333333333,
+                "total": 6355,
+                "samples_with_any": 2816
+              }
+            }
+          }
+        },
+        {
+          "seed": 18,
+          "final_digest": "4a156fde407c43dc3aa528bf9e0d5fa631802d7d1ceae08032da578535e1a4a5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 51,
+              "vehicle_ticks": 185,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.5
+            },
+            "surplus_custodians": {
+              "mean": 0.017916666666666668,
+              "custodian_ticks": 215,
+              "mean_under_two_names": 0.00625,
+              "custodian_ticks_under_two_names": 75
+            },
+            "unattended_vehicles": {
+              "mean": 2.5960833333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 62,
+                "vehicle_ticks": 31153,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 30106,
+                "longest_s": 463.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.0195,
+                "total": 234,
+                "samples_with_any": 198
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.0225,
+                "total": 270,
+                "samples_with_any": 220
+              }
+            }
+          }
+        },
+        {
+          "seed": 19,
+          "final_digest": "4a8da2531aab50c1774a252f3bd6b838043cc2a54a40ea451b39eec6153526f2",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 120,
+              "vehicle_ticks": 381,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.7
+            },
+            "surplus_custodians": {
+              "mean": 0.036833333333333336,
+              "custodian_ticks": 442,
+              "mean_under_two_names": 0.0095,
+              "custodian_ticks_under_two_names": 114
+            },
+            "unattended_vehicles": {
+              "mean": 2.07625,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 141,
+                "vehicle_ticks": 24915,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 23495,
+                "longest_s": 485.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.6808333333333334,
+                "total": 20170,
+                "samples_with_any": 11998
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.077,
+                "total": 36924,
+                "samples_with_any": 11999
+              }
+            }
+          }
+        },
+        {
+          "seed": 20,
+          "final_digest": "2731be72e82d3799298939622d43eaf42d96feb92b843fac4f8b11411c6e9339",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 92,
+              "vehicle_ticks": 372,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.5
+            },
+            "surplus_custodians": {
+              "mean": 0.03716666666666667,
+              "custodian_ticks": 446,
+              "mean_under_two_names": 0.022416666666666668,
+              "custodian_ticks_under_two_names": 269
+            },
+            "unattended_vehicles": {
+              "mean": 2.4044166666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 114,
+                "vehicle_ticks": 28853,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 27485,
+                "longest_s": 451.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.5673333333333334,
+                "total": 6808,
+                "samples_with_any": 3787
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.659,
+                "total": 7908,
+                "samples_with_any": 4313
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "arm": "decentralized",
+      "drones": 16,
+      "seeds": [
+        101,
+        120
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 101 --drones 16",
+      "arm_flags": "drones 16",
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 84.05,
+        "duplicate_vehicle_ticks": 7791,
+        "duplicate_over_30s": 4.85,
+        "duplicate_over_30s_vehicle_ticks": 7103.95,
+        "duplicate_longest_s": 628.6,
+        "surplus_custodians": 0.7425499999999999,
+        "surplus_custodians_under_two_names": 0.7196,
+        "unattended_vehicles": 2.835091666666667,
+        "never_attended": 0.25,
+        "unattended_over_30s": 12,
+        "unattended_longest_s": 1200,
+        "names_on_two_vehicles": 1.0933541666666664,
+        "vehicles_under_two_names": 1.7683416666666667
+      },
+      "by_seed": [
+        {
+          "seed": 101,
+          "final_digest": "943d98fdea503e960949f691e3f252f92aa2662a50e097ec94d3d206f9fdd1d0",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 32,
+              "vehicle_ticks": 2741,
+              "over_30s": 3,
+              "over_30s_vehicle_ticks": 2344,
+              "longest_s": 150.3
+            },
+            "surplus_custodians": {
+              "mean": 0.23158333333333334,
+              "custodian_ticks": 2779,
+              "mean_under_two_names": 0.22025,
+              "custodian_ticks_under_two_names": 2643
+            },
+            "unattended_vehicles": {
+              "mean": 3.7170833333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 54,
+                "vehicle_ticks": 44605,
+                "over_30s": 19,
+                "over_30s_vehicle_ticks": 44085,
+                "longest_s": 671.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.47808333333333336,
+                "total": 5737,
+                "samples_with_any": 3352
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.6060833333333333,
+                "total": 7273,
+                "samples_with_any": 3756
+              }
+            }
+          }
+        },
+        {
+          "seed": 102,
+          "final_digest": "654882a42c307d08de1290610fd96699198b1574c2ffbe82e6c0d29271d72b1d",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 94,
+              "vehicle_ticks": 2168,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 1668,
+              "longest_s": 107.6
+            },
+            "surplus_custodians": {
+              "mean": 0.19033333333333333,
+              "custodian_ticks": 2284,
+              "mean_under_two_names": 0.15866666666666668,
+              "custodian_ticks_under_two_names": 1904
+            },
+            "unattended_vehicles": {
+              "mean": 5.2644166666666665,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 81,
+                "vehicle_ticks": 63173,
+                "over_30s": 18,
+                "over_30s_vehicle_ticks": 62102,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.979,
+                "total": 11748,
+                "samples_with_any": 6329
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.32125,
+                "total": 15855,
+                "samples_with_any": 6357
+              }
+            }
+          }
+        },
+        {
+          "seed": 103,
+          "final_digest": "e06062f788f6cd16f50a19901a772f4499a77f3d892bcb5b1296fd0e3f48bfa2",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 142,
+              "vehicle_ticks": 9976,
+              "over_30s": 9,
+              "over_30s_vehicle_ticks": 8763,
+              "longest_s": 235.1
+            },
+            "surplus_custodians": {
+              "mean": 0.8348333333333333,
+              "custodian_ticks": 10018,
+              "mean_under_two_names": 0.8039166666666666,
+              "custodian_ticks_under_two_names": 9647
+            },
+            "unattended_vehicles": {
+              "mean": 2.4360833333333334,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 128,
+                "vehicle_ticks": 29233,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 27597,
+                "longest_s": 740.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.1109166666666668,
+                "total": 25331,
+                "samples_with_any": 11397
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.91175,
+                "total": 34941,
+                "samples_with_any": 11363
+              }
+            }
+          }
+        },
+        {
+          "seed": 104,
+          "final_digest": "f09ce91b979bad11be5232132ce1fbcee18b43878bf0890e6277fdf849c497c1",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 112,
+              "vehicle_ticks": 19418,
+              "over_30s": 11,
+              "over_30s_vehicle_ticks": 17703,
+              "longest_s": 367
+            },
+            "surplus_custodians": {
+              "mean": 2.318,
+              "custodian_ticks": 27816,
+              "mean_under_two_names": 2.2918333333333334,
+              "custodian_ticks_under_two_names": 27502
+            },
+            "unattended_vehicles": {
+              "mean": 3.9076666666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 109,
+                "vehicle_ticks": 46892,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 44525,
+                "longest_s": 943.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.464583333333333,
+                "total": 29575,
+                "samples_with_any": 11846
+              },
+              "vehicles_under_two_names": {
+                "mean": 4.067083333333334,
+                "total": 48805,
+                "samples_with_any": 11846
+              }
+            }
+          }
+        },
+        {
+          "seed": 105,
+          "final_digest": "54097fc72295f39ccff4d58caa1a0a75a0f0517daa0f7c9504c006bb897cd7e3",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 59,
+              "vehicle_ticks": 316,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 5
+            },
+            "surplus_custodians": {
+              "mean": 0.027833333333333335,
+              "custodian_ticks": 334,
+              "mean_under_two_names": 0.012916666666666667,
+              "custodian_ticks_under_two_names": 155
+            },
+            "unattended_vehicles": {
+              "mean": 1.87525,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 69,
+                "vehicle_ticks": 22503,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 21057,
+                "longest_s": 560.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.02575,
+                "total": 309,
+                "samples_with_any": 266
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.028166666666666666,
+                "total": 338,
+                "samples_with_any": 284
+              }
+            }
+          }
+        },
+        {
+          "seed": 106,
+          "final_digest": "727319fd3e5403d7c032cdd2757d1eb53a85fe8ac329fb2ddd1bb801839aed94",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 83,
+              "vehicle_ticks": 1847,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 1156,
+              "longest_s": 115.6
+            },
+            "surplus_custodians": {
+              "mean": 0.15533333333333332,
+              "custodian_ticks": 1864,
+              "mean_under_two_names": 0.13641666666666666,
+              "custodian_ticks_under_two_names": 1637
+            },
+            "unattended_vehicles": {
+              "mean": 2.5405,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 92,
+                "vehicle_ticks": 30486,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 28913,
+                "longest_s": 667.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7265833333333334,
+                "total": 8719,
+                "samples_with_any": 4109
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1785833333333333,
+                "total": 14143,
+                "samples_with_any": 4264
+              }
+            }
+          }
+        },
+        {
+          "seed": 107,
+          "final_digest": "4a89276295adb32644518cc11a1ba6e05842b8048323856b323f6d2e8a2d0e77",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 91,
+              "vehicle_ticks": 17514,
+              "over_30s": 8,
+              "over_30s_vehicle_ticks": 16777,
+              "longest_s": 558
+            },
+            "surplus_custodians": {
+              "mean": 1.4823333333333333,
+              "custodian_ticks": 17788,
+              "mean_under_two_names": 1.44325,
+              "custodian_ticks_under_two_names": 17319
+            },
+            "unattended_vehicles": {
+              "mean": 4.004666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 99,
+                "vehicle_ticks": 48056,
+                "over_30s": 19,
+                "over_30s_vehicle_ticks": 46218,
+                "longest_s": 663.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.9789166666666667,
+                "total": 35747,
+                "samples_with_any": 10719
+              },
+              "vehicles_under_two_names": {
+                "mean": 4.46375,
+                "total": 53565,
+                "samples_with_any": 10732
+              }
+            }
+          }
+        },
+        {
+          "seed": 108,
+          "final_digest": "21048fae83bf414e28dea0545b70565a0963d62729463eb751ab432b3c667cfb",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 103,
+              "vehicle_ticks": 4524,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 3832,
+              "longest_s": 383.2
+            },
+            "surplus_custodians": {
+              "mean": 0.3835,
+              "custodian_ticks": 4602,
+              "mean_under_two_names": 0.35533333333333333,
+              "custodian_ticks_under_two_names": 4264
+            },
+            "unattended_vehicles": {
+              "mean": 3.239,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 165,
+                "vehicle_ticks": 38868,
+                "over_30s": 15,
+                "over_30s_vehicle_ticks": 36807,
+                "longest_s": 523.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.8515,
+                "total": 10218,
+                "samples_with_any": 5823
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1638333333333333,
+                "total": 13966,
+                "samples_with_any": 6053
+              }
+            }
+          }
+        },
+        {
+          "seed": 109,
+          "final_digest": "255c0d1bccf8b6163696dfcc26ed5c864b6113e5032d1987ab1ad9f011ed1380",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 100,
+              "vehicle_ticks": 9222,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 7640,
+              "longest_s": 414.8
+            },
+            "surplus_custodians": {
+              "mean": 1.1711666666666667,
+              "custodian_ticks": 14054,
+              "mean_under_two_names": 1.1398333333333333,
+              "custodian_ticks_under_two_names": 13678
+            },
+            "unattended_vehicles": {
+              "mean": 2.1035,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 108,
+                "vehicle_ticks": 25242,
+                "over_30s": 6,
+                "over_30s_vehicle_ticks": 22940,
+                "longest_s": 788.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7359166666666667,
+                "total": 8831,
+                "samples_with_any": 6309
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.5233333333333334,
+                "total": 18280,
+                "samples_with_any": 6584
+              }
+            }
+          }
+        },
+        {
+          "seed": 110,
+          "final_digest": "5e992185b58cc610ff7aa56da4f3d7a6d872ddcf3cc9dab6a709b2a1fa7fef84",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 36,
+              "vehicle_ticks": 7073,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 6862,
+              "longest_s": 218.3
+            },
+            "surplus_custodians": {
+              "mean": 0.5975,
+              "custodian_ticks": 7170,
+              "mean_under_two_names": 0.5785833333333333,
+              "custodian_ticks_under_two_names": 6943
+            },
+            "unattended_vehicles": {
+              "mean": 2.396333333333333,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 40,
+                "vehicle_ticks": 28756,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 27451,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0448333333333333,
+                "total": 12538,
+                "samples_with_any": 6705
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1523333333333334,
+                "total": 13828,
+                "samples_with_any": 6742
+              }
+            }
+          }
+        },
+        {
+          "seed": 111,
+          "final_digest": "5fdcff03cb0ae4ebf4b4c211c62b888c61a61ae74976aced4860993cf7961fd0",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 88,
+              "vehicle_ticks": 7453,
+              "over_30s": 6,
+              "over_30s_vehicle_ticks": 6591,
+              "longest_s": 217.4
+            },
+            "surplus_custodians": {
+              "mean": 0.70625,
+              "custodian_ticks": 8475,
+              "mean_under_two_names": 0.6961666666666667,
+              "custodian_ticks_under_two_names": 8354
+            },
+            "unattended_vehicles": {
+              "mean": 2.5591666666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 119,
+                "vehicle_ticks": 30710,
+                "over_30s": 20,
+                "over_30s_vehicle_ticks": 28098,
+                "longest_s": 446
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.1306666666666667,
+                "total": 13568,
+                "samples_with_any": 8877
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.5329166666666665,
+                "total": 30395,
+                "samples_with_any": 8894
+              }
+            }
+          }
+        },
+        {
+          "seed": 112,
+          "final_digest": "8af563922ba57f1d41a5c58e2aa95f6da064f9ff7d5ddb1b51c2580177cd2515",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 60,
+              "vehicle_ticks": 1332,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 985,
+              "longest_s": 98.5
+            },
+            "surplus_custodians": {
+              "mean": 0.2035,
+              "custodian_ticks": 2442,
+              "mean_under_two_names": 0.17825,
+              "custodian_ticks_under_two_names": 2139
+            },
+            "unattended_vehicles": {
+              "mean": 2.8785833333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 116,
+                "vehicle_ticks": 34543,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 32525,
+                "longest_s": 831.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.18841666666666668,
+                "total": 2261,
+                "samples_with_any": 2201
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.25725,
+                "total": 3087,
+                "samples_with_any": 2043
+              }
+            }
+          }
+        },
+        {
+          "seed": 113,
+          "final_digest": "aab8511905cf843260fbd550dbec3f52a976ffa87d5309910bf1e0a2a70575f5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 178,
+              "vehicle_ticks": 15912,
+              "over_30s": 9,
+              "over_30s_vehicle_ticks": 14747,
+              "longest_s": 628.6
+            },
+            "surplus_custodians": {
+              "mean": 1.7855,
+              "custodian_ticks": 21426,
+              "mean_under_two_names": 1.7538333333333334,
+              "custodian_ticks_under_two_names": 21046
+            },
+            "unattended_vehicles": {
+              "mean": 2.0094166666666666,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 128,
+                "vehicle_ticks": 24113,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 21558,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.09025,
+                "total": 25083,
+                "samples_with_any": 9428
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.38225,
+                "total": 40587,
+                "samples_with_any": 9551
+              }
+            }
+          }
+        },
+        {
+          "seed": 114,
+          "final_digest": "e85908e60681c06d2f4ec7e8ddea98543541c93b8fec4785b219a4c59f4082d9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 110,
+              "vehicle_ticks": 16867,
+              "over_30s": 12,
+              "over_30s_vehicle_ticks": 16181,
+              "longest_s": 328.3
+            },
+            "surplus_custodians": {
+              "mean": 1.4160833333333334,
+              "custodian_ticks": 16993,
+              "mean_under_two_names": 1.3946666666666667,
+              "custodian_ticks_under_two_names": 16736
+            },
+            "unattended_vehicles": {
+              "mean": 1.7455,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 138,
+                "vehicle_ticks": 20946,
+                "over_30s": 13,
+                "over_30s_vehicle_ticks": 18002,
+                "longest_s": 486.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.8375,
+                "total": 22050,
+                "samples_with_any": 11726
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.5536666666666665,
+                "total": 42644,
+                "samples_with_any": 11731
+              }
+            }
+          }
+        },
+        {
+          "seed": 115,
+          "final_digest": "8dd72bca1fedae7a94e88a8ebe26f4a5173d790d9e805d0949f2ccce5bb3d3fe",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 60,
+              "vehicle_ticks": 6765,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 6510,
+              "longest_s": 347.6
+            },
+            "surplus_custodians": {
+              "mean": 0.5925833333333334,
+              "custodian_ticks": 7111,
+              "mean_under_two_names": 0.5758333333333333,
+              "custodian_ticks_under_two_names": 6910
+            },
+            "unattended_vehicles": {
+              "mean": 2.0015,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 79,
+                "vehicle_ticks": 24018,
+                "over_30s": 13,
+                "over_30s_vehicle_ticks": 23280,
+                "longest_s": 507.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.734,
+                "total": 8808,
+                "samples_with_any": 7654
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.2785833333333334,
+                "total": 15343,
+                "samples_with_any": 7674
+              }
+            }
+          }
+        },
+        {
+          "seed": 116,
+          "final_digest": "5c4c232da04bda138cade8a750d544d6f428a7d49c30280ae9d1c8c82a08fc0a",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 51,
+              "vehicle_ticks": 223,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2
+            },
+            "surplus_custodians": {
+              "mean": 0.019583333333333335,
+              "custodian_ticks": 235,
+              "mean_under_two_names": 0.007916666666666667,
+              "custodian_ticks_under_two_names": 95
+            },
+            "unattended_vehicles": {
+              "mean": 2.0559166666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 64,
+                "vehicle_ticks": 24671,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 23592,
+                "longest_s": 601.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.02375,
+                "total": 285,
+                "samples_with_any": 247
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.059666666666666666,
+                "total": 716,
+                "samples_with_any": 632
+              }
+            }
+          }
+        },
+        {
+          "seed": 117,
+          "final_digest": "9a061ad9e8d3682bee71456d10f56aa49d5135552c5369644aeddc330dd3464b",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 54,
+              "vehicle_ticks": 8569,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 8324,
+              "longest_s": 355
+            },
+            "surplus_custodians": {
+              "mean": 0.7261666666666666,
+              "custodian_ticks": 8714,
+              "mean_under_two_names": 0.7065833333333333,
+              "custodian_ticks_under_two_names": 8479
+            },
+            "unattended_vehicles": {
+              "mean": 4.01625,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 56,
+                "vehicle_ticks": 48195,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 46897,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.8129166666666666,
+                "total": 9755,
+                "samples_with_any": 8469
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4075,
+                "total": 16890,
+                "samples_with_any": 8480
+              }
+            }
+          }
+        },
+        {
+          "seed": 118,
+          "final_digest": "448c3bdd96774f0cba6e84db6700098a0f7ff01f1afa276a2c5428020907164a",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 65,
+              "vehicle_ticks": 8817,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 8485,
+              "longest_s": 304
+            },
+            "surplus_custodians": {
+              "mean": 0.6736666666666666,
+              "custodian_ticks": 8084,
+              "mean_under_two_names": 0.6531666666666667,
+              "custodian_ticks_under_two_names": 7838
+            },
+            "unattended_vehicles": {
+              "mean": 2.12575,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 103,
+                "vehicle_ticks": 25509,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 23854,
+                "longest_s": 676.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7614166666666666,
+                "total": 9137,
+                "samples_with_any": 7504
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4835,
+                "total": 17802,
+                "samples_with_any": 7593
+              }
+            }
+          }
+        },
+        {
+          "seed": 119,
+          "final_digest": "24a61451366e9af47393bdef1ccc0bad2a0898c88bc993c321b1e9fd3a493a33",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 60,
+              "vehicle_ticks": 3742,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 3081,
+              "longest_s": 151.8
+            },
+            "surplus_custodians": {
+              "mean": 0.3169166666666667,
+              "custodian_ticks": 3803,
+              "mean_under_two_names": 0.2990833333333333,
+              "custodian_ticks_under_two_names": 3589
+            },
+            "unattended_vehicles": {
+              "mean": 2.9436666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 142,
+                "vehicle_ticks": 35324,
+                "over_30s": 14,
+                "over_30s_vehicle_ticks": 33321,
+                "longest_s": 462.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.5120833333333333,
+                "total": 6145,
+                "samples_with_any": 4721
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.8415833333333333,
+                "total": 10099,
+                "samples_with_any": 4769
+              }
+            }
+          }
+        },
+        {
+          "seed": 120,
+          "final_digest": "ec94dbbfc606e5a586fe58dd68a8379a9b409fe32152d120d578d8cdbbabb88e",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 103,
+              "vehicle_ticks": 11341,
+              "over_30s": 10,
+              "over_30s_vehicle_ticks": 10430,
+              "longest_s": 170.6
+            },
+            "surplus_custodians": {
+              "mean": 1.0183333333333333,
+              "custodian_ticks": 12220,
+              "mean_under_two_names": 0.9855,
+              "custodian_ticks_under_two_names": 11826
+            },
+            "unattended_vehicles": {
+              "mean": 2.8815833333333334,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 136,
+                "vehicle_ticks": 34579,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 32755,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.38,
+                "total": 16560,
+                "samples_with_any": 8981
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.15375,
+                "total": 25845,
+                "samples_with_any": 8896
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "arm": "central",
+      "drones": 16,
+      "seeds": [
+        101,
+        120
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 101 --allocation central --drones 16",
+      "arm_flags": "allocation central, drones 16",
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 78.7,
+        "duplicate_vehicle_ticks": 360.4,
+        "duplicate_over_30s": 0,
+        "duplicate_over_30s_vehicle_ticks": 0,
+        "duplicate_longest_s": 9.9,
+        "surplus_custodians": 0.035333333333333335,
+        "surplus_custodians_under_two_names": 0.018829166666666668,
+        "unattended_vehicles": 2.5755791666666665,
+        "never_attended": 0.15,
+        "unattended_over_30s": 11.95,
+        "unattended_longest_s": 1200,
+        "names_on_two_vehicles": 0.6826958333333332,
+        "vehicles_under_two_names": 1.0786458333333335
+      },
+      "by_seed": [
+        {
+          "seed": 101,
+          "final_digest": "0ad7bfe2101fd56ddd9c1f05f79f80fdfc71ed82407565b4020de66bb5756c4a",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 44,
+              "vehicle_ticks": 215,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.5
+            },
+            "surplus_custodians": {
+              "mean": 0.019083333333333334,
+              "custodian_ticks": 229,
+              "mean_under_two_names": 0.010583333333333333,
+              "custodian_ticks_under_two_names": 127
+            },
+            "unattended_vehicles": {
+              "mean": 2.8169166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 67,
+                "vehicle_ticks": 33803,
+                "over_30s": 13,
+                "over_30s_vehicle_ticks": 32239,
+                "longest_s": 604.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.47925,
+                "total": 5751,
+                "samples_with_any": 4809
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.9359166666666666,
+                "total": 11231,
+                "samples_with_any": 4843
+              }
+            }
+          }
+        },
+        {
+          "seed": 102,
+          "final_digest": "e9b2da8f6b96404d276d6cb0df3e244b0bc5427207b7f11bea62b62a0ae59463",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 87,
+              "vehicle_ticks": 344,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.6
+            },
+            "surplus_custodians": {
+              "mean": 0.0325,
+              "custodian_ticks": 390,
+              "mean_under_two_names": 0.0225,
+              "custodian_ticks_under_two_names": 270
+            },
+            "unattended_vehicles": {
+              "mean": 3.986666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 133,
+                "vehicle_ticks": 47840,
+                "over_30s": 18,
+                "over_30s_vehicle_ticks": 44876,
+                "longest_s": 647.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.7775833333333333,
+                "total": 33331,
+                "samples_with_any": 10813
+              },
+              "vehicles_under_two_names": {
+                "mean": 4.085833333333333,
+                "total": 49030,
+                "samples_with_any": 10847
+              }
+            }
+          }
+        },
+        {
+          "seed": 103,
+          "final_digest": "124198cc630e8f39ce19039cfeb468835e996b268b0c64836f3e0b63e0f6c045",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 142,
+              "vehicle_ticks": 603,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.06816666666666667,
+              "custodian_ticks": 818,
+              "mean_under_two_names": 0.042916666666666665,
+              "custodian_ticks_under_two_names": 515
+            },
+            "unattended_vehicles": {
+              "mean": 2.70775,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 159,
+                "vehicle_ticks": 32493,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 30151,
+                "longest_s": 741
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.2046666666666668,
+                "total": 14456,
+                "samples_with_any": 7420
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.8056666666666668,
+                "total": 21668,
+                "samples_with_any": 7399
+              }
+            }
+          }
+        },
+        {
+          "seed": 104,
+          "final_digest": "561ec04e6ef8753edbba2ca6b6be4a4ca6056d6858420fc643b363c5d8db14e5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 101,
+              "vehicle_ticks": 334,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.4
+            },
+            "surplus_custodians": {
+              "mean": 0.035833333333333335,
+              "custodian_ticks": 430,
+              "mean_under_two_names": 0.017833333333333333,
+              "custodian_ticks_under_two_names": 214
+            },
+            "unattended_vehicles": {
+              "mean": 2.89775,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 143,
+                "vehicle_ticks": 34773,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 32642,
+                "longest_s": 809.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0755833333333333,
+                "total": 12907,
+                "samples_with_any": 9452
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.9704166666666667,
+                "total": 23645,
+                "samples_with_any": 9447
+              }
+            }
+          }
+        },
+        {
+          "seed": 105,
+          "final_digest": "1abdeaa106547ede956cc8637bca7469b09119dd2947cb8a7a4e5aeeaba8a617",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 66,
+              "vehicle_ticks": 324,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.5
+            },
+            "surplus_custodians": {
+              "mean": 0.028166666666666666,
+              "custodian_ticks": 338,
+              "mean_under_two_names": 0.011666666666666667,
+              "custodian_ticks_under_two_names": 140
+            },
+            "unattended_vehicles": {
+              "mean": 1.893,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 81,
+                "vehicle_ticks": 22716,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 21374,
+                "longest_s": 564.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.02075,
+                "total": 249,
+                "samples_with_any": 217
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.0315,
+                "total": 378,
+                "samples_with_any": 333
+              }
+            }
+          }
+        },
+        {
+          "seed": 106,
+          "final_digest": "6aeba82664d1a5b7e871338f60748c2b72152d33fe76ebf813c363bebb1bf865",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 77,
+              "vehicle_ticks": 411,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 6.8
+            },
+            "surplus_custodians": {
+              "mean": 0.035166666666666666,
+              "custodian_ticks": 422,
+              "mean_under_two_names": 0.014333333333333333,
+              "custodian_ticks_under_two_names": 172
+            },
+            "unattended_vehicles": {
+              "mean": 2.3614166666666665,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 123,
+                "vehicle_ticks": 28337,
+                "over_30s": 14,
+                "over_30s_vehicle_ticks": 25893,
+                "longest_s": 505.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.28933333333333333,
+                "total": 3472,
+                "samples_with_any": 2767
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.4696666666666667,
+                "total": 5636,
+                "samples_with_any": 3011
+              }
+            }
+          }
+        },
+        {
+          "seed": 107,
+          "final_digest": "88039601583897371772d1eacebb94becd520e4d104294f9637dd41da0489954",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 70,
+              "vehicle_ticks": 400,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.1
+            },
+            "surplus_custodians": {
+              "mean": 0.04416666666666667,
+              "custodian_ticks": 530,
+              "mean_under_two_names": 0.024583333333333332,
+              "custodian_ticks_under_two_names": 295
+            },
+            "unattended_vehicles": {
+              "mean": 3.539,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 116,
+                "vehicle_ticks": 42468,
+                "over_30s": 15,
+                "over_30s_vehicle_ticks": 40542,
+                "longest_s": 666.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.5728333333333333,
+                "total": 6874,
+                "samples_with_any": 5008
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.9969166666666667,
+                "total": 11963,
+                "samples_with_any": 5217
+              }
+            }
+          }
+        },
+        {
+          "seed": 108,
+          "final_digest": "a5442f229947ab52038b8e4488852934a7de917881a6ac9e9505cb83af99f166",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 68,
+              "vehicle_ticks": 419,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 9.9
+            },
+            "surplus_custodians": {
+              "mean": 0.03908333333333333,
+              "custodian_ticks": 469,
+              "mean_under_two_names": 0.021833333333333333,
+              "custodian_ticks_under_two_names": 262
+            },
+            "unattended_vehicles": {
+              "mean": 4.459,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 222,
+                "vehicle_ticks": 53508,
+                "over_30s": 25,
+                "over_30s_vehicle_ticks": 48990,
+                "longest_s": 597.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0615,
+                "total": 12738,
+                "samples_with_any": 8846
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.9980833333333334,
+                "total": 23977,
+                "samples_with_any": 8853
+              }
+            }
+          }
+        },
+        {
+          "seed": 109,
+          "final_digest": "65917163bf29d772cca08980019df7ccbed5e24141e62e25eeaf8ecf331aa7ae",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 93,
+              "vehicle_ticks": 333,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.6
+            },
+            "surplus_custodians": {
+              "mean": 0.03625,
+              "custodian_ticks": 435,
+              "mean_under_two_names": 0.015833333333333335,
+              "custodian_ticks_under_two_names": 190
+            },
+            "unattended_vehicles": {
+              "mean": 2.004166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 115,
+                "vehicle_ticks": 24050,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 21615,
+                "longest_s": 637.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.8808333333333334,
+                "total": 10570,
+                "samples_with_any": 5927
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7303333333333333,
+                "total": 20764,
+                "samples_with_any": 6020
+              }
+            }
+          }
+        },
+        {
+          "seed": 110,
+          "final_digest": "1f140b6bf05f303cbd23df518e9d7b4497efa02f49f3a68ccbf6e08c37a8a31f",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 36,
+              "vehicle_ticks": 161,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.020416666666666666,
+              "custodian_ticks": 245,
+              "mean_under_two_names": 0.0065,
+              "custodian_ticks_under_two_names": 78
+            },
+            "unattended_vehicles": {
+              "mean": 1.8335833333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 54,
+                "vehicle_ticks": 22003,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 20986,
+                "longest_s": 735.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.22858333333333333,
+                "total": 2743,
+                "samples_with_any": 2680
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.45108333333333334,
+                "total": 5413,
+                "samples_with_any": 2703
+              }
+            }
+          }
+        },
+        {
+          "seed": 111,
+          "final_digest": "ce863020fc765124909c9f945a6c120ca8b08e7b2f3f03d309d8cb174f17091d",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 69,
+              "vehicle_ticks": 206,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.8
+            },
+            "surplus_custodians": {
+              "mean": 0.018416666666666668,
+              "custodian_ticks": 221,
+              "mean_under_two_names": 0.009666666666666667,
+              "custodian_ticks_under_two_names": 116
+            },
+            "unattended_vehicles": {
+              "mean": 1.8675833333333334,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 136,
+                "vehicle_ticks": 22411,
+                "over_30s": 14,
+                "over_30s_vehicle_ticks": 19948,
+                "longest_s": 450.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.5994166666666667,
+                "total": 7193,
+                "samples_with_any": 6926
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.3311666666666666,
+                "total": 15974,
+                "samples_with_any": 6958
+              }
+            }
+          }
+        },
+        {
+          "seed": 112,
+          "final_digest": "e46f0570576f63e620f88fc4d53678a91f2540c44e8d48ce24fa461e6cc0168b",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 142,
+              "vehicle_ticks": 700,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.6
+            },
+            "surplus_custodians": {
+              "mean": 0.06575,
+              "custodian_ticks": 789,
+              "mean_under_two_names": 0.051083333333333335,
+              "custodian_ticks_under_two_names": 613
+            },
+            "unattended_vehicles": {
+              "mean": 2.99775,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 113,
+                "vehicle_ticks": 35973,
+                "over_30s": 14,
+                "over_30s_vehicle_ticks": 34295,
+                "longest_s": 837.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.1795,
+                "total": 2154,
+                "samples_with_any": 2043
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.2818333333333333,
+                "total": 3382,
+                "samples_with_any": 2260
+              }
+            }
+          }
+        },
+        {
+          "seed": 113,
+          "final_digest": "ae81b8a48b29d8e5606228e770b0c64e02aaa37ed6ce6247c889cff8b1b1f7ec",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 156,
+              "vehicle_ticks": 626,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.3
+            },
+            "surplus_custodians": {
+              "mean": 0.06691666666666667,
+              "custodian_ticks": 803,
+              "mean_under_two_names": 0.03916666666666667,
+              "custodian_ticks_under_two_names": 470
+            },
+            "unattended_vehicles": {
+              "mean": 1.6175,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 121,
+                "vehicle_ticks": 19410,
+                "over_30s": 5,
+                "over_30s_vehicle_ticks": 17362,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.09175,
+                "total": 13101,
+                "samples_with_any": 5941
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.3519166666666667,
+                "total": 16223,
+                "samples_with_any": 8029
+              }
+            }
+          }
+        },
+        {
+          "seed": 114,
+          "final_digest": "e6d60c1ffbce95b583689419a9635b8c0d608b71bfea90e69eb24e4c64dd6009",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 107,
+              "vehicle_ticks": 515,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.8
+            },
+            "surplus_custodians": {
+              "mean": 0.04708333333333333,
+              "custodian_ticks": 565,
+              "mean_under_two_names": 0.022,
+              "custodian_ticks_under_two_names": 264
+            },
+            "unattended_vehicles": {
+              "mean": 1.4173333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 166,
+                "vehicle_ticks": 17008,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 13933,
+                "longest_s": 252.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.6409166666666667,
+                "total": 7691,
+                "samples_with_any": 6390
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1686666666666667,
+                "total": 14024,
+                "samples_with_any": 6918
+              }
+            }
+          }
+        },
+        {
+          "seed": 115,
+          "final_digest": "cbb839cefa0dffce99b10314af17da9fafc43b283d1312327fa19074863ac1e9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 60,
+              "vehicle_ticks": 304,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 7
+            },
+            "surplus_custodians": {
+              "mean": 0.027583333333333335,
+              "custodian_ticks": 331,
+              "mean_under_two_names": 0.022,
+              "custodian_ticks_under_two_names": 264
+            },
+            "unattended_vehicles": {
+              "mean": 1.7885,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 104,
+                "vehicle_ticks": 21462,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 20095,
+                "longest_s": 522.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.6011666666666666,
+                "total": 19214,
+                "samples_with_any": 5896
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7379166666666668,
+                "total": 20855,
+                "samples_with_any": 5872
+              }
+            }
+          }
+        },
+        {
+          "seed": 116,
+          "final_digest": "346583b18197a8f807ba847fb3ac17abd0087b71831ef776cfd594b90d30fbad",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 35,
+              "vehicle_ticks": 211,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.018583333333333334,
+              "custodian_ticks": 223,
+              "mean_under_two_names": 0.00875,
+              "custodian_ticks_under_two_names": 105
+            },
+            "unattended_vehicles": {
+              "mean": 1.89325,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 61,
+                "vehicle_ticks": 22719,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 21629,
+                "longest_s": 497.4
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.020583333333333332,
+                "total": 247,
+                "samples_with_any": 219
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.04633333333333333,
+                "total": 556,
+                "samples_with_any": 498
+              }
+            }
+          }
+        },
+        {
+          "seed": 117,
+          "final_digest": "93795f3f6c594702cec4faa19da0c6953503b9749a818db11e23ebfd9ec3539e",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 35,
+              "vehicle_ticks": 142,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2
+            },
+            "surplus_custodians": {
+              "mean": 0.012916666666666667,
+              "custodian_ticks": 155,
+              "mean_under_two_names": 0.0033333333333333335,
+              "custodian_ticks_under_two_names": 40
+            },
+            "unattended_vehicles": {
+              "mean": 4.069583333333333,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 57,
+                "vehicle_ticks": 48835,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 47630,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.0205,
+                "total": 246,
+                "samples_with_any": 208
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.019166666666666665,
+                "total": 230,
+                "samples_with_any": 189
+              }
+            }
+          }
+        },
+        {
+          "seed": 118,
+          "final_digest": "e1c0910092412463605372d7dfdbf12faabf212f8f37cbea49d0986a562eb4ce",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 60,
+              "vehicle_ticks": 276,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.025833333333333333,
+              "custodian_ticks": 310,
+              "mean_under_two_names": 0.009666666666666667,
+              "custodian_ticks_under_two_names": 116
+            },
+            "unattended_vehicles": {
+              "mean": 2.12975,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 130,
+                "vehicle_ticks": 25557,
+                "over_30s": 13,
+                "over_30s_vehicle_ticks": 23866,
+                "longest_s": 570.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.045083333333333336,
+                "total": 541,
+                "samples_with_any": 503
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.06158333333333333,
+                "total": 739,
+                "samples_with_any": 594
+              }
+            }
+          }
+        },
+        {
+          "seed": 119,
+          "final_digest": "67b9a5604ddf14e98e4d42009d28af2bb01e69434927d7550667377882eace80",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 63,
+              "vehicle_ticks": 337,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 8
+            },
+            "surplus_custodians": {
+              "mean": 0.03158333333333333,
+              "custodian_ticks": 379,
+              "mean_under_two_names": 0.012583333333333334,
+              "custodian_ticks_under_two_names": 151
+            },
+            "unattended_vehicles": {
+              "mean": 2.637,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 144,
+                "vehicle_ticks": 31644,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 28757,
+                "longest_s": 469.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7614166666666666,
+                "total": 9137,
+                "samples_with_any": 5255
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.9736666666666667,
+                "total": 11684,
+                "samples_with_any": 5267
+              }
+            }
+          }
+        },
+        {
+          "seed": 120,
+          "final_digest": "65a17646e949a2ecc1071d072f6fd2383c6fd363aa46226519cbd7ba4282d779",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 63,
+              "vehicle_ticks": 347,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 7
+            },
+            "surplus_custodians": {
+              "mean": 0.033166666666666664,
+              "custodian_ticks": 398,
+              "mean_under_two_names": 0.00975,
+              "custodian_ticks_under_two_names": 117
+            },
+            "unattended_vehicles": {
+              "mean": 2.5940833333333333,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 147,
+                "vehicle_ticks": 31129,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 29156,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.10266666666666667,
+                "total": 1232,
+                "samples_with_any": 1152
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.12525,
+                "total": 1503,
+                "samples_with_any": 1120
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "arm": "decentralized",
+      "drones": 12,
+      "seeds": [
+        101,
+        120
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 101 --drones 12",
+      "arm_flags": "drones 12",
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 64.2,
+        "duplicate_vehicle_ticks": 5676,
+        "duplicate_over_30s": 3.25,
+        "duplicate_over_30s_vehicle_ticks": 5247.6,
+        "duplicate_longest_s": 616.2,
+        "surplus_custodians": 0.49520833333333336,
+        "surplus_custodians_under_two_names": 0.4802916666666667,
+        "unattended_vehicles": 3.8828875,
+        "never_attended": 1.25,
+        "unattended_over_30s": 13.75,
+        "unattended_longest_s": 1200,
+        "names_on_two_vehicles": 0.9035499999999999,
+        "vehicles_under_two_names": 1.5509916666666668
+      },
+      "by_seed": [
+        {
+          "seed": 101,
+          "final_digest": "a2746ac6f6da2ea966bd17331221dd6c42cc5637212bc1773929e03ae7e376d9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 22,
+              "vehicle_ticks": 7408,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 7339,
+              "longest_s": 468.6
+            },
+            "surplus_custodians": {
+              "mean": 0.6185,
+              "custodian_ticks": 7422,
+              "mean_under_two_names": 0.6145,
+              "custodian_ticks_under_two_names": 7374
+            },
+            "unattended_vehicles": {
+              "mean": 4.362333333333333,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 39,
+                "vehicle_ticks": 52348,
+                "over_30s": 15,
+                "over_30s_vehicle_ticks": 51860,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.85025,
+                "total": 10203,
+                "samples_with_any": 10065
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.6855833333333334,
+                "total": 20227,
+                "samples_with_any": 10068
+              }
+            }
+          }
+        },
+        {
+          "seed": 102,
+          "final_digest": "fc9529caeb1a8cb20fb6d3e7c183e4988e827d63bc4f3882dc57c64185a96d6f",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 67,
+              "vehicle_ticks": 7950,
+              "over_30s": 7,
+              "over_30s_vehicle_ticks": 7676,
+              "longest_s": 368.8
+            },
+            "surplus_custodians": {
+              "mean": 0.9718333333333333,
+              "custodian_ticks": 11662,
+              "mean_under_two_names": 0.9539166666666666,
+              "custodian_ticks_under_two_names": 11447
+            },
+            "unattended_vehicles": {
+              "mean": 5.968583333333333,
+              "never_attended": 5,
+              "episodes": {
+                "episodes": 66,
+                "vehicle_ticks": 71623,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 70228,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.071,
+                "total": 12852,
+                "samples_with_any": 6237
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.5235,
+                "total": 18282,
+                "samples_with_any": 6204
+              }
+            }
+          }
+        },
+        {
+          "seed": 103,
+          "final_digest": "c68c79c5b2c25cf8e7ca00f266269c5c3eb500af4267b6cba92a5056cd322b85",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 136,
+              "vehicle_ticks": 5216,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 3770,
+              "longest_s": 162.2
+            },
+            "surplus_custodians": {
+              "mean": 0.45966666666666667,
+              "custodian_ticks": 5516,
+              "mean_under_two_names": 0.43666666666666665,
+              "custodian_ticks_under_two_names": 5240
+            },
+            "unattended_vehicles": {
+              "mean": 4.010916666666667,
+              "never_attended": 3,
+              "episodes": {
+                "episodes": 122,
+                "vehicle_ticks": 48131,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 46606,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.96,
+                "total": 11520,
+                "samples_with_any": 8231
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4978333333333333,
+                "total": 17974,
+                "samples_with_any": 8247
+              }
+            }
+          }
+        },
+        {
+          "seed": 104,
+          "final_digest": "f81cd1c334e51dba9e4e4e5b817c99faa9c391e34c695958b09283b5bb5ea15f",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 76,
+              "vehicle_ticks": 7092,
+              "over_30s": 6,
+              "over_30s_vehicle_ticks": 6539,
+              "longest_s": 169.5
+            },
+            "surplus_custodians": {
+              "mean": 0.7033333333333334,
+              "custodian_ticks": 8440,
+              "mean_under_two_names": 0.68375,
+              "custodian_ticks_under_two_names": 8205
+            },
+            "unattended_vehicles": {
+              "mean": 4.011666666666667,
+              "never_attended": 3,
+              "episodes": {
+                "episodes": 99,
+                "vehicle_ticks": 48140,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 46174,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.03975,
+                "total": 12477,
+                "samples_with_any": 7324
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7959166666666666,
+                "total": 21551,
+                "samples_with_any": 7345
+              }
+            }
+          }
+        },
+        {
+          "seed": 105,
+          "final_digest": "c491b43b87ba96243d4b7bd4d204f3cfaaf93d977ed4dbb646fa15cf45627e16",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 43,
+              "vehicle_ticks": 6999,
+              "over_30s": 2,
+              "over_30s_vehicle_ticks": 6776,
+              "longest_s": 616.2
+            },
+            "surplus_custodians": {
+              "mean": 0.5850833333333333,
+              "custodian_ticks": 7021,
+              "mean_under_two_names": 0.5708333333333333,
+              "custodian_ticks_under_two_names": 6850
+            },
+            "unattended_vehicles": {
+              "mean": 3.442,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 81,
+                "vehicle_ticks": 41304,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 40111,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7169166666666666,
+                "total": 8603,
+                "samples_with_any": 8249
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4985833333333334,
+                "total": 17983,
+                "samples_with_any": 8217
+              }
+            }
+          }
+        },
+        {
+          "seed": 106,
+          "final_digest": "85e9e5fbfa81fb181af71b5e0db77babca785c9708ad57641c5c1559cf02019c",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 48,
+              "vehicle_ticks": 494,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 28.8
+            },
+            "surplus_custodians": {
+              "mean": 0.04275,
+              "custodian_ticks": 513,
+              "mean_under_two_names": 0.033666666666666664,
+              "custodian_ticks_under_two_names": 404
+            },
+            "unattended_vehicles": {
+              "mean": 3.603,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 98,
+                "vehicle_ticks": 43236,
+                "over_30s": 22,
+                "over_30s_vehicle_ticks": 40726,
+                "longest_s": 654.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.8689166666666667,
+                "total": 10427,
+                "samples_with_any": 7942
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.5771666666666666,
+                "total": 18926,
+                "samples_with_any": 8142
+              }
+            }
+          }
+        },
+        {
+          "seed": 107,
+          "final_digest": "5e5bb5a6ca9db15d2cdd5994d0a16b1a48db1b756b965dff7ac733980ac8ce96",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 92,
+              "vehicle_ticks": 4305,
+              "over_30s": 3,
+              "over_30s_vehicle_ticks": 3774,
+              "longest_s": 270.7
+            },
+            "surplus_custodians": {
+              "mean": 0.3695,
+              "custodian_ticks": 4434,
+              "mean_under_two_names": 0.33775,
+              "custodian_ticks_under_two_names": 4053
+            },
+            "unattended_vehicles": {
+              "mean": 4.025666666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 119,
+                "vehicle_ticks": 48308,
+                "over_30s": 14,
+                "over_30s_vehicle_ticks": 45322,
+                "longest_s": 664.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 2.1645833333333333,
+                "total": 25975,
+                "samples_with_any": 10697
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.926416666666667,
+                "total": 35117,
+                "samples_with_any": 10698
+              }
+            }
+          }
+        },
+        {
+          "seed": 108,
+          "final_digest": "b1ae570498db8e44c5b56dd99225d0671dc921e5c5bd3ca9fc026cd5ec9efe4f",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 59,
+              "vehicle_ticks": 10180,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 9932,
+              "longest_s": 322.3
+            },
+            "surplus_custodians": {
+              "mean": 0.8536666666666667,
+              "custodian_ticks": 10244,
+              "mean_under_two_names": 0.8406666666666667,
+              "custodian_ticks_under_two_names": 10088
+            },
+            "unattended_vehicles": {
+              "mean": 6.16825,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 115,
+                "vehicle_ticks": 74019,
+                "over_30s": 22,
+                "over_30s_vehicle_ticks": 72425,
+                "longest_s": 1119.9
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.532,
+                "total": 18384,
+                "samples_with_any": 10264
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.47975,
+                "total": 29757,
+                "samples_with_any": 10266
+              }
+            }
+          }
+        },
+        {
+          "seed": 109,
+          "final_digest": "ba1186871d81d3b7d19358f2eae59c3be7ee73f6894e185413fde5084955d299",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 69,
+              "vehicle_ticks": 9158,
+              "over_30s": 5,
+              "over_30s_vehicle_ticks": 8041,
+              "longest_s": 379.6
+            },
+            "surplus_custodians": {
+              "mean": 0.7979166666666667,
+              "custodian_ticks": 9575,
+              "mean_under_two_names": 0.7773333333333333,
+              "custodian_ticks_under_two_names": 9328
+            },
+            "unattended_vehicles": {
+              "mean": 4.191416666666667,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 97,
+                "vehicle_ticks": 50297,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 48222,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.6125,
+                "total": 7350,
+                "samples_with_any": 6320
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1104166666666666,
+                "total": 13325,
+                "samples_with_any": 6295
+              }
+            }
+          }
+        },
+        {
+          "seed": 110,
+          "final_digest": "b9681d3135c3f49c76519aac4ffae58f48223d3c43c9a3188e4c580f6c6c7757",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 38,
+              "vehicle_ticks": 4432,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 4264,
+              "longest_s": 426.4
+            },
+            "surplus_custodians": {
+              "mean": 0.37266666666666665,
+              "custodian_ticks": 4472,
+              "mean_under_two_names": 0.3595833333333333,
+              "custodian_ticks_under_two_names": 4315
+            },
+            "unattended_vehicles": {
+              "mean": 2.887166666666667,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 48,
+                "vehicle_ticks": 34646,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 32834,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.417,
+                "total": 5004,
+                "samples_with_any": 4942
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.8269166666666666,
+                "total": 9923,
+                "samples_with_any": 5012
+              }
+            }
+          }
+        },
+        {
+          "seed": 111,
+          "final_digest": "5b8cb600b448206db8ce124c3063ac9057547eddf0645004588bdb6949a25a05",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 40,
+              "vehicle_ticks": 172,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.1
+            },
+            "surplus_custodians": {
+              "mean": 0.014333333333333333,
+              "custodian_ticks": 172,
+              "mean_under_two_names": 0.007833333333333333,
+              "custodian_ticks_under_two_names": 94
+            },
+            "unattended_vehicles": {
+              "mean": 3.3734166666666665,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 111,
+                "vehicle_ticks": 40481,
+                "over_30s": 21,
+                "over_30s_vehicle_ticks": 37300,
+                "longest_s": 896.3
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.19391666666666665,
+                "total": 2327,
+                "samples_with_any": 2035
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.32325,
+                "total": 3879,
+                "samples_with_any": 2088
+              }
+            }
+          }
+        },
+        {
+          "seed": 112,
+          "final_digest": "9a39868a059f412f283e7318495651a20ed059a1d3e740a7ad56d6caea610426",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 51,
+              "vehicle_ticks": 8639,
+              "over_30s": 5,
+              "over_30s_vehicle_ticks": 8469,
+              "longest_s": 243.7
+            },
+            "surplus_custodians": {
+              "mean": 0.688,
+              "custodian_ticks": 8256,
+              "mean_under_two_names": 0.67475,
+              "custodian_ticks_under_two_names": 8097
+            },
+            "unattended_vehicles": {
+              "mean": 3.9178333333333333,
+              "never_attended": 3,
+              "episodes": {
+                "episodes": 106,
+                "vehicle_ticks": 47014,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 44949,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0315,
+                "total": 12378,
+                "samples_with_any": 11468
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.2469166666666665,
+                "total": 26963,
+                "samples_with_any": 11219
+              }
+            }
+          }
+        },
+        {
+          "seed": 113,
+          "final_digest": "47e8d9ec8ac2aed73b255c5b346033751c12a169b3486628f2f8536f060c8174",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 146,
+              "vehicle_ticks": 849,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 10.9
+            },
+            "surplus_custodians": {
+              "mean": 0.086,
+              "custodian_ticks": 1032,
+              "mean_under_two_names": 0.06533333333333333,
+              "custodian_ticks_under_two_names": 784
+            },
+            "unattended_vehicles": {
+              "mean": 2.7616666666666667,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 144,
+                "vehicle_ticks": 33140,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 30628,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.14141666666666666,
+                "total": 1697,
+                "samples_with_any": 1148
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.24266666666666667,
+                "total": 2912,
+                "samples_with_any": 1675
+              }
+            }
+          }
+        },
+        {
+          "seed": 114,
+          "final_digest": "0f3140a2fe09b945c9a54026b5959825c2ed0acd346167a6afbb221045630c34",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 98,
+              "vehicle_ticks": 10305,
+              "over_30s": 9,
+              "over_30s_vehicle_ticks": 9618,
+              "longest_s": 155.6
+            },
+            "surplus_custodians": {
+              "mean": 0.7903333333333333,
+              "custodian_ticks": 9484,
+              "mean_under_two_names": 0.7761666666666667,
+              "custodian_ticks_under_two_names": 9314
+            },
+            "unattended_vehicles": {
+              "mean": 3.2880833333333332,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 143,
+                "vehicle_ticks": 39457,
+                "over_30s": 27,
+                "over_30s_vehicle_ticks": 35984,
+                "longest_s": 396.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.4964166666666667,
+                "total": 17957,
+                "samples_with_any": 6475
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.886833333333333,
+                "total": 34642,
+                "samples_with_any": 6578
+              }
+            }
+          }
+        },
+        {
+          "seed": 115,
+          "final_digest": "33a5a331d2d558d883d0345dd5edd5530f53d01e26e5c67e5abf5b269fb93015",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 48,
+              "vehicle_ticks": 7213,
+              "over_30s": 3,
+              "over_30s_vehicle_ticks": 7034,
+              "longest_s": 350
+            },
+            "surplus_custodians": {
+              "mean": 0.6044166666666667,
+              "custodian_ticks": 7253,
+              "mean_under_two_names": 0.5940833333333333,
+              "custodian_ticks_under_two_names": 7129
+            },
+            "unattended_vehicles": {
+              "mean": 3.4128333333333334,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 82,
+                "vehicle_ticks": 40954,
+                "over_30s": 17,
+                "over_30s_vehicle_ticks": 39879,
+                "longest_s": 685
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9435,
+                "total": 11322,
+                "samples_with_any": 7410
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.6461666666666666,
+                "total": 19754,
+                "samples_with_any": 7427
+              }
+            }
+          }
+        },
+        {
+          "seed": 116,
+          "final_digest": "3747e843a9199636e2f0759ba7c7d07224ad43198a6321ce63e14ed7de9dcfb9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 43,
+              "vehicle_ticks": 10507,
+              "over_30s": 7,
+              "over_30s_vehicle_ticks": 10205,
+              "longest_s": 316.9
+            },
+            "surplus_custodians": {
+              "mean": 0.8786666666666667,
+              "custodian_ticks": 10544,
+              "mean_under_two_names": 0.87175,
+              "custodian_ticks_under_two_names": 10461
+            },
+            "unattended_vehicles": {
+              "mean": 3.34275,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 54,
+                "vehicle_ticks": 40113,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 39226,
+                "longest_s": 760.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.8779166666666667,
+                "total": 10535,
+                "samples_with_any": 10308
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7331666666666667,
+                "total": 20798,
+                "samples_with_any": 10310
+              }
+            }
+          }
+        },
+        {
+          "seed": 117,
+          "final_digest": "f16c03d634c71729d9850eb95f396a668a4649efa20c6ff8b4ddd88839589edd",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 48,
+              "vehicle_ticks": 8649,
+              "over_30s": 4,
+              "over_30s_vehicle_ticks": 8456,
+              "longest_s": 269
+            },
+            "surplus_custodians": {
+              "mean": 0.72775,
+              "custodian_ticks": 8733,
+              "mean_under_two_names": 0.7120833333333333,
+              "custodian_ticks_under_two_names": 8545
+            },
+            "unattended_vehicles": {
+              "mean": 4.54875,
+              "never_attended": 4,
+              "episodes": {
+                "episodes": 45,
+                "vehicle_ticks": 54585,
+                "over_30s": 7,
+                "over_30s_vehicle_ticks": 53517,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.811,
+                "total": 9732,
+                "samples_with_any": 6141
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.0160833333333332,
+                "total": 12193,
+                "samples_with_any": 6144
+              }
+            }
+          }
+        },
+        {
+          "seed": 118,
+          "final_digest": "87de1b3f83dc5f7a359088231281f34a9a14e1ebc85bdedba2526b56abb48e01",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 44,
+              "vehicle_ticks": 660,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 454,
+              "longest_s": 45.4
+            },
+            "surplus_custodians": {
+              "mean": 0.058333333333333334,
+              "custodian_ticks": 700,
+              "mean_under_two_names": 0.04716666666666667,
+              "custodian_ticks_under_two_names": 566
+            },
+            "unattended_vehicles": {
+              "mean": 3.6823333333333332,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 98,
+                "vehicle_ticks": 44188,
+                "over_30s": 18,
+                "over_30s_vehicle_ticks": 42976,
+                "longest_s": 865.2
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.6073333333333333,
+                "total": 19288,
+                "samples_with_any": 9664
+              },
+              "vehicles_under_two_names": {
+                "mean": 3.00075,
+                "total": 36009,
+                "samples_with_any": 9554
+              }
+            }
+          }
+        },
+        {
+          "seed": 119,
+          "final_digest": "f8c21597d62085e911cce077f749499c9e659c3d1e30aa5125b05328426f8a50",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 38,
+              "vehicle_ticks": 2170,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 1815,
+              "longest_s": 181.5
+            },
+            "surplus_custodians": {
+              "mean": 0.18383333333333332,
+              "custodian_ticks": 2206,
+              "mean_under_two_names": 0.16966666666666666,
+              "custodian_ticks_under_two_names": 2036
+            },
+            "unattended_vehicles": {
+              "mean": 3.5799166666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 71,
+                "vehicle_ticks": 42959,
+                "over_30s": 17,
+                "over_30s_vehicle_ticks": 41192,
+                "longest_s": 645
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.36566666666666664,
+                "total": 4388,
+                "samples_with_any": 2495
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.38708333333333333,
+                "total": 4645,
+                "samples_with_any": 2593
+              }
+            }
+          }
+        },
+        {
+          "seed": 120,
+          "final_digest": "f20be6083fe2d1841e0b3664d5bca80e52336dc4a60e735f93f7848e8b3f92c0",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 78,
+              "vehicle_ticks": 1122,
+              "over_30s": 1,
+              "over_30s_vehicle_ticks": 790,
+              "longest_s": 79
+            },
+            "surplus_custodians": {
+              "mean": 0.09758333333333333,
+              "custodian_ticks": 1171,
+              "mean_under_two_names": 0.07833333333333334,
+              "custodian_ticks_under_two_names": 940
+            },
+            "unattended_vehicles": {
+              "mean": 3.0791666666666666,
+              "never_attended": 2,
+              "episodes": {
+                "episodes": 129,
+                "vehicle_ticks": 36950,
+                "over_30s": 9,
+                "over_30s_vehicle_ticks": 35237,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.36941666666666667,
+                "total": 4433,
+                "samples_with_any": 3834
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.6148333333333333,
+                "total": 7378,
+                "samples_with_any": 4009
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "arm": "central",
+      "drones": 12,
+      "seeds": [
+        101,
+        120
+      ],
+      "skein_check_identity": "--scenario scenarios/valley-watch.json --seeds 20 --first 101 --allocation central --drones 12",
+      "arm_flags": "allocation central, drones 12",
+      "vehicles": 12,
+      "ticks": 12000,
+      "mean": {
+        "duplicate_episodes": 77.35,
+        "duplicate_vehicle_ticks": 325.35,
+        "duplicate_over_30s": 0,
+        "duplicate_over_30s_vehicle_ticks": 0,
+        "duplicate_longest_s": 11.5,
+        "surplus_custodians": 0.03152083333333334,
+        "surplus_custodians_under_two_names": 0.014508333333333337,
+        "unattended_vehicles": 3.6660333333333326,
+        "never_attended": 1.1,
+        "unattended_over_30s": 14.3,
+        "unattended_longest_s": 1200,
+        "names_on_two_vehicles": 0.762725,
+        "vehicles_under_two_names": 1.0137749999999999
+      },
+      "by_seed": [
+        {
+          "seed": 101,
+          "final_digest": "acd2b349e4c7ef8d66106ef5ae16bb070940b42936fa2f19751e20e6cb48564a",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 29,
+              "vehicle_ticks": 323,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 11.5
+            },
+            "surplus_custodians": {
+              "mean": 0.027166666666666665,
+              "custodian_ticks": 326,
+              "mean_under_two_names": 0.006583333333333333,
+              "custodian_ticks_under_two_names": 79
+            },
+            "unattended_vehicles": {
+              "mean": 3.799166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 73,
+                "vehicle_ticks": 45590,
+                "over_30s": 17,
+                "over_30s_vehicle_ticks": 43959,
+                "longest_s": 706.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.014583333333333334,
+                "total": 175,
+                "samples_with_any": 157
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.019666666666666666,
+                "total": 236,
+                "samples_with_any": 218
+              }
+            }
+          }
+        },
+        {
+          "seed": 102,
+          "final_digest": "4ef6e561f489732a1d8becb593becd96ac9f1172f1dbb22ed0632d1f80f4defb",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 56,
+              "vehicle_ticks": 211,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.8
+            },
+            "surplus_custodians": {
+              "mean": 0.022166666666666668,
+              "custodian_ticks": 266,
+              "mean_under_two_names": 0.012583333333333334,
+              "custodian_ticks_under_two_names": 151
+            },
+            "unattended_vehicles": {
+              "mean": 5.847,
+              "never_attended": 5,
+              "episodes": {
+                "episodes": 76,
+                "vehicle_ticks": 70164,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 68469,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.027666666666666666,
+                "total": 332,
+                "samples_with_any": 264
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.035833333333333335,
+                "total": 430,
+                "samples_with_any": 351
+              }
+            }
+          }
+        },
+        {
+          "seed": 103,
+          "final_digest": "d02b44ed9801fbbe987f71e52de26eb299770ccd66bda877436da36fe4d199f8",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 199,
+              "vehicle_ticks": 848,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.8
+            },
+            "surplus_custodians": {
+              "mean": 0.08008333333333334,
+              "custodian_ticks": 961,
+              "mean_under_two_names": 0.0345,
+              "custodian_ticks_under_two_names": 414
+            },
+            "unattended_vehicles": {
+              "mean": 4.38475,
+              "never_attended": 3,
+              "episodes": {
+                "episodes": 178,
+                "vehicle_ticks": 52617,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 50344,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.91475,
+                "total": 22977,
+                "samples_with_any": 10201
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.7915833333333335,
+                "total": 33499,
+                "samples_with_any": 10288
+              }
+            }
+          }
+        },
+        {
+          "seed": 104,
+          "final_digest": "6fb3af0e9bfb59ed73fdd7395afc6f3f2433c85d840653ea2d02c239aead11ba",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 73,
+              "vehicle_ticks": 280,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.1
+            },
+            "surplus_custodians": {
+              "mean": 0.034583333333333334,
+              "custodian_ticks": 415,
+              "mean_under_two_names": 0.018,
+              "custodian_ticks_under_two_names": 216
+            },
+            "unattended_vehicles": {
+              "mean": 4.14025,
+              "never_attended": 3,
+              "episodes": {
+                "episodes": 121,
+                "vehicle_ticks": 49683,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 47628,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.81725,
+                "total": 9807,
+                "samples_with_any": 6319
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.2418333333333333,
+                "total": 14902,
+                "samples_with_any": 6313
+              }
+            }
+          }
+        },
+        {
+          "seed": 105,
+          "final_digest": "b63a7f8d073f5355bc55560cb74dcc2fb3ff88d2fe84bf7f753ec9ab6c67e03e",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 51,
+              "vehicle_ticks": 245,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.022916666666666665,
+              "custodian_ticks": 275,
+              "mean_under_two_names": 0.004666666666666667,
+              "custodian_ticks_under_two_names": 56
+            },
+            "unattended_vehicles": {
+              "mean": 2.81725,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 90,
+                "vehicle_ticks": 33807,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 32145,
+                "longest_s": 787.5
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.01625,
+                "total": 195,
+                "samples_with_any": 177
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.023083333333333334,
+                "total": 277,
+                "samples_with_any": 245
+              }
+            }
+          }
+        },
+        {
+          "seed": 106,
+          "final_digest": "2c889d920364c764c8664366b6bd2322be844b82d92c98b2ceadf3c53d1ed263",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 59,
+              "vehicle_ticks": 275,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 5
+            },
+            "surplus_custodians": {
+              "mean": 0.025083333333333332,
+              "custodian_ticks": 301,
+              "mean_under_two_names": 0.016833333333333332,
+              "custodian_ticks_under_two_names": 202
+            },
+            "unattended_vehicles": {
+              "mean": 3.4229166666666666,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 95,
+                "vehicle_ticks": 41075,
+                "over_30s": 15,
+                "over_30s_vehicle_ticks": 38985,
+                "longest_s": 665.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.1669166666666666,
+                "total": 14003,
+                "samples_with_any": 8794
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.5518333333333334,
+                "total": 18622,
+                "samples_with_any": 9155
+              }
+            }
+          }
+        },
+        {
+          "seed": 107,
+          "final_digest": "868e21fe60b339d265bff26c5faa8d9e4a166c1f266b7344409425f12e7028c5",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 37,
+              "vehicle_ticks": 151,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.9
+            },
+            "surplus_custodians": {
+              "mean": 0.017833333333333333,
+              "custodian_ticks": 214,
+              "mean_under_two_names": 0.009833333333333333,
+              "custodian_ticks_under_two_names": 118
+            },
+            "unattended_vehicles": {
+              "mean": 5.009416666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 86,
+                "vehicle_ticks": 60113,
+                "over_30s": 21,
+                "over_30s_vehicle_ticks": 58234,
+                "longest_s": 748.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.12491666666666666,
+                "total": 1499,
+                "samples_with_any": 1411
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.219,
+                "total": 2628,
+                "samples_with_any": 1593
+              }
+            }
+          }
+        },
+        {
+          "seed": 108,
+          "final_digest": "8da515938abf464016c1bf5e70f459e160436738cb77dcbd97914a257e460985",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 46,
+              "vehicle_ticks": 371,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 10.4
+            },
+            "surplus_custodians": {
+              "mean": 0.034833333333333334,
+              "custodian_ticks": 418,
+              "mean_under_two_names": 0.010833333333333334,
+              "custodian_ticks_under_two_names": 130
+            },
+            "unattended_vehicles": {
+              "mean": 5.356583333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 153,
+                "vehicle_ticks": 64279,
+                "over_30s": 25,
+                "over_30s_vehicle_ticks": 61775,
+                "longest_s": 843.7
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.07191666666666667,
+                "total": 863,
+                "samples_with_any": 782
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.09366666666666666,
+                "total": 1124,
+                "samples_with_any": 1027
+              }
+            }
+          }
+        },
+        {
+          "seed": 109,
+          "final_digest": "2ac50902d0196c6d08cea1a4195bdce17e81f13428712f587b5344edaaf5a3da",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 90,
+              "vehicle_ticks": 475,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 6.8
+            },
+            "surplus_custodians": {
+              "mean": 0.045083333333333336,
+              "custodian_ticks": 541,
+              "mean_under_two_names": 0.024916666666666667,
+              "custodian_ticks_under_two_names": 299
+            },
+            "unattended_vehicles": {
+              "mean": 3.2103333333333333,
+              "never_attended": 2,
+              "episodes": {
+                "episodes": 119,
+                "vehicle_ticks": 38524,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 35560,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9313333333333333,
+                "total": 11176,
+                "samples_with_any": 5795
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.17475,
+                "total": 14097,
+                "samples_with_any": 5902
+              }
+            }
+          }
+        },
+        {
+          "seed": 110,
+          "final_digest": "643acead5fece63faa3e3df04c693ee723ded84c91cda06c08e94ecd0e74f7a3",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 37,
+              "vehicle_ticks": 153,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.5
+            },
+            "surplus_custodians": {
+              "mean": 0.015916666666666666,
+              "custodian_ticks": 191,
+              "mean_under_two_names": 0.00925,
+              "custodian_ticks_under_two_names": 111
+            },
+            "unattended_vehicles": {
+              "mean": 2.9546666666666668,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 77,
+                "vehicle_ticks": 35456,
+                "over_30s": 10,
+                "over_30s_vehicle_ticks": 34036,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.5215833333333333,
+                "total": 6259,
+                "samples_with_any": 3138
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.5240833333333333,
+                "total": 6289,
+                "samples_with_any": 3172
+              }
+            }
+          }
+        },
+        {
+          "seed": 111,
+          "final_digest": "bd3673d67a757e29c999fa048901f7dcd517521d98c74b4a0a40ad6ab1a1c802",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 40,
+              "vehicle_ticks": 260,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 11
+            },
+            "surplus_custodians": {
+              "mean": 0.022333333333333334,
+              "custodian_ticks": 268,
+              "mean_under_two_names": 0.0065,
+              "custodian_ticks_under_two_names": 78
+            },
+            "unattended_vehicles": {
+              "mean": 3.5894166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 135,
+                "vehicle_ticks": 43073,
+                "over_30s": 25,
+                "over_30s_vehicle_ticks": 39773,
+                "longest_s": 779
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.03625,
+                "total": 435,
+                "samples_with_any": 365
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.09058333333333334,
+                "total": 1087,
+                "samples_with_any": 991
+              }
+            }
+          }
+        },
+        {
+          "seed": 112,
+          "final_digest": "69f0b4f4f793e8f85aba3d1c47515d7cc39e4843b6e29c7c2bbfc93881fb1001",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 53,
+              "vehicle_ticks": 265,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.1
+            },
+            "surplus_custodians": {
+              "mean": 0.02808333333333333,
+              "custodian_ticks": 337,
+              "mean_under_two_names": 0.013916666666666667,
+              "custodian_ticks_under_two_names": 167
+            },
+            "unattended_vehicles": {
+              "mean": 3.4810833333333333,
+              "never_attended": 2,
+              "episodes": {
+                "episodes": 84,
+                "vehicle_ticks": 41773,
+                "over_30s": 6,
+                "over_30s_vehicle_ticks": 39818,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9250833333333334,
+                "total": 11101,
+                "samples_with_any": 5648
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.9211666666666667,
+                "total": 11054,
+                "samples_with_any": 5560
+              }
+            }
+          }
+        },
+        {
+          "seed": 113,
+          "final_digest": "f0b7b9c575ed754bc919d998cae511db52dc7b8891972455bcce2cf6fd4fff76",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 198,
+              "vehicle_ticks": 625,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.9
+            },
+            "surplus_custodians": {
+              "mean": 0.06433333333333334,
+              "custodian_ticks": 772,
+              "mean_under_two_names": 0.04083333333333333,
+              "custodian_ticks_under_two_names": 490
+            },
+            "unattended_vehicles": {
+              "mean": 3.1114166666666665,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 213,
+                "vehicle_ticks": 37337,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 33574,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.7649166666666667,
+                "total": 9179,
+                "samples_with_any": 8733
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4599166666666668,
+                "total": 17519,
+                "samples_with_any": 8729
+              }
+            }
+          }
+        },
+        {
+          "seed": 114,
+          "final_digest": "95f7df379b5f9e499005c2028de75eb317ea9226ff1ccfc246b93c6505590df3",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 129,
+              "vehicle_ticks": 609,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 4
+            },
+            "surplus_custodians": {
+              "mean": 0.056,
+              "custodian_ticks": 672,
+              "mean_under_two_names": 0.028916666666666667,
+              "custodian_ticks_under_two_names": 347
+            },
+            "unattended_vehicles": {
+              "mean": 2.5004166666666667,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 186,
+                "vehicle_ticks": 30005,
+                "over_30s": 24,
+                "over_30s_vehicle_ticks": 26670,
+                "longest_s": 395.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.9671666666666666,
+                "total": 11606,
+                "samples_with_any": 5866
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.4009166666666666,
+                "total": 16811,
+                "samples_with_any": 6006
+              }
+            }
+          }
+        },
+        {
+          "seed": 115,
+          "final_digest": "494ceb6ad39e480f08d4a7a19db5b9a8cd6953bee33213644d1035bb9e317ae9",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 50,
+              "vehicle_ticks": 239,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3
+            },
+            "surplus_custodians": {
+              "mean": 0.023833333333333335,
+              "custodian_ticks": 286,
+              "mean_under_two_names": 0.008666666666666666,
+              "custodian_ticks_under_two_names": 104
+            },
+            "unattended_vehicles": {
+              "mean": 2.7495833333333333,
+              "never_attended": 1,
+              "episodes": {
+                "episodes": 123,
+                "vehicle_ticks": 32995,
+                "over_30s": 13,
+                "over_30s_vehicle_ticks": 30999,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.18475,
+                "total": 14217,
+                "samples_with_any": 7883
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.7426666666666666,
+                "total": 20912,
+                "samples_with_any": 8353
+              }
+            }
+          }
+        },
+        {
+          "seed": 116,
+          "final_digest": "faddbbf1a1bc3ea728be4d99790d13ad15c36f535f415efc375d9c8cbc258330",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 189,
+              "vehicle_ticks": 366,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 2.3
+            },
+            "surplus_custodians": {
+              "mean": 0.031,
+              "custodian_ticks": 372,
+              "mean_under_two_names": 0.0085,
+              "custodian_ticks_under_two_names": 102
+            },
+            "unattended_vehicles": {
+              "mean": 2.6810833333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 209,
+                "vehicle_ticks": 32173,
+                "over_30s": 11,
+                "over_30s_vehicle_ticks": 30745,
+                "longest_s": 823.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.979,
+                "total": 23748,
+                "samples_with_any": 9471
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.1308333333333334,
+                "total": 25570,
+                "samples_with_any": 9615
+              }
+            }
+          }
+        },
+        {
+          "seed": 117,
+          "final_digest": "5724ffff61012a91b5b73538ca59abf8f39809223bf05bec55d56865533b70fd",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 24,
+              "vehicle_ticks": 104,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.3
+            },
+            "surplus_custodians": {
+              "mean": 0.011833333333333333,
+              "custodian_ticks": 142,
+              "mean_under_two_names": 0.005666666666666667,
+              "custodian_ticks_under_two_names": 68
+            },
+            "unattended_vehicles": {
+              "mean": 4.5151666666666666,
+              "never_attended": 4,
+              "episodes": {
+                "episodes": 57,
+                "vehicle_ticks": 54182,
+                "over_30s": 8,
+                "over_30s_vehicle_ticks": 53250,
+                "longest_s": 1200
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 0.31283333333333335,
+                "total": 3754,
+                "samples_with_any": 3702
+              },
+              "vehicles_under_two_names": {
+                "mean": 0.6041666666666666,
+                "total": 7250,
+                "samples_with_any": 3654
+              }
+            }
+          }
+        },
+        {
+          "seed": 118,
+          "final_digest": "80a7094810888dc7aa2904e1f3ddd8fc41d764f0c2802aa98f8632d67b2f2141",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 83,
+              "vehicle_ticks": 287,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 3.1
+            },
+            "surplus_custodians": {
+              "mean": 0.027166666666666665,
+              "custodian_ticks": 326,
+              "mean_under_two_names": 0.015416666666666667,
+              "custodian_ticks_under_two_names": 185
+            },
+            "unattended_vehicles": {
+              "mean": 3.2505,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 200,
+                "vehicle_ticks": 39006,
+                "over_30s": 16,
+                "over_30s_vehicle_ticks": 36641,
+                "longest_s": 852.8
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0354166666666667,
+                "total": 12425,
+                "samples_with_any": 6859
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.1215833333333334,
+                "total": 13459,
+                "samples_with_any": 7009
+              }
+            }
+          }
+        },
+        {
+          "seed": 119,
+          "final_digest": "bcbbe9defb42e46ea9e302e2de502aa0a8d2cf842b1799eaaefadae6d2dedbc6",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 56,
+              "vehicle_ticks": 231,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.6
+            },
+            "surplus_custodians": {
+              "mean": 0.022583333333333334,
+              "custodian_ticks": 271,
+              "mean_under_two_names": 0.006333333333333333,
+              "custodian_ticks_under_two_names": 76
+            },
+            "unattended_vehicles": {
+              "mean": 3.6313333333333335,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 120,
+                "vehicle_ticks": 43576,
+                "over_30s": 15,
+                "over_30s_vehicle_ticks": 41520,
+                "longest_s": 648.6
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.0355833333333333,
+                "total": 12427,
+                "samples_with_any": 5994
+              },
+              "vehicles_under_two_names": {
+                "mean": 1.0355833333333333,
+                "total": 12427,
+                "samples_with_any": 6008
+              }
+            }
+          }
+        },
+        {
+          "seed": 120,
+          "final_digest": "a410646220e133fe5d5af29d8d17055f0cc18aebf0451803b56836c944779aae",
+          "identity": {
+            "ticks": 12000,
+            "duplicate_custody": {
+              "episodes": 48,
+              "vehicle_ticks": 189,
+              "over_30s": 0,
+              "over_30s_vehicle_ticks": 0,
+              "longest_s": 1.9
+            },
+            "surplus_custodians": {
+              "mean": 0.017583333333333333,
+              "custodian_ticks": 211,
+              "mean_under_two_names": 0.007416666666666667,
+              "custodian_ticks_under_two_names": 89
+            },
+            "unattended_vehicles": {
+              "mean": 2.868333333333333,
+              "never_attended": 0,
+              "episodes": {
+                "episodes": 146,
+                "vehicle_ticks": 34420,
+                "over_30s": 12,
+                "over_30s_vehicle_ticks": 32258,
+                "longest_s": 783.1
+              }
+            },
+            "names": {
+              "samples": 12000,
+              "names_on_two_vehicles": {
+                "mean": 1.4063333333333334,
+                "total": 16876,
+                "samples_with_any": 8795
+              },
+              "vehicles_under_two_names": {
+                "mean": 2.09275,
+                "total": 25113,
+                "samples_with_any": 8764
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "custody_at_fifty_drones_decentralized": {
+    "skein_check_custody": "--scenario scenarios/valley-watch.json --seeds 20 --min 0",
+    "rule": {
+      "MaxAge": {
+        "max_age_s": 5
+      }
+    },
+    "mean": 0.8329614583333333,
+    "seeds": [
+      {
+        "seed": 1,
+        "custody_fraction": 0.8788194444444444,
+        "churn": {
+          "transfers": 84,
+          "per_held_vehicle_minute": 0.39826155669695773,
+          "rapid": 48,
+          "sub_second": 20,
+          "same_tick": 10,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 2,
+        "custody_fraction": 0.7806875000000001,
+        "churn": {
+          "transfers": 43,
+          "per_held_vehicle_minute": 0.22949857230539317,
+          "rapid": 18,
+          "sub_second": 6,
+          "same_tick": 3,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 3,
+        "custody_fraction": 0.8520972222222224,
+        "churn": {
+          "transfers": 57,
+          "per_held_vehicle_minute": 0.2787240631774543,
+          "rapid": 32,
+          "sub_second": 9,
+          "same_tick": 10,
+          "flips": 1,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 4,
+        "custody_fraction": 0.8052152777777777,
+        "churn": {
+          "transfers": 63,
+          "per_held_vehicle_minute": 0.32599977576735,
+          "rapid": 34,
+          "sub_second": 13,
+          "same_tick": 6,
+          "flips": 4,
+          "chains": 1
+        }
+      },
+      {
+        "seed": 5,
+        "custody_fraction": 0.8793958333333335,
+        "churn": {
+          "transfers": 52,
+          "per_held_vehicle_minute": 0.24638127502309823,
+          "rapid": 27,
+          "sub_second": 6,
+          "same_tick": 8,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 6,
+        "custody_fraction": 0.8732152777777777,
+        "churn": {
+          "transfers": 56,
+          "per_held_vehicle_minute": 0.2672116936926906,
+          "rapid": 37,
+          "sub_second": 9,
+          "same_tick": 6,
+          "flips": 5,
+          "chains": 1
+        }
+      },
+      {
+        "seed": 7,
+        "custody_fraction": 0.8609930555555557,
+        "churn": {
+          "transfers": 94,
+          "per_held_vehicle_minute": 0.4549010751473992,
+          "rapid": 60,
+          "sub_second": 25,
+          "same_tick": 11,
+          "flips": 1,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 8,
+        "custody_fraction": 0.821576388888889,
+        "churn": {
+          "transfers": 63,
+          "per_held_vehicle_minute": 0.3195077214366014,
+          "rapid": 38,
+          "sub_second": 13,
+          "same_tick": 13,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 9,
+        "custody_fraction": 0.8365972222222221,
+        "churn": {
+          "transfers": 61,
+          "per_held_vehicle_minute": 0.3038100771976426,
+          "rapid": 31,
+          "sub_second": 12,
+          "same_tick": 5,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 10,
+        "custody_fraction": 0.9083958333333332,
+        "churn": {
+          "transfers": 48,
+          "per_held_vehicle_minute": 0.22016833704102928,
+          "rapid": 27,
+          "sub_second": 11,
+          "same_tick": 6,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 11,
+        "custody_fraction": 0.8532500000000001,
+        "churn": {
+          "transfers": 67,
+          "per_held_vehicle_minute": 0.3271803887098349,
+          "rapid": 35,
+          "sub_second": 10,
+          "same_tick": 9,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 12,
+        "custody_fraction": 0.7910416666666668,
+        "churn": {
+          "transfers": 33,
+          "per_held_vehicle_minute": 0.17382143797735056,
+          "rapid": 14,
+          "sub_second": 3,
+          "same_tick": 1,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 13,
+        "custody_fraction": 0.8047847222222223,
+        "churn": {
+          "transfers": 56,
+          "per_held_vehicle_minute": 0.28993260792655035,
+          "rapid": 31,
+          "sub_second": 6,
+          "same_tick": 7,
+          "flips": 4,
+          "chains": 2
+        }
+      },
+      {
+        "seed": 14,
+        "custody_fraction": 0.8534513888888889,
+        "churn": {
+          "transfers": 82,
+          "per_held_vehicle_minute": 0.4003352400790906,
+          "rapid": 54,
+          "sub_second": 27,
+          "same_tick": 4,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 15,
+        "custody_fraction": 0.860722222222222,
+        "churn": {
+          "transfers": 54,
+          "per_held_vehicle_minute": 0.26140837797715094,
+          "rapid": 27,
+          "sub_second": 8,
+          "same_tick": 5,
+          "flips": 4,
+          "chains": 1
+        }
+      },
+      {
+        "seed": 16,
+        "custody_fraction": 0.8165277777777776,
+        "churn": {
+          "transfers": 84,
+          "per_held_vehicle_minute": 0.42864432726654195,
+          "rapid": 51,
+          "sub_second": 18,
+          "same_tick": 17,
+          "flips": 2,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 17,
+        "custody_fraction": 0.7728194444444445,
+        "churn": {
+          "transfers": 57,
+          "per_held_vehicle_minute": 0.3073162841687184,
+          "rapid": 31,
+          "sub_second": 10,
+          "same_tick": 12,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 18,
+        "custody_fraction": 0.7753680555555557,
+        "churn": {
+          "transfers": 46,
+          "per_held_vehicle_minute": 0.24719443275147107,
+          "rapid": 25,
+          "sub_second": 10,
+          "same_tick": 4,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 19,
+        "custody_fraction": 0.8255347222222222,
+        "churn": {
+          "transfers": 57,
+          "per_held_vehicle_minute": 0.2876923206339325,
+          "rapid": 34,
+          "sub_second": 13,
+          "same_tick": 9,
+          "flips": 0,
+          "chains": 0
+        }
+      },
+      {
+        "seed": 20,
+        "custody_fraction": 0.8087361111111111,
+        "churn": {
+          "transfers": 36,
+          "per_held_vehicle_minute": 0.18547459169829464,
+          "rapid": 21,
+          "sub_second": 5,
+          "same_tick": 0,
+          "flips": 5,
+          "chains": 2
+        }
+      }
+    ]
+  }
+}
