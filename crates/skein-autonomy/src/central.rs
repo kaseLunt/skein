@@ -30,9 +30,10 @@
 //! gave it in place of bidding. The station's holders are named as the station names their tracks, each with the
 //! station's position for it, and the drone resolves each to a track of its own by the rule it resolves a claim by
 //! (`Order::winners`, `resolve.rs`): so it knows its successor on a vehicle the two name differently, and takes no
-//! slot of another vehicle for its own because the names agree. It still chooses its own observation point, hands a slot over by the same
-//! make-before-break rule, searches when it has no slot, and gossips its claim, so that the auction's table is current
-//! when it has to fall back. With no live order its round is the auction, the same code as in every other arm.
+//! slot of another vehicle for its own because the names agree. It still chooses its own observation point, hands a
+//! slot over by the same make-before-break rule, searches when it has no slot, and gossips its claim, so that the
+//! auction's table is current when it has to fall back. With no live order its round is the auction, the same code as
+//! in every other arm.
 //!
 //! **A ring of moves** is a known limit of the arm. An exact assignment can move drones in a ring, each to a slot
 //! another of them holds: a swap of two, or more. Every member's successor is then itself waiting to be succeeded.
