@@ -277,6 +277,10 @@ impl Order {
     /// vehicle as two tracks) leave the lower drone id. The drone's own slot is not resolved: it is the slot `mine`
     /// names, and there the drone stands, whoever else the station's names put on it, since the station gave it that
     /// slot.
+    ///
+    /// An order is followed for 10 s, twice a claim's lease, and the gate grows with the age of what it places: at
+    /// that limit it reaches between 280 m and 300 m around a tight track, some 250 m of it process noise over the
+    /// 10 s, so a slot of the station's on another vehicle that near resolves to the drone's track.
     pub fn winners(&self, reader: &Reader<'_>, me: NodeId) -> BTreeMap<SlotId, Claim> {
         let standing = |on: Claimed, holder: NodeId| Claim {
             holder,
@@ -620,9 +624,42 @@ mod tests {
             )],
         };
         assert_eq!(winners(&o, &tracks, 5, 100)[&slot(4)].holder, 6);
-        // The premise: read as the track's place now, 150 m off, it is outside the gate (d² is 54).
+        // The premise: read as the track's place now, 150 m off, it is outside a gate that reaches under 90 m.
         let stale = Order { tick: 100, ..o };
         assert!(!winners(&stale, &tracks, 5, 100).contains_key(&slot(4)));
+    }
+
+    /// How far the gate reaches at the order's age limit, which is twice a claim's: an order is followed for 10 s,
+    /// and over 10 s process noise alone is 58 m an axis. Around a tight track at rest the gate then reaches between
+    /// 280 m and 300 m (293 m with the claimant's error at 20 m, 283 m at 10 m), where around a fresh claim it
+    /// reaches under 90 m. A limit of the arm as built, stated and not bounded in code.
+    #[test]
+    fn at_the_orders_age_limit_the_gate_reaches_nearly_300_m() {
+        let (x, s) = (slot(4).track, slot(9).track);
+        let here = Vec2::new(2000.0, 3000.0);
+        let tracks = [track(x, here, Vec2::ZERO)];
+        let reached = |off: f64, age: u64| {
+            let o = Order {
+                tick: 0,
+                mine: None,
+                holders: vec![(
+                    Claimed {
+                        slot: SlotId { track: s, index: 0 },
+                        pos: here + Vec2::new(off, 0.0),
+                    },
+                    6,
+                )],
+            };
+            assert!(o.live(age) && !o.live(ORDER_LIVE_TICKS + 1));
+            winners(&o, &tracks, 5, age).contains_key(&slot(4))
+        };
+        assert!(reached(280.0, ORDER_LIVE_TICKS));
+        assert!(!reached(300.0, ORDER_LIVE_TICKS));
+        // The premise: it is the order's age that carries it so far. On the tick the order is made the same slot,
+        // 280 m off, is on none of the drone's tracks, and nothing past 90 m is.
+        assert!(!reached(280.0, 0));
+        assert!(!reached(90.0, 0));
+        assert!(reached(40.0, 0));
     }
 
     #[test]

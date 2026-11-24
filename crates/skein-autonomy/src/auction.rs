@@ -130,12 +130,22 @@ impl ClaimTable {
         out
     }
 
-    /// Whether a claim on drone `me`'s slot `slot` has expired at the reader's tick (for the
-    /// "lease expired" reason): a claim of another drone's that resolves to that slot as a live
-    /// one would, at its own tick, or the drone's own on it.
+    /// Whether a claim on drone `me`'s slot `slot` has lately expired at the reader's tick (for
+    /// the "lease expired" reason): a claim of another drone's that resolves to that slot as a
+    /// live one would, at its own tick, or the drone's own on it.
+    ///
+    /// Lately: expired, and no more than one lease ago. A slot stands free because its lease ran
+    /// out for about as long as the lease was. And a claim is placed by a gate that grows with
+    /// its age (process noise over the time since it was made), which a live claim's age bounds
+    /// at one lease. A minute on, that gate reaches kilometres, and a claim that lapsed so long
+    /// ago on one vehicle would be read as lapsed on any slot near it.
     pub fn lapsed_on(&self, slot: SlotId, reader: &Reader<'_>, me: NodeId, lease: u64) -> bool {
+        let lately = |c: &Claim| {
+            let age = reader.now().saturating_sub(c.tick);
+            age > lease && age <= lease.saturating_mul(2)
+        };
         self.latest.iter().flatten().any(|c| {
-            Self::expired(c, reader.now(), lease)
+            lately(c)
                 && c.on.is_some_and(|on| {
                     if c.holder == me {
                         on.slot == slot
@@ -636,6 +646,38 @@ mod tests {
         let mut own = ClaimTable::default();
         own.merge(claim_at(1, at(mine, 0), Vec2::new(9000.0, 0.0), 0.4, 10));
         assert!(own.lapsed_on(at(mine, 0), &reader, 1, 50));
+        // Lately: through one lease after it expired, and no longer. The claim of tick 10 expired at tick 61.
+        let at_tick = |now: u64| Reader::new(&tracks, now, DT, &p.0, &p.1);
+        for table in [&t, &own] {
+            assert!(table.lapsed_on(at(mine, 0), &at_tick(110), 1, 50));
+            assert!(!table.lapsed_on(at(mine, 0), &at_tick(111), 1, 50));
+        }
+    }
+
+    /// A claim that lapsed long ago is not why a slot stands free, and cannot be placed: the gate around a claim
+    /// grows with its age. A minute after it was made, a claim 3 km from the reader's only track is inside that
+    /// track's gate, and read with no bound it would mark the track's slot as one whose lease had expired.
+    #[test]
+    fn a_claim_that_lapsed_a_minute_ago_3_km_away_has_not_lapsed_on_the_readers_slot() {
+        let (mine, theirs) = (TrackId { origin: 1, seq: 0 }, TrackId { origin: 4, seq: 2 });
+        let here = Vec2::new(2000.0, 3000.0);
+        let tracks = [track(mine, here)];
+        let at = |track, index| SlotId { track, index };
+        let far = claim_at(4, at(theirs, 0), here + Vec2::new(3000.0, 0.0), 0.4, 10);
+        let mut t = ClaimTable::default();
+        t.merge(far);
+        let p = params();
+        let reader = Reader::new(&tracks, 10 + 600, DT, &p.0, &p.1);
+        // The premise: placed at its own tick from a minute on, the claim resolves to the reader's track.
+        assert_eq!(
+            reader.slot(&far.on.unwrap(), far.tick),
+            (Resolved::Track(mine), Some(at(mine, 0)))
+        );
+        assert!(!t.lapsed_on(at(mine, 0), &reader, 1, 50));
+        // While it could still be why the slot is free, a lease after it expired, it is 3 km outside the gate.
+        let lately = Reader::new(&tracks, 10 + 100, DT, &p.0, &p.1);
+        assert_eq!(lately.slot(&far.on.unwrap(), far.tick).0, Resolved::Unknown);
+        assert!(!t.lapsed_on(at(mine, 0), &lately, 1, 50));
     }
 
     #[test]
