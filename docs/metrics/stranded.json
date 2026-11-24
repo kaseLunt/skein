@@ -2,7 +2,7 @@
   "scenario": "Stranded — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9000,
-  "final_digest": "84586dcbd96203e0c017e22aece896a600c1ca53ae53737bdea98c6d5c21dddc",
+  "final_digest": "f3fd67182ff8c58f969a36ea6ca33fbdc46c96b745a3f0375f11827bbf2baacb",
   "drones": 6,
   "vehicles": 3,
   "metrics": {
@@ -340,6 +340,46 @@
       0.9933333333333333,
       1.0
     ],
+    "identity": {
+      "ticks": 9000,
+      "duplicate_custody": {
+        "episodes": 25,
+        "vehicle_ticks": 2060,
+        "over_30s": 1,
+        "over_30s_vehicle_ticks": 1900,
+        "longest_s": 190.0
+      },
+      "surplus_custodians": {
+        "mean": 0.2288888888888889,
+        "custodian_ticks": 2060,
+        "mean_under_two_names": 0.22066666666666668,
+        "custodian_ticks_under_two_names": 1986
+      },
+      "unattended_vehicles": {
+        "mean": 0.2051111111111111,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 34,
+          "vehicle_ticks": 1846,
+          "over_30s": 2,
+          "over_30s_vehicle_ticks": 1130,
+          "longest_s": 62.3
+        }
+      },
+      "names": {
+        "samples": 9000,
+        "names_on_two_vehicles": {
+          "mean": 0.45255555555555554,
+          "total": 4073,
+          "samples_with_any": 2134
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.44533333333333336,
+          "total": 4008,
+          "samples_with_any": 2076
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

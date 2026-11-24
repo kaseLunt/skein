@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "776022fc612593e4081a373fc3a85e3448c40476c338e25d9544ed50a273459e",
+  "final_digest": "6767c593e7b9c2290aed0516532b4fe22dfc2b0f4dfabbae3f729ddcab2ba144",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -288,6 +288,46 @@
       1.0,
       1.0
     ],
+    "identity": {
+      "ticks": 4000,
+      "duplicate_custody": {
+        "episodes": 0,
+        "vehicle_ticks": 0,
+        "over_30s": 0,
+        "over_30s_vehicle_ticks": 0,
+        "longest_s": 0.0
+      },
+      "surplus_custodians": {
+        "mean": 0.0,
+        "custodian_ticks": 0,
+        "mean_under_two_names": 0.0,
+        "custodian_ticks_under_two_names": 0
+      },
+      "unattended_vehicles": {
+        "mean": 0.001,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 1,
+          "vehicle_ticks": 4,
+          "over_30s": 0,
+          "over_30s_vehicle_ticks": 0,
+          "longest_s": 0.4
+        }
+      },
+      "names": {
+        "samples": 4000,
+        "names_on_two_vehicles": {
+          "mean": 0.0,
+          "total": 0,
+          "samples_with_any": 0
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.001,
+          "total": 4,
+          "samples_with_any": 4
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

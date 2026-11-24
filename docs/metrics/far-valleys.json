@@ -2,7 +2,7 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "ab3b6c4eb8c1c8f36a64b524b583b3d970e010f9494098aaef139df79c189364",
+  "final_digest": "568d0830a16be558eda0dd2c437387e8e356d559cac97d517e2fc169c0cf650c",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
@@ -346,6 +346,46 @@
       0.9883333333333333,
       0.9916666666666667
     ],
+    "identity": {
+      "ticks": 9600,
+      "duplicate_custody": {
+        "episodes": 99,
+        "vehicle_ticks": 1823,
+        "over_30s": 2,
+        "over_30s_vehicle_ticks": 959,
+        "longest_s": 48.1
+      },
+      "surplus_custodians": {
+        "mean": 0.19010416666666666,
+        "custodian_ticks": 1825,
+        "mean_under_two_names": 0.180625,
+        "custodian_ticks_under_two_names": 1734
+      },
+      "unattended_vehicles": {
+        "mean": 0.7911458333333333,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 127,
+          "vehicle_ticks": 7595,
+          "over_30s": 8,
+          "over_30s_vehicle_ticks": 5535,
+          "longest_s": 125.8
+        }
+      },
+      "names": {
+        "samples": 9600,
+        "names_on_two_vehicles": {
+          "mean": 0.623125,
+          "total": 5982,
+          "samples_with_any": 4820
+        },
+        "vehicles_under_two_names": {
+          "mean": 1.0973958333333333,
+          "total": 10535,
+          "samples_with_any": 4917
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

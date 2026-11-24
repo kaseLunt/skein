@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "672fbeeb7bbdc54e3c1ff06e21ebc206c7b15e03f9a1ffe1dd13ebc918ccbd75",
+  "final_digest": "21d41436523cfc175c2fe21745d10da2c697415e4165adeb52ab631eae1180c1",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -304,6 +304,46 @@
       1.0,
       1.0
     ],
+    "identity": {
+      "ticks": 6000,
+      "duplicate_custody": {
+        "episodes": 0,
+        "vehicle_ticks": 0,
+        "over_30s": 0,
+        "over_30s_vehicle_ticks": 0,
+        "longest_s": 0.0
+      },
+      "surplus_custodians": {
+        "mean": 0.0,
+        "custodian_ticks": 0,
+        "mean_under_two_names": 0.0,
+        "custodian_ticks_under_two_names": 0
+      },
+      "unattended_vehicles": {
+        "mean": 1.0,
+        "never_attended": 1,
+        "episodes": {
+          "episodes": 1,
+          "vehicle_ticks": 6000,
+          "over_30s": 1,
+          "over_30s_vehicle_ticks": 6000,
+          "longest_s": 600.0
+        }
+      },
+      "names": {
+        "samples": 6000,
+        "names_on_two_vehicles": {
+          "mean": 0.0,
+          "total": 0,
+          "samples_with_any": 0
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.0,
+          "total": 0,
+          "samples_with_any": 0
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

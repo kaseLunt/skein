@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "285d5cc9fbee66843b7592a5e361db47bc3680be78e79bb9382e3def60b22d22",
+  "final_digest": "9d4bc6c4534febfca8049183274f6d67b6d23cf87a6b1404714010628193c957",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
@@ -310,6 +310,46 @@
       0.9375,
       0.9775
     ],
+    "identity": {
+      "ticks": 6000,
+      "duplicate_custody": {
+        "episodes": 24,
+        "vehicle_ticks": 948,
+        "over_30s": 1,
+        "over_30s_vehicle_ticks": 395,
+        "longest_s": 39.5
+      },
+      "surplus_custodians": {
+        "mean": 0.18116666666666667,
+        "custodian_ticks": 1087,
+        "mean_under_two_names": 0.17333333333333334,
+        "custodian_ticks_under_two_names": 1040
+      },
+      "unattended_vehicles": {
+        "mean": 0.059833333333333336,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 43,
+          "vehicle_ticks": 359,
+          "over_30s": 0,
+          "over_30s_vehicle_ticks": 0,
+          "longest_s": 7.4
+        }
+      },
+      "names": {
+        "samples": 6000,
+        "names_on_two_vehicles": {
+          "mean": 0.14766666666666667,
+          "total": 886,
+          "samples_with_any": 779
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.2663333333333333,
+          "total": 1598,
+          "samples_with_any": 954
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

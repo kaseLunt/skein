@@ -2,7 +2,7 @@
   "scenario": "Cut Off — Valley of Fire, NV",
   "seed": 1,
   "ticks": 7200,
-  "final_digest": "a95fe2b25b42826b9bbc91e0de9a19b6367ece001a97013407c01b85643c7f4a",
+  "final_digest": "99ff951967a129fa67a3383787eb4bc19359707a9e50643d8ec1fb2301098a66",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -410,6 +410,46 @@
       1.0,
       0.9916666666666667
     ],
+    "identity": {
+      "ticks": 7200,
+      "duplicate_custody": {
+        "episodes": 82,
+        "vehicle_ticks": 13576,
+        "over_30s": 11,
+        "over_30s_vehicle_ticks": 11985,
+        "longest_s": 404.3
+      },
+      "surplus_custodians": {
+        "mean": 2.17,
+        "custodian_ticks": 15624,
+        "mean_under_two_names": 1.0293055555555555,
+        "custodian_ticks_under_two_names": 7411
+      },
+      "unattended_vehicles": {
+        "mean": 2.2516666666666665,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 54,
+          "vehicle_ticks": 16212,
+          "over_30s": 8,
+          "over_30s_vehicle_ticks": 14959,
+          "longest_s": 384.3
+        }
+      },
+      "names": {
+        "samples": 7200,
+        "names_on_two_vehicles": {
+          "mean": 0.7643055555555556,
+          "total": 5503,
+          "samples_with_any": 4351
+        },
+        "vehicles_under_two_names": {
+          "mean": 1.6069444444444445,
+          "total": 11570,
+          "samples_with_any": 4238
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

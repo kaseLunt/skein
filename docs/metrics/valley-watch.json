@@ -2,7 +2,7 @@
   "scenario": "Valley Watch — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "54cb8de1320cd129acf29159dd8265163a5c6f0a678d99d2844c495b0f4a5c7a",
+  "final_digest": "e8544c9d6e41ac8f362b5ba24d2f85ac147db67b4e9425590f68846c8672a1f2",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -458,6 +458,46 @@
       0.985,
       0.9941666666666666
     ],
+    "identity": {
+      "ticks": 12000,
+      "duplicate_custody": {
+        "episodes": 131,
+        "vehicle_ticks": 3121,
+        "over_30s": 1,
+        "over_30s_vehicle_ticks": 2398,
+        "longest_s": 239.8
+      },
+      "surplus_custodians": {
+        "mean": 0.31575,
+        "custodian_ticks": 3789,
+        "mean_under_two_names": 0.23383333333333334,
+        "custodian_ticks_under_two_names": 2806
+      },
+      "unattended_vehicles": {
+        "mean": 1.36875,
+        "never_attended": 0,
+        "episodes": {
+          "episodes": 107,
+          "vehicle_ticks": 16425,
+          "over_30s": 8,
+          "over_30s_vehicle_ticks": 14909,
+          "longest_s": 379.3
+        }
+      },
+      "names": {
+        "samples": 12000,
+        "names_on_two_vehicles": {
+          "mean": 0.27158333333333334,
+          "total": 3259,
+          "samples_with_any": 3015
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.4595,
+          "total": 5514,
+          "samples_with_any": 2903
+        }
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,
