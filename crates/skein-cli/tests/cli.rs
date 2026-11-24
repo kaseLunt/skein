@@ -953,6 +953,10 @@ fn check_custody_reports_churn_per_seed() {
             .all(|s| s.churn.rapid <= s.churn.transfers && s.churn.flips <= s.churn.transfers)
     );
     assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
+    // Beside the transfers, and part of them: those from a claim under another name.
+    assert!((c.seeds.iter()).all(|s| s.churn.transfers_from_another_name <= s.churn.transfers));
+    let churn = &serde_json::to_value(&c).unwrap()["seeds"][0]["churn"];
+    assert!(churn["transfers_from_another_name"].is_u64(), "{churn}");
 }
 
 /// A seed's identity count with a different number in every figure, each a multiple of `k`.

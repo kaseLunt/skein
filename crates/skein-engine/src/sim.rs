@@ -1,7 +1,9 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{Air, ChannelModel, Delivery, IdealChannel, RadioChannel};
-use crate::evaluator::{Evaluation, Evaluator, IdentityScratch, TeamWatch, VehicleTruth};
+use crate::evaluator::{
+    Evaluation, Evaluator, IdentityScratch, TeamWatch, VehicleTruth, displaced_another_name,
+};
 use crate::frame::LINK_MATCH_M;
 use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
@@ -1490,9 +1492,12 @@ impl Sim {
             });
         }
         // The drones' own custody wins (world truth): the evaluator's input, which the operator's log replaces with the
-        // station's takes below.
+        // station's takes below. A take is from a claim under another name when the round that made it, on this tick,
+        // read the displaced holder's claim onto the slot taken under another name than the taker's own: the takers of
+        // such are noted for the churn count, from what each round exposed and nothing else.
         let wins = out.len();
-        for d in &self.state.drones {
+        let mut from_another_name: Vec<NodeId> = Vec::new();
+        for (d, round) in self.state.drones.iter().zip(&self.intents) {
             if d.record.last_change_tick != t {
                 continue;
             }
@@ -1501,6 +1506,9 @@ impl Sim {
                 Reason::LeaseExpired { slot } => (slot, None),
                 _ => continue,
             };
+            if from.is_some_and(|from| displaced_another_name(&round.resolutions, from, slot)) {
+                from_another_name.push(d.id);
+            }
             let matched = d
                 .brain
                 .perception()
@@ -1565,7 +1573,13 @@ impl Sim {
                     track,
                     from: Some(from),
                     ..
-                } => self.state.evaluator.transfer(t, track, from, drone),
+                } => {
+                    // A drone changes its duty once a tick, so a taker noted above took this slot.
+                    let another_name = from_another_name.contains(&drone);
+                    self.state
+                        .evaluator
+                        .transfer(t, track, from, drone, another_name);
+                }
                 _ => {}
             }
         }
@@ -1834,16 +1848,18 @@ fn on_duty(brain: &CustodyBrain) -> Option<Held> {
 /// evaluator's identity count (`Evaluator::identity`, `Evaluator::names`): the ticks and samples counted; the episodes
 /// of duplicate custody, of the same with gaps under a round bridged (and that round) and of vehicles with no drone
 /// on duty, each vehicle's open one with them; the search's part of the last; the custodian-ticks and the drone-ticks
-/// on duty beyond a vehicle's slots; and the names on two vehicles and the vehicles under two names), and, still 12,
-/// the identity slice's second step: a claim's position (`msg::Claimed`), in each brain's claim table and in the
+/// on duty beyond a vehicle's slots; and the names on two vehicles and the vehicles under two names); 13: the
+/// identity slice's second step: a claim's position (`msg::Claimed`), in each brain's claim table and in the
 /// allocation gossip in flight, with every claim stored as its claimant made it; an order's slots as the station made
 /// them, each with the station's position for its track (`central::Order::holders`); a decision record's claims as
-/// rows by the drone's own slots (`view::ClaimRow`); and the evaluator's count of the claims resolved, with each
-/// drone's claims of the last lease and the vehicle each stood for (`Evaluator::claims`, `Evaluator::resolutions`).
-/// One number covers a milestone in progress, and its layout may change under it as the state grows: 10 was M2c's,
-/// released as v0.2; the central arm's took 11, released as v0.3; the identity slice's takes 12. No snapshot outlives
-/// a build.
-const SNAPSHOT_FORMAT: u32 = 12;
+/// rows by the drone's own slots (`view::ClaimRow`); the evaluator's count of the claims resolved, with each
+/// drone's claims of the last lease and the vehicle each stood for (`Evaluator::claims`, `Evaluator::resolutions`);
+/// and the churn count's transfers from a claim under another name.
+/// A number names one layout among the builds that may meet. A milestone grown on one branch kept one number while
+/// its layout grew (10 was M2c's, released as v0.2; the central arm's took 11, released as v0.3). The identity
+/// slice's two steps may be merged apart, so each has its own: two layouts under one number is what the number is
+/// there to prevent. No snapshot outlives a build.
+const SNAPSHOT_FORMAT: u32 = 13;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -2128,7 +2144,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evaluator::Churn;
+    use crate::evaluator::{Churn, ChurnSummary};
     use crate::frame::{CONTACT_STRIDE, LINK_STRIDE, TRACK_STRIDE};
     use crate::scenario::{Fleet, FleetSpec, LinkCut, MastSpec};
     use crate::testworld::{crossing_bundle, radio_crossing_bundle, test_ridges_bundle};
@@ -2436,6 +2452,8 @@ mod tests {
         let mut made: BTreeMap<(NodeId, u64), Option<usize>> = BTreeMap::new();
         let (mut by_rule, mut by_name, mut claims_read) = ([0u64; 8], [0u64; 8], 0u64);
         let (mut none_missed, mut none_unresolved) = (0u64, 0u64);
+        // The custody transfers, and those from a claim under another name.
+        let (mut transfers, mut from_another_name) = (0u64, 0u64);
         // One run-length count: the episodes that ended (their lengths) and each vehicle's open one.
         #[derive(Default)]
         struct Runs {
@@ -2597,6 +2615,28 @@ mod tests {
                     by_name[class(vehicle_of(r.named).map(|k| (r.named, k)))] += 1;
                 }
             }
+            // The transfers. A drone whose record changed on this tick to a slot won from a holder took it in its
+            // round, and its table still holds the displaced holder's claim as that round read it: the name that
+            // claim bears is set against the taker's own name for the slot. The count itself reads the round's list
+            // of what each claim resolved to, and never the table.
+            for d in s.drones() {
+                let Reason::Won {
+                    slot,
+                    from: Some(from),
+                } = d.record.reason
+                else {
+                    continue;
+                };
+                if d.record.last_change_tick != t {
+                    continue;
+                }
+                let brain = d.brain.custody().expect("Crossing flies the custody brain");
+                let displaced = (brain.claims().get(from))
+                    .and_then(|c| c.on)
+                    .expect("the displaced holder's claim on a slot");
+                transfers += 1;
+                from_another_name += u64::from(displaced.slot.track != slot.track);
+            }
             // Inside a duplicate that has lasted 10 s: a second run goes on from a snapshot of this one.
             if resumed.is_none() && duplicated.open.iter().any(|&run| run >= 100) {
                 let mut r = Sim::new(Arc::clone(&b), SEED);
@@ -2731,9 +2771,21 @@ mod tests {
             "{by_name:?}"
         );
         assert!(by_name[4] > by_rule[4] && by_name[2] > by_rule[2] + by_rule[3]);
+        // The transfers from a claim under another name, and the premise: some takes displaced such a claim and
+        // some a claim under the taker's own name for the vehicle.
+        let churn = s.evaluation().churn;
+        assert_eq!(
+            (churn.transfers, churn.transfers_from_another_name),
+            (transfers, from_another_name)
+        );
+        assert!(
+            from_another_name > 0 && from_another_name < transfers,
+            "{from_another_name} of {transfers}"
+        );
         // The resumed run ends on the same count and the same state.
         let resumed = resumed.expect("a duplicate lasted 10 s");
         assert_eq!(resumed.evaluation().identity, i);
+        assert_eq!(resumed.evaluation().churn, churn);
         assert_eq!(resumed.digest(), s.digest());
 
         // A drone on duty is read as its heartbeat would report it: its slot, and its own estimate of the track it
@@ -6037,6 +6089,15 @@ mod tests {
         assert!(err.contains(&want), "{err}");
     }
 
+    /// The churn counts that the timeline's events carry: every one but the transfers from a claim under another
+    /// name, which the count reads from the takers' rounds and no event names. A replay of the events has none.
+    fn of_the_events(c: &ChurnSummary) -> ChurnSummary {
+        ChurnSummary {
+            transfers_from_another_name: 0,
+            ..c.clone()
+        }
+    }
+
     /// The timeline's events replayed into a fresh churn count, in the order they were emitted:
     /// every transfer (a custody event with a displaced holder), and every rename if `renames`.
     fn replay_churn(events: &[Event], renames: bool) -> Churn {
@@ -6083,7 +6144,10 @@ mod tests {
         }
         let held = held_ticks(&s);
         let c = s.evaluation().churn;
-        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
+        assert_eq!(
+            of_the_events(&c),
+            replay_churn(&events, true).summary(held, DT)
+        );
         assert_eq!(c.transfers, s.metrics().custody_transfers);
         // If a behavior change removes these, pick a seed that still flips and chains, and whose
         // counts a constant key changes.
@@ -6142,9 +6206,15 @@ mod tests {
         let c = a.evaluation().churn;
         assert_eq!(b.evaluation().churn, c);
         let held = held_ticks(&a);
-        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
+        assert_eq!(
+            of_the_events(&c),
+            replay_churn(&events, true).summary(held, DT)
+        );
         // Ignoring the renames counts differently, so the run exercises them.
-        assert_ne!(c, replay_churn(&events, false).summary(held, DT));
+        assert_ne!(
+            of_the_events(&c),
+            replay_churn(&events, false).summary(held, DT)
+        );
     }
 
     #[test]
@@ -6163,7 +6233,10 @@ mod tests {
             events.extend(s.drain_unfiltered_events());
         }
         let c = s.evaluation().churn;
-        assert_eq!(c, replay_churn(&events, true).summary(held_ticks(&s), DT));
+        assert_eq!(
+            of_the_events(&c),
+            replay_churn(&events, true).summary(held_ticks(&s), DT)
+        );
         assert_eq!((c.transfers, c.rapid, c.sub_second), (2, 1, 1), "{c:?}");
     }
 

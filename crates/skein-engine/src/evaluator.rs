@@ -46,7 +46,7 @@ use skein_autonomy::Track;
 use skein_autonomy::track::assign::assign;
 use skein_model::geom::Vec2;
 use skein_model::linalg;
-use skein_model::msg::{Held, NodeId, TrackId};
+use skein_model::msg::{Held, NodeId, SlotId, TrackId};
 use skein_model::stats::mean_bounds_95;
 use skein_model::view::{Resolution, Resolved};
 use std::collections::BTreeMap;
@@ -170,6 +170,8 @@ pub struct Churn {
     /// many alternating transfers end there.
     last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)>,
     transfers: u64,
+    /// Of `transfers`, those whose taker displaced a claim under another name (`from_another_name`).
+    from_another_name: u64,
     rapid: u64,
     sub_second: u64,
     same_tick: u64,
@@ -198,6 +200,12 @@ impl Churn {
         self.last.insert(track, (tick, from, to, run));
     }
 
+    /// Count the transfer just accounted as one from a claim under another name (`displaced_another_name`). It
+    /// touches no other count, and no track's history.
+    pub fn from_another_name(&mut self) {
+        self.from_another_name += 1;
+    }
+
     /// Follow the operator picture's rename of `old` to `new`: `old`'s record moves to `new`, so a
     /// track's history survives a change of identity. When `new` has a record too (a merge), the
     /// more recent one stays, and at equal ticks the one the lower identity held. Renames are
@@ -221,6 +229,7 @@ impl Churn {
         let minutes = held_ticks as f64 * dt / 60.0;
         ChurnSummary {
             transfers: self.transfers,
+            transfers_from_another_name: self.from_another_name,
             per_held_vehicle_minute: (minutes > 0.0).then(|| self.transfers as f64 / minutes),
             rapid: self.rapid,
             sub_second: self.sub_second,
@@ -237,15 +246,34 @@ impl Churn {
 /// - transfers within 1 s (a cascade), and in the same tick (a double win, counted twice in
 ///   `transfers`);
 /// - `rapid`, within 60 s.
+///
+/// `transfers_from_another_name` is the part of `transfers` in which the claim the taker displaced named another
+/// track than the taker's own for the slot (`displaced_another_name`). Before claims carried position such a take
+/// was a plain win, the taker having read no claim on its slot, and no transfer: so this much of the count is
+/// vehicles taken from a holder the taker would not have known it was displacing. Reported, and read by no gate.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChurnSummary {
     pub transfers: u64,
+    pub transfers_from_another_name: u64,
     pub per_held_vehicle_minute: Option<f64>,
     pub rapid: u64,
     pub sub_second: u64,
     pub same_tick: u64,
     pub flips: u64,
     pub chains: u64,
+}
+
+/// Whether a drone that took `slot` from `from` displaced a claim under another name: among the claims its round read
+/// (`Intents::resolutions`), `from`'s was resolved to the track of the slot taken, and names another track than that.
+/// The taker's own slot bears its own name for the track, so this is a take from a teammate that held the vehicle
+/// under a name of its own.
+///
+/// It reads what the round exposes and nothing else. Under an order (the central arm) the holder displaced is the
+/// one the station named, which is no claim: such a take counts when the taker's round also read that holder's own
+/// claim onto the slot, and not otherwise.
+pub fn displaced_another_name(resolutions: &[Resolution], from: NodeId, slot: SlotId) -> bool {
+    (resolutions.iter())
+        .any(|r| r.holder == from && r.to == Resolved::Track(slot.track) && r.named != slot.track)
 }
 
 /// One vehicle's true ground position and velocity, and whether it is inside a mission area.
@@ -1175,9 +1203,21 @@ impl Evaluator {
 
     /// Account a custody transfer: every `EventKind::Custody` with a displaced holder that the engine's display events
     /// derive, whether or not the station heard the winner. The operator's log leaves out the wins of drones the station
-    /// does not hear, after this count has seen them (U10, H-1).
-    pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+    /// does not hear, after this count has seen them (U10, H-1). `another_name` says that the taker displaced a claim
+    /// under another name than its own for the slot (`displaced_another_name`), which is counted beside the transfers
+    /// and changes no other count.
+    pub fn transfer(
+        &mut self,
+        tick: u64,
+        track: TrackId,
+        from: NodeId,
+        to: NodeId,
+        another_name: bool,
+    ) {
         self.churn.transfer(tick, track, from, to);
+        if another_name {
+            self.churn.from_another_name();
+        }
     }
 
     /// Follow an operator-picture rename (`EventKind::TrackRenamed`, which the operator's log
@@ -3391,17 +3431,102 @@ mod tests {
         // The evaluator round-trips through postcard, as it does in a snapshot's state, after the
         // rename and before the reverse transfer. The restored count finds the flip.
         let mut ev = Evaluator::new(0);
-        ev.transfer(100, id(7, 1), 1, 2);
+        ev.transfer(100, id(7, 1), 1, 2, true);
         ev.rename(id(7, 1), id(3, 4));
         let mut restored: Evaluator =
             postcard::from_bytes(&postcard::to_allocvec(&ev).unwrap()).unwrap();
         assert_eq!(restored, ev);
         for e in [&mut ev, &mut restored] {
-            e.transfer(200, id(3, 4), 2, 1);
+            e.transfer(200, id(3, 4), 2, 1, false);
         }
         let c = restored.summary(DT).churn;
         assert_eq!(c, ev.summary(DT).churn);
         assert_eq!((c.transfers, c.rapid, c.flips), (2, 1, 1));
+        // The one transfer from a claim under another name, made before the snapshot, is carried through it.
+        assert_eq!(c.transfers_from_another_name, 1);
+    }
+
+    /// A take is from a claim under another name when the displaced holder's claim, read onto the track of the slot
+    /// taken, names another track.
+    #[test]
+    fn a_take_displaces_a_claim_under_another_name_when_that_claim_was_read_onto_its_slot_and_names_another_track()
+     {
+        let (mine, theirs, other) = (id(1, 0), id(4, 2), id(1, 7));
+        let slot = SlotId {
+            track: mine,
+            index: 0,
+        };
+        let read = |holder, named, to| Resolution {
+            holder,
+            tick: 90,
+            named,
+            to,
+        };
+        // Drone 4's claim names its own track and was read onto the taker's: another name.
+        let renamed = [read(4, theirs, Resolved::Track(mine))];
+        assert!(displaced_another_name(&renamed, 4, slot));
+        // The same claim under the taker's own name for the track is a transfer as it always was.
+        assert!(!displaced_another_name(
+            &[read(4, mine, Resolved::Track(mine))],
+            4,
+            slot
+        ));
+        // Another holder's claim under another name is not the displaced one's, whoever else was read onto the slot.
+        assert!(!displaced_another_name(&renamed, 5, slot));
+        let both = [
+            read(4, mine, Resolved::Track(mine)),
+            read(5, theirs, Resolved::Track(mine)),
+        ];
+        assert!(!displaced_another_name(&both, 4, slot));
+        assert!(displaced_another_name(&both, 5, slot));
+        // The displaced holder's claim read onto another track of the taker's, or onto none, is not on the slot.
+        for to in [
+            Resolved::Track(other),
+            Resolved::Unknown,
+            Resolved::Elsewhere,
+        ] {
+            assert!(!displaced_another_name(&[read(4, theirs, to)], 4, slot));
+        }
+        // With no claim read (a holder the station named, the central arm), nothing is counted.
+        assert!(!displaced_another_name(&[], 4, slot));
+        // The slot's index does not enter: the name is the track's.
+        let second = SlotId {
+            track: mine,
+            index: 1,
+        };
+        assert!(displaced_another_name(&renamed, 4, second));
+    }
+
+    /// The count stands beside the transfers and inside them: it moves no other count and no track's history.
+    #[test]
+    fn a_transfer_from_another_name_is_a_transfer_counted_once_more_beside_the_rest() {
+        let run = |flags: [bool; 3]| {
+            let mut ev = Evaluator::new(0);
+            // T7.1: 1 to 2, back within 30 s (a flip), and to 3 a second later.
+            ev.transfer(100, id(7, 1), 1, 2, flags[0]);
+            ev.transfer(200, id(7, 1), 2, 1, flags[1]);
+            ev.transfer(205, id(7, 1), 1, 3, flags[2]);
+            ev.summary(DT).churn
+        };
+        let plain = run([false; 3]);
+        assert_eq!((plain.transfers, plain.transfers_from_another_name), (3, 0));
+        assert_eq!((plain.rapid, plain.sub_second, plain.flips), (2, 1, 1));
+        for (flags, counted) in [
+            ([true, false, false], 1),
+            ([false, true, true], 2),
+            ([true; 3], 3),
+        ] {
+            let c = run(flags);
+            assert_eq!(c.transfers_from_another_name, counted, "{flags:?}");
+            assert_eq!(
+                ChurnSummary {
+                    transfers_from_another_name: 0,
+                    ..c
+                },
+                plain,
+                "{flags:?}"
+            );
+        }
     }
 
     /// A drone on duty: slot `index` of the track `name`, which its own estimate puts at `e` on the road.
