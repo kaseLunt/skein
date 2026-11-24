@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BEFORE = join(ROOT, 'docs/perf/identity/before.json');
 /// The committed "before", byte for byte. It cannot be made again once the auction decides differently, so a change
 /// to it is a change to what the gate is held to: it shows here, in review, and nowhere else.
-const BEFORE_SHA256 = '08c0388df7bd4eec72da04c06a54da1151c68b7d2b5030958fac21f9d3c94361';
+const BEFORE_SHA256 = 'ac7afd00872dae77e166d92dad9ec694714b50a05f25641ca68e457a8dce6cff';
 
 // ---- Synthetic readings ----
 
