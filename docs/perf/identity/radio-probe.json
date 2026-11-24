@@ -1,0 +1,117 @@
+{
+  "about": "A probe of the identity rule on the radio channel (docs/specs/2026-11-24-identity-under-scarcity.md), from tools/metrics/identity-tuning.mjs --radio. It has no rule and no part in the choice of the rule's constants, and holds no seed of the gate's. The constants were tuned on two cells of the ideal channel (docs/perf/identity/tuning.json), where a claim is read within a second of being made; on the radio channel a claim is read older, and the gate around it, which grows with its age, is wider. code_commit names the commit of the code the probe was read on. constants is the point it ran at, the code's defaults on that commit: the scenario is run as committed, and sets none of the three. cell is Valley Watch on the radio channel (valley-watch-radio.json), decentralized, fifty drones, run from launch to the scenario's end on seeds 21 to 40, the seeds of the fifty-drone tuning cell, with skein check-identity's arguments. resolutions is that command's count of the claims resolved, summed over the twenty seeds, with by_rule, by_name, set_against_none_missed, set_against_none_unresolved and claims_not_kept as tuning.json's about describes them; figure is wrong and missed over right, wrong and missed, by the rule; figure_by_name the same of by_name; wrong the claims resolved wrongly by the rule. rows holds the figures of the count that the gate's rows 1 to 5 read, each with its seeds' figures in seed order and their mean: 1, duplicate-custody episodes over 30 s; 2, the same with gaps under a round bridged; 3, duplicated vehicle-ticks; 4, drones on duty beyond a vehicle's slots, hand-over included, per tick; 5, vehicles with no drone on duty from first attended, per tick. No \"before\" was read on the radio channel on these seeds, so no row is paired and none holds or fails. ideal sets beside them the fifty-drone tuning cell, the ideal channel on the same seeds at the same constants, from tuning.json's point: its figures of the claims resolved and the claims it read, and each row's mean before and after there, for the size of the fault and of its repair where both were read.",
+  "code_commit": "98f28eb6dcdd0ddc4909f28e75397d30f065ee6a",
+  "tuning": {
+    "file": "docs/perf/identity/tuning.json",
+    "sha256": "2c500a3655f917486a676fd3089dadc0dbef56efe9674150a7c81ad932e85737"
+  },
+  "constants": {
+    "claim_sigma_m": 10,
+    "claim_mismatch": 4,
+    "claim_gate": 18.42
+  },
+  "cell": {
+    "scenario": "scenarios/valley-watch-radio.json",
+    "arm": "decentralized",
+    "drones": 50,
+    "seeds": [21, 40],
+    "skein_check_identity": "--scenario scenarios/valley-watch-radio.json --seeds 20 --first 21"
+  },
+  "vehicles": 12,
+  "ticks": 12000,
+  "resolutions": {
+    "read": 13278516,
+    "by_rule": {
+      "right_same_name": 12263872,
+      "right_other_name": 935477,
+      "wrong_same_name": 39020,
+      "wrong_other_name": 16681,
+      "missed": 1223,
+      "unresolved": 2767,
+      "claimant_on_no_vehicle": 15147,
+      "track_on_no_vehicle": 4329
+    },
+    "by_name": {
+      "right_same_name": 12264996,
+      "right_other_name": 0,
+      "wrong_same_name": 463808,
+      "wrong_other_name": 0,
+      "missed": 513450,
+      "unresolved": 16786,
+      "claimant_on_no_vehicle": 15147,
+      "track_on_no_vehicle": 4329
+    },
+    "set_against_none_missed": 1088,
+    "set_against_none_unresolved": 570,
+    "claims_not_kept": 0
+  },
+  "figure": 0.004294117962114993,
+  "figure_by_name": 0.07379846361503109,
+  "wrong": 55701,
+  "rows": [
+    {
+      "row": 1,
+      "figure": "duplicate-custody episodes over 30 s, by the spec's mapping",
+      "mean": 0,
+      "by_seed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "row": 2,
+      "figure": "the same with gaps under one allocation round bridged",
+      "mean": 0,
+      "by_seed": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "row": 3,
+      "figure": "duplicated vehicle-ticks",
+      "mean": 705.45,
+      "by_seed": [596, 486, 502, 586, 464, 522, 638, 728, 882, 1243, 424, 841, 702, 627, 1058, 571, 447, 1123, 1104, 565]
+    },
+    {
+      "row": 4,
+      "figure": "drones on duty beyond a vehicle's slots, hand-over included, per tick",
+      "mean": 0.11583333333333334,
+      "by_seed": [0.07416666666666667, 0.09416666666666666, 0.07783333333333334, 0.10058333333333333, 0.06375, 0.08625, 0.08475, 0.17416666666666666, 0.13341666666666666, 0.16641666666666666, 0.07183333333333333, 0.12891666666666668, 0.1175, 0.093, 0.16633333333333333, 0.10058333333333333, 0.06933333333333333, 0.19375, 0.22866666666666666, 0.09125]
+    },
+    {
+      "row": 5,
+      "figure": "vehicles with no drone on duty, from first attended, per tick",
+      "mean": 0.05453333333333334,
+      "by_seed": [0.04425, 0.025333333333333333, 0.030416666666666668, 0.04591666666666667, 0.0335, 0.02525, 0.060333333333333336, 0.05925, 0.028833333333333332, 0.14833333333333334, 0.014583333333333334, 0.04825, 0.03816666666666667, 0.03775, 0.10075, 0.03816666666666667, 0.09066666666666667, 0.04516666666666667, 0.13425, 0.0415]
+    }
+  ],
+  "ideal": {
+    "scenario": "scenarios/valley-watch.json",
+    "figure": 0.0043203554707769345,
+    "figure_by_name": 0.07043970872855317,
+    "wrong": 56068,
+    "read": 13276506,
+    "rows": [
+      {
+        "row": 1,
+        "before_mean": 6.05,
+        "after_mean": 0
+      },
+      {
+        "row": 2,
+        "before_mean": 4.05,
+        "after_mean": 0
+      },
+      {
+        "row": 3,
+        "before_mean": 10575.15,
+        "after_mean": 690.65
+      },
+      {
+        "row": 4,
+        "before_mean": 1.0145875,
+        "after_mean": 0.11549166666666666
+      },
+      {
+        "row": 5,
+        "before_mean": 0.09948333333333334,
+        "after_mean": 0.05540833333333335
+      }
+    ]
+  }
+}

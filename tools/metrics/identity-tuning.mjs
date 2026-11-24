@@ -32,6 +32,16 @@
 //                                                            nothing; exits 1 and names each difference if any. It
 //                                                            prints, with no rule, the fifty-drone cell's transfers
 //                                                            and those of them from a claim under another name
+//
+// docs/perf/identity/radio-probe.json is a probe beside the tuning, with no rule and no part in the choice. Both
+// tuning cells are on the ideal channel, where a claim is read within a second of being made. The probe reads
+// Valley Watch on the radio channel, decentralized, fifty drones, on seeds 21 to 40, the scenario as committed and
+// so at the code's default constants: the claims resolved by the rule and by name, the figure, and the count's
+// figures that the gate's rows 1 to 5 read, with the ideal cell's at the same constants beside them from tuning.json.
+//   node tools/metrics/identity-tuning.mjs --radio          run the probe and rewrite the file (the code committed)
+//   node tools/metrics/identity-tuning.mjs --verify-radio [FILE]
+//                                                            no run: its figures are its counts', its rows' means
+//                                                            their seeds', and the ideal cell beside it tuning.json's
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,15 +50,16 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName } from './identity-lib.mjs';
-import { GRID, KEYS, PARAMS, PROPOSED, TUNING, cellOf, choose, defaultsOf, differences, pointNamed, pointOf, points, problems, samePoint, scenarioFor } from './identity-tuning-lib.mjs';
+import { GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, defaultsOf, differences, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor } from './identity-tuning-lib.mjs';
 
 const here = process.cwd();
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 const BEFORE = 'docs/perf/identity/before.json';
 const TUNED = 'docs/perf/identity/tuning.json';
+const RADIO_FILE = 'docs/perf/identity/radio-probe.json';
 /// What a reading is a reading of: a change under any of these is another behaviour's.
 const CODE = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
-const usage = 'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE] | --points SIGMA,MISMATCH,GATE...]';
+const usage = 'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE] | --points SIGMA,MISMATCH,GATE... | --radio | --verify-radio [FILE]]';
 const [mode, ...rest] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -102,12 +113,32 @@ const about =
 /// Each array of numbers on one line, so that a row's twenty seeds are a line and not twenty.
 const text = (value) => `${JSON.stringify(value, null, 2).replace(/\[\n\s+(-?[\d.e+-]+(?:,\n\s+-?[\d.e+-]+)*)\n\s+\]/g, (_, list) => `[${list.split(/,\n\s+/).join(', ')}]`)}\n`;
 
+const aboutRadio =
+  'A probe of the identity rule on the radio channel (docs/specs/2026-11-24-identity-under-scarcity.md), from ' +
+  'tools/metrics/identity-tuning.mjs --radio. It has no rule and no part in the choice of the rule\'s constants, and ' +
+  'holds no seed of the gate\'s. The constants were tuned on two cells of the ideal channel ' +
+  '(docs/perf/identity/tuning.json), where a claim is read within a second of being made; on the radio channel a ' +
+  'claim is read older, and the gate around it, which grows with its age, is wider. code_commit names the commit of ' +
+  'the code the probe was read on. constants is the point it ran at, the code\'s defaults on that commit: the ' +
+  'scenario is run as committed, and sets none of the three. cell is Valley Watch on the radio channel ' +
+  '(valley-watch-radio.json), decentralized, fifty drones, run from launch to the scenario\'s end on seeds 21 to 40, ' +
+  'the seeds of the fifty-drone tuning cell, with skein check-identity\'s arguments. resolutions is that command\'s ' +
+  'count of the claims resolved, summed over the twenty seeds, with by_rule, by_name, set_against_none_missed, ' +
+  'set_against_none_unresolved and claims_not_kept as tuning.json\'s about describes them; figure is wrong and missed ' +
+  'over right, wrong and missed, by the rule; figure_by_name the same of by_name; wrong the claims resolved wrongly ' +
+  'by the rule. rows holds the figures of the count that the gate\'s rows 1 to 5 read, each with its seeds\' ' +
+  'figures in seed order and their mean: 1, duplicate-custody episodes over 30 s; 2, the same with gaps under a round ' +
+  'bridged; 3, duplicated vehicle-ticks; 4, drones on duty beyond a vehicle\'s slots, hand-over included, per tick; ' +
+  '5, vehicles with no drone on duty from first attended, per tick. No "before" was read on the radio channel on ' +
+  'these seeds, so no row is paired and none holds or fails. ideal sets beside them the fifty-drone tuning cell, the ' +
+  'ideal channel on the same seeds at the same constants, from tuning.json\'s point: its figures of the claims ' +
+  'resolved and the claims it read, and each row\'s mean before and after there, for the size of the fault and of ' +
+  'its repair where both were read.';
+
 const named = (point) => KEYS.map((key) => `${key} ${point[key]}`).join(', ');
 
-/// The points `list` read on the code as it stands, which must be committed: each point's reading of the two tuning
-/// cells, with the fifty-drone cell's transfers and those of them from a claim under another name beside it. The
-/// copy is checked where the code's defaults put it.
-async function readPoints(list) {
+/// The build of the code as it stands, which must be committed: the commit it is of, and skein's commands on it.
+function built() {
   const dirty = git('status', '--porcelain', '--', ...CODE);
   if (dirty) fail(`the code has changes that are not committed, so no commit names it:\n${dirty}`);
   // The commit the build is of: named now, since the runs take half an hour and HEAD may move under them.
@@ -115,6 +146,14 @@ async function readPoints(list) {
   execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });
   const SKEIN = join('target', 'release', 'skein');
   const skein = async (...args) => JSON.parse((await promisify(execFile)(SKEIN, args, { maxBuffer: 1 << 28 })).stdout);
+  return { commit, skein };
+}
+
+/// The points `list` read on the code as it stands, which must be committed: each point's reading of the two tuning
+/// cells, with the fifty-drone cell's transfers and those of them from a claim under another name beside it. The
+/// copy is checked where the code's defaults put it.
+async function readPoints(list) {
+  const { commit, skein } = built();
   const before = read(BEFORE);
   const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
   const scenarioText = readFileSync(IDEAL, 'utf8');
@@ -202,6 +241,30 @@ if (mode === undefined && rest.length === 0) {
   }
   const c = tuning.choice;
   console.log(`${path}: its figures are its counts', its rehearsal its seeds', its choice the rule's: ${KEYS.map((k) => `${k} ${c.chosen[k]}`).join(', ')}${c.proposed_kept ? ' (the proposed point, kept)' : ''}`);
+} else if (mode === '--radio' && rest.length === 0) {
+  const tuning = read(TUNED);
+  const { commit, skein } = built();
+  const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
+  const identity = await skein('check-identity', ...cellCommand(RADIO_PROBE).args);
+  if ((identity.arm ?? null) !== null) fail('check-identity ran an arm, not the scenario as written');
+  const made = { about: aboutRadio, code_commit: commit, tuning: { file: TUNED, sha256: sha256(TUNED) }, ...radioProbe(identity, defaults, tuning) };
+  const wrong = radioProblems(made, tuning);
+  if (wrong.length) fail(`the probe made is not sound:\n${wrong.join('\n')}`);
+  mkdirSync(dirname(RADIO_FILE), { recursive: true });
+  writeFileSync(RADIO_FILE, text(made));
+  console.log(`wrote ${RADIO_FILE}`);
+  console.log(`figure ${made.figure} by the rule (${made.ideal.figure} on the ideal cell), ${made.figure_by_name} by name; rows 1 to 5 means ${made.rows.map((r) => r.mean).join(', ')}`);
+} else if (mode === '--verify-radio' && rest.length <= 1) {
+  const path = rest[0] ? resolve(here, rest[0]) : RADIO_FILE;
+  const probe = read(path);
+  const wrong = radioProblems(probe, read(TUNED));
+  if (probe.tuning?.sha256 !== sha256(TUNED)) wrong.push(`the ideal cell beside it was read from another tuning than ${TUNED}`);
+  if (readFileSync(path, 'utf8') !== text(probe)) wrong.push('it is not written as this tool writes it');
+  if (wrong.length) {
+    console.error(`${path} is not a sound probe:\n${wrong.join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`${path}: its figures are its counts', its rows' means their seeds', the ideal cell beside it the tuning's: figure ${probe.figure} at ${named(probe.constants)}`);
 } else if (mode === '--points' && rest.length >= 1) {
   const list = rest.map(pointNamed);
   const committed = read(TUNED);
@@ -215,7 +278,7 @@ if (mode === undefined && rest.length === 0) {
     const fifty = point.cells.find((c) => c.drones === 50).rehearsal;
     console.log(`${named(point)}: ${differs.length ? `DIFFERS from the committed file in ${differs.length} places` : 'equal to the committed file in every count, figure and rehearsal row'}`);
     for (const d of differs.slice(0, 40)) console.log(`  ${d}`);
-    console.log(`  fifty drones: rows ${fifty.fails.length ? `${fifty.fails.join(', ')} fail` : 'all hold'}; beside row 7, with no rule: ${transfers[k].from_another_name} of ${transfers[k].transfers} transfers were from a claim under another name`);
+    console.log(`  fifty drones: ${fifty.fails.length === 0 ? 'all eight rows hold' : fifty.fails.length === 1 ? `row ${fifty.fails[0]} fails` : `rows ${fifty.fails.join(', ')} fail`}; beside row 7, with no rule: ${transfers[k].from_another_name} of ${transfers[k].transfers} transfers were from a claim under another name`);
   });
   process.exitCode = differing ? 1 : 0;
 } else {

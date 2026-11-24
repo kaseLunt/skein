@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SEEDS } from './identity-lib.mjs';
-import { GRID, KEYS, PARAMS, PROPOSED, TUNING, cellOf, choose, defaultsOf, differences, figure, pointNamed, pointOf, points, problems, rehearsal, samePoint, scenarioFor, wrong } from './identity-tuning-lib.mjs';
+import { GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, countRows, defaultsOf, differences, figure, idealBeside, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal, samePoint, scenarioFor, wrong } from './identity-tuning-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'));
@@ -304,6 +304,75 @@ test('a tuning whose figures, rows, points or choice are not its own is found wi
   );
 });
 
+// ---- The radio probe ----
+
+/// skein check-identity's output on the probe's cell, every seed from `figures`.
+const radioOutput = (figures, resolutions) => ({
+  drones: 50,
+  vehicles: 12,
+  ticks: 12000,
+  resolutions,
+  seeds: Array.from({ length: SEEDS }, (_, k) => identityRow(RADIO_PROBE.first + k, figures(k))),
+});
+
+test('the radio probe is the radio channel at fifty drones on the tuning cell\'s seeds, none of them the gate\'s', () => {
+  assert.deepEqual(RADIO_PROBE, { scenario: 'scenarios/valley-watch-radio.json', arm: 'decentralized', drones: 50, first: 21 });
+  assert.equal(RADIO_PROBE.first, TUNING[0].first);
+  const seeds = Array.from({ length: SEEDS }, (_, k) => RADIO_PROBE.first + k);
+  assert.ok(seeds.every((s) => !(s >= 1 && s <= 20) && !(s >= 101 && s <= 120)));
+});
+
+test('the probe\'s rows are the count\'s figures for rows 1 to 5, a seed each and their mean, with no verdict', () => {
+  const rows = countRows(radioOutput(FIXED, resolved({ right_same_name: 10 })));
+  assert.deepEqual(rows.map((r) => r.row), [1, 2, 3, 4, 5]);
+  assert.deepEqual(rows[0].by_seed, Array.from({ length: SEEDS }, (_, k) => k % 2));
+  assert.equal(rows[0].mean, 0.5);
+  assert.deepEqual(rows[2].by_seed, Array.from({ length: SEEDS }, (_, k) => 700 + 10 * k));
+  assert.equal(rows[2].mean, 795);
+  assert.equal(rows[4].mean, rows[4].by_seed.reduce((a, b) => a + b, 0) / SEEDS);
+  assert.ok(Math.abs(rows[4].mean - 0.06) < 1e-12);
+  for (const r of rows) assert.deepEqual(Object.keys(r), ['row', 'figure', 'mean', 'by_seed']);
+  const broken = radioOutput(FIXED, resolved({ right_same_name: 10 }));
+  broken.seeds[3].identity.on_duty_beyond_slots.mean = null;
+  assert.throws(() => countRows(broken), /row 4 has a figure that is not a number/);
+});
+
+test('a probe is its counts\' figures with the ideal cell\'s beside them, and one that is not is found without a run', () => {
+  const t = tuning((point, spec) => (spec.drones === 50 ? 10 : 30));
+  const at = points()[4];
+  const counts = resolved({ right_same_name: 880, right_other_name: 100, wrong_other_name: 12, missed: 8, unresolved: 7 }, { right_same_name: 880, missed: 120, unresolved: 7 });
+  const made = () => ({ code_commit: 'c'.repeat(40), ...radioProbe(radioOutput(FIXED, counts), at, t) });
+  const probe = made();
+  assert.deepEqual(probe.constants, at);
+  assert.deepEqual(probe.cell, { scenario: 'scenarios/valley-watch-radio.json', arm: 'decentralized', drones: 50, seeds: [21, 40], skein_check_identity: '--scenario scenarios/valley-watch-radio.json --seeds 20 --first 21' });
+  // 12 wrong and 8 missed of 1,000 by the rule; 120 missed of 1,000 by name.
+  assert.deepEqual([probe.figure, probe.figure_by_name, probe.wrong], [20 / 1000, 120 / 1000, 12]);
+  // Beside it, the fifty-drone tuning cell at the same point: its figures, and each row's mean before and after.
+  const ideal = t.points[4].cells[0];
+  assert.deepEqual(idealBeside(t, at), probe.ideal);
+  assert.deepEqual([probe.ideal.figure, probe.ideal.wrong, probe.ideal.read], [ideal.figure, 10, ideal.resolutions.read]);
+  assert.deepEqual(probe.ideal.rows.map((r) => r.row), [1, 2, 3, 4, 5]);
+  assert.deepEqual(probe.ideal.rows[0], { row: 1, before_mean: ideal.rehearsal.rows[0].before_mean, after_mean: 0.5 });
+  assert.deepEqual(radioProblems(probe, t), []);
+  const found = (edit) => {
+    const p = structuredClone(made());
+    edit(p);
+    return radioProblems(p, t);
+  };
+  assert.match(found((p) => (p.code_commit = 'HEAD'))[0], /code_commit/);
+  assert.match(found((p) => (p.cell.seeds = [1, 20]))[0], /the cell is not the radio probe's/);
+  assert.match(found((p) => (p.cell.scenario = 'scenarios/valley-watch.json'))[0], /the cell is not the radio probe's/);
+  assert.match(found((p) => delete p.constants.claim_gate)[0], /the constants are not three numbers/);
+  assert.match(found((p) => (p.resolutions.by_rule.missed += 1))[0], /by_rule does not add up/);
+  assert.match(found((p) => (p.figure = 0))[0], /its figures are not its counts'/);
+  assert.match(found((p) => (p.rows[2].by_seed[4] += 1))[0], /row 3's mean is not its seeds'/);
+  assert.match(found((p) => p.rows.pop())[0], /has not rows 1 to 5/);
+  assert.match(found((p) => (p.ideal.figure = 0))[0], /the ideal cell beside it is not the tuning file's/);
+  // At a point the tuning has not, or a run of another cell, there is no probe.
+  assert.throws(() => idealBeside({ points: t.points.slice(0, 3) }, at), /has no point at the constants/);
+  assert.throws(() => radioProbe({ ...radioOutput(FIXED, counts), drones: 12 }, at, t), /is not 50 drones/);
+});
+
 // ---- What is committed ----
 
 test('no committed scenario selects a constant of the rule', () => {
@@ -327,4 +396,14 @@ test('the committed tuning is sound, was paired with the committed before, and h
   assert.deepEqual(t.proposed, PROPOSED);
   assert.deepEqual(t.cells.map((c) => [c.scenario, c.arm, c.drones, c.seeds, c.before_cell, c.rows]), [['scenarios/valley-watch.json', 'decentralized', 50, [21, 40], 5, 8], ['scenarios/valley-watch.json', 'decentralized', 12, [201, 220], 6, 5]]);
   for (const p of t.points) assert.deepEqual(p.cells.map((c) => c.seeds), [[21, 40], [201, 220]]);
+});
+
+test('the committed radio probe is sound, at the code\'s defaults, and holds no seed of the gate\'s', { skip: !existsSync(join(ROOT, 'docs/perf/identity/radio-probe.json')) }, () => {
+  const probe = read('docs/perf/identity/radio-probe.json');
+  assert.deepEqual(radioProblems(probe, read('docs/perf/identity/tuning.json')), []);
+  assert.deepEqual(probe.cell.seeds, [21, 40]);
+  assert.deepEqual([probe.cell.scenario, probe.cell.arm, probe.cell.drones], ['scenarios/valley-watch-radio.json', 'decentralized', 50]);
+  // The scenario sets no constant, so the probe ran at the code's defaults: if they move, it is another point's.
+  assert.deepEqual(probe.constants, defaultsOf(readFileSync(join(ROOT, PARAMS), 'utf8')));
+  for (const r of probe.rows) assert.equal(r.by_seed.length, SEEDS);
 });

@@ -3,7 +3,7 @@
 // docs/specs/2026-11-24-identity-under-scarcity.md, its addendum's "Seeds, and the order of work"). Tested by
 // tools/metrics/identity-tuning.test.mjs (node --test). Nothing here runs the engine.
 import { isAbsolute, resolve } from 'node:path';
-import { CELLS, GATE, SEEDS, cellCommand, fail, gateRow, mean } from './identity-lib.mjs';
+import { CELLS, GATE, RADIO, SEEDS, cellCommand, fail, gateRow, mean } from './identity-lib.mjs';
 
 /// The grid, as the note fixes it: the claimant's error σ_c in metres, the cost of another identity in units of d²,
 /// and the gate on d². Twenty-seven points, the first constant the slowest to move.
@@ -163,6 +163,85 @@ export function choose(all) {
     ...relative,
     absolute: by(1 / 20),
   };
+}
+
+/// The radio probe's cell: Valley Watch on the radio channel, decentralized, fifty drones, on the seeds of the
+/// fifty-drone tuning cell. Both tuning cells are on the ideal channel, where a claim is read within a second of
+/// being made: on the radio a claim is read older, and the gate around it is wider. No "before" was read on these
+/// seeds, so the probe has no pair and no rule, and no part in the choice of a point.
+export const RADIO_PROBE = { scenario: RADIO, arm: 'decentralized', drones: 50, first: 21 };
+
+/// The count's figures that the gate's rows 1 to 5 read, on a cell with no "before": each row's seeds' figures, in
+/// seed order, and their mean. `identity` is skein check-identity's output.
+export function countRows(identity) {
+  const cell = { by_seed: identity.seeds };
+  return GATE.filter((spec) => spec.row <= 5).map((spec) => {
+    const by_seed = identity.seeds.map((_, k) => spec.of(cell, k));
+    if (!by_seed.every(Number.isFinite)) fail(`row ${spec.row} has a figure that is not a number`);
+    return { row: spec.row, figure: spec.figure, mean: mean(by_seed), by_seed };
+  });
+}
+
+/// The same figures of the ideal cell beside the probe's, from a tuning file's point: each row's mean before and
+/// after on the fifty-drone tuning cell, and that cell's figures of the claims resolved.
+export function idealBeside(tuning, point) {
+  const at = (tuning.points ?? []).find((p) => samePoint(p, point));
+  if (!at) fail('the tuning file has no point at the constants the probe ran at');
+  const cell = at.cells.find((c) => c.drones === RADIO_PROBE.drones && c.seeds[0] === RADIO_PROBE.first);
+  if (!cell) fail('the tuning file\'s point has not the fifty-drone cell on the probe\'s seeds');
+  return {
+    scenario: TUNING[0].scenario,
+    figure: cell.figure,
+    figure_by_name: cell.figure_by_name,
+    wrong: cell.wrong,
+    read: cell.resolutions.read,
+    rows: cell.rehearsal.rows.filter((r) => r.row <= 5).map((r) => ({ row: r.row, before_mean: r.before_mean, after_mean: r.after_mean })),
+  };
+}
+
+/// The radio probe from skein check-identity's output on its cell, at the code's default constants.
+export function radioProbe(identity, defaults, tuning) {
+  const { args } = cellCommand(RADIO_PROBE);
+  if (identity.drones !== RADIO_PROBE.drones || identity.seeds.length !== SEEDS || identity.seeds[0].seed !== RADIO_PROBE.first) fail(`the probe's cell is not ${RADIO_PROBE.drones} drones on ${SEEDS} seeds from ${RADIO_PROBE.first}`);
+  return {
+    constants: defaults,
+    cell: { scenario: RADIO_PROBE.scenario, arm: RADIO_PROBE.arm, drones: RADIO_PROBE.drones, seeds: [RADIO_PROBE.first, RADIO_PROBE.first + SEEDS - 1], skein_check_identity: args.join(' ') },
+    vehicles: identity.vehicles,
+    ticks: identity.ticks,
+    resolutions: identity.resolutions,
+    figure: figure(identity.resolutions.by_rule),
+    figure_by_name: figure(identity.resolutions.by_name),
+    wrong: wrong(identity.resolutions.by_rule),
+    rows: countRows(identity),
+    ideal: idealBeside(tuning, defaults),
+  };
+}
+
+/// Everything wrong with a radio probe file that needs no run to find: an empty list for a sound one. Its cell is
+/// the probe's, its counts add up, its figures are its counts', each row's mean is its seeds', and the ideal cell's
+/// figures beside it are the tuning file's at the probe's constants.
+export function radioProblems(probe, tuning) {
+  const found = [];
+  if (!/^[0-9a-f]{40}$/.test(probe.code_commit ?? '')) found.push('code_commit is not a commit hash');
+  const { args } = cellCommand(RADIO_PROBE);
+  const cell = probe.cell ?? {};
+  if (cell.scenario !== RADIO_PROBE.scenario || cell.arm !== RADIO_PROBE.arm || cell.drones !== RADIO_PROBE.drones || cell.seeds?.[0] !== RADIO_PROBE.first || cell.seeds?.[1] !== RADIO_PROBE.first + SEEDS - 1 || cell.skein_check_identity !== args.join(' ')) return [...found, 'the cell is not the radio probe\'s'];
+  if (!KEYS.every((k) => Number.isFinite(probe.constants?.[k]))) return [...found, 'the constants are not three numbers'];
+  const r = probe.resolutions;
+  for (const reading of ['by_rule', 'by_name']) {
+    if (sumOf(Object.values(r[reading])) + r.claims_not_kept !== r.read) found.push(`${reading} does not add up to the claims read`);
+  }
+  if (probe.figure !== figure(r.by_rule) || probe.figure_by_name !== figure(r.by_name) || probe.wrong !== wrong(r.by_rule)) found.push('its figures are not its counts\'');
+  const rows = probe.rows ?? [];
+  if (rows.length !== 5 || !rows.every((row, k) => row.row === k + 1)) found.push('it has not rows 1 to 5');
+  else {
+    for (const row of rows) {
+      if (row.by_seed?.length !== SEEDS) found.push(`row ${row.row} has not a figure for each of its ${SEEDS} seeds`);
+      else if (row.mean !== mean(row.by_seed)) found.push(`row ${row.row}'s mean is not its seeds'`);
+    }
+  }
+  if (found.length === 0 && JSON.stringify(probe.ideal) !== JSON.stringify(idealBeside(tuning, probe.constants))) found.push('the ideal cell beside it is not the tuning file\'s at these constants');
+  return found;
 }
 
 const sumOf = (xs) => xs.reduce((a, b) => a + b, 0);
