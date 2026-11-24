@@ -2759,6 +2759,51 @@ mod tests {
         assert_eq!(on_duty(&bare), None);
     }
 
+    /// A claim's position costs 16 bytes on the wire, and a claim that withdraws carries none (M2 spec §5.2): on a slot
+    /// the claim is the fields it had with two `f64` beside the slot, and with no slot it is as it was. So the
+    /// allocation gossip grows by 16 bytes for each claim on a slot it carries, which is what the bytes report shows.
+    #[test]
+    fn a_claims_position_is_16_bytes_on_a_slot_and_none_on_a_withdrawal() {
+        use skein_model::msg::{Claim, Claimed};
+        let slot = SlotId {
+            track: TrackId {
+                origin: 12,
+                seq: 345,
+            },
+            index: 1,
+        };
+        let on = Claim {
+            holder: 37,
+            on: Some(Claimed {
+                slot,
+                pos: Vec2::new(5115.25, 4680.5),
+            }),
+            bid: 0.756,
+            tick: 11_990,
+        };
+        let off = Claim { on: None, ..on };
+        let bytes = |c: &Claim| postcard::to_allocvec(c).unwrap().len();
+        // As a claim was encoded before: its holder, its slot or none, its bid and its tick.
+        let was = |slot: Option<SlotId>| {
+            postcard::to_allocvec(&(37u32, slot, 0.756f64, 11_990u64))
+                .unwrap()
+                .len()
+        };
+        assert_eq!(bytes(&on), was(Some(slot)) + 16);
+        assert_eq!(bytes(&off), was(None));
+        let gossip = |claims: Vec<Claim>| {
+            let payload = Payload::Allocation {
+                claims,
+                search: None,
+            };
+            postcard::to_allocvec(&payload).unwrap().len()
+        };
+        assert_eq!(
+            gossip(vec![on, on, off]),
+            gossip(Vec::new()) + 2 * (was(Some(slot)) + 16) + was(None)
+        );
+    }
+
     #[test]
     fn a_bridged_gap_is_shorter_than_the_scenarios_own_allocation_round() {
         // Crossing as written allocates once a second, ten ticks: the count bridges gaps of fewer. With a round of 2 s
