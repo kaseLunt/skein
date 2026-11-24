@@ -23,9 +23,12 @@
 //!   a track cannot take a name its own node holds for another. Read by name, each claim lands on the other vehicle's
 //!   slot, and where the two contests are won crosswise one vehicle keeps two custodians and the other is left with
 //!   none. Read by position each claim lands on its own vehicle. The rule lets a claim's own name outweigh its
-//!   position between vehicles close together (`custody.claim_mismatch`), so its constants set how close: the
-//!   property holds from 50 m to 90 m at the constants the M2 spec proposes, and
-//!   `at_30_m_a_claims_own_name_outweighs_its_position_unless_a_name_costs_nothing` pins what they do nearer.
+//!   position between vehicles close together (`custody.claim_mismatch`), so its constants set how close. At the
+//!   constants the code has (a claimant's error of 10 m, 4.0 for another identity) the name outweighs the position
+//!   up to 20.6 m and the property holds from 20.7 m: it is run from 21 m to 150 m, and
+//!   `at_20_m_a_claims_own_name_outweighs_its_position_unless_a_name_costs_nothing` pins the limit on one world,
+//!   with what the spec's proposed 20 m did at 30 m beside it. With noise on the detections the limit is wider,
+//!   and `with_noise_crossed_names_heal_from_35_m_and_cross_claims_nearer` says where.
 //!
 //! The drones are the custody brain itself, driven through `decide`. They do not fly: a drone hovers where the world
 //! put it, at a range of its cluster from which its bids on the two vehicles are near enough alike that the drone a
@@ -40,7 +43,7 @@
 //! nothing; in the second the cost of another name does, and the other two still do not.
 //! `with_noise_on_every_detection_the_heals_duplicate_ends_within_three_rounds` is the row again with the error on
 //! every detection that its covariance declares, where estimates differ from drone to drone, and says what then
-//! holds and what does not.
+//! holds and what does not; the crossed-names test with noise does the same for the second family.
 
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
@@ -453,10 +456,12 @@ proptest! {
         prop_assert_eq!(found.fewest_custodians, 1, "{:?}", found);
     }
 
-    /// The sides hold each pair's names crossed, the pair 50 m to 90 m apart: the worlds that need claims read by
-    /// position. Read by name, a claim on one vehicle lands on the other's slot.
+    /// The sides hold each pair's names crossed, the pair 21 m to 150 m apart: the worlds that need claims read by
+    /// position. Read by name, a claim on one vehicle lands on the other's slot. The lower end is the rule's, as
+    /// found at the constants the code has: on worlds drawn once the property fails in pairs up to 20.6 m apart and
+    /// holds in every pair from 20.7 m, and to 250 m, the farthest tried.
     #[test]
-    fn after_a_heal_of_crossed_names_no_vehicle_is_duplicated_within_three_rounds(case in case(50.0..90.0, true, false)) {
+    fn after_a_heal_of_crossed_names_no_vehicle_is_duplicated_within_three_rounds(case in case(21.0..150.0, true, false)) {
         let found = run(&case, &CustodyParams::default());
         // The premise: every vehicle is duplicated at the heal as above, and each pair's two names are each on both
         // of its vehicles, one at each side.
@@ -584,35 +589,47 @@ fn one_pair_held_by_two_sides_is_held_once_three_rounds_after_the_heal() {
     assert_eq!(found.fewest_custodians, 1);
 }
 
-/// The rule's limit between vehicles close together, at the constants the M2 spec proposes (σ_c 20 m, 4.0 for
-/// another identity, gate 18.42), written out here so that the test is of those and not of the code's defaults.
+/// The rule's limit between vehicles close together, at the constants the code has (a claimant's error of 10 m, 4.0
+/// for another identity, gate 18.42), and beside it at the M2 spec's proposal (20 m), written out.
 ///
-/// A pair 30 m apart, its names crossed between the sides. A claim on one vehicle bears the name the reader holds
-/// the other vehicle under, 30 m off: d² to that track is about 2, less than the 4.0 its own vehicle's track costs
-/// for bearing another name. So each claim is read onto the other vehicle's slot, as reading by name read it, and
-/// in this world the two contests are won crosswise: one vehicle keeps two custodians and the other is left with
-/// none, for as long as the names stay crossed. With no cost for another identity the position decides, and the heal
-/// ends as it should. At 60 m the name is outweighed at either cost.
+/// A pair's names are crossed between the sides. A claim on one vehicle bears the name the reader holds the other
+/// vehicle under: d² to that track is the pair's separation squared over σ_c² and the track's own variance, and the
+/// claim's own vehicle's track costs 4.0 for bearing another name. So under about twice σ_c the name wins, each
+/// claim is read onto the other vehicle's slot, as reading by name read it, and in this world the two contests are
+/// won crosswise: one vehicle keeps two custodians and the other is left with none, for as long as the names stay
+/// crossed. With no cost for another identity the position decides, and the heal ends as it should.
+///
+/// At the code's constants that is a pair 20 m apart, and at 21.5 m the position decides. At the spec's proposal it
+/// was a pair 30 m apart, which the code's constants heal: the tuning moved the limit from about 40 m to 20.7 m.
 #[test]
-fn at_30_m_a_claims_own_name_outweighs_its_position_unless_a_name_costs_nothing() {
+fn at_20_m_a_claims_own_name_outweighs_its_position_unless_a_name_costs_nothing() {
+    let tuned = CustodyParams::default();
+    assert_eq!(
+        (tuned.claim_sigma_m, tuned.claim_mismatch, tuned.claim_gate),
+        (10.0, 4.0, 18.42),
+        "the limit is pinned at the constants the code has"
+    );
     let proposed = CustodyParams {
         claim_sigma_m: 20.0,
-        claim_mismatch: 4.0,
-        claim_gate: 18.42,
-        ..CustodyParams::default()
+        ..tuned.clone()
     };
     let by_position_alone = CustodyParams {
         claim_mismatch: 0.0,
-        ..proposed.clone()
+        ..tuned.clone()
     };
     for (apart, custody, duplicated, fewest) in [
+        (20.0, &tuned, true, 0),
+        (20.0, &by_position_alone, false, 1),
+        (21.5, &tuned, false, 1),
+        (30.0, &tuned, false, 1),
         (30.0, &proposed, true, 0),
-        (30.0, &by_position_alone, false, 1),
         (60.0, &proposed, false, 1),
-        (60.0, &by_position_alone, false, 1),
     ] {
         let found = run(&one_pair(apart, true), custody);
-        let case = format!("{apart} m, mismatch {}: {found:?}", custody.claim_mismatch);
+        let case = format!(
+            "{apart} m, error {} m, mismatch {}: {found:?}",
+            custody.claim_sigma_m, custody.claim_mismatch
+        );
         // The premise, in each: every vehicle duplicated at the heal, and the pair's names crossed.
         assert!(found.two_names_a_side_each && found.names_crossed, "{case}");
         assert_eq!(found.duplicated_before, 40, "{case}");
@@ -623,4 +640,88 @@ fn at_30_m_a_claims_own_name_outweighs_its_position_unless_a_name_costs_nothing(
             assert_eq!(found.duplicated_after, WATCHED_ROUNDS * ROUND + 1, "{case}");
         }
     }
+}
+
+/// What a family of worlds drawn once did after the heal: how many of them were duplicated at the heal as the
+/// premise has it, how many of their vehicles there were, the longest the heal's own duplicate went on for on any of
+/// them, each later episode as (the ticks after the heal it began, its length), the worlds with one, and the longest
+/// any vehicle went with no custodian.
+#[derive(Debug, Default)]
+struct Family {
+    premise: usize,
+    vehicles: usize,
+    heals_within: usize,
+    later: Vec<(usize, usize)>,
+    worlds_with_later: usize,
+    unheld: usize,
+}
+
+/// 256 worlds drawn once, the pairs `apart` metres apart, with noise on every detection, at the code's constants.
+/// A world that noise kept from the premise (every vehicle duplicated at the heal, one custodian a side under two
+/// names, crossed or not as asked) is left out of the rest.
+fn noisy_family(apart: std::ops::Range<f64>, crossed: bool) -> Family {
+    let custody = CustodyParams::default();
+    let mut family = Family::default();
+    for case in drawn_once(case(apart, crossed, true), 256) {
+        let found = run(&case, &custody);
+        let premise = found.two_names_a_side_each
+            && found.names_crossed == crossed
+            && found.duplicated_before == 20 * case.vehicles.len() as u64;
+        if !premise {
+            continue;
+        }
+        family.premise += 1;
+        let before = family.later.len();
+        for v in 0..case.vehicles.len() {
+            let (heals, later) = duplicates_of(&found, v);
+            family.vehicles += 1;
+            family.heals_within = family.heals_within.max(heals);
+            family.later.extend(later);
+            family.unheld = family.unheld.max(longest_unheld(&found, v));
+        }
+        family.worlds_with_later += usize::from(family.later.len() > before);
+    }
+    family
+}
+
+/// Crossed names with noise: every detection carries the error its covariance declares, 5 m an axis, so a claim's
+/// position and its reader's estimate of the same vehicle differ by some metres, and the room between the right
+/// track and the track of the claim's own name is that much less. Worlds drawn once, at the constants the code has,
+/// watched for the row's ten rounds after the heal's three.
+///
+/// From 35 m to 150 m the row holds as it does with exact detections: in the 255 of 256 worlds that noise left
+/// duplicated at the heal as the premise has it, the heal's duplicate ends within three rounds on each of the 760
+/// vehicles, none is duplicated in the ten rounds after, and none is left with no custodian.
+///
+/// From 25 m to 35 m the heal's duplicate still ends within three rounds on every vehicle, and then the names go on
+/// crossing claims: as found, 28 later episodes in 22 of the 255 worlds, none longer than a round, and a vehicle
+/// with no custodian for up to 5 ticks. This is the rule's limit and not the auction's noise: the same worlds with
+/// each side's own names have no later episode. Nearer than 25 m it is most worlds (577 episodes in 218 of 245 at
+/// 23 m to 25 m), where with exact detections the rule heals every pair from 20.7 m.
+#[test]
+fn with_noise_crossed_names_heal_from_35_m_and_cross_claims_nearer() {
+    let three_rounds = (HEAL_ROUNDS * ROUND) as usize;
+    let far = noisy_family(35.0..150.0, true);
+    assert_eq!((far.premise, far.vehicles), (255, 760), "{far:?}");
+    assert!(far.heals_within <= three_rounds, "{far:?}");
+    assert!(far.later.is_empty() && far.unheld == 0, "{far:?}");
+
+    let near = noisy_family(25.0..35.0, true);
+    assert_eq!((near.premise, near.vehicles), (255, 760), "{near:?}");
+    assert!(near.heals_within <= three_rounds, "{near:?}");
+    let longest = near.later.iter().map(|&(_, length)| length).max();
+    // The tolerance as found, and its premise: the names do go on crossing claims here.
+    assert!(
+        !near.later.is_empty() && near.later.len() <= 28 && near.worlds_with_later <= 22,
+        "{near:?}"
+    );
+    assert!(
+        longest <= Some(ROUND as usize) && near.unheld <= 5,
+        "{near:?}"
+    );
+    // The same worlds with each side's own names: nothing after the heal.
+    let own = noisy_family(25.0..35.0, false);
+    assert_eq!(own.premise, 256, "{own:?}");
+    assert!(own.heals_within <= three_rounds, "{own:?}");
+    assert!(own.later.is_empty() && own.unheld == 0, "{own:?}");
 }
