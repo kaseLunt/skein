@@ -220,6 +220,17 @@ Four things the rows do not do, known before any "after":
 
 - The rule is tuned on the two cells named for it, where anything may be read. Its constants are chosen by the claims
   resolved rightly, wrongly and not at all, and are written into this note with the reason.
+- How they are chosen is fixed here, before the rule is built. A claim is resolved *rightly* when the receiver's
+  track it resolves to stands for the vehicle the claimant's track stood for at the claim's tick, *wrongly* when that
+  track stands for another vehicle, and is *missed* when it resolves to none while the receiver holds a confirmed
+  track that stands for that vehicle. The grid is σ_c of 10, 20 and 30 m, a cost for another identity of 0, 4 and 9,
+  and a gate of 9.21, 13.82 and 18.42. A point's figure is the share of those three that are wrong or missed, taken
+  in each cell and averaged over the two. The spec's proposed point (20 m, 4, 18.42) is kept if its figure is within
+  a twentieth of the lowest. Otherwise the point chosen is, among those within a twentieth of the lowest, the one with
+  the fewest resolved wrongly.
+- The gate's eight rows are read on the tuning cells too, as a rehearsal. They choose nothing.
+- The code is reviewed before it is fixed, by a reviewer held to the same seeds. A fault found after the gate's seeds
+  are read can only be mended as a second attempt.
 - The code is then fixed at a commit this note names. Only after that is it run on seeds 1 to 20 at fifty drones, or
   on seeds 101 to 120.
 - If the gate fails, that is what is reported. A second attempt is a new addendum, and is read on seeds not read
