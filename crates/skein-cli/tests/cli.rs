@@ -153,6 +153,18 @@ fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_ra
         .into_iter()
         .map(|n| format!("scenarios/{n}"))
         .collect();
+    // One scenario has a second case, on another seed: Crossing's, whose resume falls inside an open duplicate (the
+    // identity slice, v0.3.2). It runs the scenario as committed, so it needs no fixture.
+    let twice: Vec<&Vec<String>> = (cases.iter())
+        .filter(|c| c[1] == "scenarios/crossing.json")
+        .collect();
+    assert_eq!(
+        twice.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(),
+        vec!["crossing", "crossing-open-duplicate"]
+    );
+    assert_ne!(twice[0][2], twice[1][2], "on two seeds");
+    assert_eq!(listed.len(), committed.len() + 1);
+    listed.dedup();
     assert_eq!(listed, committed);
     assert_eq!(
         fixtures,

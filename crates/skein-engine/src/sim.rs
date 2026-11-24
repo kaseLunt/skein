@@ -5630,6 +5630,115 @@ mod tests {
         assert!(s.drone(id).unwrap().kin.vel.u > -1.0, "level");
     }
 
+    /// The parity case that resumes inside an open duplicate (`tools/parity/cases.txt`, `crossing-open-duplicate`):
+    /// Crossing with its parity inputs on seed 215, whose resume, at half its ticks, falls 50 s into a duplicate that
+    /// lasts 77 s. The snapshot there carries what the identity slice added (v0.3.2): every claim with its position,
+    /// as its claimant made it, the open episode's length, and the claims the evaluator keeps to set later readings
+    /// against. Left out, the restored count would begin the episode again at the resume and end it 27 s long.
+    ///
+    /// Why the duplicate stays open with claims resolved by position: it is the rule's known limit, between vehicles
+    /// close together. Two vehicles drive 27 m apart, and a name that stands for one of them at one custodian stands
+    /// for the other at the second. The second reads the first's claim by that name onto its track of the other
+    /// vehicle, since a claim's own name outweighs 27 m at the constants the code has, and so never meets it on the
+    /// slot it holds itself. If the constants or the engine move the run off that, this test says so: choose a seed
+    /// and a length again whose half falls inside a duplicate.
+    #[test]
+    fn the_open_duplicate_parity_case_resumes_inside_a_duplicate_with_its_claims_positions() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
+        let case: Vec<&str> = cases
+            .lines()
+            .find(|l| l.starts_with("crossing-open-duplicate "))
+            .expect("the case is listed")
+            .split_whitespace()
+            .collect();
+        let (seed, ticks): (u64, u64) = (case[2].parse().unwrap(), case[3].parse().unwrap());
+        let b = bundle_at(case[1]);
+        assert_eq!(ticks, b.duration_ticks());
+        let inputs: Vec<ScheduledInput> =
+            serde_json::from_str(&std::fs::read_to_string(root.join(case[4])).unwrap()).unwrap();
+        let mut s = scheduled(&b, seed, &inputs);
+        // Each vehicle's custodians at the end of the latest tick, by the evaluator's definition: (slot index, drone).
+        let custodians = |s: &Sim| -> Vec<Vec<(u8, NodeId)>> {
+            let truth: Vec<Vec2> = (s.vehicles().iter())
+                .map(|v| vehicles::pose(v, &b.roads, &b.terrain).0.horiz())
+                .collect();
+            let mut by = vec![Vec::new(); truth.len()];
+            for d in s.drones() {
+                let brain = d.brain.custody().expect("Crossing flies the custody brain");
+                let Some(held) = on_duty(brain).filter(|h| !h.handover) else {
+                    continue;
+                };
+                let gap = |k: usize| (truth[k] - held.pos).norm();
+                let nearest = (0..truth.len())
+                    .min_by(|&a, &c| gap(a).total_cmp(&gap(c)))
+                    .unwrap();
+                if gap(nearest) <= 50.0 {
+                    by[nearest].push((held.slot.index, d.id));
+                }
+            }
+            by
+        };
+        // The two custodians of the first vehicle with two on one slot index, if any.
+        let duplicate = |s: &Sim| {
+            custodians(s).iter().enumerate().find_map(|(v, c)| {
+                let (i, j) = (0..c.len())
+                    .flat_map(|i| (0..i).map(move |j| (j, i)))
+                    .find(|&(j, i)| c[i].0 == c[j].0)?;
+                Some((v, c[i].1, c[j].1))
+            })
+        };
+        // To the resume, counting how long the duplicate open there has been open.
+        let mut open = 0u64;
+        while s.tick() < ticks / 2 {
+            s.step();
+            open = if duplicate(&s).is_some() { open + 1 } else { 0 };
+        }
+        let (vehicle, one, other) = duplicate(&s).expect("a vehicle is duplicated at the resume");
+        assert!(open > 300, "open for {open} ticks at the resume: over 30 s");
+        let count = s.evaluation().identity.duplicate_custody;
+        assert_eq!((count.longest_s * 10.0).round() as u64, open);
+        // The snapshot's claims carry their positions: each of the two custodians holds the other's claim as that drone
+        // made it, on the vehicle, under another name than its own for the slot.
+        let claim_of = |s: &Sim, reader: NodeId, holder: NodeId| {
+            let brain = s.drone(reader).unwrap().brain.custody().unwrap();
+            (brain.claims().get(holder).and_then(|c| c.on))
+                .expect("the other custodian's claim, on a slot")
+        };
+        let truth = vehicles::pose(&s.vehicles()[vehicle], &b.roads, &b.terrain)
+            .0
+            .horiz();
+        let (a, c) = (claim_of(&s, one, other), claim_of(&s, other, one));
+        assert!((a.pos - truth).norm() < 50.0 && (c.pos - truth).norm() < 50.0);
+        assert_ne!(a.slot.track, c.slot.track, "under two names");
+        assert_eq!(a.slot.index, c.slot.index);
+        // Restored from there, as the WASM runner does, the run goes on tick for tick to the duplicate's end and
+        // 10 s past it, and the restored count has the whole episode.
+        let mut resumed = Sim::new(Arc::clone(&b), seed);
+        resumed.load_snapshot(&s.snapshot()).unwrap();
+        assert!(
+            resumed.state == s.state,
+            "the state restored is the one saved"
+        );
+        let (mut length, mut after) = (open, 0);
+        while after < 100 {
+            s.step();
+            resumed.step();
+            assert_eq!(s.digest(), resumed.digest(), "tick {}", s.tick());
+            if after == 0 && duplicate(&s).is_some_and(|d| d.0 == vehicle) {
+                length += 1;
+            } else {
+                after += 1;
+            }
+        }
+        assert!(
+            length > open + 100,
+            "{length} ticks, {open} of them before the resume"
+        );
+        let longest = resumed.evaluation().identity.duplicate_custody.longest_s;
+        assert_eq!((longest * 10.0).round() as u64, length);
+    }
+
     /// The relay gives up a slot in flight (§7.4). Drone 5 holds a slot when it is cut off, and climbs holding it. The
     /// team on the other side hands the slot on meanwhile, and when the cut ends drone 5's bid takes it back from drone
     /// 3. A second later the station names drone 5: the relay's claim stands at a zero bid, drone 3's bid takes the slot,

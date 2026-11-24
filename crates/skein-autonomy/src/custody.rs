@@ -2,6 +2,12 @@
 //! slot from the best observation point, hand it over make-before-break, and explain every choice
 //! in a decision record. It owns the same `Perception` as every other node.
 //!
+//! A drone names a slot by its own name for the slot's track, and reads every other node's name for one through its
+//! own tracks (M2 spec §5.2, `resolve.rs`): a teammate's claim and a slot of the station's order each say where their
+//! author held the track, and stand on the track of the drone's own that the position resolves to. So the winners of
+//! a round, the card's rows and the reporting authority below are all by the drone's own slots. Its own claim says
+//! where it holds its track, and is the only claim it ever renames.
+//!
 //! The team's relay (M2 spec §7.4, `climb.rs`) is the exception: a climbed drone the station names holds its position,
 //! bids for no slot, keeps no search goal, and its claim on a slot it holds stands at zero until a teammate takes it.
 //!
