@@ -3,10 +3,11 @@ use skein_cli::jammer_probe::probe_jammers;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::reconnect::ReconnectBounds;
 use skein_cli::{
-    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_identity, check_intent, check_interference, check_mast, check_reconnect, coverage_map,
-    custody_series, custody_svg, digest_stream, export_run_with, handoff, load_bundle, read_inputs,
-    ridge_world, run, run_with_team_watch, write_test_world, write_web_fixtures,
+    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact,
+    check_custody_from, check_identity, check_intent, check_interference, check_mast,
+    check_reconnect, coverage_map, custody_series, custody_svg, digest_stream, export_run_with,
+    handoff, load_bundle, read_inputs, ridge_world, run, run_with_team_watch, write_test_world,
+    write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -26,7 +27,7 @@ commands:
   bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   probe-jammers --scenario FILE [--powers 1,10] [--out FILE]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
-  check-custody --scenario FILE --seeds N --min F [ARM]
+  check-custody --scenario FILE --seeds N --min F [--first N] [ARM]
   check-identity --scenario FILE --seeds N [--first N] [--out FILE] [ARM]
   check-contact --scenario FILE --seeds N
   check-mast    --scenario FILE --seeds N
@@ -200,7 +201,7 @@ fn arm_bundle(flags: &Flags, arm: &Arm) -> Result<Arc<ScenarioBundle>, CliError>
 fn custody(flags: &Flags) -> Result<CustodyCheck, CliError> {
     flags.accept(
         "check-custody",
-        &[&["scenario", "seeds", "min"][..], &ARM_FLAGS].concat(),
+        &[&["scenario", "seeds", "min", "first"][..], &ARM_FLAGS].concat(),
     )?;
     let arm = arm(flags)?;
     let bundle = arm_bundle(flags, &arm)?;
@@ -212,7 +213,7 @@ fn custody(flags: &Flags) -> Result<CustodyCheck, CliError> {
         .required("seeds")?
         .parse()
         .map_err(|_| CliError("--seeds: not a number".into()))?;
-    let mut c = check_custody(&bundle, seeds, min);
+    let mut c = check_custody_from(&bundle, flags.number("first", 1u64)?, seeds, min);
     c.arm = arm.name();
     Ok(c)
 }

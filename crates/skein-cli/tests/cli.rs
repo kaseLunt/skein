@@ -5,7 +5,8 @@ use skein_cli::{
     ridge_world, run, run_with_team_watch, station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::evaluator::{
-    EpisodeSummary, IdentitySummary, NameCount, NamesSummary, SurplusSummary, UnattendedSummary,
+    BridgedSummary, EpisodeSummary, FromFirstAttended, IdentitySummary, NameCount, NamesSummary,
+    OnDutySummary, SurplusSummary, UnattendedSummary,
 };
 use skein_engine::frame::{LINK_STRIDE, TRACK_STRIDE};
 use skein_engine::scenario::{
@@ -906,6 +907,30 @@ fn the_custody_check_averages_seeds_in_order_against_the_threshold() {
 }
 
 #[test]
+fn check_custody_from_another_first_seed_runs_those_seeds_as_the_gate_runs_its_own() {
+    let mut bundle = crossing_bundle();
+    bundle.scenario.duration_s = 60.0;
+    let bundle = Arc::new(bundle);
+    // Seeds 2 and 3 from a first seed of 2 are the second and third of the gate's 1 to 3, run for run.
+    let from_two = skein_cli::check_custody_from(&bundle, 2, 2, 0.5);
+    let from_one = check_custody(&bundle, 3, 0.5);
+    assert_eq!(
+        from_two.seeds.iter().map(|s| s.seed).collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+    assert_eq!(from_two.seeds[..], from_one.seeds[1..]);
+    let mean = from_two
+        .seeds
+        .iter()
+        .map(|s| s.custody_fraction)
+        .sum::<f64>()
+        / 2.0;
+    assert_eq!(from_two.mean, mean);
+    // The premise: the seeds do not read alike, so the two means differ.
+    assert_ne!(from_two.mean, from_one.mean);
+}
+
+#[test]
 fn check_custody_reports_churn_per_seed() {
     let mut b = crossing_bundle();
     b.scenario.duration_s = 120.0;
@@ -939,15 +964,30 @@ fn identity_figures(seed: u64, k: u64) -> SeedIdentity {
         identity: IdentitySummary {
             ticks: 100 * k,
             duplicate_custody: episodes(10),
+            duplicate_custody_bridged: BridgedSummary {
+                gaps_under_ticks: 10,
+                episodes: 15 * k,
+                over_30s: 16 * k,
+                longest_s: 17.0 * f,
+            },
             surplus_custodians: SurplusSummary {
                 mean: 20.0 * f,
                 custodian_ticks: 21 * k,
                 mean_under_two_names: 22.0 * f,
                 custodian_ticks_under_two_names: 23 * k,
             },
+            on_duty_beyond_slots: OnDutySummary {
+                mean: 25.0 * f,
+                drone_ticks: 26 * k,
+            },
             unattended_vehicles: UnattendedSummary {
                 mean: 30.0 * f,
                 never_attended: 31 * k,
+                from_first_attended: FromFirstAttended {
+                    mean: 35.0 * f,
+                    vehicle_ticks: 36 * k,
+                    over_30s: 37 * k,
+                },
                 episodes: episodes(40),
             },
             names: NamesSummary {
@@ -976,12 +1016,18 @@ fn the_identity_means_are_each_figures_mean_over_the_seeds_and_the_longest_in_an
             duplicate_over_30s: 36.0,
             duplicate_over_30s_vehicle_ticks: 39.0,
             duplicate_longest_s: 84.0,
+            duplicate_bridged_episodes: 45.0,
+            duplicate_bridged_over_30s: 48.0,
+            duplicate_bridged_longest_s: 102.0,
             surplus_custodians: 60.0,
             surplus_custodians_under_two_names: 66.0,
+            on_duty_beyond_slots: 75.0,
             unattended_vehicles: 90.0,
             never_attended: 93.0,
             unattended_over_30s: 126.0,
             unattended_longest_s: 264.0,
+            unattended_from_first_attended: 105.0,
+            unattended_from_first_attended_over_30s: 111.0,
             names_on_two_vehicles: 180.0,
             vehicles_under_two_names: 210.0,
         }

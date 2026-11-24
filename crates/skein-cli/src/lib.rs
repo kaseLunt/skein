@@ -446,8 +446,9 @@ pub struct SeedCustody {
     pub churn: ChurnSummary,
 }
 
-/// The mean custody fraction over seeds `1..=seeds`, run to each scenario's full duration, under
-/// the evaluator's custody rule (spec §13: the Valley Watch threshold).
+/// The mean custody fraction over seeds `1..=seeds` (`check_custody`), or over `seeds` of them from another first
+/// seed (`check_custody_from`), run to each scenario's full duration, under the evaluator's custody rule (spec §13:
+/// the Valley Watch threshold).
 #[derive(Debug, PartialEq, Serialize)]
 pub struct CustodyCheck {
     pub scenario: String,
@@ -463,7 +464,18 @@ pub struct CustodyCheck {
 }
 
 pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -> CustodyCheck {
-    let list: Vec<u64> = (1..=seeds).collect();
+    check_custody_from(bundle, 1, seeds, threshold)
+}
+
+/// `check_custody` over seeds `first .. first + seeds` (`skein check-custody --first N`): the gate's own seeds are 1
+/// to 20, and a reading on others, to tune on, leaves those unread.
+pub fn check_custody_from(
+    bundle: &Arc<ScenarioBundle>,
+    first: u64,
+    seeds: u64,
+    threshold: f64,
+) -> CustodyCheck {
+    let list: Vec<u64> = (first..first.saturating_add(seeds)).collect();
     let ticks = bundle.duration_ticks();
     let seeds: Vec<SeedCustody> = per_seed(&list, |seed| {
         let mut sim = Sim::new(Arc::clone(bundle), seed);
@@ -499,12 +511,15 @@ pub struct SeedIdentity {
 }
 
 /// `check-identity`'s figures over its seeds: each the mean over the seeds of the per-seed figure it is named after,
-/// but the two `longest_s`, which are the longest episode in any seed.
+/// but the three `longest_s`, which are the longest episode in any seed.
 /// - `duplicate_*`: `duplicate_custody`'s episodes, their vehicle-ticks, the episodes over 30 s (the M2 spec's Identity
 ///   gate reads this figure seed by seed) and their vehicle-ticks.
+/// - `duplicate_bridged_*`: `duplicate_custody_bridged`'s episodes, those over 30 s and the longest.
 /// - `surplus_custodians` and `surplus_custodians_under_two_names`: the two per-tick means of `surplus_custodians`.
+/// - `on_duty_beyond_slots`: `on_duty_beyond_slots.mean`.
 /// - `unattended_vehicles`: `unattended_vehicles.mean`; `never_attended`, `unattended_over_30s` and
-///   `unattended_longest_s` from the same section.
+///   `unattended_longest_s` from the same section; `unattended_from_first_attended` and its `_over_30s` are
+///   `from_first_attended`'s mean and episodes over 30 s.
 /// - `names_on_two_vehicles`, `vehicles_under_two_names`: the two per-sample means of `names`.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct IdentityMeans {
@@ -513,12 +528,18 @@ pub struct IdentityMeans {
     pub duplicate_over_30s: f64,
     pub duplicate_over_30s_vehicle_ticks: f64,
     pub duplicate_longest_s: f64,
+    pub duplicate_bridged_episodes: f64,
+    pub duplicate_bridged_over_30s: f64,
+    pub duplicate_bridged_longest_s: f64,
     pub surplus_custodians: f64,
     pub surplus_custodians_under_two_names: f64,
+    pub on_duty_beyond_slots: f64,
     pub unattended_vehicles: f64,
     pub never_attended: f64,
     pub unattended_over_30s: f64,
     pub unattended_longest_s: f64,
+    pub unattended_from_first_attended: f64,
+    pub unattended_from_first_attended_over_30s: f64,
     pub names_on_two_vehicles: f64,
     pub vehicles_under_two_names: f64,
 }
@@ -541,14 +562,24 @@ impl IdentityMeans {
                 i.duplicate_custody.over_30s_vehicle_ticks as f64
             }),
             duplicate_longest_s: longest(&|i| i.duplicate_custody.longest_s),
+            duplicate_bridged_episodes: mean(&|i| i.duplicate_custody_bridged.episodes as f64),
+            duplicate_bridged_over_30s: mean(&|i| i.duplicate_custody_bridged.over_30s as f64),
+            duplicate_bridged_longest_s: longest(&|i| i.duplicate_custody_bridged.longest_s),
             surplus_custodians: mean(&|i| i.surplus_custodians.mean),
             surplus_custodians_under_two_names: mean(&|i| {
                 i.surplus_custodians.mean_under_two_names
             }),
+            on_duty_beyond_slots: mean(&|i| i.on_duty_beyond_slots.mean),
             unattended_vehicles: mean(&|i| i.unattended_vehicles.mean),
             never_attended: mean(&|i| i.unattended_vehicles.never_attended as f64),
             unattended_over_30s: mean(&|i| i.unattended_vehicles.episodes.over_30s as f64),
             unattended_longest_s: longest(&|i| i.unattended_vehicles.episodes.longest_s),
+            unattended_from_first_attended: mean(&|i| {
+                i.unattended_vehicles.from_first_attended.mean
+            }),
+            unattended_from_first_attended_over_30s: mean(&|i| {
+                i.unattended_vehicles.from_first_attended.over_30s as f64
+            }),
             names_on_two_vehicles: mean(&|i| i.names.names_on_two_vehicles.mean),
             vehicles_under_two_names: mean(&|i| i.names.vehicles_under_two_names.mean),
         }
