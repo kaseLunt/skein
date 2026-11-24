@@ -1172,6 +1172,208 @@ fn a_round_lists_the_claims_it_read_and_what_each_resolved_to() {
     assert_eq!(r.out.resolutions, Vec::new(), "tick 79: every claim lapsed");
 }
 
+/// A vehicle 200 m west of the drone, driving east at 40 m/s: it covers the gate's reach around a fresh claim in two
+/// to three seconds.
+fn fast(tick: u64) -> Vec2 {
+    Vec2::new(1300.0 + 40.0 * tick as f64 * DT, 1500.0)
+}
+
+/// A claim is placed where the reader's track was on the tick the claim was made (M2 spec §5.2, the comparison
+/// tick), while it is live and when it has lapsed. Drone 2 claims a fast vehicle once, under its own name, and falls
+/// silent. By drone 1's later rounds the vehicle is far outside the gate around where that claim placed it: compared
+/// with the vehicle's place now, the claim would be on no track of drone 1's, the slot would stand free, and drone 1
+/// would take a vehicle its teammate holds.
+#[test]
+fn a_claim_is_placed_where_the_vehicle_was_on_the_tick_it_was_made() {
+    let own = slot(id(1, 0));
+    let mut r = Run::new();
+    // Drone 2's one claim, made at tick 0 where the vehicle was then and heard at tick 1. Drone 1 sees the vehicle
+    // from tick 1.
+    for k in 1..=59 {
+        let inbox = if k == 1 {
+            vec![claim_msg(2, 0, slot(id(2, 0)), fast(0), 10.0)]
+        } else {
+            Vec::new()
+        };
+        r.tick(k, &inbox, &[det(k, fast(k))]);
+        if k % 10 == 9 && k < 59 {
+            // Each round while the claim is live: the slot of drone 1's own track is drone 2's.
+            assert!(
+                matches!(r.brain.duty(), Duty::Search { .. }),
+                "tick {k}: {:?}",
+                r.brain.duty()
+            );
+            assert_eq!(
+                (r.out.record.claims.iter())
+                    .map(|c| (c.holder, c.slot))
+                    .collect::<Vec<_>>(),
+                vec![(2, Some(own))],
+                "tick {k}"
+            );
+        }
+        if k == 49 {
+            // The premise: by now the vehicle is nearly 200 m from where the claim placed it, twice the gate's reach
+            // around a fresh claim, and drone 1's track is on the vehicle.
+            let held = r.brain.perception().track(own.track).unwrap().est.pos();
+            assert!((held - fast(49)).norm() < 10.0, "{held:?}");
+            assert!((held - fast(0)).norm() > 180.0, "{held:?}");
+        }
+    }
+    // Tick 59: the claim, 5.9 s old, has lapsed, and drone 1 takes the slot. It lapsed on this slot: placed at its own
+    // tick it is still on drone 1's track, 236 m back along the road.
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == own));
+    assert_eq!(r.out.record.reason, Reason::LeaseExpired { slot: own });
+    // The premise: with no claim heard, drone 1 takes the vehicle at its first round.
+    let mut alone = Run::new();
+    for k in 1..=9 {
+        alone.tick(k, &[], &[det(k, fast(k))]);
+    }
+    assert!(matches!(alone.brain.duty(), Duty::Custody { slot, .. } if slot == own));
+}
+
+/// A claim is read at the reader's own tick: it has lapsed when it is more than a lease old on the tick of the round
+/// that reads it, and not a tick sooner. Drone 1's round falls on tick 59, with a lease of 50 ticks.
+#[test]
+fn a_claim_lapses_when_it_is_more_than_a_lease_old_on_the_tick_of_the_round() {
+    let own = slot(id(1, 0));
+    // Drone 2's one claim, made on tick `made` and heard a tick later; drone 1 sees the vehicle from tick 11, after
+    // it has heard the claim either way. Returns the run after tick 59.
+    let run = |made: u64| {
+        let mut r = Run::new();
+        for k in 1..=59 {
+            let inbox = if k == made + 1 {
+                vec![claim_msg(2, made, slot(id(2, 0)), vehicle(made), 10.0)]
+            } else {
+                Vec::new()
+            };
+            let seen: Vec<Detection> = (k >= 11).then(|| det(k, vehicle(k))).into_iter().collect();
+            r.tick(k, &inbox, &seen);
+            if k == 49 {
+                assert!(
+                    matches!(r.brain.duty(), Duty::Search { .. }),
+                    "made at {made}: the claim holds the slot at tick 49"
+                );
+            }
+        }
+        r
+    };
+    assert_eq!(Run::new().w.custody.lease_s / DT, 50.0);
+    // Made at tick 8: 51 ticks old at the round. Lapsed, and drone 1 takes the slot whose lease expired.
+    let r = run(8);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == own));
+    assert_eq!(r.out.record.reason, Reason::LeaseExpired { slot: own });
+    // Made at tick 9: 50 ticks old at the round. Live, and the slot is still drone 2's.
+    let r = run(9);
+    assert!(
+        matches!(r.brain.duty(), Duty::Search { .. }),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert_eq!(
+        (r.out.record.claims.iter())
+            .map(|c| (c.holder, c.slot))
+            .collect::<Vec<_>>(),
+        vec![(2, Some(own))]
+    );
+}
+
+/// A drone's own claim follows its own rename, so that it stands on its slot between its rounds. Drone 5 holds the
+/// vehicle; a teammate's report gives its track a lower name; a second teammate claims the vehicle at a bid just
+/// under drone 5's. At drone 5's next round its own claim, under the new name, is the higher on its slot, and it
+/// keeps the slot. Left under the old name its claim would be on a slot of no track, the lower bid would stand alone
+/// on the slot it holds, and it would hand its vehicle over to a drone that bid less.
+#[test]
+fn a_custodian_stands_on_its_slot_through_its_own_rename() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    let mut step = |brain: &mut CustodyBrain, k: u64, inbox: &[Message]| {
+        out.clear();
+        let seen = [det(k, vehicle(k))];
+        brain.decide(&drone_view(&w, k, 5, HERE, inbox, &seen), &mut out);
+        out.clone()
+    };
+    // Drone 5 claims the vehicle as (5, 0) at tick 5; its claim at its round on tick 15 carries its bid.
+    let mut bid = None;
+    for k in 1..=15 {
+        let sent = step(&mut brain, k, &[]);
+        for o in &sent.outbox {
+            if let Payload::Allocation { claims, .. } = &o.payload {
+                bid = claims.iter().find(|c| c.holder == 5).map(|c| c.bid);
+            }
+        }
+    }
+    let (was, now) = (slot(id(5, 0)), slot(id(3, 4)));
+    assert_eq!(brain.slot(), Some(was));
+    let bid = bid.expect("drone 5's claim at tick 15");
+    assert_eq!(
+        brain.claims().get(5).map(|c| (c.slot(), c.bid)),
+        Some((Some(was), bid))
+    );
+    // Tick 16: drone 3 reports the vehicle under the lower name (3, 4), and drone 2 claims it, under a name of its
+    // own, at 3 % under drone 5's bid: inside the hysteresis margin, so drone 5's bid a second later cannot beat it
+    // as a challenger's would have to.
+    let lower = report(3, 15, id(3, 4), vehicle(15), Vec2::new(10.0, 0.0));
+    let theirs = claim_msg(2, 15, slot(id(2, 7)), vehicle(15), 0.97 * bid);
+    step(&mut brain, 16, &[lower, theirs]);
+    assert_eq!(brain.slot(), Some(now), "the held slot follows the rename");
+    // The rule: its own claim in its table follows too, bid and tick as they were.
+    assert_eq!(
+        brain.claims().get(5).map(|c| (c.slot(), c.bid, c.tick)),
+        Some((Some(now), bid, 15))
+    );
+    // Its round at tick 25 keeps the slot: on it, its own claim is the higher.
+    for k in 17..=25 {
+        let sent = step(&mut brain, k, &[]);
+        assert!(
+            matches!(brain.duty(), Duty::Custody { slot, .. } if slot == now),
+            "tick {k}: {:?}",
+            brain.duty()
+        );
+        if k == 25 {
+            assert_eq!(
+                (sent.record.claims.iter())
+                    .map(|c| (c.holder, c.slot))
+                    .collect::<Vec<_>>(),
+                vec![(5, Some(now))],
+                "drone 2's claim is on drone 5's slot, and the lower"
+            );
+        }
+    }
+}
+
+/// A plain win is not a lease that expired because some claim lapsed long ago: the gate around a claim grows with its
+/// age, and a minute on it reaches kilometres. Drone 2 claimed a vehicle 3 km north, once, a minute before drone 1
+/// finds its own.
+#[test]
+fn a_win_a_minute_after_a_far_claim_lapsed_is_not_a_lease_that_expired() {
+    let own = slot(id(1, 0));
+    let mut r = Run::new();
+    let far = Vec2::new(1700.0, 4500.0);
+    r.tick(6, &[claim_msg(2, 5, slot(id(2, 0)), far, 10.0)], &[]);
+    for k in 7..=619 {
+        r.tick(k, &[], &[]);
+    }
+    // Drone 1 sees its vehicle from tick 620 and takes its slot at its round on tick 629.
+    r.watch(620, 629);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == own));
+    // The premise: the lapsed claim is still in its table, 3 km from the vehicle and 62 s old.
+    let lapsed = r
+        .brain
+        .claims()
+        .get(2)
+        .and_then(|c| c.on)
+        .expect("drone 2's claim");
+    assert!((lapsed.pos - vehicle(629)).norm() > 2900.0);
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: own,
+            from: None
+        }
+    );
+}
+
 #[test]
 fn coverage_cells_go_back_only_into_an_emptied_brain_and_only_one_per_grid_cell() {
     let w = world();
