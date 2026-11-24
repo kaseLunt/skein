@@ -106,7 +106,22 @@ const about = (reading) =>
   'operator\'s picture under the M1 rule) and churn (custody transfers, those per held vehicle-minute, and the rapid, ' +
   'sub-second and same-tick ones, flips and chains, as docs/metrics reports them), with mean the mean custody ' +
   'fraction. No custody or watch figure of a fleet of sixteen or twelve drones is in this file, and none was ' +
-  'computed to make it; nor is anything of the central arm at those fleets.';
+  'computed to make it; nor is anything of the central arm at those fleets.' +
+  // The count the rule's own step added. The "before" was read on code that resolved no claim, and has none of it.
+  (reading === 'after'
+    ? ' resolutions, under a cell and under each seed\'s identity, is the claims the drones\' allocation rounds ' +
+      'resolved, set against the truth: under a cell the sum over its seeds. read counts each claim of another ' +
+      'drone\'s on a slot that a round resolved to one of the reader\'s own tracks, once for each round that read it; ' +
+      'the claimant\'s vehicle is the one its claim\'s position stood for on the tick the claim was made. by_rule reads ' +
+      'each claim as the round did: right_same_name and right_other_name, on a track of the reader\'s that stands for ' +
+      'that vehicle, under the claim\'s own identity or another; wrong_same_name and wrong_other_name, on a track ' +
+      'that stands for another vehicle; missed, on no track while the reader holds a confirmed track that stands for ' +
+      'that vehicle; unresolved, on none while the reader holds no such track; and, in none of those, ' +
+      'claimant_on_no_vehicle and track_on_no_vehicle. by_name reads the same claims as they were read before claims ' +
+      'carried position, on the reader\'s confirmed track of the claim\'s own identity. set_against_none_missed and ' +
+      'set_against_none_unresolved are the part of by_rule\'s missed and unresolved set against none of the ' +
+      'reader\'s slots, and claims_not_kept the claims read whose claimant\'s vehicle was not kept.'
+    : '');
 
 /// The reading of the code as it stands, which must be committed: the file names the commit.
 async function reading(which) {
@@ -132,6 +147,8 @@ async function reading(which) {
       vehicles: c.vehicles,
       ticks: c.ticks,
       mean: c.mean,
+      // The claims resolved, summed over the seeds: reported by the code that resolves claims, and absent before it.
+      ...(c.resolutions ? { resolutions: c.resolutions } : {}),
       by_seed: c.seeds,
     };
     if (spec.custody) {
