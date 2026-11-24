@@ -15,12 +15,15 @@
 # - cut-off-each-for-itself: the same with `custody.fallback` set to `solo`, the second addendum's arm between the two:
 #   a drone with no live order takes the slot it scores highest, reads no claim and gossips none. Another branch of
 #   the round, and the one gossip with no claim in it. At the resume the 15 cut drones are each for itself.
-# - crossing-open-duplicate: Crossing, as committed and with its parity inputs, on seed 215 (v0.3.2, the identity
-#   slice). Since claims carry position and are resolved to the receiver's own tracks, a duplicate over 30 s is rare:
-#   this seed has the one of Crossing's first 300. Vehicle 3 has two custodians on one slot from tick 2,504 to 3,273,
-#   and run-wasm.mjs's resume, at tick 3,000, falls inside it: the snapshot carries every claim with its position, the
-#   open episode's length, and the claims the evaluator keeps to set later readings against. A test in the engine
-#   holds the case to that (the_open_duplicate_parity_case_resumes_inside_a_duplicate_with_its_claims_positions).
+# - crossing-open-duplicate: Crossing, as committed and with its parity inputs, on seed 2509 (v0.3.2, the identity
+#   slice). Since claims carry position and are resolved to the receiver's own tracks, at the constants the code has,
+#   Crossing has no long duplicate to resume inside: of its first 3,000 seeds, 33 have one open at tick 3,000, the
+#   longest 13 ticks. This seed's is one of the two that long, ticks 2,992 to 3,004, and the longest its run has had
+#   by then: two vehicles stand at one road node inside the inputs' watch area, with four custodians between them,
+#   and the count sets all four against the lower vehicle id. run-wasm.mjs's resume, at tick 3,000, falls inside it:
+#   the snapshot carries every claim with its position, the open episode's length, and the claims the evaluator keeps
+#   to set later readings against. A test in the engine holds the case to that
+#   (the_open_duplicate_parity_case_resumes_inside_a_duplicate_with_its_claims_positions).
 test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
 straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road-parity.json
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json
@@ -36,4 +39,4 @@ stranded-default-altitudes tools/parity/fixtures/stranded-default-altitudes.json
 cut-off-central tools/parity/fixtures/cut-off-central.json 1 7200 scenarios/inputs/cut-off-parity.json
 cut-off-controller-alone tools/parity/fixtures/cut-off-controller-alone.json 1 7200 scenarios/inputs/cut-off-parity.json
 cut-off-each-for-itself tools/parity/fixtures/cut-off-each-for-itself.json 1 7200 scenarios/inputs/cut-off-parity.json
-crossing-open-duplicate scenarios/crossing.json 215 6000 scenarios/inputs/crossing-parity.json
+crossing-open-duplicate scenarios/crossing.json 2509 6000 scenarios/inputs/crossing-parity.json

@@ -5741,19 +5741,23 @@ mod tests {
     }
 
     /// The parity case that resumes inside an open duplicate (`tools/parity/cases.txt`, `crossing-open-duplicate`):
-    /// Crossing with its parity inputs on seed 215, whose resume, at half its ticks, falls 50 s into a duplicate that
-    /// lasts 77 s. The snapshot there carries what the identity slice added (v0.3.2): every claim with its position,
-    /// as its claimant made it, the open episode's length, and the claims the evaluator keeps to set later readings
-    /// against. Left out, the restored count would begin the episode again at the resume and end it 27 s long.
+    /// Crossing with its parity inputs on seed 2509, whose resume, at half its ticks, falls 9 ticks into a duplicate
+    /// that lasts 13. The snapshot there carries what the identity slice added (v0.3.2): every claim with its
+    /// position, as its claimant made it, the open episode's length, and the claims the evaluator keeps to set later
+    /// readings against. Left out, the restored count would begin the episode again at the resume and end it 4 ticks
+    /// long, where it is the longest the run has had.
     ///
-    /// Why the duplicate stays open with claims resolved by position: it is the rule's known limit, between vehicles
-    /// close together. Two vehicles drive 27 m apart, and a name that stands for one of them at one custodian stands
-    /// for the other at the second. The second reads the first's claim by that name onto its track of the other
-    /// vehicle, since a claim's own name outweighs 27 m at the constants the code has, and so never meets it on the
-    /// slot it holds itself. If the constants or the engine move the run off that, this test says so: choose a seed
-    /// and a length again whose half falls inside a duplicate.
+    /// Thirteen ticks is as long as a duplicate open at the resume gets in Crossing at the constants the code has:
+    /// of its first 3,000 seeds, 33 have one open there, and this is one of the two longest. The duplicate over 30 s
+    /// that this case stood on while the claimant's error was 20 m (seed 215, 77 s between two vehicles 27 m apart,
+    /// whose names were crossed between two drones) is not in that run at 10 m. Here two vehicles stand a metre apart
+    /// at a road node inside the parity inputs' watch area, where each has two slots, and four drones hold them. The
+    /// count sets an estimate against the nearest vehicle, the lower id where two stand at one point, so all four are
+    /// one vehicle's custodians, two to a slot index. (The other seed that long, 1136, is two vehicles passing 23 m
+    /// apart; seed 2052 resumes 3 ticks into a plain trade of 10, a drone outbid and not yet at its next round, which
+    /// is no longer than an earlier one in its run.) If the constants or the engine move the run off it, this test
+    /// says so: choose a seed again whose half falls inside a duplicate.
     #[test]
-    #[ignore = "v0.3.2: at the tuned constants seed 215 has no duplicate at its resume; the next commit lists another case"]
     fn the_open_duplicate_parity_case_resumes_inside_a_duplicate_with_its_claims_positions() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let cases = std::fs::read_to_string(root.join("tools/parity/cases.txt")).unwrap();
@@ -5805,12 +5809,13 @@ mod tests {
             s.step();
             open = if duplicate(&s).is_some() { open + 1 } else { 0 };
         }
+        // The premise: a vehicle is duplicated at the resume, and has been for some ticks, so the episode's length so
+        // far is state that only the snapshot can carry.
         let (vehicle, one, other) = duplicate(&s).expect("a vehicle is duplicated at the resume");
-        assert!(open > 300, "open for {open} ticks at the resume: over 30 s");
-        let count = s.evaluation().identity.duplicate_custody;
-        assert_eq!((count.longest_s * 10.0).round() as u64, open);
+        assert!(open > 1, "open for {open} ticks at the resume");
+        let before = s.evaluation().identity.duplicate_custody;
         // The snapshot's claims carry their positions: each of the two custodians holds the other's claim as that drone
-        // made it, on the vehicle, under another name than its own for the slot.
+        // made it, on the vehicle and on the slot index they share.
         let claim_of = |s: &Sim, reader: NodeId, holder: NodeId| {
             let brain = s.drone(reader).unwrap().brain.custody().unwrap();
             (brain.claims().get(holder).and_then(|c| c.on))
@@ -5821,7 +5826,6 @@ mod tests {
             .horiz();
         let (a, c) = (claim_of(&s, one, other), claim_of(&s, other, one));
         assert!((a.pos - truth).norm() < 50.0 && (c.pos - truth).norm() < 50.0);
-        assert_ne!(a.slot.track, c.slot.track, "under two names");
         assert_eq!(a.slot.index, c.slot.index);
         // Restored from there, as the WASM runner does, the run goes on tick for tick to the duplicate's end and
         // 10 s past it, and the restored count has the whole episode.
@@ -5842,12 +5846,16 @@ mod tests {
                 after += 1;
             }
         }
+        // The duplicate went on past the resume, and the restored count has it whole: it is the longest of the run so
+        // far, which it is only by its ticks on both sides of the resume.
         assert!(
-            length > open + 100,
+            length > open,
             "{length} ticks, {open} of them before the resume"
         );
-        let longest = resumed.evaluation().identity.duplicate_custody.longest_s;
-        assert_eq!((longest * 10.0).round() as u64, length);
+        let after = resumed.evaluation().identity.duplicate_custody;
+        assert_eq!(after, s.evaluation().identity.duplicate_custody);
+        assert_eq!((after.longest_s * 10.0).round() as u64, length);
+        assert!(((before.longest_s * 10.0).round() as u64) < length);
     }
 
     /// The relay gives up a slot in flight (§7.4). Drone 5 holds a slot when it is cut off, and climbs holding it. The
