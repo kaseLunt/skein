@@ -36,8 +36,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  ARMS, ARM_NAMES, CONTRASTS, FAMILIES, SEEDS, chartFiles, compactJson, derivedMismatches, differences, fail, runFigures,
-  stepMoves, stepScenario, sweepFigures,
+  ARM_NAMES, CONTRASTS, FAMILIES, SEEDS, armRuns, chartFiles, compactJson, derivedMismatches, differences, fail, limiter,
+  runArgs, stepMoves, stepScenario, sweepFigures,
 } from './why-decentralized-lib.mjs';
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -91,39 +91,14 @@ execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inher
 const SKEIN = join('target', 'release', 'skein');
 
 // One `skein run` a core, less two: each is one thread.
-const workers = Math.max(1, availableParallelism() - 2);
-let running = 0;
-const waiting = [];
-async function skein(...args) {
-  if (running >= workers) await new Promise((go) => waiting.push(go));
-  running += 1;
-  try {
-    return JSON.parse((await promisify(execFile)(SKEIN, args, { maxBuffer: 1 << 28 })).stdout);
-  } finally {
-    running -= 1;
-    waiting.shift()?.();
-  }
-}
+const limit = limiter(Math.max(1, availableParallelism() - 2));
+const skein = (...args) => limit(async () => JSON.parse((await promisify(execFile)(SKEIN, args, { maxBuffer: 1 << 28 })).stdout));
 
 // A scenario's text, an arm and a seed fix a run, so a step whose scenario is another's to the letter (no disruption
 // in the two families built from Cut Off; 15 drones cut for 240 s in both) is run once.
 const made = new Map();
 /// Every arm of the scenario at `path` on seeds `1..=seeds`, each arm's runs in seed order.
-async function arms(path, seeds) {
-  const text = readFileSync(path, 'utf8');
-  const one = (arm, seed) => {
-    const key = JSON.stringify([text, arm, seed]);
-    if (!made.has(key)) {
-      made.set(key, skein('run', '--scenario', path, '--seed', String(seed), '--team-watch', 'true', ...ARMS[arm].flags).then((r) => {
-        if (r.arm !== ARMS[arm].run || r.seed !== seed) fail(`${path}: the ${arm} run of seed ${seed} is named ${r.arm}, seed ${r.seed}`);
-        return runFigures(r);
-      }));
-    }
-    return made.get(key);
-  };
-  const runs = await Promise.all(ARM_NAMES.map((arm) => Promise.all(Array.from({ length: seeds }, (_, i) => one(arm, i + 1)))));
-  return Object.fromEntries(ARM_NAMES.map((arm, i) => [arm, runs[i]]));
-}
+const arms = (path, seeds) => armRuns((p, arm, seed) => skein(...runArgs(p, arm, seed)), made, path, readFileSync(path, 'utf8'), seeds);
 
 /// A step's scenario, written under target/ and checked against the committed one: only its window differs (and the
 /// two paths, which point at the same files).
