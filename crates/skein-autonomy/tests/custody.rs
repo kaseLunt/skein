@@ -964,6 +964,214 @@ fn a_claim_arriving_with_the_renaming_report_still_shows_its_holder() {
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
 }
 
+/// The fault this slice is for (M2 spec §5.1), at a searcher: a teammate holds the vehicle under a name this drone
+/// has no track of. Read by name, the slot of this drone's own track stood free and it took it: two custodians of one
+/// vehicle, neither ever contending with the other.
+#[test]
+fn a_drone_does_not_claim_a_vehicle_a_teammate_holds_under_another_name() {
+    let mut r = Run::new();
+    // Drone 1 sees the vehicle from tick 1 and names it (1, 0). Drone 2 holds it as (2, 0) at a bid drone 1 cannot
+    // beat, and gossips its claim each second. Drone 1 hears no report of drone 2's, so the two names never meet.
+    let mut reported = Vec::new();
+    for k in 1..=39 {
+        let inbox = if k % 10 == 1 {
+            vec![claim_msg(2, k - 1, slot(id(2, 0)), vehicle(k - 1), 10.0)]
+        } else {
+            Vec::new()
+        };
+        r.tick(k, &inbox, &[det(k, vehicle(k))]);
+        reported.extend(r.reports());
+    }
+    // The premise: its one track of the vehicle is its own (1, 0), confirmed, and it holds none named (2, 0).
+    let tracks = r.brain.perception().tracks();
+    assert_eq!(
+        tracks.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![id(1, 0)]
+    );
+    assert!(tracks[0].is_confirmed());
+    // Its rounds at ticks 9 to 39 leave it searching: the slot of its own track is drone 2's, as its card lists it.
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(
+        (r.out.record.claims.iter())
+            .map(|c| (c.holder, c.slot))
+            .collect::<Vec<_>>(),
+        vec![(2, Some(slot(id(1, 0))))]
+    );
+    // And it leaves the reporting to the holder: a track somebody holds is not announced.
+    assert_eq!(reported, Vec::<TrackId>::new());
+    // The premise: with no claim heard it takes the slot at its second round, and reports the track.
+    let mut alone = Run::new();
+    alone.watch(1, 19);
+    assert!(matches!(alone.brain.duty(), Duty::Custody { slot: s, .. } if s == slot(id(1, 0))));
+}
+
+/// The same fault at a custodian: a claim on its vehicle under another name, at a higher bid, outbids it, and the
+/// hand-over ends on the new custodian's report under that other name.
+#[test]
+fn a_custodian_is_outbid_by_a_claim_on_its_vehicle_under_another_name() {
+    let mut r = Run::new();
+    r.watch(1, 25);
+    let own = slot(id(1, 0));
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == own));
+    // Drone 2 claims the vehicle as (2, 0), a few metres from where drone 1 holds it, with a far higher bid.
+    let theirs = claim_msg(
+        2,
+        25,
+        slot(id(2, 0)),
+        vehicle(25) + Vec2::new(4.0, -3.0),
+        10.0,
+    );
+    r.tick(26, &[theirs], &[det(26, vehicle(26))]);
+    r.watch(27, 29);
+    assert!(
+        r.brain.perception().track(id(2, 0)).is_none(),
+        "the premise: drone 1 holds no track under the claim's name"
+    );
+    assert!(
+        matches!(r.brain.duty(), Duty::Handover { to: 2, slot, .. } if slot == own),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
+    // Make-before-break across the two names: drone 2's report of (2, 0) fuses into drone 1's track by position.
+    r.watch(30, 34);
+    let theirs = report(2, 34, id(2, 0), vehicle(34), Vec2::new(10.0, 0.0));
+    r.tick(35, &[theirs], &[det(35, vehicle(35))]);
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 });
+}
+
+/// The other half of the fault: a claim under this drone's own name for its track, on another vehicle. Read by name
+/// it took the drone's slot (`an_outbid_custodian_keeps_watching_until_the_new_one_reports` is that claim placed on
+/// the drone's own vehicle). Read by position it is set against none of the drone's slots, and is still passed on.
+#[test]
+fn a_claim_under_the_drones_own_name_on_another_vehicle_does_not_take_its_slot() {
+    let mut r = Run::new();
+    r.watch(1, 25);
+    let own = slot(id(1, 0));
+    // Drone 2 holds a vehicle 600 m north under the name (1, 0), and bids far higher, second after second.
+    let there = Vec2::new(1700.0, 2100.0);
+    for k in 26..=59 {
+        let inbox = if k % 10 == 6 {
+            vec![claim_msg(2, k - 1, own, there, 10.0)]
+        } else {
+            Vec::new()
+        };
+        r.tick(k, &inbox, &[det(k, vehicle(k))]);
+        assert!(
+            matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == own),
+            "tick {k}: {:?}",
+            r.brain.duty()
+        );
+    }
+    // Tick 59 is a round. The card lists the drone alone on its slot; the gossip carries drone 2's claim as it was
+    // made, for a drone further on that may hold that vehicle.
+    assert_eq!(
+        (r.out.record.claims.iter())
+            .map(|c| (c.holder, c.slot))
+            .collect::<Vec<_>>(),
+        vec![(1, Some(own))]
+    );
+    let relayed = r.out.outbox.iter().find_map(|o| match &o.payload {
+        Payload::Allocation { claims, .. } => claims.iter().find(|c| c.holder == 2).copied(),
+        _ => None,
+    });
+    assert_eq!(
+        relayed,
+        Some(Claim {
+            holder: 2,
+            on: Some(Claimed {
+                slot: own,
+                pos: there
+            }),
+            bid: 10.0,
+            tick: 55,
+        })
+    );
+}
+
+#[test]
+fn a_drones_claim_says_where_it_holds_the_slots_track_on_the_tick_it_is_made() {
+    let mut r = Run::new();
+    // A searcher's claim is on no slot, and carries no position.
+    r.tick(9, &[], &[]);
+    assert_eq!(gossip(&r).expect("a round on tick 9").0.on, None);
+    // It claims the vehicle at tick 19: the claim carries its own estimate of the track's position then.
+    r.watch(10, 19);
+    let own = slot(id(1, 0));
+    let held_at = |r: &Run| r.brain.perception().track(own.track).unwrap().est.pos();
+    let (claim, _) = gossip(&r).expect("a round on tick 19");
+    let first = held_at(&r);
+    assert_eq!(
+        (claim.on, claim.tick),
+        (
+            Some(Claimed {
+                slot: own,
+                pos: first
+            }),
+            19
+        )
+    );
+    assert!((first - vehicle(19)).norm() < 10.0, "{first:?}");
+    // A second on the vehicle has driven 10 m, and the next claim says so.
+    r.watch(20, 29);
+    let (claim, _) = gossip(&r).expect("a round on tick 29");
+    assert_eq!(
+        (claim.on, claim.tick),
+        (
+            Some(Claimed {
+                slot: own,
+                pos: held_at(&r)
+            }),
+            29
+        )
+    );
+    assert!(held_at(&r).e > first.e + 5.0);
+    // Its own claim in its table is the one it sent.
+    assert_eq!(r.brain.claims().get(1), Some(claim));
+}
+
+/// A round lists each claim of another drone's that it read, with what it resolved to, for the evaluator; a tick with
+/// no round lists none, and the drone's own claim is never among them.
+#[test]
+fn a_round_lists_the_claims_it_read_and_what_each_resolved_to() {
+    use skein_model::view::{Resolution, Resolved};
+    let mut r = Run::new();
+    r.watch(1, 25);
+    let own = slot(id(1, 0));
+    // Three claims heard at tick 26: on the drone's vehicle under another name; under its own name on a vehicle 600 m
+    // north; and under a name it does not know, 900 m south.
+    let inbox = [
+        claim_msg(2, 25, slot(id(2, 0)), vehicle(25), 0.01),
+        claim_msg(3, 25, own, Vec2::new(1700.0, 2100.0), 0.01),
+        claim_msg(4, 25, slot(id(4, 7)), Vec2::new(1700.0, 600.0), 0.01),
+    ];
+    r.tick(26, &inbox, &[det(26, vehicle(26))]);
+    assert_eq!(r.out.resolutions, Vec::new(), "tick 26 is no round");
+    r.watch(27, 28);
+    assert_eq!(r.out.resolutions, Vec::new());
+    r.watch(29, 29);
+    let read = |holder, named, to| Resolution {
+        holder,
+        tick: 25,
+        named,
+        to,
+    };
+    assert_eq!(
+        r.out.resolutions,
+        vec![
+            read(2, id(2, 0), Resolved::Track(id(1, 0))),
+            read(3, id(1, 0), Resolved::Elsewhere),
+            read(4, id(4, 7), Resolved::Unknown),
+        ]
+    );
+    // The next tick's list is empty again, and a round a lease later reads none of them.
+    r.watch(30, 30);
+    assert_eq!(r.out.resolutions, Vec::new());
+    r.watch(31, 79);
+    assert_eq!(r.out.resolutions, Vec::new(), "tick 79: every claim lapsed");
+}
+
 #[test]
 fn coverage_cells_go_back_only_into_an_emptied_brain_and_only_one_per_grid_cell() {
     let w = world();

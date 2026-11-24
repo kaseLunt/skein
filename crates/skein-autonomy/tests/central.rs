@@ -298,6 +298,68 @@ fn a_drone_whose_slot_goes_to_another_keeps_watching_until_that_one_reports() {
     assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 });
 }
 
+/// The central arm's half of the fault, at a drone (design note `2026-11-24-identity-under-scarcity`): the station
+/// names the vehicle otherwise than the drone does, and gives its slot to another drone. Read by name, the drone's own
+/// slot was given to nobody: it let go at once, with no successor to wait for. Read by position the station's slot is
+/// on the drone's own track, and it hands over make-before-break as in the auction.
+#[test]
+fn a_drone_hands_over_to_the_holder_the_station_names_under_another_name() {
+    let mut r = Run::custodian();
+    // The station holds the vehicle as (9, 9) and gives that slot to drone 2. Drone 1 is counted on and given none.
+    let theirs = slot(id(9, 9));
+    r.hear(26, order(25, &[(theirs, 2, vehicle(25))], &[1]));
+    r.watch(27, 29);
+    assert!(
+        r.brain.perception().track(theirs.track).is_none(),
+        "the premise: the drone holds no track under the station's name"
+    );
+    assert!(
+        matches!(r.brain.duty(), Duty::Handover { to: 2, slot, .. } if slot == OWN),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
+    // Drone 2's report of the vehicle, under whatever name, completes it.
+    r.watch(30, 34);
+    r.hear(
+        35,
+        report(2, 34, theirs.track, vehicle(34), Vec2::new(10.0, 0.0)),
+    );
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 });
+}
+
+/// And the other half: the station gives another drone a slot it names as this drone names its own track, on another
+/// vehicle. Read by name this drone's slot was that drone's, and it handed its vehicle over to a drone that was never
+/// coming. Read by position the station's slot is on none of its tracks, and the station gave its own to nobody:
+/// released, as the station ordered.
+#[test]
+fn a_slot_the_station_names_as_the_drone_names_its_own_is_not_its_own_on_another_vehicle() {
+    let mut r = Run::custodian();
+    // The station's (1, 0) is a vehicle 600 m north, given to drone 2. Of the drone's own vehicle the station says
+    // nothing: it holds no track of it.
+    r.hear(26, order(25, &[(OWN, 2, Vec2::new(1700.0, 2100.0))], &[1]));
+    r.watch(27, 29);
+    assert!(
+        matches!(r.brain.duty(), Duty::Search { .. }),
+        "{:?}",
+        r.brain.duty()
+    );
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Outbid {
+            by: GROUND_STATION,
+            los_loss_s: None
+        }
+    );
+    // The premise: the same order with the station's slot placed on the drone's vehicle is a hand-over to drone 2
+    // (`a_drone_whose_slot_goes_to_another_keeps_watching_until_that_one_reports`).
+    let mut same = Run::custodian();
+    same.hear(26, order(25, &[(OWN, 2, vehicle(25))], &[1]));
+    same.watch(27, 29);
+    assert!(matches!(same.brain.duty(), Duty::Handover { to: 2, .. }));
+}
+
 /// Another vehicle's slot, 300 m north of the drone, and the station's position for its track.
 const OTHER: SlotId = SlotId {
     track: TrackId { origin: 3, seq: 0 },
