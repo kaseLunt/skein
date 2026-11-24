@@ -19,13 +19,15 @@ use skein_autonomy::custody::track_priority;
 pub use skein_autonomy::ledger::LastMeasured;
 use skein_autonomy::ledger::{PictureLedger, TRAIL_PERIOD_TICKS};
 use skein_autonomy::station::{Contact, Receipt};
-use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
-use skein_model::geom::{Vec2, Vec3};
-use skein_model::mission::{CellGrid, MissionIntent, area_priority};
-use skein_model::msg::{
-    GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, SlotId, TrackId,
+use skein_autonomy::{
+    CustodyBrain, DroneAutonomy, Duty, FleetEntry, PatrolBrain, StationBrain, Track,
 };
-use skein_model::params::TrackingParams;
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::{CellGrid, MissionArea, MissionIntent, area_priority};
+use skein_model::msg::{
+    GROUND_STATION, Held, Message, NodeId, OperatorInput, ScheduledInput, SlotId, TrackId,
+};
+use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
@@ -484,6 +486,11 @@ pub struct Sim {
     detected: Vec<bool>,
     vehicle_ground: Vec<Vec2>,
     vehicle_truth: Vec<VehicleTruth>,
+    /// Step 8's input to the evaluator's identity count, refilled every tick: how many custody slots each vehicle has
+    /// by the truth (`true_slots`), and each drone's duty with its own estimate of its slot's track. Scratch, outside
+    /// the state and the digest.
+    vehicle_slots: Vec<u8>,
+    on_duty: Vec<Held>,
     /// The operator picture's identities and estimates before this tick's station step: a drop's coasted estimate, the
     /// duplicate rule's fallback; refilled from the state in step 7, so exact after a restore.
     picture_before: Vec<(TrackId, Vec2)>,
@@ -631,6 +638,8 @@ impl Sim {
             detected: vec![false; vehicle_count],
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
+            vehicle_slots: Vec::with_capacity(vehicle_count),
+            on_duty: Vec::with_capacity(n),
             picture_before: Vec::new(),
             conditions: BTreeMap::new(),
             contact_before: vec![(false, None); n],
@@ -1251,6 +1260,24 @@ impl Sim {
             &self.vehicle_truth,
             st.drones.iter().map(|d| d.brain.perception().tracks()),
         );
+        // Duplicate custody and the counts beside it (M2 spec §13), on the state at the end of the tick: each vehicle's
+        // slots by the truth, and each drone's duty by its own state. Read here and by nothing else.
+        let intent = st.station.intent();
+        self.vehicle_slots.clear();
+        self.vehicle_slots.extend(
+            self.vehicle_truth
+                .iter()
+                .map(|v| true_slots(intent, &self.mission.areas, custody, v.pos)),
+        );
+        self.on_duty.clear();
+        self.on_duty
+            .extend(st.drones.iter().filter_map(|d| on_duty(d.brain.custody()?)));
+        st.evaluator
+            .identity(&self.vehicle_truth, &self.vehicle_slots, &self.on_duty);
+        st.evaluator.names(
+            &self.vehicle_truth,
+            st.drones.iter().map(|d| d.brain.perception().tracks()),
+        );
         // How many custody drones have no live order of the station's: all of them, unless the station allocates.
         let (mut custody_drones, mut without_order) = (0, 0);
         for c in st.drones.iter().filter_map(|d| d.brain.custody()) {
@@ -1712,6 +1739,40 @@ fn custody_takes<'a>(
     })
 }
 
+/// How many custody slots a vehicle at `pos` has by the truth, for the evaluator's count of the custodians beyond them
+/// (`IdentitySummary`): the slot rule (`track_priority`) at the vehicle's true position, under the operator's intent as
+/// the station holds it, for a track the operator has not set to high priority. That setting gives a second slot to
+/// an identity and to no place, so the truth cannot say which vehicle has it: a vehicle's slots are its position's.
+fn true_slots(
+    intent: &MissionIntent,
+    areas: &[MissionArea],
+    custody: &CustodyParams,
+    pos: Vec2,
+) -> u8 {
+    let priority = intent.priority(areas, pos);
+    if priority.unwrap_or(custody.outside_priority) >= custody.high_priority {
+        2
+    } else {
+        1
+    }
+}
+
+/// A drone's duty as the evaluator's identity count reads it (M2 spec §13): the slot it holds or hands over, with its
+/// own estimate of the position of the track it holds under that slot's identity. None while it searches, or holds no
+/// track under that identity.
+fn on_duty(brain: &CustodyBrain) -> Option<Held> {
+    let (slot, handover) = match brain.duty() {
+        Duty::Search { .. } => return None,
+        Duty::Custody { slot, .. } => (slot, false),
+        Duty::Handover { slot, .. } => (slot, true),
+    };
+    Some(Held {
+        slot,
+        pos: brain.perception().track(slot.track)?.est.pos(),
+        handover,
+    })
+}
+
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
@@ -1739,11 +1800,14 @@ fn custody_takes<'a>(
 /// schedule (the seq, the last plan sent and the last that listed anyone), and the passing turns a helper needs; 11:
 /// each custody brain's order, the newest station assignment that covers it (`central::Order`: `None` in every arm but
 /// the central comparison arm), the appended assignment payload, and the evaluator's counts per 10 s of what the team
-/// watches and of the drone-ticks spent with no live order (`Evaluator::watch`, `Evaluator::orders`)).
+/// watches and of the drone-ticks spent with no live order (`Evaluator::watch`, `Evaluator::orders`); 12: the
+/// evaluator's identity count (`Evaluator::identity`, `Evaluator::names`): the ticks and samples counted, the episodes
+/// of duplicate custody and of vehicles with no drone on duty with each vehicle's open one, the custodian-ticks
+/// beyond a vehicle's slots, and the names on two vehicles and vehicles under two names).
 /// One number covers a milestone in progress, and its layout may change under that number as the milestone's state
-/// grows: 10 was M2c's and is released as v0.2, so the central arm's state takes 11. Nothing keeps a snapshot across
-/// builds.
-const SNAPSHOT_FORMAT: u32 = 11;
+/// grows: 10 was M2c's and is released as v0.2, so the central arm's state takes 11, released as v0.3, and the
+/// identity count's takes 12. Nothing keeps a snapshot across builds.
+const SNAPSHOT_FORMAT: u32 = 12;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -2031,7 +2095,7 @@ mod tests {
     use crate::evaluator::Churn;
     use crate::frame::{CONTACT_STRIDE, LINK_STRIDE, TRACK_STRIDE};
     use crate::scenario::{Fleet, FleetSpec, LinkCut, MastSpec};
-    use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
+    use crate::testworld::{crossing_bundle, radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
     use skein_autonomy::station::Contact;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
@@ -2237,9 +2301,241 @@ mod tests {
             b.state.evaluator = Evaluator::new(b.vehicles().len());
         }
         assert!(a.evaluation().mesh_contact.unwrap() < 0.9);
+        // The identity count had drones on duty to read, and duplicates among them.
+        let identity = a.evaluation().identity;
+        let vehicles = a.vehicles().len() as u64;
+        assert_eq!(identity.ticks, 600);
+        assert!(identity.unattended_vehicles.episodes.vehicle_ticks < 600 * vehicles);
+        assert!(identity.duplicate_custody.vehicle_ticks > 0);
+        assert!(identity.names.vehicles_under_two_names.total > 0);
         let mut wiped = a.state.clone();
         wiped.evaluator = b.state.evaluator.clone();
         assert_eq!(wiped, b.state);
+    }
+
+    #[test]
+    fn a_vehicle_has_the_slots_of_its_true_position_under_the_operators_intent() {
+        let custody = CustodyParams::default();
+        let square = |priority: f64, lo: f64, hi: f64| MissionArea {
+            name: "a".into(),
+            priority,
+            polygon: vec![
+                Vec2::new(lo, lo),
+                Vec2::new(hi, lo),
+                Vec2::new(hi, hi),
+                Vec2::new(lo, hi),
+            ],
+        };
+        // The scenario's areas: priority 1 from 0 to 100 m, priority 2 from 200 to 300 m.
+        let areas = [square(1.0, 0.0, 100.0), square(2.0, 200.0, 300.0)];
+        let (ordinary, high, outside) = (
+            Vec2::new(50.0, 50.0),
+            Vec2::new(250.0, 250.0),
+            Vec2::new(500.0, 500.0),
+        );
+        let mut intent = MissionIntent::default();
+        let slots = |intent: &MissionIntent, pos: Vec2| true_slots(intent, &areas, &custody, pos);
+        // Two slots inside the priority-2 area, one in the ordinary area and one outside them all.
+        assert_eq!(
+            (
+                slots(&intent, ordinary),
+                slots(&intent, high),
+                slots(&intent, outside)
+            ),
+            (1, 2, 1)
+        );
+        // An area the operator drew counts as the scenario's do, by the station's copy of the intent.
+        intent.areas.push(square(2.0, 400.0, 600.0));
+        assert_eq!(
+            (
+                slots(&intent, ordinary),
+                slots(&intent, high),
+                slots(&intent, outside)
+            ),
+            (1, 2, 2)
+        );
+        // A track the operator set to high priority has two slots by its identity, wherever it is; no vehicle has
+        // them by that. The vehicles' slots are the slot rule's for any other track, as the drones and the
+        // operator's view apply it.
+        let (set_high, other) = (TrackId { origin: 3, seq: 1 }, TrackId { origin: 4, seq: 1 });
+        intent.set_high(set_high, true);
+        for pos in [ordinary, high, outside, Vec2::new(150.0, 150.0)] {
+            assert_eq!(
+                track_priority(&intent, &areas, &custody, set_high, pos).1,
+                2
+            );
+            let rule = track_priority(&intent, &areas, &custody, other, pos).1;
+            assert_eq!(slots(&intent, pos), rule);
+        }
+        // The threshold is `custody.high_priority`, inclusive: an area just under it gives one slot.
+        let under = [square(1.99, 0.0, 100.0)];
+        assert_eq!(
+            true_slots(&MissionIntent::default(), &under, &custody, ordinary),
+            1
+        );
+    }
+
+    #[test]
+    fn the_identity_count_is_a_recount_of_the_drones_own_state_against_the_truth() {
+        // Crossing, seed 3, to its end: six drones and four vehicles that pass each other. The evaluator's count is
+        // made again here from each drone's duty and tracks and the vehicles' true poses, tick by tick, as M1b's
+        // `custody_quality` read them, and from a snapshot taken inside a duplicate, and all three agree.
+        let b = Arc::new(crossing_bundle());
+        let mut s = Sim::new(Arc::clone(&b), 3);
+        let mut resumed: Option<Sim> = None;
+        let n = s.vehicles().len();
+        // One run-length count: the episodes that ended (their lengths) and each vehicle's open one.
+        #[derive(Default)]
+        struct Runs {
+            ended: Vec<u64>,
+            open: Vec<u64>,
+        }
+        impl Runs {
+            fn tick(&mut self, k: usize, holds: bool) {
+                if holds {
+                    self.open[k] += 1;
+                } else if self.open[k] > 0 {
+                    self.ended.push(std::mem::take(&mut self.open[k]));
+                }
+            }
+            /// `(episodes, their ticks, those over 30 s, their ticks, the longest in ticks)`, open ones ended here.
+            fn figures(&self) -> (u64, u64, u64, u64, u64) {
+                let all: Vec<u64> = (self.ended.iter().chain(&self.open))
+                    .copied()
+                    .filter(|&r| r > 0)
+                    .collect();
+                let long: Vec<u64> = all.iter().copied().filter(|&r| r > 300).collect();
+                (
+                    all.len() as u64,
+                    all.iter().sum(),
+                    long.len() as u64,
+                    long.iter().sum(),
+                    all.iter().copied().max().unwrap_or(0),
+                )
+            }
+        }
+        let fresh = || Runs {
+            ended: Vec::new(),
+            open: vec![0; n],
+        };
+        fn distinct<T: Ord>(mut list: Vec<T>) -> usize {
+            list.sort_unstable();
+            list.dedup();
+            list.len()
+        }
+        let (mut duplicated, mut unattended) = (fresh(), fresh());
+        let (mut surplus, mut surplus_two_names) = (0u64, 0u64);
+        let (mut shared_names, mut split_vehicles) = (0u64, 0u64);
+        // The true vehicle nearest `p`, ties to the lower index, if within 50 m.
+        let stands_for = |truth: &[Vec2], p: Vec2| {
+            truth
+                .iter()
+                .enumerate()
+                .map(|(k, g)| (k, (*g - p).norm()))
+                .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+                .filter(|&(_, gap)| gap <= 50.0)
+                .map(|(k, _)| k)
+        };
+        for _ in 0..s.duration_ticks() {
+            s.step();
+            if let Some(r) = &mut resumed {
+                r.step();
+            }
+            let truth: Vec<Vec2> = s
+                .vehicles()
+                .iter()
+                .map(|v| vehicles::pose(v, &b.roads, &b.terrain).0.horiz())
+                .collect();
+            // Per vehicle: its custodians' slots, and how many drones are on duty on it.
+            let mut custodians: Vec<Vec<SlotId>> = vec![Vec::new(); n];
+            let mut on = vec![0u32; n];
+            let mut vehicles_of: BTreeMap<TrackId, Vec<usize>> = BTreeMap::new();
+            let mut names_of: Vec<Vec<TrackId>> = vec![Vec::new(); n];
+            for d in s.drones() {
+                let brain = d.brain.custody().expect("Crossing flies the custody brain");
+                for t in brain.perception().tracks() {
+                    if let Some(k) = stands_for(&truth, t.est.pos()).filter(|_| t.is_confirmed()) {
+                        vehicles_of.entry(t.id).or_default().push(k);
+                        names_of[k].push(t.id);
+                    }
+                }
+                let (slot, custody) = match brain.duty() {
+                    Duty::Search { .. } => continue,
+                    Duty::Custody { slot, .. } => (slot, true),
+                    Duty::Handover { slot, .. } => (slot, false),
+                };
+                let Some(track) = brain.perception().track(slot.track) else {
+                    continue;
+                };
+                let Some(k) = stands_for(&truth, track.est.pos()) else {
+                    continue;
+                };
+                on[k] += 1;
+                if custody {
+                    custodians[k].push(slot);
+                }
+            }
+            for k in 0..n {
+                let c = &custodians[k];
+                let shares_an_index =
+                    (0..c.len()).any(|i| (0..i).any(|j| c[i].index == c[j].index));
+                duplicated.tick(k, shares_an_index);
+                unattended.tick(k, on[k] == 0);
+                // Crossing has no areas and this run no orders: every vehicle has the one slot.
+                let extra = (c.len() as u64).saturating_sub(1);
+                surplus += extra;
+                if distinct(c.iter().map(|slot| slot.track).collect()) > 1 {
+                    surplus_two_names += extra;
+                }
+                split_vehicles += u64::from(distinct(names_of[k].clone()) > 1);
+            }
+            shared_names += (vehicles_of.into_values())
+                .filter(|on| distinct(on.clone()) > 1)
+                .count() as u64;
+            // Inside a duplicate that has lasted 10 s: a second run goes on from a snapshot of this one.
+            if resumed.is_none() && duplicated.open.iter().any(|&run| run >= 100) {
+                let mut r = Sim::new(Arc::clone(&b), 3);
+                r.load_snapshot(&s.snapshot()).unwrap();
+                resumed = Some(r);
+            }
+        }
+        let i = s.evaluation().identity;
+        let figures = |e: &crate::evaluator::EpisodeSummary| {
+            (
+                e.episodes,
+                e.vehicle_ticks,
+                e.over_30s,
+                e.over_30s_vehicle_ticks,
+                (e.longest_s * 10.0).round() as u64,
+            )
+        };
+        assert_eq!(figures(&i.duplicate_custody), duplicated.figures());
+        assert_eq!(
+            figures(&i.unattended_vehicles.episodes),
+            unattended.figures()
+        );
+        let c = &i.surplus_custodians;
+        assert_eq!(
+            (c.custodian_ticks, c.custodian_ticks_under_two_names),
+            (surplus, surplus_two_names)
+        );
+        assert_eq!(
+            (
+                i.names.names_on_two_vehicles.total,
+                i.names.vehicles_under_two_names.total
+            ),
+            (shared_names, split_vehicles)
+        );
+        // The premises: the run has what the count is for, a duplicate over 30 s among them.
+        assert_eq!(i.ticks, s.duration_ticks());
+        assert!(i.duplicate_custody.over_30s >= 1 && i.duplicate_custody.episodes > 10);
+        assert!(i.unattended_vehicles.episodes.vehicle_ticks > 0);
+        assert!(surplus_two_names > 0 && surplus_two_names < surplus);
+        assert!(shared_names > 0 && split_vehicles > 0);
+        // The resumed run ends on the same count and the same state.
+        let resumed = resumed.expect("a duplicate lasted 10 s");
+        assert_eq!(resumed.evaluation().identity, i);
+        assert_eq!(resumed.digest(), s.digest());
     }
 
     #[test]
