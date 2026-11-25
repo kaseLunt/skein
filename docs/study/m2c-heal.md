@@ -1,5 +1,8 @@
 # M2c Heal — study note
 
+2026-11-25: this note's figures are as read when it was written. The files it links have been made again since, on
+later code, and the table at its end, [Since this note](#since-this-note), lists what moved.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the idea, the key rules and
 equations, the tuning, the measured results, and where each piece breaks. This one covers the engine part of M2c Heal
 as merged, `main` at `9659fc8`; line numbers in code links are that commit's. The
@@ -599,3 +602,26 @@ named from the station's own reading, and the order's receipt (release note, "On
 group stays", which the 40 seeds point at; relay tasks planned by the station, so that a relay is placed and a second
 one can be shed; the airtime budget, since slices and re-sends cost no capacity today; and the comparison against a
 central controller. None of those four is built.
+
+## Since this note
+
+Since v0.3.2 a drone reads a teammate's claim by position, so every run is another run, and the files this note cites
+were made again on that code ([design note](../specs/2026-11-24-identity-under-scarcity.md)).
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Heard again 18.7 s into the outage at the median, 23.1 s at the p90, 30.9 s at the most | §1; §9's table | 19.1 s, 23.3 s and 28.9 s. The least is 7.9 s, as it was | `check-reconnect.json`: `median_s`, `p90_s`, the largest `reconnect_s` | `325a67b` |
+| The order on every drone 3.6 s after the heal at the median and 7.6 s at the most, over the 34 seeds in which it was made inside the outage | §3; §9's table | 4.0 s and 6.6 s, over 31 seeds | `check-reconnect.json`: `order_after_heal_median_s`, `order_after_heal_max_s`, `orders_in_episode` | `325a67b` |
+| Cut Off's two sides agree on every cell 38 to 47 s after the heal | §4; §9's table | 35 to 47 s. The median is 46 s, as it was | `check-intent.json`, `coverage_agreed_s` | `585243d` |
+| Every climber is named 2.9 to 29.1 s after it climbs | §6 | 2.9 to 27.1 s | `check-reconnect.json`: each climb's `named_s` less its `climbed_s` | `325a67b` |
+| Seed 1: drone 3 climbs at 29.0 s; the station hears a drone again at 37.8 s, after 12.9 s; its heartbeat names drone 3 at 38.1 s; every drone holds the order at 40.1 s, 2.3 s after the heal | §8's table | 32.7 s; 43.8 s, after 18.9 s; 44.1 s; 50.1 s, 6.3 s after the heal. The rows at 0.5 s, 24.9 s and 28.0 s stand | `check-reconnect.json`, seed 1 | `325a67b` |
+| The intent gate's bound is "the first baseline's X(34) rounded up", read from `check-intent.json` | §9, `check-intent` | The bound is 1 s, as it was. The file is no longer the first baseline: it is the gate's own run on the later code, and its `baseline` is false. The first baseline is the file as `585243d` holds it | `check-intent.json`: `bound_s`, `baseline` | `585243d` |
+| "On Stranded's baseline X(60) is 19.2 s and X(96) is 25.4 s", the sorted `reconnect_s` of `check-reconnect.json` | §9, "Why the bounds are X(60) and X(96)" | The bounds are 20 s and 26 s, as they were. The file is no longer the first baseline: it is the gate's own run on the later code, its `baseline` is false, and its sorted `reconnect_s` give 19.8 s and 25.5 s. The first baseline is the file as `325a67b` holds it | `check-reconnect.json`: `bounds`, `baseline`, `reconnect_s` | `325a67b` |
+| Custody of the three vehicles, climb against no help: 0.942 against 0.018 | §9's table; §12, question 10 | 0.945 against 0.019 | `check-reconnect.json` and `check-reconnect-none.json`, `custody_mean` | `325a67b` |
+| Custody over seeds 1 to 20, paired: 0.946 against 0.020, mean difference 0.9260 (SE 0.0024) | §9's table | 0.947 against 0.022, higher with the climb in all 20, mean difference 0.9252 (SE 0.0021) | `arms.json`, `stranded_20_seeds` | `63bf715` |
+| A relay holds a slot for 11.8 drone-seconds in two seeds, 7.2 s and 4.6 s | §9, "What the 100 seeds do not exercise"; §12, question 4 | In no seed: `relay_slot_ticks` is 0. The other four counts stand: 110 climbs, no descent, no one-way climb, no lapse | `check-reconnect.json`, `exercised` | `325a67b` |
+| Default altitudes, climb: heard again in 13.8 s at the median; cut off again in 40 of 100 seeds, 51 times; custody 0.941 | §9's table; §10, the fourth failure; §11; §12, questions 13 and 14 | 13.9 s; 39 seeds, 46 times; 0.946. This is the arm with the order. The 31 seeds without the order (§10, §12) are M2c's reading, and no committed file holds that arm | `check-reconnect-default-altitudes.json`: `median_s`, `later_cut_seeds`, the seeds' `later_cuts`, `custody_mean` | `bce6d1d` |
+| In 3 of the 40 seeds no climber came down in the run | §10, the fourth failure | In none of the 39: a climber came down in every seed that is cut off again | The same file: each seed's `later_cuts` and its climbs' `down_s`. `arms.json` gives the count as `later_cut_seeds_with_no_descent` | `bce6d1d` |
+| Default altitudes, no help: heard again in 98 seeds, 91.9 s at the median; cut off again in 98 seeds, 240 times; custody 0.292 | §9's table; §10, the fourth failure; §12, question 13 | 96 seeds, 128.8 s; 96 seeds, 234 times; 0.282 | `check-reconnect-default-altitudes-none.json`: `censored`, `median_s`, `later_cut_seeds`, the seeds' `later_cuts`, `custody_mean` | `63bf715` |
+| At the default altitudes, seed 1, drones 1 and 3 climbed 0.7 s apart | §12, question 1 | That moment was that run's. In seed 1 one drone climbs now, drone 1 at 83.0 s. Other seeds still show two climbs under a second apart: in seed 19 drones 4 and 5 climb 0.5 s apart | `check-reconnect-default-altitudes.json`, the seeds' `climbs` | `bce6d1d` |
+| The default-altitudes run reaches the one-way rule in 9 of 160 climbs | §12, question 3 | 5 of 154 | The same file, `exercised`: `one_way_climbs`, `climbs` | `bce6d1d` |
