@@ -1,0 +1,923 @@
+{
+  "cell": {
+    "scenario": "scenarios/valley-watch.json",
+    "arm": "decentralized",
+    "drones": 50,
+    "seeds": [
+      1,
+      20
+    ]
+  },
+  "before_code_commit": "93c947e10035d46a98013519c04b11035ba740a2",
+  "after_code_commit": "2cb1ecc71372dabd6cc6f45b5fcc2e74f827b1f6",
+  "passed": true,
+  "rows": [
+    {
+      "row": 1,
+      "figure": "duplicate-custody episodes over 30 s, by the spec's mapping",
+      "rule": "falls",
+      "holds": true,
+      "before_mean": 4.55,
+      "after_mean": 0,
+      "mean_before_less_after": 4.55,
+      "standard_error": 0.6976464192668013,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 2,
+          "before": 8,
+          "after": 0
+        },
+        {
+          "seed": 3,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 4,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 5,
+          "before": 11,
+          "after": 0
+        },
+        {
+          "seed": 6,
+          "before": 3,
+          "after": 0
+        },
+        {
+          "seed": 7,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 8,
+          "before": 11,
+          "after": 0
+        },
+        {
+          "seed": 9,
+          "before": 6,
+          "after": 0
+        },
+        {
+          "seed": 10,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 11,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 12,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 13,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 14,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 15,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 16,
+          "before": 8,
+          "after": 0
+        },
+        {
+          "seed": 17,
+          "before": 7,
+          "after": 0
+        },
+        {
+          "seed": 18,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 19,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 20,
+          "before": 6,
+          "after": 0
+        }
+      ]
+    },
+    {
+      "row": 2,
+      "figure": "the same with gaps under one allocation round bridged",
+      "rule": "falls",
+      "holds": true,
+      "before_mean": 3,
+      "after_mean": 0,
+      "mean_before_less_after": 3,
+      "standard_error": 0.4530597729822599,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 2,
+          "before": 3,
+          "after": 0
+        },
+        {
+          "seed": 3,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 4,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 5,
+          "before": 6,
+          "after": 0
+        },
+        {
+          "seed": 6,
+          "before": 3,
+          "after": 0
+        },
+        {
+          "seed": 7,
+          "before": 3,
+          "after": 0
+        },
+        {
+          "seed": 8,
+          "before": 8,
+          "after": 0
+        },
+        {
+          "seed": 9,
+          "before": 5,
+          "after": 0
+        },
+        {
+          "seed": 10,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 11,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 12,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 13,
+          "before": 3,
+          "after": 0
+        },
+        {
+          "seed": 14,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 15,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 16,
+          "before": 7,
+          "after": 0
+        },
+        {
+          "seed": 17,
+          "before": 4,
+          "after": 0
+        },
+        {
+          "seed": 18,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 19,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 20,
+          "before": 2,
+          "after": 0
+        }
+      ]
+    },
+    {
+      "row": 3,
+      "figure": "duplicated vehicle-ticks",
+      "rule": "falls",
+      "holds": true,
+      "before_mean": 8665.6,
+      "after_mean": 663.95,
+      "mean_before_less_after": 8001.65,
+      "standard_error": 1421.7385433538384,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 3121,
+          "after": 948
+        },
+        {
+          "seed": 2,
+          "before": 20742,
+          "after": 463
+        },
+        {
+          "seed": 3,
+          "before": 3397,
+          "after": 548
+        },
+        {
+          "seed": 4,
+          "before": 5257,
+          "after": 831
+        },
+        {
+          "seed": 5,
+          "before": 18372,
+          "after": 708
+        },
+        {
+          "seed": 6,
+          "before": 4970,
+          "after": 442
+        },
+        {
+          "seed": 7,
+          "before": 3009,
+          "after": 892
+        },
+        {
+          "seed": 8,
+          "before": 17725,
+          "after": 691
+        },
+        {
+          "seed": 9,
+          "before": 9393,
+          "after": 693
+        },
+        {
+          "seed": 10,
+          "before": 8433,
+          "after": 447
+        },
+        {
+          "seed": 11,
+          "before": 1431,
+          "after": 708
+        },
+        {
+          "seed": 12,
+          "before": 2776,
+          "after": 673
+        },
+        {
+          "seed": 13,
+          "before": 4349,
+          "after": 668
+        },
+        {
+          "seed": 14,
+          "before": 7012,
+          "after": 520
+        },
+        {
+          "seed": 15,
+          "before": 11974,
+          "after": 833
+        },
+        {
+          "seed": 16,
+          "before": 19025,
+          "after": 852
+        },
+        {
+          "seed": 17,
+          "before": 11011,
+          "after": 775
+        },
+        {
+          "seed": 18,
+          "before": 1207,
+          "after": 568
+        },
+        {
+          "seed": 19,
+          "before": 14404,
+          "after": 620
+        },
+        {
+          "seed": 20,
+          "before": 5704,
+          "after": 399
+        }
+      ]
+    },
+    {
+      "row": 4,
+      "figure": "drones on duty beyond a vehicle's slots, hand-over included, per tick",
+      "rule": "falls",
+      "holds": true,
+      "before_mean": 0.8498083333333332,
+      "after_mean": 0.10638333333333334,
+      "mean_before_less_after": 0.7434249999999999,
+      "standard_error": 0.12205193684961615,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 0.34391666666666665,
+          "after": 0.17725
+        },
+        {
+          "seed": 2,
+          "before": 1.7826666666666666,
+          "after": 0.05775
+        },
+        {
+          "seed": 3,
+          "before": 0.323,
+          "after": 0.08333333333333333
+        },
+        {
+          "seed": 4,
+          "before": 0.82825,
+          "after": 0.11525
+        },
+        {
+          "seed": 5,
+          "before": 1.6186666666666667,
+          "after": 0.11466666666666667
+        },
+        {
+          "seed": 6,
+          "before": 0.62175,
+          "after": 0.06516666666666666
+        },
+        {
+          "seed": 7,
+          "before": 0.4053333333333333,
+          "after": 0.1685
+        },
+        {
+          "seed": 8,
+          "before": 1.6531666666666667,
+          "after": 0.09466666666666666
+        },
+        {
+          "seed": 9,
+          "before": 0.9483333333333334,
+          "after": 0.1165
+        },
+        {
+          "seed": 10,
+          "before": 0.7525,
+          "after": 0.07433333333333333
+        },
+        {
+          "seed": 11,
+          "before": 0.18758333333333332,
+          "after": 0.13533333333333333
+        },
+        {
+          "seed": 12,
+          "before": 0.25416666666666665,
+          "after": 0.09175
+        },
+        {
+          "seed": 13,
+          "before": 0.4830833333333333,
+          "after": 0.12083333333333333
+        },
+        {
+          "seed": 14,
+          "before": 1.0141666666666667,
+          "after": 0.10033333333333333
+        },
+        {
+          "seed": 15,
+          "before": 1.0521666666666667,
+          "after": 0.111
+        },
+        {
+          "seed": 16,
+          "before": 1.7824166666666668,
+          "after": 0.14083333333333334
+        },
+        {
+          "seed": 17,
+          "before": 1.0289166666666667,
+          "after": 0.10866666666666666
+        },
+        {
+          "seed": 18,
+          "before": 0.15275,
+          "after": 0.07541666666666667
+        },
+        {
+          "seed": 19,
+          "before": 1.26225,
+          "after": 0.11633333333333333
+        },
+        {
+          "seed": 20,
+          "before": 0.5010833333333333,
+          "after": 0.05975
+        }
+      ]
+    },
+    {
+      "row": 5,
+      "figure": "vehicles with no drone on duty, from first attended, per tick",
+      "rule": "does_not_rise",
+      "holds": true,
+      "before_mean": 0.08567916666666668,
+      "after_mean": 0.04616250000000001,
+      "mean_before_less_after": 0.039516666666666665,
+      "standard_error": 0.006490595986295091,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 0.064,
+          "after": 0.04708333333333333
+        },
+        {
+          "seed": 2,
+          "before": 0.10516666666666667,
+          "after": 0.03325
+        },
+        {
+          "seed": 3,
+          "before": 0.09225,
+          "after": 0.04591666666666667
+        },
+        {
+          "seed": 4,
+          "before": 0.10833333333333334,
+          "after": 0.06716666666666667
+        },
+        {
+          "seed": 5,
+          "before": 0.05516666666666667,
+          "after": 0.04583333333333333
+        },
+        {
+          "seed": 6,
+          "before": 0.04416666666666667,
+          "after": 0.010833333333333334
+        },
+        {
+          "seed": 7,
+          "before": 0.042916666666666665,
+          "after": 0.02925
+        },
+        {
+          "seed": 8,
+          "before": 0.15191666666666667,
+          "after": 0.06475
+        },
+        {
+          "seed": 9,
+          "before": 0.06525,
+          "after": 0.07025
+        },
+        {
+          "seed": 10,
+          "before": 0.015166666666666667,
+          "after": 0.015333333333333332
+        },
+        {
+          "seed": 11,
+          "before": 0.03266666666666666,
+          "after": 0.02175
+        },
+        {
+          "seed": 12,
+          "before": 0.07833333333333334,
+          "after": 0.03758333333333334
+        },
+        {
+          "seed": 13,
+          "before": 0.11925,
+          "after": 0.06633333333333333
+        },
+        {
+          "seed": 14,
+          "before": 0.08775,
+          "after": 0.028916666666666667
+        },
+        {
+          "seed": 15,
+          "before": 0.07191666666666667,
+          "after": 0.04608333333333333
+        },
+        {
+          "seed": 16,
+          "before": 0.18316666666666667,
+          "after": 0.0825
+        },
+        {
+          "seed": 17,
+          "before": 0.13083333333333333,
+          "after": 0.08616666666666667
+        },
+        {
+          "seed": 18,
+          "before": 0.12783333333333333,
+          "after": 0.05325
+        },
+        {
+          "seed": 19,
+          "before": 0.06766666666666667,
+          "after": 0.04708333333333333
+        },
+        {
+          "seed": 20,
+          "before": 0.06983333333333333,
+          "after": 0.023916666666666666
+        }
+      ]
+    },
+    {
+      "row": 6,
+      "figure": "custody in the operator's picture",
+      "rule": "does_not_fall",
+      "holds": true,
+      "before_mean": 0.8329614583333333,
+      "after_mean": 0.83568125,
+      "mean_before_less_after": -0.0027197916666666213,
+      "standard_error": 0.001600899361415746,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 0.8788194444444444,
+          "after": 0.8800138888888888
+        },
+        {
+          "seed": 2,
+          "before": 0.7806875000000001,
+          "after": 0.7872291666666665
+        },
+        {
+          "seed": 3,
+          "before": 0.8520972222222224,
+          "after": 0.8536944444444446
+        },
+        {
+          "seed": 4,
+          "before": 0.8052152777777777,
+          "after": 0.8067777777777776
+        },
+        {
+          "seed": 5,
+          "before": 0.8793958333333335,
+          "after": 0.8852986111111111
+        },
+        {
+          "seed": 6,
+          "before": 0.8732152777777777,
+          "after": 0.8740416666666667
+        },
+        {
+          "seed": 7,
+          "before": 0.8609930555555557,
+          "after": 0.8578333333333333
+        },
+        {
+          "seed": 8,
+          "before": 0.821576388888889,
+          "after": 0.8130277777777777
+        },
+        {
+          "seed": 9,
+          "before": 0.8365972222222221,
+          "after": 0.8448541666666666
+        },
+        {
+          "seed": 10,
+          "before": 0.9083958333333332,
+          "after": 0.9151527777777777
+        },
+        {
+          "seed": 11,
+          "before": 0.8532500000000001,
+          "after": 0.8562916666666665
+        },
+        {
+          "seed": 12,
+          "before": 0.7910416666666668,
+          "after": 0.8158472222222222
+        },
+        {
+          "seed": 13,
+          "before": 0.8047847222222223,
+          "after": 0.7979027777777777
+        },
+        {
+          "seed": 14,
+          "before": 0.8534513888888889,
+          "after": 0.8583680555555554
+        },
+        {
+          "seed": 15,
+          "before": 0.860722222222222,
+          "after": 0.8645138888888891
+        },
+        {
+          "seed": 16,
+          "before": 0.8165277777777776,
+          "after": 0.8246319444444444
+        },
+        {
+          "seed": 17,
+          "before": 0.7728194444444445,
+          "after": 0.7660486111111111
+        },
+        {
+          "seed": 18,
+          "before": 0.7753680555555557,
+          "after": 0.7794305555555557
+        },
+        {
+          "seed": 19,
+          "before": 0.8255347222222222,
+          "after": 0.8242777777777776
+        },
+        {
+          "seed": 20,
+          "before": 0.8087361111111111,
+          "after": 0.808388888888889
+        }
+      ]
+    },
+    {
+      "row": 7,
+      "figure": "custody transfers",
+      "rule": "within_a_tenth",
+      "holds": true,
+      "before_mean": 59.65,
+      "after_mean": 57.75,
+      "mean_before_less_after": 1.9,
+      "standard_error": 3.0658561095084886,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 84,
+          "after": 84
+        },
+        {
+          "seed": 2,
+          "before": 43,
+          "after": 31
+        },
+        {
+          "seed": 3,
+          "before": 57,
+          "after": 48
+        },
+        {
+          "seed": 4,
+          "before": 63,
+          "after": 58
+        },
+        {
+          "seed": 5,
+          "before": 52,
+          "after": 68
+        },
+        {
+          "seed": 6,
+          "before": 56,
+          "after": 52
+        },
+        {
+          "seed": 7,
+          "before": 94,
+          "after": 105
+        },
+        {
+          "seed": 8,
+          "before": 63,
+          "after": 36
+        },
+        {
+          "seed": 9,
+          "before": 61,
+          "after": 65
+        },
+        {
+          "seed": 10,
+          "before": 48,
+          "after": 43
+        },
+        {
+          "seed": 11,
+          "before": 67,
+          "after": 84
+        },
+        {
+          "seed": 12,
+          "before": 33,
+          "after": 42
+        },
+        {
+          "seed": 13,
+          "before": 56,
+          "after": 69
+        },
+        {
+          "seed": 14,
+          "before": 82,
+          "after": 56
+        },
+        {
+          "seed": 15,
+          "before": 54,
+          "after": 58
+        },
+        {
+          "seed": 16,
+          "before": 84,
+          "after": 56
+        },
+        {
+          "seed": 17,
+          "before": 57,
+          "after": 67
+        },
+        {
+          "seed": 18,
+          "before": 46,
+          "after": 50
+        },
+        {
+          "seed": 19,
+          "before": 57,
+          "after": 57
+        },
+        {
+          "seed": 20,
+          "before": 36,
+          "after": 26
+        }
+      ]
+    },
+    {
+      "row": 8,
+      "figure": "flips",
+      "rule": "within_one_a_seed",
+      "holds": true,
+      "before_mean": 1.8,
+      "after_mean": 1.95,
+      "mean_before_less_after": -0.15,
+      "standard_error": 0.5040624439178355,
+      "pairs": [
+        {
+          "seed": 1,
+          "before": 2,
+          "after": 1
+        },
+        {
+          "seed": 2,
+          "before": 2,
+          "after": 2
+        },
+        {
+          "seed": 3,
+          "before": 1,
+          "after": 0
+        },
+        {
+          "seed": 4,
+          "before": 4,
+          "after": 4
+        },
+        {
+          "seed": 5,
+          "before": 2,
+          "after": 3
+        },
+        {
+          "seed": 6,
+          "before": 5,
+          "after": 4
+        },
+        {
+          "seed": 7,
+          "before": 1,
+          "after": 3
+        },
+        {
+          "seed": 8,
+          "before": 0,
+          "after": 0
+        },
+        {
+          "seed": 9,
+          "before": 0,
+          "after": 2
+        },
+        {
+          "seed": 10,
+          "before": 0,
+          "after": 0
+        },
+        {
+          "seed": 11,
+          "before": 2,
+          "after": 5
+        },
+        {
+          "seed": 12,
+          "before": 0,
+          "after": 2
+        },
+        {
+          "seed": 13,
+          "before": 4,
+          "after": 2
+        },
+        {
+          "seed": 14,
+          "before": 2,
+          "after": 0
+        },
+        {
+          "seed": 15,
+          "before": 4,
+          "after": 1
+        },
+        {
+          "seed": 16,
+          "before": 2,
+          "after": 4
+        },
+        {
+          "seed": 17,
+          "before": 0,
+          "after": 5
+        },
+        {
+          "seed": 18,
+          "before": 0,
+          "after": 1
+        },
+        {
+          "seed": 19,
+          "before": 0,
+          "after": 0
+        },
+        {
+          "seed": 20,
+          "before": 5,
+          "after": 0
+        }
+      ]
+    }
+  ],
+  "beside_row_7": {
+    "figure": "of the custody transfers, those from a claim under another name",
+    "before": {
+      "transfers": 1193,
+      "from_another_name": "not countable"
+    },
+    "after": {
+      "transfers": 1155,
+      "from_another_name": 76
+    }
+  }
+}
