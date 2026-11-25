@@ -1,5 +1,5 @@
 // The pure parts of tools/metrics/why-decentralized.mjs (design note docs/specs/2026-11-22-why-decentralized.md and its
-// three addenda): each step's scenario from the committed one, a step's figures from its runs in each arm and by each
+// four addenda): each step's scenario from the committed one, a step's figures from its runs in each arm and by each
 // measure, the contrasts, each arm's loss against its family's undisturbed step, the readings, the charts, and the
 // check of the committed readings against themselves. Tested by tools/metrics/why-decentralized.test.mjs (node --test).
 import { paired, windowCustody } from './arms-lib.mjs';
@@ -398,8 +398,9 @@ export function sweepFigures(baseline, runsAt, seeds) {
   return {
     about:
       'Custody under four arms as the network is disrupted, from tools/metrics/why-decentralized.mjs at the commit that ' +
-      'holds this file; the design is docs/specs/2026-11-22-why-decentralized.md with its three addenda, and the arms ' +
-      'are as the third has them. Each step is the committed scenario with only its window changed, run in every arm on ' +
+      'holds this file; the design is docs/specs/2026-11-22-why-decentralized.md with its four addenda: the arms are ' +
+      'as the third has them, and each reads a claim by position, as the fourth says. Each step is the committed ' +
+      'scenario with only its window changed, run in every arm on ' +
       `the same seeds, 1 to ${seeds}; in the third family the window is a cut of 240 s and the step is how many drones it ` +
       'puts on the far side from the station. measures holds every arm by every measure, share being the mean over ' +
       'seeds. The primary measure, over_the_run, is custody in the operator\'s picture against the truth by the M1 rule, ' +

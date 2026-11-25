@@ -681,7 +681,7 @@ test('the readings are made whole from the runs: the baseline, three families, t
       assert.equal(p.seeds_where_the_controller_arms_are_one_run, p.step === 0 ? 3 : 0);
     }
   }
-  assert.ok(sweep.about.includes('2.8 standard errors') && sweep.about.includes('three addenda'));
+  assert.ok(sweep.about.includes('2.8 standard errors') && sweep.about.includes('four addenda'));
   // Fewer seeds than asked for, in the baseline or at a step, is refused.
   assert.throws(() => sweepFigures({ scenario: 'x', runs: four(), run_s: 120 }, () => four(), 3), /2 seeds, not 3/);
 });
