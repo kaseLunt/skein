@@ -6149,25 +6149,21 @@ mod tests {
             .sum()
     }
 
-    // The run moved when the rule's constants were tuned (v0.3.2), and on its first 1,000 ticks it no longer has the
-    // flip and the chain this test stands on (its last assertion but one). Valley Watch seed 13 is one of the
-    // identity gate's seeds, which are read once, after the code is fixed
-    // (docs/specs/2026-11-24-identity-under-scarcity.md): a seed that still flips and chains is picked then, and not
-    // before. The replay it compares is still compared on Crossing
-    // (`churn_applies_a_ticks_renames_before_its_transfers`).
+    // Every run moved when claims came to be read by position (v0.3.2), and Valley Watch seed 13, which this stood on,
+    // no longer flips and chains in its first 1,000 ticks. Found again by its premise once the identity gate had been
+    // read (docs/specs/2026-11-24-identity-under-scarcity.md): a run that flips and chains, and whose counts a constant
+    // key changes.
     #[test]
-    #[ignore = "v0.3.2: a moment of Valley Watch seed 13, a gate seed, to be found again once the gate has read it"]
     fn churn_is_counted_from_every_transfer_keyed_by_the_operator_track_it_names() {
-        // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
-        // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
-        // chains 0 against 13, 2 and 1, so a key other than the operator track each event names
-        // changes the counts. Replaying the evaluator's input (the drones' own custody wins, every
-        // transfer among them, H-1), keyed as they name it and following
-        // its renames, must give the evaluator's count exactly. Since custodians keep station
-        // (OD17a), no Crossing seed in 1–300 flips and chains, even at full length.
-        let mut s = Sim::new(committed("valley-watch"), 13);
+        // Valley Watch seed 91, 600 ticks: T8.0 changes hands at ticks 214, 403 (a flip) and 554 (a chain) among 16
+        // transfers. A constant key counts rapid 15, flips 1 and chains 0 against 14, 2 and 1, so a key other than the
+        // operator track each event names changes the counts. Replaying the evaluator's input (the drones' own
+        // custody wins, every transfer among them, H-1), keyed as they name it and following its renames, must give
+        // the evaluator's count exactly. Since custodians keep station (OD17a), no Crossing seed in 1–300 flips and
+        // chains, even at full length.
+        let mut s = Sim::new(committed("valley-watch"), 91);
         let mut events = Vec::new();
-        for _ in 0..1000 {
+        for _ in 0..600 {
             s.step();
             events.extend(s.drain_unfiltered_events());
         }
@@ -6181,62 +6177,87 @@ mod tests {
         // If a behavior change removes these, pick a seed that still flips and chains, and whose
         // counts a constant key changes.
         assert!(c.flips > 0 && c.chains > 0, "{c:?}");
+        let mut one_key = Churn::default();
+        for e in &events {
+            if let EventKind::Custody {
+                drone,
+                from: Some(from),
+                ..
+            } = e.kind
+            {
+                one_key.transfer(e.tick, TrackId { origin: 0, seq: 0 }, from, drone);
+            }
+        }
+        assert_ne!(
+            of_the_events(&c),
+            one_key.summary(held, DT),
+            "every transfer under one key counts as the evaluator does: the run does not show what the key is for"
+        );
         assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
 
-    // As the test above: the chain it stands on, completed after a snapshot at tick 600, is no longer in Valley Watch
-    // seed 13's first 850 ticks at the tuned constants (v0.3.2), and the seed is one of the identity gate's. The
-    // churn memory through a snapshot is still held by the evaluator's own test
-    // (`the_churn_memory_survives_a_snapshot_between_a_rename_and_the_reverse`).
+    // As the test above: it stood on Valley Watch seed 13's chain, which left that run's first 850 ticks at the tuned
+    // constants (v0.3.2), and is found again on seed 91's. The churn memory through a snapshot is also held by the
+    // evaluator's own test (`the_churn_memory_survives_a_snapshot_between_a_rename_and_the_reverse`).
     #[test]
-    #[ignore = "v0.3.2: a moment of Valley Watch seed 13, a gate seed, to be found again once the gate has read it"]
     fn a_snapshot_carries_the_churn_memory_a_later_chain_reads() {
-        // Valley Watch seed 13: T30.2 flips at tick 540 and completes a chain at 799, the run's
-        // only chain in its first 1,000 ticks. A snapshot at tick 600 falls between them, so the
+        // Valley Watch seed 91: T8.0 flips at tick 403 and completes a chain at 554, the run's
+        // only chain in its first 600 ticks. A snapshot at tick 480 falls between them, so the
         // restored run counts the chain only if the snapshot carried the churn memory. (Crossing
         // seed 141 no longer flips since custodians keep station, OD17a.)
         let bundle = committed("valley-watch");
-        let mut a = Sim::new(Arc::clone(&bundle), 13);
-        for _ in 0..600 {
+        let mut a = Sim::new(Arc::clone(&bundle), 91);
+        for _ in 0..480 {
             a.step();
         }
         assert!(a.state.evaluator.churn_memory() > 0);
-        let mut b = Sim::new(bundle, 13);
+        // The premise: the flip is behind the snapshot and the chain ahead of it.
+        let before = a.evaluation().churn;
+        assert!(before.flips > 0 && before.chains == 0, "{before:?}");
+        let mut b = Sim::new(bundle, 91);
         b.load_snapshot(&a.snapshot()).unwrap();
         assert_eq!(b.digest_hex(), a.digest_hex());
-        assert_eq!(digests(&mut b, 250), digests(&mut a, 250));
+        assert_eq!(digests(&mut b, 120), digests(&mut a, 120));
         let c = a.evaluation().churn;
         assert_eq!(b.evaluation().churn, c);
         assert!(c.chains > 0, "{c:?}");
     }
 
     // At the tuned constants (v0.3.2) Valley Watch seed 16's first 100 ticks no longer have a transfer that is rapid
-    // only through the picture's renames: the replay that ignores them counts the same (the test's last assertion).
-    // The seed is one of the identity gate's, read once, after the code is fixed
-    // (docs/specs/2026-11-24-identity-under-scarcity.md): a run that exercises the renames is picked then, and not
-    // before.
+    // only through the picture's renames. Found again by that premise once the identity gate had been read
+    // (docs/specs/2026-11-24-identity-under-scarcity.md): of Valley Watch's seeds 1 to 120, nine have such a transfer
+    // in their first 400 ticks, and seed 120's is the earliest.
     #[test]
-    #[ignore = "v0.3.2: a moment of Valley Watch seed 16, a gate seed, to be found again once the gate has read it"]
     fn churn_follows_the_operator_pictures_renames_through_a_snapshot() {
-        // Valley Watch seed 16. T26.3's last transfer (tick 6) moves to T1.4 when the picture
-        // renames it (tick 10). T50.2, transferred at 21, merges into T1.4 at 22 with the more
-        // recent record. T8.0 → T2.11 → T1.4 at 24 is a chain whose older record loses. D34 → D30
-        // on T1.4 at tick 40 is then rapid only through those renames. A snapshot at tick 30
-        // falls between the renames and that transfer. (No seed in 1–200 has a flip that depends
-        // on a rename in its first 2,000 ticks; the evaluator's own tests pin that case.) The
-        // replay reads the evaluator's input, the drones' own wins (H-1): the transfers of ticks 3–6,
-        // by drones the station has not yet heard, are not in the log as such (U10).
+        // Valley Watch seed 120. T8.0's last transfer (tick 11, D42 → D19) moves to T2.32 when the picture
+        // renames it (tick 44). D30 → D4 on T2.32 at tick 56 is then rapid only through that rename. A snapshot
+        // at tick 50 falls between the rename and that transfer. (When this stood on seed 16, no seed in 1–200
+        // had a flip that depends on a rename in its first 2,000 ticks; the evaluator's own tests pin that case.)
+        // The replay reads the evaluator's input, the drones' own wins (H-1): a transfer by drones the station
+        // has not yet heard is not in the log as such (U10).
         let bundle = committed("valley-watch");
-        let mut a = Sim::new(Arc::clone(&bundle), 16);
+        let mut a = Sim::new(Arc::clone(&bundle), 120);
         let mut events = Vec::new();
-        for _ in 0..30 {
+        for _ in 0..50 {
             a.step();
             events.extend(a.drain_unfiltered_events());
         }
         assert!(a.state.evaluator.churn_memory() > 0);
-        let mut b = Sim::new(bundle, 16);
+        // The premise: at the snapshot the renames have changed no count yet, so the transfer that reads them is
+        // ahead of it.
+        assert_eq!(
+            replay_churn(&events, true).summary(1, DT),
+            replay_churn(&events, false).summary(1, DT)
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::TrackRenamed { .. })),
+            "a rename is behind the snapshot"
+        );
+        let mut b = Sim::new(bundle, 120);
         b.load_snapshot(&a.snapshot()).unwrap();
-        for _ in 0..70 {
+        for _ in 0..50 {
             a.step();
             b.step();
             events.extend(a.drain_unfiltered_events());
@@ -6700,48 +6721,51 @@ mod tests {
         assert!(shorts > 0, "a cut custodian's track goes short");
     }
 
-    // Every run moved when claims came to be resolved by position (v0.3.2), and this one's moment with it. Valley
-    // Watch seed 1 is one of the identity gate's seeds, which are read once, after the code is fixed
-    // (docs/specs/2026-11-24-identity-under-scarcity.md): the moment is found again by its premise then, and not
-    // before.
+    // Every run moved when claims came to be read by position (v0.3.2), and this one's moment with it: it stood on
+    // Valley Watch seed 1's D2, T004 and T005 from tick 1,641 to 1,648. Found again by its premise once the identity
+    // gate had been read (docs/specs/2026-11-24-identity-under-scarcity.md), on the same seed at the same place in
+    // its run, with other names.
     #[test]
-    #[ignore = "v0.3.2: a moment of Valley Watch seed 1, a gate seed, to be found again once the gate has read it"]
-    fn valley_watch_seed_1s_d2_links_t004_not_the_oncoming_t005_from_1641_to_1648() {
-        // The traced case of review I-1 that pins the match at the report's tick. D2's last heartbeat (1,638) names its slot
-        // on T004 (identity 13.6); from 1,641 to 1,648 T005, oncoming, stands nearer that report's position than T004 does
-        // now, so a match against the picture now linked D2 to T005 (it fails here at tick 1,641 on the unaligned match).
-        // Moved back to the report's tick, T004 stands on the reported position and T005 metres off: D2 links T004 throughout.
-        // A known limit (D48 and T010 from 3,148 to 3,152): a track re-estimated between two heartbeats is not recovered by
-        // the constant-velocity back-prediction, so the link can name a neighbour until the next heartbeat restores it.
+    fn a_drone_stays_linked_to_the_track_its_report_named_while_another_stands_nearer_now() {
+        // The traced case of review I-1 that pins the match at the report's tick. On Valley Watch seed 1, D14's last
+        // heartbeat (1,636) names its slot on T010 (identity 13.28); from 1,640 to 1,646 T011 (identity 12.0) stands
+        // nearer that report's position than T010 does now, so a match against the picture now linked D14 to T011.
+        // Matched at the report's tick, D14 links T010 throughout, until its next heartbeat at 1,646 names it afresh.
+        // (D7, on the same track, shows the same from 1,639 to 1,643.) A known limit: a track re-estimated between two
+        // heartbeats is not recovered by the constant-velocity back-prediction, so the link can name a neighbour until
+        // the next heartbeat restores it.
+        const DRONE: NodeId = 14;
         let mut s = Sim::new(committed("valley-watch"), 1);
-        while s.tick() < 1640 {
+        while s.tick() < 1639 {
             s.step();
         }
-        for _ in 1641..=1648 {
+        let mut reports = Vec::new();
+        for _ in 1640..=1646 {
             s.step();
-            let e = s.station_fleet()[&2];
-            let held = e.held.expect("D2's last heartbeat holds a slot");
+            let e = s.station_fleet()[&DRONE];
+            let held = e.held.expect("the drone's last heartbeat holds a slot");
+            reports.push(e.reported_tick);
+            let link = s.custody_holders().find(|h| h.0 == DRONE).map(|h| h.1);
             assert_eq!(
-                held.slot.track,
-                TrackId { origin: 13, seq: 6 },
-                "tick {}",
+                link,
+                Some(held.slot.track),
+                "tick {}: the drone links the track its report named",
                 s.tick()
             );
-            let ledger = s.state.station.ledger();
-            let link = s
-                .custody_holders()
-                .find(|h| h.0 == 2)
-                .map(|h| ledger.number(h.1));
-            assert_eq!(link, Some(Some(4)), "tick {}: D2 links T004", s.tick());
-            // The premise: by the picture now, T005 is the nearer to the reported position.
-            assert_eq!(
-                s.operator_track_for(held.slot.track, held.pos)
-                    .and_then(|id| ledger.number(id)),
-                Some(5),
-                "tick {}: by the picture now, T005 is the nearer",
-                s.tick()
+            // The premise: by the picture now, another track is the nearer to the reported position.
+            let now = s.operator_track_for(held.slot.track, held.pos);
+            assert!(
+                now.is_some_and(|id| id != held.slot.track),
+                "tick {}: by the picture now the reported position matches {now:?}, not another track than {:?}",
+                s.tick(),
+                held.slot.track
             );
         }
+        // One heartbeat stands through the window, older than every tick of it: the match is made at its tick.
+        assert!(
+            reports.iter().all(|&r| r == reports[0] && r < 1640),
+            "{reports:?}"
+        );
     }
 
     /// The station's custody picture at the end of `s`'s latest tick, as the web reads it: each drone's custody link (the
@@ -7135,9 +7159,11 @@ mod tests {
         // held slot it matches to that track, on the event's tick (`check_log`). Before the fix the log named Cut Off's cut
         // drones taking slots at ticks 3040–3048, on the tick the station last counted them heard: no heartbeat ever reported
         // those takes (7, 5 and 6 on seeds 1–3); and it named every other take a tick before the heartbeat reporting it. Cut
-        // Off seed 1's takes and transfers are pinned: 128 and 50 at b94186e; 119 and 50 with link moves left out (its 9 link
+        // Off seed 1's takes and transfers were pinned: 128 and 50 at b94186e; 119 and 50 with link moves left out (its 9 link
         // moves, none a transfer); 119 and 48 with a regain naming no previous holder (D41's take at 4,200 named D18, and
-        // D38's at 4,203 named D28: each the drone that took the slot while the regained one was cut, engine review I-1). This
+        // D38's at 4,203 named D28: each the drone that took the slot while the regained one was cut, engine review I-1).
+        // Since claims are read by position (v0.3.2) the run has 168 and 54, and the two regains are others: the counts are
+        // printed and no longer pinned, and what the last pin stood for is asserted on each of Cut Off's seeds. This
         // probe is a measurement for a release run, not a CI gate (engine review m-2): plain `cargo test` covers the leak with
         // `cut_offs_cut_drones_are_never_named_for_takes_no_heartbeat_reported`, and its figures are consistency results of
         // `check_log` (m-3).
@@ -7173,11 +7199,22 @@ mod tests {
             if !c.sound() {
                 failed.push((name, seed, c.unshown.len(), c.never.len()));
             }
-            if (name, seed) == ("cut-off", 1) {
-                assert_eq!((c.logged, c.transfers), (119, 48), "Cut Off seed 1");
+            if name == "cut-off" {
+                // The cut heals at 4,200, and every cut drone is heard again inside a second. A first report after a
+                // silence says the drone holds the slot, not that it took it from anyone (engine review I-1): each take the
+                // log names for a cut drone in that second names no previous holder, and there is one to name.
+                let regains: Vec<_> = (c.takes.iter())
+                    .filter(|&&(t, d, _)| (4200..4210).contains(&t) && (36..=50).contains(&d))
+                    .collect();
                 assert!(
-                    c.takes.contains(&(4200, 41, None)) && c.takes.contains(&(4203, 38, None)),
-                    "Cut Off seed 1: the regains at 4,200 and 4,203 name no previous holder"
+                    !regains.is_empty() && regains.iter().all(|take| take.2.is_none()),
+                    "Cut Off seed {seed}: the regains from 4,200 name no previous holder: {regains:?}"
+                );
+                assert!(
+                    c.transfers > 0 && c.transfers < c.logged,
+                    "Cut Off seed {seed}: {} logged, {} transfers",
+                    c.logged,
+                    c.transfers
                 );
             }
         }
@@ -7187,8 +7224,18 @@ mod tests {
         );
     }
 
+    // FAILS since claims are read by position (v0.3.2), on its premise and not on a pin alone, and is left as it was for a
+    // ruling: it is not found again here. On the fixed code Valley Watch seed 1 has 219 wins (84 transfers) in the
+    // evaluator's input and 258 takes (82 transfers) in the log, and the log is sound by `check_log`. Two wins are in no
+    // take within a heartbeat period and are no win of the slot the last heartbeat reported: D5's at tick 475, of a slot
+    // on track 2.0, and D10's at 3,850, of one on track 10.6, each a win from no one, on a track the operator's picture
+    // has under no number then. The station receives the heartbeat that reports the slot on the next tick and links it
+    // to no operator track on that tick or the twelve after it. So the premise below, every win named within a
+    // heartbeat period but a win again of a slot already reported, no longer says all the log leaves out. Whether a win
+    // on a track the picture does not hold is a third case to state or a fault to mend is not decided here; the
+    // figures in the comment below are the run's before the change.
     #[test]
-    #[ignore = "a full run of Valley Watch: run in release"]
+    #[ignore = "a full run of Valley Watch: run in release; fails on its premise since v0.3.2, see the comment above it"]
     fn every_win_on_valley_watch_is_logged_within_a_heartbeat_period() {
         // On the ideal channel a drone sends a heartbeat on the tick of each allocation round (their shared 1 Hz phase) and it
         // arrives on the next, so the station's picture shows each win a tick later: the log names every win within one
