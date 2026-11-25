@@ -41,7 +41,9 @@ and the station's reading stands beside it in one line.
 Step 5 becomes Stranded, the roadmap's fourth moment as built: **cut off by terrain, back by itself**. Seed 1 with the
 order's input log (`scenarios/inputs/stranded-order.json`, carried in the step's address). By the gate's own reading
 of that run the team is out at 24.9 s, the order is made at 28.0 s, a drone climbs at 29.0 s, the station hears the
-team again at 37.8 s and every drone holds the order at 40.1 s.
+team again at 37.8 s and every drone holds the order at 40.1 s (2026-11-25: since v0.3.2 the drone climbs at 32.7 s,
+the station hears the team again at 43.8 s and every drone holds the order at 50.1 s;
+`docs/perf/m2c/check-reconnect.json`, seed 1).
 
 The story runs in about twenty seconds, so the step plays at 1× and holds where there is something to read:
 - the team falls silent and is shown as last heard; the order's line reads received by 0 of 6;

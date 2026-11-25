@@ -1249,7 +1249,8 @@ gates, and the list below says where each part now lands. Nothing else in this s
 
 **M2c Heal** (was M2b's delivery half, and M2d's climb). *Engine part done (2026-11-21;
 [release note](../releases/m2c-heal.md)): intent delivery on Cut Off within 0.1 s of the heal on 34 of 34
-seeds; on Stranded the team heard again in 18.7 s at the median and 23.1 s at the p90 on 100 of 100 seeds,
+seeds; on Stranded the team heard again in 18.7 s at the median and 23.1 s at the p90 on 100 of 100 seeds
+(2026-11-25: 19.1 s and 23.3 s since v0.3.2, `docs/perf/m2c/check-reconnect.json`),
 none cut off again, and none heard again with no help. Stranded is one team behind terrain with no jammer
 and one fleet group ([design note](../perf/m2c/stranded-design.md)). The console's part done 2026-11-22, to a
 shorter design ([note](2026-11-21-heal-console.md)): the climbed mark, the relay named by the station's reading, the
