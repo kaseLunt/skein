@@ -655,3 +655,21 @@ each of the radio channel's twenty seeds. Both were run after the read, on the s
   21 m, on how a claim's age moves the gate, or on an order matched by name.
 - Every committed digest, summary and reading made on the old code is stale, and is made again before this merges.
   The five tests ignored on the gate's seeds are found again by their premises.
+
+## Addendum: the prediction's other half, read
+
+Read on 2026-11-25 from the four-arm study, run again whole on this code (`docs/perf/why-decentralized/sweep.json`,
+committed as it came in `1a4e2ee`). The rule for reading it was set before the run, in the fourth addendum of
+[that study's design note](2026-11-22-why-decentralized.md).
+
+On Valley Watch's ideal channel at seeds 1 to 60, each seed paired with the same seed of the study's third reading:
+
+- The decentralized team's custody rose by 0.0025 with a standard error of 0.0009. Twenty seeds did not show a rise.
+  Sixty do.
+- The controller's lead was 0.0032 and is 0.0002. Its change is 0.0030 with a standard error of 0.0013, and what
+  remains is within two standard errors of zero.
+
+Both halves of the prediction hold. The study's design note has all fourteen settings, each arm's change, and what
+the reading does not say. Two things from there belong beside the figures above. The lead was already at the edge of
+what sixty seeds show, so it is the change that carries the result and not the null. And the central arm is ahead in
+no setting now, and the team is ahead in none either.

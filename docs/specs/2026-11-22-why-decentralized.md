@@ -384,3 +384,137 @@ standard errors at more than one of its steps.
 
 The README, the About panel, the study note and the charts follow it. The third reading stays in the repository
 beside the first two, and what moved between the third and this one is reported arm by arm.
+
+## The fourth reading, read
+
+Read on 2026-11-25. The tool ran once, whole, at `70cf891`. Its four files were committed as they came (`1a4e2ee`),
+before anything was written about them, and only documents changed between the two commits. The check of the ideal
+baseline passed. The prediction was read first, by the fourth addendum's rule, and questions 1 to 3 after it. Every
+figure below is custody in the operator's picture over the run, from `sweep.json` and `sweep-third.json` in
+`docs/perf/why-decentralized/`, on seeds 1 to 60, a difference paired by seed ± its standard error.
+
+### The prediction
+
+At the cell the rule names, Valley Watch on the ideal channel:
+
+- **The rise.** The decentralized team's custody was 0.8321 and is 0.8346. Seed by seed the rise is 0.0025 ± 0.0009.
+  A rise is shown.
+- **The lead.** Decentralized minus central was −0.0032 ± 0.0011 and is −0.0002 ± 0.0012. Seed by seed its change is
+  +0.0030 ± 0.0013. The lead is shown smaller.
+- **What remains** is within two standard errors of zero. The team is higher in 29 seeds and lower in 31.
+
+That is the first of the four outcomes: names that had diverged account for the lead, as far as sixty seeds can show.
+
+How far that is. The cell could have shown a lead of 0.0035, which is 2.8 of its standard errors, and the lead it had
+was 0.0032. So the null alone does not rule out a lead of the old size. What shows that the lead fell is the change,
+which is 2.3 of its standard errors, and the rise, which is 2.9.
+
+Beside it, as description. With no source on the contested scenario the rise is 0.0025 ± 0.0009, and the lead went
+from −0.0031 to −0.0002 ± 0.0012, a change of +0.0029 ± 0.0014. In Cut Off's world with no cut the rise is
+0.0040 ± 0.0015, and the lead went from −0.0048 to −0.0001 ± 0.0020, a change of +0.0047 ± 0.0023. These are one
+world on one set of seeds, and not three confirmations.
+
+### Every setting, the third reading against the fourth
+
+"Seeds" is the fourth reading's: decentralized lower, then higher.
+
+| Setting | Decentralized | Central | Decentralized minus central, third | Fourth | In SEs | Seeds | Its change | In SEs |
+|---|---|---|---|---|---|---|---|---|
+| Ideal channel | 0.8321 → 0.8346 | 0.8353 → 0.8348 | −0.0032 ± 0.0011 | −0.0002 ± 0.0012 | 0.1 | 31 / 29 | +0.0030 ± 0.0013 | 2.3 |
+| Cut Off, 0 s (k = 0) | 0.7274 → 0.7315 | 0.7322 → 0.7316 | −0.0048 ± 0.0019 | −0.0001 ± 0.0020 | 0.0 | 32 / 28 | +0.0047 ± 0.0023 | 2.1 |
+| Cut Off, 60 s | 0.7257 → 0.7292 | 0.7309 → 0.7304 | −0.0052 ± 0.0018 | −0.0012 ± 0.0021 | 0.6 | 32 / 28 | +0.0040 ± 0.0023 | 1.7 |
+| Cut Off, 120 s | 0.7247 → 0.7276 | 0.7298 → 0.7295 | −0.0050 ± 0.0016 | −0.0019 ± 0.0022 | 0.8 | 34 / 26 | +0.0032 ± 0.0024 | 1.3 |
+| Cut Off, 240 s (k = 15) | 0.7192 → 0.7246 | 0.7272 → 0.7252 | −0.0079 ± 0.0020 | −0.0007 ± 0.0025 | 0.3 | 33 / 27 | +0.0073 ± 0.0028 | 2.6 |
+| Cut Off, 360 s | 0.7187 → 0.7241 | 0.7269 → 0.7248 | −0.0081 ± 0.0021 | −0.0007 ± 0.0026 | 0.3 | 33 / 27 | +0.0075 ± 0.0029 | 2.6 |
+| Contested, 0 s | 0.8321 → 0.8346 | 0.8352 → 0.8348 | −0.0031 ± 0.0011 | −0.0002 ± 0.0012 | 0.2 | 31 / 29 | +0.0029 ± 0.0014 | 2.1 |
+| Contested, 150 s | 0.8314 → 0.8342 | 0.8350 → 0.8344 | −0.0036 ± 0.0011 | −0.0002 ± 0.0013 | 0.2 | 31 / 29 | +0.0034 ± 0.0014 | 2.5 |
+| Contested, 300 s | 0.8311 → 0.8342 | 0.8349 → 0.8344 | −0.0038 ± 0.0011 | −0.0002 ± 0.0013 | 0.2 | 30 / 30 | +0.0036 ± 0.0014 | 2.6 |
+| Contested, 600 s | 0.8308 → 0.8342 | 0.8350 → 0.8344 | −0.0041 ± 0.0011 | −0.0002 ± 0.0013 | 0.2 | 30 / 30 | +0.0039 ± 0.0014 | 2.9 |
+| Contested, 900 s | 0.8311 → 0.8342 | 0.8349 → 0.8344 | −0.0038 ± 0.0011 | −0.0002 ± 0.0013 | 0.1 | 30 / 30 | +0.0037 ± 0.0014 | 2.7 |
+| Station lost to k = 30 | 0.7031 → 0.7023 | 0.7110 → 0.7078 | −0.0078 ± 0.0027 | −0.0056 ± 0.0034 | 1.7 | 37 / 23 | +0.0023 ± 0.0038 | 0.6 |
+| Station lost to k = 45 | 0.5973 → 0.6090 | 0.6177 → 0.6115 | −0.0204 ± 0.0062 | −0.0025 ± 0.0059 | 0.4 | 26 / 34 | +0.0180 ± 0.0067 | 2.7 |
+| Station lost to k = 50 | 0.4476 → 0.4492 | 0.4490 → 0.4493 | −0.0015 ± 0.0007 | −0.0001 ± 0.0008 | 0.1 | 27 / 33 | +0.0014 ± 0.0006 | 2.1 |
+
+- In the third reading the central arm was higher beyond two standard errors in all fourteen settings. In the fourth
+  it is in none.
+- The change is beyond two standard errors in eleven of the fourteen. It is not at Cut Off's 60 s and 120 s, nor at
+  k = 30.
+- All fourteen differences are still below zero, from −0.0001 to −0.0056. Fourteen settings of one world on one set
+  of seeds are not fourteen findings, and a sign in every one of them is not nothing either. No claim is made from it.
+- k = 30 is the least settled. It is the one setting where the team's custody is lower than it was
+  (−0.0008 ± 0.0033), its lead is not shown to have moved, and what remains is the largest, −0.0056 ± 0.0034, which is
+  1.7 of its standard errors.
+- What a cell could have shown, at 2.8 of its standard errors, runs from 0.0023 at k = 50 to 0.0165 at k = 45.
+
+### Arm by arm
+
+Each arm's custody in the fourth reading less the same seed's in the third. A star marks a change beyond two
+standard errors.
+
+| Setting | Decentralized | Central | Each for itself | Controller alone |
+|---|---|---|---|---|
+| Ideal channel | +0.0025 ± 0.0009 * | −0.0005 ± 0.0009 | −0.0005 ± 0.0009 | −0.0005 ± 0.0009 |
+| Cut Off, 0 s (k = 0) | +0.0040 ± 0.0015 * | −0.0007 ± 0.0017 | −0.0007 ± 0.0017 | −0.0007 ± 0.0017 |
+| Cut Off, 60 s | +0.0035 ± 0.0016 * | −0.0005 ± 0.0017 | −0.0005 ± 0.0017 | −0.0006 ± 0.0018 |
+| Cut Off, 120 s | +0.0029 ± 0.0017 | −0.0003 ± 0.0017 | −0.0003 ± 0.0017 | −0.0005 ± 0.0016 |
+| Cut Off, 240 s (k = 15) | +0.0053 ± 0.0020 * | −0.0019 ± 0.0020 | −0.0019 ± 0.0020 | −0.0018 ± 0.0020 |
+| Cut Off, 360 s | +0.0054 ± 0.0020 * | −0.0020 ± 0.0020 | −0.0020 ± 0.0020 | −0.0020 ± 0.0020 |
+| Contested, 0 s | +0.0025 ± 0.0009 * | −0.0004 ± 0.0010 | −0.0004 ± 0.0010 | −0.0004 ± 0.0010 |
+| Contested, 150 s | +0.0028 ± 0.0009 * | −0.0005 ± 0.0010 | −0.0005 ± 0.0010 | −0.0004 ± 0.0010 |
+| Contested, 300 s | +0.0031 ± 0.0009 * | −0.0005 ± 0.0010 | −0.0005 ± 0.0010 | −0.0004 ± 0.0010 |
+| Contested, 600 s | +0.0033 ± 0.0009 * | −0.0006 ± 0.0010 | −0.0005 ± 0.0010 | −0.0003 ± 0.0010 |
+| Contested, 900 s | +0.0031 ± 0.0009 * | −0.0005 ± 0.0010 | −0.0005 ± 0.0010 | −0.0003 ± 0.0010 |
+| Station lost to k = 30 | −0.0008 ± 0.0033 | −0.0031 ± 0.0023 | −0.0033 ± 0.0023 | −0.0031 ± 0.0023 |
+| Station lost to k = 45 | +0.0117 ± 0.0052 * | −0.0062 ± 0.0049 | −0.0069 ± 0.0049 | −0.0060 ± 0.0049 |
+| Station lost to k = 50 | +0.0016 ± 0.0006 * | +0.0003 ± 0.0005 | −0.0004 ± 0.0008 | +0.0003 ± 0.0005 |
+
+- The decentralized team rose beyond two standard errors in twelve of the fourteen settings. It did not at Cut Off's
+  120 s or at k = 30.
+- No arm with a controller is shown to have moved in any setting. The central arm's change is below zero in thirteen
+  of the fourteen, from −0.0003 to −0.0062, each within two standard errors. At the baseline the lead fell by 0.0030,
+  of which 0.0025 is the team's rise and 0.0005 is the central arm's fall, which is not shown.
+- Where every order arrives the three arms with a controller still end on one state digest in 60 of 60 seeds: at the
+  baseline and at each family's step with no disruption.
+
+### Questions 1 to 3, by their own rules
+
+**Question 1: no, at no step, and the central arm leads at none.** The decentralized team is ahead beyond two
+standard errors at no step of any family, so by the fourth addendum's rule the answer changes for no family. What
+has changed is what the third reading said beside it. There the central arm was higher beyond two standard errors at
+every step. Here the two are not told apart at any. By what the team itself watches, as description, decentralized
+minus central is within two standard errors at every setting, as it was: −0.0010 to +0.0004, where the third reading
+had −0.0031 to −0.0015.
+
+**Questions 2 and 3: as before.** The eight claim cells, in the third family:
+
+| k, of 50 | Each for itself minus controller alone (question 2) | Could have shown | Central minus each for itself (question 3) | Could have shown |
+|---|---|---|---|---|
+| 15 | −0.00004 ± 0.00006 | 0.0002 | −0.00005 ± 0.00005 | 0.0002 |
+| 30 | −0.00019 ± 0.00015 | 0.0004 | +0.00024 ± 0.00014 | 0.0004 |
+| 45 | −0.00105 ± 0.00070 | 0.0020 | +0.00091 ± 0.00070 | 0.0020 |
+| 50 | −0.00087 ± 0.00070 | 0.0020 | +0.00084 ± 0.00070 | 0.0020 |
+
+All eight are within two standard errors of zero. Neither a drone's own initiative nor coordinating custody among the
+drones is shown to buy anything in these worlds, as the third reading had it. The cells at k = 45 and 50 are wider
+than they were: they could have shown 0.0004 to 0.0008 and now could show 0.0020.
+
+### What this says, and what it does not
+
+- The lead that the first three readings found and did not explain is not there once every arm reads a claim by
+  position. The decentralized team had been holding one vehicle under two names with two drones for minutes at a time
+  ([the identity note](2026-11-24-identity-under-scarcity.md)), and the central arm, which assigns each slot once,
+  had not. The comparison had been measuring that fault.
+- It does not say the auction is as good as the exact assignment. It says that in these scenes, fifty drones to
+  twelve vehicles, a difference is not shown at sizes of 0.0023 to 0.0165 of custody, and at the baseline a lead of
+  the old size is at the edge of what the cell shows.
+- It does not say what the exact assignment, the absence of hysteresis or one fused picture is each worth. The study
+  note had those as not separated. With no lead shown there is nothing here to separate them by.
+- The figures of the two reviews that compared how often each arm was outbid, and how much drone-time each spent on
+  custody duty, were measured on the old arms and are not measured again.
+- The third reading is not withdrawn. It is what those arms did, and it stays beside the first two.
+
+### What follows this
+
+The README, the About panel and the charts say what this reading shows. The v0.3 study note is the record of the
+first three readings and of the two reviews: it stays as written, with a dated line under its title and a table at its
+end of what has moved. This reading is the v0.3.2 study note's to explain.
