@@ -511,7 +511,8 @@ note, the README and `CLAUDE.md` and in nothing under the paths above. Each pass
 | The contested region, 20 seeds | passes on every seed | |
 
 Stranded moved less over its hundred seeds than on the two the tests pin. Before the rule its median was 18.7 s and
-its p90 23.1 s (`docs/perf/m2c/check-reconnect.json`), so its room under the median's bound is 0.9 s where it was
+its p90 23.1 s (`docs/perf/m2c/check-reconnect.json` as `325a67b` holds it; the file now holds the gate's run on the
+fixed code), so its room under the median's bound is 0.9 s where it was
 1.3 s. No seed is censored and none is cut off again, as before. One count of what its runs exercise went to nothing:
 a relay held a slot for 118 drone-ticks before, in two seeds of the hundred, and for none now. The gate does not read
 it and why it is in no seed now was not traced. That a relay can still hold a slot and give it up is shown in flight
