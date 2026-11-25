@@ -1,15 +1,16 @@
 // Tests for the scarce-fleet study's pure parts (tools/metrics/scarce-fleet-lib.mjs), on Node's built-in runner:
 //   node --test tools/metrics/scarce-fleet.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { paired } from './arms-lib.mjs';
 import {
-  CELL_FIELDS, COUNTS, CUTS_S, DIR, EVERY_S, EVERY_TICKS, FLEETS, PILOT, QUESTIONS, SCENARIO, STATION, VEHICLES,
+  CELL_FIELDS, CODE, COUNTS, CUTS_S, DIR, EVERY_S, EVERY_TICKS, FLEETS, PILOT, QUESTIONS, READ_ON, SCENARIO, STATION, VEHICLES,
   behaviourCell, behaviourFigures, behaviourMismatches, behaviourReading, behaviourSpans, cellFigures, cellMoves, cellName,
-  cellScenario, cells, chartFiles, checkedCell, claimRestsOn, derivedMismatches, dutyCount, exportCounts, fieldsMoved,
+  cellScenario, cells, chartFiles, checkedCell, claimRestsOn, derivedMismatches, dutyCount, exportCounts, fieldsMoved, notThisCodes,
   pilotCells, pilotChart, pilotFigures, pilotMismatches, pilotReading, pilotRun, questionReading, sampleCells,
   sampleMismatches, settle, studyFigures, studyTimeline, timeline,
 } from './scarce-fleet-lib.mjs';
@@ -831,4 +832,39 @@ test('the committed readings are what their per-seed values give on the pilot\'s
   const study = read(`${DIR}/readings.json`);
   assert.deepEqual(derivedMismatches(study, read(`${DIR}/pilot.json`)), []);
   assert.deepEqual(study.fleets.flatMap((f) => f.cells.map((c) => c.seeds)), Array.from({ length: 12 }, () => [1, SEEDS]));
+});
+
+// The committed pilot and count of behaviour are readings of one commit (`READ_ON`). Since the auction changed
+// (v0.3.2) a run cannot make them again, so nothing may say that it has: `--check` refuses, and runs nothing.
+test('the commit the pilot and the count of behaviour were read on is named, and the refusal says the file is that commit\'s reading', () => {
+  assert.match(READ_ON, /^[0-9a-f]{40}$/);
+  assert.deepEqual(CODE, ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']);
+  for (const file of [`${DIR}/pilot.json`, `${DIR}/behaviour.json`]) {
+    const why = notThisCodes(file);
+    assert.ok(why.includes(`the code is no longer that of ${READ_ON}, which ${file} was read on`), why);
+    assert.ok(why.includes('a reading of that commit and cannot be made again from this code'), why);
+    // It points at the checks that still hold, which need no run, and at where a new pilot is defined.
+    assert.ok(why.includes('--derived') && why.includes('tools/metrics/scarce-fleet.test.mjs') && why.includes('docs/specs/2026-11-23-scarce-fleet.md'), why);
+  }
+  assert.ok(notThisCodes('FILE', 'abc').startsWith('the code is no longer that of abc, which FILE was read on'));
+  // Each file says of itself that it is "at the commit that holds this file", and names none: the tool does.
+  for (const file of ['pilot.json', 'behaviour.json']) assert.ok(read(`${DIR}/${file}`).about.includes('at the commit that holds this file'), file);
+});
+
+const tool = (...args) => spawnSync(process.execPath, [join(root, 'tools/metrics/scarce-fleet.mjs'), ...args], { encoding: 'utf8' });
+/// Whether this checkout's code is still `READ_ON`'s: false wherever the auction has changed, and where the commit is
+/// not to be had (a shallow clone), which the tool takes as changed code too.
+const codeIsThatCommits = spawnSync('git', ['diff', '--quiet', READ_ON, '--', ...CODE], { cwd: root }).status === 0;
+
+test('--pilot --check and --behaviour --check refuse before any run, each naming its own file and the commit it is a reading of', { skip: codeIsThatCommits && 'the code is the commit\'s the files were read on' }, () => {
+  for (const [mode, file] of [['--pilot', 'pilot.json'], ['--behaviour', 'behaviour.json']]) {
+    const before = readFileSync(committed(file), 'utf8');
+    const ran = tool(mode, '--check');
+    assert.notEqual(ran.status, 0, mode);
+    assert.ok(ran.stderr.includes(`scarce-fleet: ${notThisCodes(`${DIR}/${file}`)}`), ran.stderr);
+    // Nothing was built or run, nothing is called current or out of date, and the file is as it was.
+    assert.equal(ran.stdout, '', mode);
+    assert.ok(!/is current|is out of date|Compiling|Finished/.test(ran.stderr), ran.stderr);
+    assert.equal(readFileSync(committed(file), 'utf8'), before, file);
+  }
 });

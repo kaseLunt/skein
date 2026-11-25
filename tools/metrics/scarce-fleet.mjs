@@ -23,7 +23,10 @@
 //   node tools/metrics/scarce-fleet.mjs --derived    with no run, make every figure again that derives from the
 //                                                    per-seed values of each committed file, and the charts' bytes
 //   node tools/metrics/scarce-fleet.mjs --chart      draw the charts again from the committed files
-// --pilot --check and --behaviour --check run again and compare with the committed file in place of writing it.
+// --pilot --check and --behaviour --check run again and compare with the committed file in place of writing it, only
+// while the code is that of the commit the file was read on (`READ_ON`). Once the auction has changed, the committed
+// pilot and count of behaviour are readings of that commit and cannot be made again: the two refuse before any run,
+// and --derived and the tests are the checks that still hold.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -31,9 +34,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  DIR, EVERY_TICKS, FLEETS, PILOT, QUESTIONS, SCENARIO, behaviourCell, behaviourFigures, behaviourMismatches, cellName,
-  cellScenario, cells, chartFiles, checkedCell, derivedMismatches, exportCounts, fail, pilotCells, pilotFigures,
-  pilotMismatches, pilotRun, sampleCells, sampleMismatches, studyFigures, studyTimeline,
+  CODE, DIR, EVERY_TICKS, FLEETS, PILOT, QUESTIONS, READ_ON, SCENARIO, behaviourCell, behaviourFigures, behaviourMismatches,
+  cellName, cellScenario, cells, chartFiles, checkedCell, derivedMismatches, exportCounts, fail, notThisCodes, pilotCells,
+  pilotFigures, pilotMismatches, pilotRun, sampleCells, sampleMismatches, studyFigures, studyTimeline,
 } from './scarce-fleet-lib.mjs';
 import { ARMS, ARM_NAMES, SEEDS, armRuns, compactJson, limiter, runArgs } from './why-decentralized-lib.mjs';
 
@@ -99,6 +102,17 @@ if (mode === '--derived') {
   if (derived(false) > 0) process.exit(1);
   console.log(`${DIR}: every figure that derives from a committed file's per-seed values is what they give, and the charts are its charts`);
   process.exit(0);
+}
+
+// The committed pilot and count of behaviour are one commit's behaviour (`READ_ON`). With the code changed since, a
+// run is another behaviour's and cannot say whether the file is current: refused before anything is built or run. A
+// commit this checkout does not have is taken as changed code too, as tools/metrics/identity.mjs takes it.
+if (check && (mode === '--pilot' || mode === '--behaviour')) {
+  try {
+    execFileSync('git', ['diff', '--quiet', READ_ON, '--', ...CODE], { stdio: 'ignore' });
+  } catch {
+    fail(notThisCodes(mode === '--pilot' ? PILOT_FILE : BEHAVIOUR_FILE));
+  }
 }
 
 execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });

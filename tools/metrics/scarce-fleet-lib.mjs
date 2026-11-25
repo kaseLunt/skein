@@ -15,6 +15,22 @@ export const fail = (why) => {
 /// The committed scenario every cell is built from, and where the study's files are kept.
 export const SCENARIO = 'scenarios/cut-off.json';
 export const DIR = 'docs/perf/scarce-fleet';
+/// The commit the committed pilot and count of behaviour were read on: "the commit that holds this file", as each says
+/// of itself, and the last to write them. Named here since the auction changed after it (v0.3.2, a teammate's claim read
+/// by position): from then on the two files are readings of this commit's behaviour and not of the code's, and a run
+/// cannot make them again. Whoever makes a new pilot, which the design note's next addendum defines, reads it on
+/// committed code and names that commit here.
+export const READ_ON = '11197a7f604900acf48f935d23a6345466ebda73';
+/// What a reading is a reading of, as tools/metrics/identity.mjs has it: a change under any of these is another
+/// behaviour's.
+export const CODE = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
+/// Why `--check` cannot hold `file` to a run when the code is no longer that of the commit it was read on: the
+/// refusal `--pilot --check` and `--behaviour --check` end on, before any run.
+export const notThisCodes = (file, readOn = READ_ON) =>
+  `the code is no longer that of ${readOn}, which ${file} was read on: the file is a reading of that commit and cannot ` +
+  'be made again from this code. node tools/metrics/scarce-fleet.mjs --derived and node --test ' +
+  'tools/metrics/scarce-fleet.test.mjs are the checks that still hold; a new pilot is for the next addendum of ' +
+  'docs/specs/2026-11-23-scarce-fleet.md to define';
 /// The family (the note's table): each fleet, to the same twelve vehicles, with the station lost to every drone for
 /// each of these seconds. Twelve cells; a fleet's cell with no cut is its undisturbed one.
 export const FLEETS = [50, 24, 16, 12];
