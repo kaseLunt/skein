@@ -111,14 +111,14 @@ Every figure below comes from a file or a command in this repository.
 
 | Claim | Result | Source |
 |---|---|---|
-| Vehicles stay held | 83.3 % mean custody on Valley Watch over 20 seeds, against a gate of 80 % | `skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` · [custody.json](docs/perf/m2b/custody.json) |
+| Vehicles stay held | 83.6 % mean custody on Valley Watch over 20 seeds, against a gate of 80 % | `skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` · [custody.json](docs/perf/m2b/custody.json) |
 | A vehicle crossing a ridge stays in view | on 100 of 100 seeds a custodian's sensor can see the vehicle at every tick from 300 m before the crest to 400 m past it; since the rule below, the same drone follows it over, with no change of custodian | `skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` · [keep-station.json](docs/perf/m2a/keep-station.json) |
 | Custody changes hands only when it must | following the vehicle cut custody transfers by 69.6 % (3,921 to 1,193 over 20 seeds) | [keep-station.json](docs/perf/m2a/keep-station.json) |
 | A cut-off group is noticed, and noticed back | marked out of contact 4.9 s after the cut and heard 0.9 s after it ends, on 20 of 20 seeds | `skein check-contact --scenario scenarios/cut-off.json --seeds 20` · [check-contact.json](docs/perf/m2a/check-contact.json) |
 | The mast restores a shadowed team | all six drones heard within 1.0 s of the raise, on 20 of 20 seeds | `skein check-mast --scenario scenarios/far-valleys.json --seeds 20` · [check-mast.json](docs/perf/m2a-ui/check-mast.json) |
-| Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 177,148 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2c/check-interference.json) |
-| A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 18.7 s at the median and 23.1 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
-| An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 3.6 s after the heal at the median and 7.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
+| Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 176,886 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2c/check-interference.json) |
+| A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 19.1 s at the median and 23.3 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
+| An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 4.0 s after the heal at the median and 6.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
 | The auction is measured against a controller | a station that assigns custody holds more in the operator's picture in 14 of 14 settings, by 0.15 to 2.0 points of custody over 60 paired seeds; what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [below](#against-a-central-controller) |
 | Native and browser builds agree | identical state digests on every tick, 16 of 16 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
@@ -190,11 +190,13 @@ show [what the team itself watches](docs/perf/why-decentralized/watched.svg) and
 - **Heal.** Orders are re-sent until every drone holds them, and a team cut off by terrain climbs
   to relay. Only the Stranded scenario turns the climb on. What the console says of a climb, of
   the relay and of who has received an order is what the ground station has heard, so it trails
-  the drones: on the tour's run the drone climbs at 29.0 s and the picture marks it at 37.8 s
+  the drones: on the tour's run the drone climbs at 32.7 s and the picture marks it at 43.8 s
   ([check-reconnect.json](docs/perf/m2c/check-reconnect.json), seed 1;
   [design note](docs/specs/2026-11-21-heal-console.md)). At the fleet's default altitudes a
-  climbing team is still cut off again in 31 of 100 seeds without the order, down from 89 before
-  the hold, and in 40 with it ([release note](docs/releases/m2c-heal.md)).
+  climbing team is still cut off again in 39 of 100 seeds with the order
+  ([check-reconnect-default-altitudes.json](docs/perf/m2c/check-reconnect-default-altitudes.json)).
+  Without the order it was 31 at M2c, down from 89 before the hold
+  ([release note](docs/releases/m2c-heal.md)).
 - **A heard drone's card is its own.** While a drone is heard, its card reads the drone's own
   record, its reasons included. The map, the lists, the counts and a silent drone's card are built
   from what the ground station has received. Sending a drone's reasons over the radio is not built
