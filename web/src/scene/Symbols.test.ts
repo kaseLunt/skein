@@ -247,7 +247,7 @@ describe('writeSymbols', () => {
     expect(Array.from({ length: MAX_VEHICLES }, (_, i) => w.cell.getX(k + 1 + i)).every((x) => x === cellOf('ghost-untracked'))).toBe(true);
   });
 
-  test("the real cases: Cut Off seed 1's T006 leaves its square for 60 s from its drop; a likely duplicate leaves none (Task 1 review)", () => {
+  test('the real cases: a track Cut Off loses leaves its square for 60 s from its drop; a likely duplicate leaves none (Task 1 review)', () => {
     const c = newFrameCache();
     const lostAt = (events: SimEvent[], tick: number) => {
       c.tick = tick;
@@ -257,13 +257,22 @@ describe('writeSymbols', () => {
       const k = markOf(MARK.lost);
       return k < 0 ? null : { number: marks.a[k], onset: marks.b[k], measured: marks.value[k], e: w.anchor.getX(k), n: -w.anchor.getZ(k) };
     };
-    // T006 dropped at 3,299, last measured at 2,999 at e 5,497.5, n 3,964.1, as the engine logged it.
+    // The lost track's log ends in its drop, with no neighbor, as the engine logged it: the square is that drop's, at its
+    // last measured position, from the tick it was dropped. Read from the log, so it holds whichever track the log is of
+    // (Cut Off seed 10's T013, dropped at 3,297 and last measured at 2,997, as this is written).
     const lost = LOGS.lost.events;
-    const square = { number: 6, onset: 3299, measured: 2999, e: Math.fround(5497.531071929168), n: Math.fround(3964.123921696716) };
-    expect([lostAt(lost, 3298), lostAt(lost, 3299), lostAt(lost, 3898), lostAt(lost, 3899)]).toEqual([null, square, square, null]);
-    // Valley Watch seed 8's T007 (beside T005, 56.68 m), seed 18's T015 and Cut Off seed 4's T016: an Info entry, no square.
+    const last = lost.at(-1)!;
+    if (!('TrackDropped' in last.kind) || last.kind.TrackDropped.neighbor !== null) throw new Error("the lost track's log does not end in a drop with no neighbor");
+    const { number, last_measured: where } = last.kind.TrackDropped;
+    const square = { number, onset: last.tick, measured: where.tick, e: Math.fround(where.e), n: Math.fround(where.n) };
+    const end = last.tick + LOST_MARK_S * 10;
+    expect([lostAt(lost, last.tick - 1), lostAt(lost, last.tick), lostAt(lost, end - 1), lostAt(lost, end)]).toEqual([null, square, square, null]);
+    // The likely duplicates, each dropped beside a neighbor (two of Valley Watch's seeds and one of Cut Off's): an Info
+    // entry, no square.
+    expect(LOGS.duplicates.length).toBe(3);
     for (const d of LOGS.duplicates) {
       const drop = d.events.at(-1)!;
+      if (!('TrackDropped' in drop.kind) || drop.kind.TrackDropped.neighbor === null) throw new Error(`seed ${d.seed}: the log does not end in a drop beside a neighbor`);
       expect([d.seed, ...[0, 1, 300, 599].map((s) => lostAt(d.events, drop.tick + s))]).toEqual([d.seed, null, null, null, null]);
     }
   });

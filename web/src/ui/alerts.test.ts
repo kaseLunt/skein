@@ -322,35 +322,32 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
 });
 
 /** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (`--check` says whether they are current). */
-const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'heldAgain' | 'patrol', { events: SimEvent[] }>;
+const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'onDelay' | 'heldAgain' | 'patrol', { events: SimEvent[] }>;
 
 /*
- * A custody world's real log, for contrast (Task 1 review n-3): Valley Watch, seed 1, its events for T008, T009 and T010
- * from 2,450 to 3,315 (Custody events aside), as the engine logs them. Custodians take a track as it is confirmed, so it
- * enters unheld for a tick at most (T010 at 2,450, until the station hears its custodian's heartbeat), and a later spell
- * short of custody lasts a few ticks: T010's, beside the one-unheld scene (2,603 to 2,606) and from 3,148 to 3,153 (a
- * re-estimate between two heartbeats, the station's match's known limit). Over the whole run, all 34 of its spells under
- * the station's links end inside the on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before
- * staleness took the on-delay too.
+ * A custody world's real log, for contrast (Task 1 review n-3): Valley Watch, seed 1, its events for T013, T014 and T016
+ * from 2,200 to 3,315 (Custody events aside), as the engine logs them. Custodians take a track as it is confirmed, so it
+ * enters unheld for a tick at most (T016 at 2,450, until the station hears its custodian's heartbeat), and a later spell
+ * short of custody lasts a few ticks: T013's, from 3,311 to 3,315. Over the whole run, all 35 of its spells under the
+ * station's links end inside the on-delay, the longest 0.6 s. So do its two stale spells, T014's (0.1 s) and T016's
+ * (2.1 s).
  */
 const CUSTODY: SimEvent[] = LOGS.custody.events;
 
 describe("a custody world's real log: the on-delay keeps a track unheld or stale only briefly from opening an entry (Task 1 review n-3; Task 14 ruling)", () => {
   test('no spell opens an entry: each short of custody or stale is over inside 10 s, and the queue holds nothing on any tick', () => {
     const log = alertLog(CUSTODY, 10);
-    // Three spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
-    // it was measured, T010 begins a spell of its own: a voided one is nothing to reopen.
+    // Two spells short of custody and two stale ones, each over inside 10 s: never an entry.
     expect(log.episodes.map((e) => [e.key, e.void])).toEqual([
-      ['custody:10:2450', true],
-      ['stale:10:2545', true],
-      ['custody:10:2603', true],
-      ['stale:10:2701', true],
-      ['custody:10:3148', true],
+      ['stale:14:2346', true],
+      ['custody:16:2450', true],
+      ['stale:16:2609', true],
+      ['custody:13:3311', true],
     ]);
-    for (let tick = 2450; tick <= 3400; tick++) expect([8, 9, 10].some((n) => custodyOpenAt(log, n, tick)), `tick ${tick}`).toBe(false);
-    // Beside the one-unheld scene, from 2,603 to 2,606, T010 is unheld and stale (5.8 s at 2,603): the queue names nothing,
-    // there or on any tick from 2,450 to 3,400.
-    for (let tick = 2450; tick <= 3400; tick++) {
+    for (let tick = 2200; tick <= 3400; tick++) expect([13, 14, 16].some((n) => custodyOpenAt(log, n, tick)), `tick ${tick}`).toBe(false);
+    // While T016 is stale, from 2,609 to 2,630, and T013 unheld, from 3,311 to 3,315, the queue names nothing, there or on
+    // any tick from 2,200 to 3,400.
+    for (let tick = 2200; tick <= 3400; tick++) {
       const v = at(CUSTODY, tick);
       expect([v.active.length, v.earlier.length, v.count], `tick ${tick}`).toEqual([0, 0, 0]);
     }
@@ -358,93 +355,136 @@ describe("a custody world's real log: the on-delay keeps a track unheld or stale
 });
 
 /*
- * A chattering staleness, from the real log (re-review m-1): Valley Watch, seed 2, T013's events from 3,880 to 4,619
- * (Custody events aside). It goes stale at 3,982, 4,139, 4,303 and 4,463, each within 30 s of the measurement before. Before
- * staleness took the on-delay, that was one entry annunciated four times; now the first three spells (5.8, 6.6 and 6.2 s)
- * are over inside it, and only the fourth, stale until 4,619, opens. Its custody spells under the station's links never
- * open: the last, from 4,519 to 4,619, lasts exactly the on-delay, the boundary on a real log.
+ * A chattering staleness, from the real log (re-review m-1): Valley Watch, seed 5, T009's events from its confirmation at
+ * 1,779 to 2,348 (Custody events aside). It goes stale at 1,923, 2,083 and 2,192, each within 30 s of the measurement
+ * before. Before staleness took the on-delay, that was one entry annunciated three times; now the first two spells (0.6 and
+ * 1.4 s) are over inside it, and only the third, stale until 2,348, opens: a voided spell is nothing to reopen. Of its
+ * custody spells under the station's links the first three never open; the last, from 2,247 to 2,348, lasts one tick
+ * longer than the on-delay and is an entry for that tick. A spell of the on-delay exactly is `ON_DELAY`'s, below.
  */
 const REOPENS: SimEvent[] = LOGS.reopens.events;
 
 describe("a chattering staleness, from the real log: spells inside the on-delay never open, nor reopen one another; one that holds opens 10 s on (re-review m-1; Task 14 ruling)", () => {
   const stale = (tick: number, acks = new Map<string, number>()) => at(REOPENS, tick, acks).active.find((e) => e.cause === 'stale');
 
-  test('each spell is its own episode; the fourth alone opens, at 4,563, and clears at 4,619', () => {
+  test('each spell is its own episode; the third alone opens, at 2,292, and clears at 2,348', () => {
     expect(alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'stale').map((e) => [e.key, e.void, e.onset])).toEqual([
-      ['stale:13:3982', true, 4082],
-      ['stale:13:4139', true, 4239],
-      ['stale:13:4303', true, 4403],
-      ['stale:13:4463', false, 4563],
+      ['stale:9:1923', true, 2023],
+      ['stale:9:2083', true, 2183],
+      ['stale:9:2192', false, 2292],
     ]);
-    // The ticks its entry once reopened on hold nothing now; the fourth spell is unannunciated until 10 s on.
-    expect([3982, 4139, 4303, 4463, 4562].map((t) => [t, stale(t)])).toEqual([3982, 4139, 4303, 4463, 4562].map((t) => [t, undefined]));
-    expect([4563, 4618, 4619].map((t) => [t, stale(t)?.ackKey, stale(t)?.count, stale(t)?.state, stale(t)?.message])).toEqual([
-      [4563, 'stale:13:4463@4563', 1, 'active', 'not measured for 0:20'],
-      [4618, 'stale:13:4463@4563', 1, 'active', 'not measured for 0:25'],
-      [4619, 'stale:13:4463@4563', 1, 'cleared', 'not measured for 0:25'],
+    // The ticks its entry once reopened on hold nothing now; the third spell is unannunciated until 10 s on.
+    expect([1923, 2083, 2192, 2291].map((t) => [t, stale(t)])).toEqual([1923, 2083, 2192, 2291].map((t) => [t, undefined]));
+    expect([2292, 2347, 2348].map((t) => [t, stale(t)?.ackKey, stale(t)?.count, stale(t)?.state, stale(t)?.message])).toEqual([
+      [2292, 'stale:9:2192@2292', 1, 'active', 'not measured for 0:20'],
+      [2347, 'stale:9:2192@2292', 1, 'active', 'not measured for 0:25'],
+      [2348, 'stale:9:2192@2292', 1, 'cleared', 'not measured for 0:25'],
     ]);
   });
 
   test("an acknowledgment names its annunciation, 10 s after the condition began: a branch inside the on-delay drops it, so a new future's entry annunciates unacknowledged (review I-1)", () => {
     onTestFinished(() => useStore.setState({ acks: new Map(), events: [], pending: [], horizon: 0 }));
-    // T013's real events: stale at 4,463, its entry open from 4,563, measured again at 4,619.
-    const e = stale(4600)!;
-    expect([e.key, e.count, e.state, e.ackKey, e.annunciated]).toEqual(['stale:13:4463', 1, 'active', 'stale:13:4463@4563', 4563]);
+    // T009's real events: stale at 2,192, its entry open from 2,292, measured again at 2,348.
+    const e = stale(2330)!;
+    expect([e.key, e.count, e.state, e.ackKey, e.annunciated]).toEqual(['stale:9:2192', 1, 'active', 'stale:9:2192@2292', 2292]);
     useStore.setState({ acks: new Map(), events: REOPENS, pending: [] });
     // As the queue's row acknowledges it: the key alone, which names the annunciation's tick.
     useStore.getState().ackAlert(e.ackKey);
-    expect([...useStore.getState().acks]).toEqual([['stale:13:4463@4563', 4563]]);
-    expect(stale(4600, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
+    expect([...useStore.getState().acks]).toEqual([['stale:9:2192@2292', 2292]]);
+    expect(stale(2330, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
     // A branch after the onset keeps it: the same event in every future from there.
-    useStore.getState().resetEvents(REOPENS.filter((x) => x.tick <= 4580), 4580);
-    expect(stale(4600, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
-    // A seek back to 4,520 and an input there: stale since 4,463, but not yet an entry. The branch discards the annunciation
+    useStore.getState().resetEvents(REOPENS.filter((x) => x.tick <= 2310), 2310);
+    expect(stale(2330, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
+    // A seek back to 2,240 and an input there: stale since 2,192, but not yet an entry. The branch discards the annunciation
     // acknowledged, though the episode's key names an older tick, its start.
-    const past = REOPENS.filter((x) => x.tick <= 4520);
-    useStore.getState().resetEvents(past, 4520);
-    // The new future holds the staleness to 4,563: the same key, `stale:13:4463@4563`, for an annunciation the operator never
+    const past = REOPENS.filter((x) => x.tick <= 2240);
+    useStore.getState().resetEvents(past, 2240);
+    // The new future holds the staleness to 2,292: the same key, `stale:9:2192@2292`, for an annunciation the operator never
     // saw. Only the branch rule tells them apart (re-review m-5).
-    const v = at(past, 4600, new Map(useStore.getState().acks));
-    expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:13:4463@4563', 1, 'active', true, 1]);
+    const v = at(past, 2330, new Map(useStore.getState().acks));
+    expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:9:2192@2292', 1, 'active', true, 1]);
   });
 
-  test('every custody spell is void, the last at exactly the on-delay: one cleared on its onset tick never opens', () => {
+  test('its first three custody spells are void; the last, one tick longer than the on-delay, is an entry for that tick', () => {
     const custody = (tick: number) => at(REOPENS, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated]);
-    expect([custody(4519), custody(4618), custody(4619)]).toEqual([[], [], []]);
+    expect([custody(2247), custody(2346), custody(2347), custody(2348)]).toEqual([[], [], [['custody:9:2247', 'active', 2347]], [['custody:9:2247', 'cleared', 2347]]]);
     const episodes = alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'custody');
     expect(episodes.map((e) => [e.key, e.void])).toEqual([
-      ['custody:13:3880', true],
-      ['custody:13:4037', true],
-      ['custody:13:4199', true],
-      ['custody:13:4359', true],
-      ['custody:13:4519', true],
+      ['custody:9:1779', true],
+      ['custody:9:1927', true],
+      ['custody:9:2097', true],
+      ['custody:9:2247', false],
     ]);
-    // 100 ticks, the on-delay exactly: its onset is the tick it clears, and a span is half-open, [on, off).
+    // 101 ticks: its onset is the tick before it clears.
     const last = episodes[episodes.length - 1];
-    expect([last.onset, last.spans]).toEqual([4619, [[4519, 4619]]]);
+    expect([last.onset, last.spans]).toEqual([2347, [[2247, 2348]]]);
   });
 });
 
 /*
- * A custody entry real events open and clear (M2a Task 5, the controller's ruling): Valley Watch, seed 3, T005's events from
- * its confirmation at 1,334 to 2,414 (Custody events aside). Unheld at the station from 1,968, it holds past the on-delay, so
- * its entry annunciates at 2,068, and it is held again at 2,414, the tick a merge retires T007 into it and it is measured
- * again. Its one stale spell, from 2,348, is over inside the on-delay.
+ * A spell of the on-delay exactly, from the real log: Valley Watch, seed 3, T012's events from its confirmation at 4,023 to
+ * 4,360 (Custody events aside). Unheld at the station from 4,260, it is held again at 4,360, the tick a merge retires T013
+ * into it and it is measured again: 100 ticks, the boundary on a real log. Its staleness, from 4,199, holds past the
+ * on-delay: an entry from 4,299, cleared on that same tick, 4,360.
+ */
+const ON_DELAY: SimEvent[] = LOGS.onDelay.events;
+
+describe('a spell of the on-delay exactly, from the real log: one cleared on its onset tick never opens (Task 14 ruling)', () => {
+  test('every custody spell is void, the last at exactly the on-delay; the staleness beside it, 6.1 s longer, opens', () => {
+    const of = (cause: string, tick: number) => at(ON_DELAY, tick).active.filter((e) => e.cause === cause).map((e) => [e.key, e.state, e.annunciated]);
+    expect([of('custody', 4260), of('custody', 4359), of('custody', 4360)]).toEqual([[], [], []]);
+    const episodes = alertLog(ON_DELAY, 10).episodes.filter((e) => e.cause === 'custody');
+    expect(episodes.map((e) => [e.key, e.void])).toEqual([
+      ['custody:12:4023', true],
+      ['custody:12:4083', true],
+      ['custody:12:4260', true],
+    ]);
+    // 100 ticks, the on-delay exactly: its onset is the tick it clears, and a span is half-open, [on, off).
+    const last = episodes[episodes.length - 1];
+    expect([last.onset, last.spans]).toEqual([4360, [[4260, 4360]]]);
+    // The positive control, on the same ticks: stale from 4,199, an entry from 4,299 until the same clearing.
+    expect([of('stale', 4298), of('stale', 4299), of('stale', 4359), of('stale', 4360)]).toEqual([
+      [],
+      [['stale:12:4199', 'active', 4299]],
+      [['stale:12:4199', 'active', 4299]],
+      [['stale:12:4199', 'cleared', 4299]],
+    ]);
+  });
+});
+
+/*
+ * A custody entry real events open and clear (M2a Task 5, the controller's ruling): Valley Watch, seed 37, T013's events
+ * from its confirmation at 4,310 to 4,796 (Custody events aside). Unheld at the station from its confirmation, it holds past
+ * the on-delay, so its entry annunciates at 4,410, and it is held at 4,570. It is unheld again from 4,691 to 4,700 and from
+ * 4,795 to 4,796, each within 30 s of the clearing before, so each reopens the entry at once. Its two stale spells, from
+ * 4,666 and from 4,786, are over inside the on-delay.
  */
 const HELD_AGAIN: SimEvent[] = LOGS.heldAgain.events;
 
 describe('a custody entry from the real log: a spell that outlasts the on-delay opens 10 s on and clears when held again (M2a Task 5)', () => {
-  test('the spell from 1,968 opens at 2,068 and is cleared at 2,414; the shorter stale spell never opens', () => {
+  test('the spell from 4,310 opens at 4,410 and is cleared at 4,570; the shorter stale spells never open', () => {
     const custody = (tick: number) => at(HELD_AGAIN, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated]);
-    expect([custody(2067), custody(2068), custody(2413), custody(2414)]).toEqual([
+    expect([custody(4409), custody(4410), custody(4569), custody(4570)]).toEqual([
       [],
-      [['custody:5:1968', 'active', 2068]],
-      [['custody:5:1968', 'active', 2068]],
-      [['custody:5:1968', 'cleared', 2068]],
+      [['custody:13:4310', 'active', 4410]],
+      [['custody:13:4310', 'active', 4410]],
+      [['custody:13:4310', 'cleared', 4410]],
     ]);
     expect(alertLog(HELD_AGAIN, 10).episodes.map((e) => [e.key, e.void, e.onset, e.spans])).toEqual([
-      ['custody:5:1968', false, 2068, [[1968, 2414]]],
-      ['stale:5:2348', true, 2448, [[2348, 2414]]],
+      ['custody:13:4310', false, 4410, [[4310, 4570], [4691, 4700], [4795, 4796]]],
+      ['stale:13:4666', true, 4766, [[4666, 4691]]],
+      ['stale:13:4786', true, 4886, [[4786, 4795]]],
+    ]);
+  });
+
+  test('unheld again within 30 s of its clearing, the same entry reopens at once, counted, on the tick it falls', () => {
+    const entry = (tick: number) => at(HELD_AGAIN, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated, e.count]);
+    expect([entry(4690), entry(4691), entry(4700), entry(4795), entry(4796)]).toEqual([
+      [['custody:13:4310', 'cleared', 4410, 1]],
+      [['custody:13:4310', 'active', 4691, 2]],
+      [['custody:13:4310', 'cleared', 4691, 2]],
+      [['custody:13:4310', 'active', 4795, 3]],
+      [['custody:13:4310', 'cleared', 4795, 3]],
     ]);
   });
 });
