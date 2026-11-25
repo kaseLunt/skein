@@ -431,3 +431,52 @@ test('the committed before is the reading the gate was fixed on: sound, its gate
   // The bytes, as committed. To change them is to change the "before": say why in the commit that does.
   assert.equal(createHash('sha256').update(bytes).digest('hex'), BEFORE_SHA256);
 });
+
+// ---- The committed "after", and the gate's result as it was read ----
+
+const AFTER = join(ROOT, 'docs/perf/identity/after.json');
+const GATE_FILE = join(ROOT, 'docs/perf/identity/gate.json');
+// The reading the gate was read on, once (the design note's addendum, "the gate, read"). It is read once: a second
+// "after" is a second attempt, and says so in the note before it replaces this one.
+const AFTER_SHA256 = '84a3375cb3fa797d7d2f06ed2a0d42a38b92a885e2fe71bdafcfde87b1a091fa';
+
+test('the committed after is the reading the gate was read on: sound, the before\'s seven cells seed for seed, its bytes pinned', () => {
+  const bytes = readFileSync(AFTER);
+  const committed = JSON.parse(bytes.toString('utf8'));
+  assert.deepEqual(problems(committed), []);
+  assert.equal(committed.reading, 'after');
+  assert.match(committed.code_commit, /^[0-9a-f]{40}$/);
+  // Paired with the "before": the same cells in the same order, by the same commands, each seed's row for a seed's row.
+  const b = JSON.parse(readFileSync(BEFORE, 'utf8'));
+  const cellOf = (c) => [c.role, c.scenario, c.arm, c.drones, c.seeds, c.skein_check_identity, c.arm_flags, c.vehicles, c.ticks, c.by_seed.map((r) => r.seed)];
+  assert.deepEqual(committed.cells.map(cellOf), b.cells.map(cellOf));
+  assert.notEqual(committed.code_commit, b.code_commit);
+  // It was read on code that resolves claims, so every cell counts them, and custody stands beside the same two cells.
+  assert.ok(committed.cells.every((c) => c.resolutions.read > 0));
+  assert.deepEqual(committed.cells.map((c) => 'custody' in c), b.cells.map((c) => 'custody' in c));
+  // No cell of sixteen or twelve drones has anything but the count.
+  for (const c of committed.cells.filter((c) => c.drones < 50)) {
+    assert.deepEqual(Object.keys(c), ['role', 'scenario', 'arm', 'drones', 'seeds', 'skein_check_identity', 'arm_flags', 'vehicles', 'ticks', 'mean', 'resolutions', 'by_seed']);
+    for (const r of c.by_seed) assert.deepEqual(Object.keys(r), ['seed', 'final_digest', 'identity']);
+  }
+  // The bytes, as read. To change them is to read the gate again: say why in the commit that does, and in the note.
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), AFTER_SHA256);
+});
+
+test('the committed gate result is what --gate prints from the two committed readings, with no run, and it passes', () => {
+  const [b, a] = [BEFORE, AFTER].map((path) => JSON.parse(readFileSync(path, 'utf8')));
+  const committed = readFileSync(GATE_FILE, 'utf8');
+  // The library's gate over the two files, written as the command prints it.
+  const result = gate(b, a);
+  assert.equal(committed, `${JSON.stringify(result, null, 2)}\n`);
+  // The command itself, on the committed "after" against the committed "before": the same bytes, and exit 0.
+  const ran = identity('--gate', AFTER);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, committed);
+  assert.match(ran.stderr, /the gate passes: all eight rows hold/);
+  // What the file says: eight rows of twenty pairs, every one holding, on the two readings' own commits.
+  const said = JSON.parse(committed);
+  assert.deepEqual([said.passed, said.before_code_commit, said.after_code_commit], [true, b.code_commit, a.code_commit]);
+  assert.deepEqual(said.rows.map((r) => [r.row, r.holds, r.pairs.length]), Array.from({ length: 8 }, (_, k) => [k + 1, true, 20]));
+  assert.deepEqual(said.cell, { scenario: 'scenarios/valley-watch.json', arm: 'decentralized', drones: 50, seeds: [1, 20] });
+});
