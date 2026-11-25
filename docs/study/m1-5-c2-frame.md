@@ -1,5 +1,9 @@
 # M1.5 C2 Frame — study note
 
+2026-11-25: this note's figures are as read when it was written. A file and a test it cites have
+been made again since, on later code, and the table at its end,
+[Since this note](#since-this-note), lists what moved.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. M1.5 has one study note, written as its slices closed; this is the closed note. §2–§6 are
@@ -1097,3 +1101,14 @@ cd tools/terrain && python -m unittest test_build_tile
   (lenses), §10.2 and §10.3 (as built in M1.5c and M1.5d), and its
   [build notes](../specs/2026-09-29-m1-5-c2-frame-build-notes.md) §3 (the events and the
   derivation), §5 (coordinates), §6 (the imagery) and §11 (limits).
+
+## Since this note
+
+Since v0.3.2 a drone reads a teammate's claim by position, so every run is another run, and what
+this note cites was made again or found again on that code
+([design note](../specs/2026-11-24-identity-under-scarcity.md)).
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| The custody worlds' alerts over seeds 1–20: Valley Watch 17 annunciated, 0.425 per 10 min, busiest window 4; Valley Watch (radio) 23, 0.575, 6; Cut Off 38, 1.583, 5 | §5's table and the paragraph under it; §14's table | Valley Watch 15, 0.375, 3; Valley Watch (radio) 15, 0.375, 3; Cut Off 36, 1.5, 6. Cut Off is counted with its comms rows and reported, not gated. Ridge Handoff and Crossing read 0, the patrol worlds and the T+05:10 queue as the note has them, and no run's events disagree with its frames | `docs/perf/m1-5/c-alerts.json` | `a40ac7a`, as §14 says. The file had moved before v0.3.2: at `e0aebb2` it read 15, 18 and 57 annunciated |
+| A drop's record: Valley Watch seed 8, tick 1,666, T007 dropped beside T005 at 56.68 m | §14's table | That drop was that run's. The test stands on Valley Watch seed 29's drop at tick 1,615 and pins no track, place or distance. It asserts that each drop's last measurement is the station ledger's record as of the tick before, rebuilt from the operator picture; that its neighbor is the nearest other track within `LINK_MATCH_M` at that measurement, rebuilt from the trail layer; and that the drop at tick 1,615 comes after its last measurement and beside another track | `valley_watch_drops_a_track_where_it_was_last_measured_beside_another` in `crates/skein-engine/tests/drop_record.rs` | `d6ce1ee`, the last commit before claims carry position (`1f68ee0`). `6f6e9b2` set the test aside and `bf4f952` found the moment again |
