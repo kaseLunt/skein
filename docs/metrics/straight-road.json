@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "7483a841864b3f3becf1190b2f269f688a7b5ad42b73250b99b13cea543192a1",
+  "final_digest": "37b175cfe3de0c7b452fa3724c4ffa3412a6b941f2491645b1d4ab3ea0fa3bc4",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -218,6 +218,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -357,6 +358,32 @@
           "total": 0,
           "samples_with_any": 0
         }
+      },
+      "resolutions": {
+        "read": 0,
+        "by_rule": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
       }
     },
     "vehicles": [

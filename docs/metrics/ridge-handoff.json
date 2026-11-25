@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "46c5ac6d2e2c792108804140e6dc18fe66db18e25d9b7bcd39208a5567128247",
+  "final_digest": "916312647d2b3eeca1cbdce2dd453e452ae51ba4fe6a31bfe713904a0d79a8f6",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 9200,
     "messages_delivered": 45990,
     "inputs_applied": 0,
-    "bytes_sent": 689507,
+    "bytes_sent": 721507,
     "sent_by_node": [
       400,
       1600,
@@ -21,11 +21,11 @@
     ],
     "bytes_by_node": [
       27460,
-      102438,
-      107252,
-      105655,
-      100977,
-      245725
+      108838,
+      113652,
+      112055,
+      107377,
+      252125
     ],
     "custody_transfers": 0,
     "station_received": 8799
@@ -37,11 +37,11 @@
     },
     "drone_mean": {
       "messages_per_s": 4.4,
-      "bytes_per_s": 331.0235
+      "bytes_per_s": 347.0235
     },
     "drone_max": {
       "messages_per_s": 6.0,
-      "bytes_per_s": 614.3125
+      "bytes_per_s": 630.3125
     },
     "busiest_drone": 5
   },
@@ -222,6 +222,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -341,6 +342,32 @@
           "total": 4,
           "samples_with_any": 4
         }
+      },
+      "resolutions": {
+        "read": 1600,
+        "by_rule": {
+          "right_same_name": 1600,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 1600,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
       }
     },
     "vehicles": [

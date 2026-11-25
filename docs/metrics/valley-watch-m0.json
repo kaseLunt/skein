@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (M0) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "e8146a6314da2b32b60a8788b6255ebca8472a0a251eba52fcd36afc0120987c",
+  "final_digest": "cde9fb117e50f6437d99382edaf704617778201a5822a9b4c52f0f7efdfd4837",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -312,6 +312,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -511,6 +512,32 @@
           "total": 591,
           "samples_with_any": 553
         }
+      },
+      "resolutions": {
+        "read": 0,
+        "by_rule": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
       }
     },
     "vehicles": [
