@@ -646,8 +646,9 @@ each of the radio channel's twenty seeds. Both were run after the read, on the s
 ### What this says, and what it does not
 
 - On one scenario, at twenty seeds a cell, where every claim is heard: the fault the spec's gate names is repaired,
-  at fifty, sixteen and twelve drones and on the radio channel, and none of the rows set to catch a repair that costs
-  something elsewhere moved against it.
+  at fifty, sixteen and twelve drones and on the radio channel. Of the four rows set to catch a repair that costs
+  something elsewhere, three moved the repair's way, and flips rose by three over the twenty seeds, a third of a
+  standard error.
 - Under jamming about half of the long duplicates remained on the probe above. The gate does not reach there.
 - The limits of the second addendum stand as written. Nothing read here bears on crossed names nearer than about
   21 m, on how a claim's age moves the gate, or on an order matched by name.
