@@ -42,6 +42,19 @@ jobs:
         run: node tools/fixtures/alert-logs.mjs --check
       - name: The paired arms' readings (tools/metrics/arms-lib.mjs)
         run: node --test 'tools/metrics/*.test.mjs'
+      # The identity slice's committed readings (docs/perf/identity/), each held to itself with no run: the count's
+      # "before" and "after" are sound readings of its seven cells; the tuning grid's figures are its counts' and its
+      # choice the rule's; and the two probes beside it, on the radio channel and with the jammers on, are their
+      # counts' and their seeds'. Each is a reading of the commit it names and can be made again by a run on that
+      # commit alone, so no run is made here. The tests above pin the two readings' bytes and hold the gate's result
+      # to what `identity.mjs --gate` prints from them.
+      - name: The identity readings are sound (tools/metrics/identity.mjs, identity-tuning.mjs; no run)
+        run: |
+          node tools/metrics/identity.mjs --verify
+          node tools/metrics/identity.mjs --verify docs/perf/identity/after.json
+          node tools/metrics/identity-tuning.mjs --verify
+          node tools/metrics/identity-tuning.mjs --verify-radio
+          node tools/metrics/identity-tuning.mjs --verify-contested
       - name: Ridge Handoff, 100 seeds (spec §13)
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
