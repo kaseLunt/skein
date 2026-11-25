@@ -1,5 +1,9 @@
 # M2b: interference through a receiver-level seam
 
+2026-11-25: this note's figures are as read when it was written. The files it links have been made
+again since, on later code, and the table at its end, [Since this note](#since-this-note), lists
+what moved.
+
 M2b connects the approved interference module to radio delivery, drone observations, replay and
 the operator display. This note explains that integration and the equations from the approved
 [M2 spec §3.2 and §6](../specs/2026-09-28-m2-contested-design.md).
@@ -216,3 +220,16 @@ presentation cache does not alter the digest.
 **What would complete resilience?** Later slices add intent repair, recovery behavior and relay
 planning. M2b supplies reproducible interference, observations and measurements against which
 those responses can be evaluated.
+
+## Since this note
+
+Since v0.3.2 a drone reads a teammate's claim by position, so every run is another run, and the
+files this note cites were made again on that code
+([design note](../specs/2026-11-24-identity-under-scarcity.md)).
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Contested explained raises: 172,296 over the 20 seeds | Recorded results, the table and the paragraph under it | 176,886. Noise-explained and unexplained raises are 0, as they were | [Contested gate](../perf/m2b/check-interference.json), `explained_raises` | `0d4cae2` |
+| 8,312 explained raises is contested seed 1's count | Recorded results, the paragraph under the table | 8,853 | The same file, seed 1's `evidence.explained_raises` | `0d4cae2` |
+| Raised-cell samples inside and outside the 250 m AGL true footprint: 277,104 and 74,774 | Recorded results, the table | 277,287 and 73,718 | The same file, sums of the seeds' `raised_inside_footprint_samples` and `raised_outside_footprint_samples` | `0d4cae2` |
+| Valley Watch mean custody 0.83296 across 20 seeds | Recorded results, the table | 0.83568, against the same gate of 0.80 | [Custody gate](../perf/m2b/custody.json), `mean` | `ba4ac32` |
