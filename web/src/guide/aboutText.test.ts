@@ -37,8 +37,8 @@ type StudyCell = { name: string; scenario: string; cell: Cell };
  * key and its step. A setting is one set of runs: two cells are the same runs where they have one scenario and one window
  * and every run's custody and watch are equal, arm by arm and seed by seed, and such a pair counts once, as its first.
  */
-function study() {
-  const sweep = json('docs/perf/why-decentralized/sweep.json') as Sweep;
+function study(file = 'docs/perf/why-decentralized/sweep.json') {
+  const sweep = json(file) as Sweep;
   const cells: StudyCell[] = [
     { name: 'ideal', scenario: sweep.ideal_baseline.scenario, cell: sweep.ideal_baseline },
     ...sweep.families.flatMap((f) => f.points.map((p) => ({ name: `${f.key} ${p.step}`, scenario: f.scenario, cell: p }))),
@@ -50,13 +50,11 @@ function study() {
   const seeds = sweep.ideal_baseline.seeds[1] - sweep.ideal_baseline.seeds[0] + 1;
   const scenes = [...new Set(cells.map((c) => c.scenario))].map((path) => ({ path, ...(json(path) as { fleet: { count: number }; vehicles: { count: number }; custody?: unknown; link_cuts?: { nodes: number[] }[] }) }));
   const [fleet, vehicles] = [scenes[0].fleet.count, scenes[0].vehicles.count];
-  // The station's lead in a setting, in points of custody to one decimal: central minus decentralized, over the run.
+  // The two set against each other in a setting: decentralized minus central, custody over the run. `widest` is the
+  // largest such difference of any setting, either way, in points of custody and rounded up to one decimal, so that
+  // "within" it is true of every setting.
   const contrast = (c: StudyCell) => c.cell.measures.over_the_run.contrasts.decentralized_minus_central;
-  const lead = (c: StudyCell) => Math.round(-contrast(c).mean * 1000) / 10;
-  // The two settings whose lead stands apart, by name: the station cut off from 45 of the 50 drones, and from all of them.
-  const apart = settings.filter((c) => ['how_many_lose_the_station 45', 'how_many_lose_the_station 50'].includes(c.name));
-  const within = settings.filter((c) => !apart.includes(c));
-  const [low, high] = [Math.min(...within.map(lead)), Math.max(...within.map(lead))];
+  const widest = Math.ceil(Math.max(...settings.map((c) => Math.abs(contrast(c).mean))) * 1000) / 10;
   // The third family's last step: the station alone on its side of the cut. And what the decentralized team's own drones
   // watch inside that cut, set against the same seeds of the family's step with no cut: its seeds where the two are equal.
   const [, , howMany] = sweep.families;
@@ -66,11 +64,11 @@ function study() {
     `${settings.length} settings`,
     `the station cut off from all ${fleet} drones`,
     `on ${seeds} seeds each`,
-    `by ${low.toFixed(1)} to ${high.toFixed(1)} points of custody in ${within.length} of the ${settings.length}`,
+    `within ${widest.toFixed(1)} points of custody`,
     `on every one of the ${watch?.seeds_equal} seeds`,
     `fly ${fleet} drones over ${vehicles} vehicles`,
   ];
-  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, lead, apart, within, low, high, howMany, alone, watch, sourced };
+  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, widest, howMany, alone, watch, sourced };
 }
 
 describe('About’s figures against the files they come from (docs/specs/2026-11-20-guide-and-tour.md)', () => {
@@ -175,23 +173,51 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(AGAINST_CENTRAL[3]).toContain('A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.');
   });
 
-  test('against a central controller, the lead: the station’s assignment ahead in the operator’s picture beyond two standard errors in every setting, inside one span of points in all but the two named here, and the controller’s arms not told apart at any cell a claim rests on', () => {
+  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the lead smaller by more than two standard errors, seed against seed; and the controller’s arms not told apart at any cell a claim rests on', () => {
     const s = study();
-    const [, lead] = AGAINST_CENTRAL;
+    const [, both] = AGAINST_CENTRAL;
     // The measure is the operator's picture's: custody over the run, the readings' primary measure.
     expect(s.sweep.about).toContain("The primary measure, over_the_run, is custody in the operator's picture against the truth");
-    // "In every setting": decentralized minus central is below zero by more than two standard errors, as the readings
-    // mark it and as their mean and standard error give it.
+    // "Neither came out ahead … no difference between them was measurable": decentralized minus central is within two
+    // standard errors of zero in every setting, as the readings mark it and as their mean and standard error give it.
     for (const c of s.settings) {
       const d = s.contrast(c);
+      expect([d.within_two_standard_errors, Math.abs(d.mean) <= 2 * d.standard_error], c.name).toEqual([true, true]);
+    }
+    expect(both).toContain('Neither came out ahead: in every setting the two were');
+    expect(both).toContain('and no difference between them was measurable.');
+    // "Within 0.6 points of custody in the operator's picture": no setting's difference is wider, either way.
+    for (const c of s.settings) expect(Math.abs(s.contrast(c).mean) * 100, c.name).toBeLessThanOrEqual(s.widest);
+    expect(both).toContain(`within ${s.widest.toFixed(1)} points of custody in the operator’s picture`);
+    // "An earlier reading had the station slightly ahead in every setting": the reading before this one, of the arms as
+    // they were before a claim was read by position, kept beside it. It has the same settings, and in each the central
+    // arm is higher by more than two standard errors, and by under a point in all but one.
+    const before = study('docs/perf/why-decentralized/sweep-third.json');
+    expect([before.sweep.about.includes('its three addenda'), s.sweep.about.includes('each reads a claim by position, as the fourth says')]).toEqual([true, true]);
+    expect(before.settings.map((c) => c.name)).toEqual(s.settings.map((c) => c.name));
+    for (const c of before.settings) {
+      const d = before.contrast(c);
       expect([d.mean < 0, d.within_two_standard_errors, -d.mean > 2 * d.standard_error], c.name).toEqual([true, false, true]);
     }
-    expect(lead).toContain('The station’s assignment held slightly more vehicles in the operator’s picture in every setting');
-    // "By 0.3 to 0.8 points of custody in 12 of the 14": the span is the settings' but two, and those two lie outside it:
-    // with 45 drones cut off the lead is above it, with all 50 it is below.
-    expect(s.apart.map((c) => [c.name, s.lead(c) > s.high, s.lead(c) < s.low])).toEqual([['how_many_lose_the_station 45', true, false], ['how_many_lose_the_station 50', false, true]]);
-    expect([s.within.length, s.settings.filter((c) => s.lead(c) >= s.low && s.lead(c) <= s.high).length]).toEqual([s.settings.length - 2, s.settings.length - 2]);
-    expect(lead).toContain(`by ${s.low.toFixed(1)} to ${s.high.toFixed(1)} points of custody in ${s.within.length} of the ${s.settings.length}.`);
+    expect(before.settings.filter((c) => -before.contrast(c).mean >= 0.01).map((c) => c.name)).toEqual(['how_many_lose_the_station 45']);
+    expect(both).toContain('An earlier reading had the station slightly ahead in every setting.');
+    // "A fault in the team, two drones holding one vehicle under different names": the identity gate's first row counts
+    // such holds that last over 30 s, on the decentralized team. Every seed had one before the repair and none has after.
+    const gate = json('docs/perf/identity/gate.json') as { cell: { arm: string }; passed: boolean; rows: { row: number; figure: string; holds: boolean; pairs: { before: number; after: number }[] }[] };
+    const [episodes] = gate.rows;
+    expect([gate.cell.arm, gate.passed, episodes.row, episodes.figure.startsWith('duplicate-custody episodes over 30 s'), episodes.holds]).toEqual(['decentralized', true, 1, true, true]);
+    expect([episodes.pairs.length > 0, episodes.pairs.every((p) => p.before >= 1), episodes.pairs.every((p) => p.after === 0)]).toEqual([true, true, true]);
+    expect(both).toContain('That traced to a fault in the team, two drones holding one vehicle under different names,');
+    // "And with it repaired the lead is gone": on the ideal channel, each seed's difference in this reading less the same
+    // seed's in the one before is above zero by more than two of its standard errors, which is the rule the design note
+    // set before the run, and what remains is within two standard errors of zero.
+    const [then, now] = [before.sweep.ideal_baseline.by_seed.custody, s.sweep.ideal_baseline.by_seed.custody];
+    const moved = now.decentralized.map((x, i) => x - now.central[i] - (then.decentralized[i] - then.central[i]));
+    const mean = moved.reduce((a, b) => a + b, 0) / moved.length;
+    const standardError = Math.sqrt(moved.reduce((a, x) => a + (x - mean) ** 2, 0) / (moved.length - 1) / moved.length);
+    expect([moved.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
+    expect(text('docs/specs/2026-11-22-why-decentralized.md')).toMatch(/The\s+lead is shown smaller if that mean is above two of its standard errors/);
+    expect(both).toContain('and with it repaired the lead is gone.');
     // "No measurable difference": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
@@ -199,7 +225,7 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, lead.includes('What a drone did when no order reached it made no measurable difference.')]).toEqual([true, true]);
+    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no measurable difference.')]).toEqual([true, true]);
   });
 
   test('against a central controller, the station cut off from every drone: the third family’s last step, its window four minutes, the picture all but empty inside it in every arm, and what the decentralized team’s own drones watch inside it equal to the step with no cut on every seed', () => {
