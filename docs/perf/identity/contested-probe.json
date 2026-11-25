@@ -1,0 +1,204 @@
+{
+  "about": "A probe of the identity rule with the jammers on (docs/specs/2026-11-24-identity-under-scarcity.md, its second addendum), from tools/metrics/identity-tuning.mjs --contested. It has no rule and no part in the choice of the rule's constants, and holds no seed of the gate's. The gate is read on the ideal channel, where every claim is heard; here custodians may not hear each other's claims. cell is Valley Watch with its jammers on (valley-watch-contested.json), decentralized, fifty drones, run from launch to the scenario's end on seeds 21 to 40, the seeds of the fifty-drone tuning cell, with skein check-identity's arguments. before and after are that command's output on two commits, each named by its code_commit. before is a reading of the last commit before claims carried position: the auction has changed since, so it cannot be made again from the code as it stands, and is kept as it was read. after is the scenario as committed on the code its code_commit names, which sets none of the three constants: constants is the point it ran at, the code's defaults on that commit. Under each half, final_digest names each seed's run, in seed order, and rows holds the figures of the count that the gate's rows 1 to 5 read, each with its seeds' figures in seed order and their mean: 1, duplicate-custody episodes over 30 s; 2, the same with gaps under a round bridged; 3, duplicated vehicle-ticks; 4, drones on duty beyond a vehicle's slots, hand-over included, per tick; 5, vehicles with no drone on duty from first attended, per tick. The after has also the claims resolved, summed over the twenty seeds, with by_rule, by_name, set_against_none_missed, set_against_none_unresolved and claims_not_kept as tuning.json's about describes them; figure is wrong and missed over right, wrong and missed, by the rule; figure_by_name the same of by_name; wrong the claims resolved wrongly by the rule. The before was read on code that resolved no claim, and has none of it. paired sets the two halves together row by row, each seed with itself: the mean before and after, the mean of before less after, and its standard error, the sample standard deviation of the seeds' differences (n - 1 below the line) over the square root of their number. No row holds or fails: the probe is reported beside the gate, and gates nothing.",
+  "constants": {
+    "claim_sigma_m": 10,
+    "claim_mismatch": 4,
+    "claim_gate": 18.42
+  },
+  "cell": {
+    "scenario": "scenarios/valley-watch-contested.json",
+    "arm": "decentralized",
+    "drones": 50,
+    "seeds": [21, 40],
+    "skein_check_identity": "--scenario scenarios/valley-watch-contested.json --seeds 20 --first 21"
+  },
+  "before": {
+    "code_commit": "d6ce1ee2133e06617c83c77f9e548a74d078a5b4",
+    "vehicles": 12,
+    "ticks": 12000,
+    "final_digest": [
+      "deaccda270b552bd17e4665aaaf554fd3ea68f7afe1885465c6c684115f17450",
+      "5bf1b3b329ad56595a3d412c6786da9f63a4e1b1d1c643e81038e20f7f6c3556",
+      "dffd49c0d9add924c7619c82e1b9c48062689f77069362a3e448e493af926574",
+      "41c3c933841300572365df1e12d860f151027447af2381df5551df1b963cb420",
+      "ace390eec66e9b2505cd72dd465240ad8bd6cb639bf883fb9cae7d40046c95d8",
+      "1752e656456b459aee182fd081ac1268709a4ed5321d8e93d2827685c24362d0",
+      "a9f698e34a85066bc4d693866713b87350c50d527b77d720a6789051bc593d0b",
+      "45e5ffc81bf99dd5994929fe62889b7e71851aec839483e4363bfe4f3f6600da",
+      "ba29ae7f67caa405c0c8863bcbce5ef43b04341a14c6dd4d623011119b60b3e3",
+      "7384c12dbb2b225e0463b115f4b7f8b9ef858e6684f32c4197e085fa8bf40e30",
+      "5fa64d28b377e647dadb1194d1563cbd73e3cb5a66302cfcd602d38e794be284",
+      "1f223dbef07652862fca4c5a27d26dd6cdcf755cfb3ac2bd4481ff32cf0c16f5",
+      "019edab4b246fd425dbf253ffe65591a9bba2abe711769cb404e9699431b8011",
+      "fe97cd4378645fe97fcfe55a8870fbf96f4cbe97f6322374a899412200727d0d",
+      "c0792445cc8e2378699885a46e7ac463ced0f05d29bee902fdef976a095e97fa",
+      "7145f1a89610a53397afcee869cf09ffcb381e02d79de8532dd835a0752ef571",
+      "b3c85300b3a8f4ce8f87d85255d3ea9adf2aa805ee7f11462b2425e393ee406f",
+      "5ab34f95c6748605d7803bf323ac58d1af63015ff8879a242ebe819b1f58c505",
+      "a81ba2a20140950358ffeb60a07f468381989c8ccb5fbdf0493830315c6531bf",
+      "916efc2aedd64fba973c142bd2ff254ee94151bd2755f7f351df6ff372393b03"
+    ],
+    "rows": [
+      {
+        "row": 1,
+        "figure": "duplicate-custody episodes over 30 s, by the spec's mapping",
+        "mean": 14.15,
+        "by_seed": [13, 25, 13, 26, 24, 5, 22, 17, 15, 10, 17, 13, 10, 8, 10, 9, 14, 8, 12, 12]
+      },
+      {
+        "row": 2,
+        "figure": "the same with gaps under one allocation round bridged",
+        "mean": 11.8,
+        "by_seed": [12, 20, 13, 22, 22, 5, 20, 16, 10, 9, 12, 11, 8, 6, 8, 7, 10, 7, 9, 9]
+      },
+      {
+        "row": 3,
+        "figure": "duplicated vehicle-ticks",
+        "mean": 23371.7,
+        "by_seed": [25801, 37949, 20708, 36625, 26448, 12411, 30463, 28708, 25695, 20223, 23937, 17449, 21395, 16730, 21866, 16362, 19641, 19271, 19017, 26735]
+      },
+      {
+        "row": 4,
+        "figure": "drones on duty beyond a vehicle's slots, hand-over included, per tick",
+        "mean": 4.0445625000000005,
+        "by_seed": [5.318083333333333, 5.14675, 4.122416666666667, 6.073916666666666, 4.90525, 2.6964166666666665, 5.426666666666667, 4.299333333333333, 5.38875, 2.7580833333333334, 3.3468333333333335, 3.4210833333333333, 4.341666666666667, 2.25175, 3.3795, 2.5634166666666665, 3.8354166666666667, 2.8426666666666667, 4.120916666666667, 4.652333333333333]
+      },
+      {
+        "row": 5,
+        "figure": "vehicles with no drone on duty, from first attended, per tick",
+        "mean": 0.10424583333333333,
+        "by_seed": [0.20941666666666667, 0.18991666666666668, 0.04225, 0.058083333333333334, 0.13666666666666666, 0.11275, 0.121, 0.03675, 0.09516666666666666, 0.22758333333333333, 0.021333333333333333, 0.14266666666666666, 0.11783333333333333, 0.042333333333333334, 0.08858333333333333, 0.06525, 0.12633333333333333, 0.05608333333333333, 0.12725, 0.06766666666666667]
+      }
+    ]
+  },
+  "after": {
+    "code_commit": "bf4f952011858541a046774f4c70af26274b3748",
+    "vehicles": 12,
+    "ticks": 12000,
+    "final_digest": [
+      "6d20f116135d75dd21625dfc521e8674d6c03d748cf31e8c7ced25d9b4f46eb8",
+      "3ea31c29ba25ae29e0042afe2da6e920f73e789d0d0784753465e9f5fbc2de2f",
+      "9a790213efc0e0a04d094d3c169b61662739fdaa43ddd61e45137566c833f246",
+      "dc09153ab7d8b805603c2124d2e863a5e24fe2759cf2cd9a0f02e02263a4e0b5",
+      "7bc01fd2de8e2909eae4161a1d984a072c88ffd1c0b2e44ced2583029b3853a3",
+      "dee4e5b4e772697e021fd7cb1b1058cdb0abb2b74294ad8860bf4d4e614a76a5",
+      "6c138776622765b9616915cede72c98a420c98f22d2b3fb9183553c0398611f8",
+      "3d53dc45102565348c6a3d9fb8b730dde33a264472d9c18db596a7c10400e1a8",
+      "e4e9877f4988ba2c948e6a832b7b6fde21599780c5970393311fe45f93c6c6ec",
+      "600f2a5c7bd50f522b608f1b6707e47799a5da45c2077d8e987cbfebbc12a577",
+      "27be18f82f2db6907b9d8c666e10726cd05f35bd9bdb874c09d7a9794c5ec122",
+      "35f538629462ca944f9d604a6e1513b2247d103b080888a45e6f211294fa1393",
+      "a494b125ee2ce79ea6b0dca2dc36c90850ac55f6572f3eb14f437d788ea7744b",
+      "ec784ade6ff60944cd0850c7eebfa00828849e5b6b4a0121eebecbdf021f11ae",
+      "6686d7698121dd25f7623a1d2b87cc3ff0f39861d382d079db15d3421703e759",
+      "2f575cd08ebb74a726c7480dfa7f93cf50850bce35cfc086f3afc668e4d900da",
+      "590f139ef7aef952022b6e029bf2ae9fc1ff40fd7e263f1e5d3ef23f71090e63",
+      "ea75e75fcd2f753bdc1e5d03a16dc7e5f3e903c92f2790b6144c3c9671667420",
+      "fd0365cc9317363daad76997c913751af5ba63ef42b8a492333bbeba89ad5b70",
+      "f0d74fa84fef3fe760b23b5b92ac6067b75d0c212cc0c39ed9ab4d2f8d057923"
+    ],
+    "resolutions": {
+      "read": 14113186,
+      "by_rule": {
+        "right_same_name": 11934166,
+        "right_other_name": 1978707,
+        "wrong_same_name": 42983,
+        "wrong_other_name": 17839,
+        "missed": 11506,
+        "unresolved": 39402,
+        "claimant_on_no_vehicle": 79063,
+        "track_on_no_vehicle": 9520
+      },
+      "by_name": {
+        "right_same_name": 11943260,
+        "right_other_name": 0,
+        "wrong_same_name": 757523,
+        "wrong_other_name": 0,
+        "missed": 1273874,
+        "unresolved": 50763,
+        "claimant_on_no_vehicle": 79063,
+        "track_on_no_vehicle": 8703
+      },
+      "set_against_none_missed": 9886,
+      "set_against_none_unresolved": 4296,
+      "claims_not_kept": 0
+    },
+    "figure": 0.005171752626222533,
+    "figure_by_name": 0.14536292375548107,
+    "wrong": 60822,
+    "rows": [
+      {
+        "row": 1,
+        "figure": "duplicate-custody episodes over 30 s, by the spec's mapping",
+        "mean": 7.65,
+        "by_seed": [9, 11, 7, 13, 20, 5, 10, 8, 5, 3, 8, 2, 18, 2, 5, 4, 7, 9, 4, 3]
+      },
+      {
+        "row": 2,
+        "figure": "the same with gaps under one allocation round bridged",
+        "mean": 7.15,
+        "by_seed": [8, 11, 6, 13, 17, 5, 9, 7, 5, 3, 8, 2, 16, 2, 5, 4, 6, 9, 4, 3]
+      },
+      {
+        "row": 3,
+        "figure": "duplicated vehicle-ticks",
+        "mean": 14104.45,
+        "by_seed": [20456, 20773, 15148, 20310, 23566, 11661, 19188, 13616, 11195, 8489, 11543, 7892, 19384, 6905, 13046, 7455, 14723, 15162, 10439, 11138]
+      },
+      {
+        "row": 4,
+        "figure": "drones on duty beyond a vehicle's slots, hand-over included, per tick",
+        "mean": 2.6871625000000003,
+        "by_seed": [3.962833333333333, 3.12725, 2.9795833333333333, 3.661583333333333, 3.9744166666666665, 2.49775, 3.2395833333333335, 2.887, 3.052583333333333, 1.3243333333333334, 2.0338333333333334, 2.2771666666666666, 2.8625833333333333, 1.54025, 2.489333333333333, 1.6083333333333334, 3.1075833333333334, 2.3745833333333333, 2.3909166666666666, 2.35175]
+      },
+      {
+        "row": 5,
+        "figure": "vehicles with no drone on duty, from first attended, per tick",
+        "mean": 0.05183333333333333,
+        "by_seed": [0.0575, 0.023166666666666665, 0.0305, 0.043166666666666666, 0.03325, 0.022166666666666668, 0.05241666666666667, 0.059666666666666666, 0.030333333333333334, 0.15125, 0.014416666666666666, 0.04975, 0.03741666666666667, 0.03641666666666667, 0.10683333333333334, 0.03691666666666667, 0.03358333333333333, 0.045083333333333336, 0.13141666666666665, 0.041416666666666664]
+      }
+    ]
+  },
+  "paired": [
+    {
+      "row": 1,
+      "figure": "duplicate-custody episodes over 30 s, by the spec's mapping",
+      "before_mean": 14.15,
+      "after_mean": 7.65,
+      "mean_before_less_after": 6.5,
+      "standard_error": 1.157356334155789
+    },
+    {
+      "row": 2,
+      "figure": "the same with gaps under one allocation round bridged",
+      "before_mean": 11.8,
+      "after_mean": 7.15,
+      "mean_before_less_after": 4.65,
+      "standard_error": 0.9713663735063859
+    },
+    {
+      "row": 3,
+      "figure": "duplicated vehicle-ticks",
+      "before_mean": 23371.7,
+      "after_mean": 14104.45,
+      "mean_before_less_after": 9267.25,
+      "standard_error": 1118.394080990568
+    },
+    {
+      "row": 4,
+      "figure": "drones on duty beyond a vehicle's slots, hand-over included, per tick",
+      "before_mean": 4.0445625000000005,
+      "after_mean": 2.6871625000000003,
+      "mean_before_less_after": 1.3574,
+      "standard_error": 0.1437514448948487
+    },
+    {
+      "row": 5,
+      "figure": "vehicles with no drone on duty, from first attended, per tick",
+      "before_mean": 0.10424583333333333,
+      "after_mean": 0.05183333333333333,
+      "mean_before_less_after": 0.052412499999999994,
+      "standard_error": 0.012162469948815823
+    }
+  ]
+}

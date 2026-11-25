@@ -9,7 +9,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SEEDS } from './identity-lib.mjs';
-import { GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, countRows, defaultsOf, differences, figure, idealBeside, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal, samePoint, scenarioFor, wrong } from './identity-tuning-lib.mjs';
+import {
+  CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedPairs, contestedProbe,
+  contestedProblems, countRows, defaultsOf, differences, figure, idealBeside, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal,
+  samePoint, scenarioFor, wrong,
+} from './identity-tuning-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (path) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'));
@@ -406,4 +410,99 @@ test('the committed radio probe is sound, at the code\'s defaults, and holds no 
   // The scenario sets no constant, so the probe ran at the code's defaults: if they move, it is another point's.
   assert.deepEqual(probe.constants, defaultsOf(readFileSync(join(ROOT, PARAMS), 'utf8')));
   for (const r of probe.rows) assert.equal(r.by_seed.length, SEEDS);
+});
+
+// ---- The jammed probe ----
+
+/// skein check-identity's output on the jammed probe's cell on one commit: every seed from `figures`, each run named
+/// by a digest that begins with `tag`. Code that resolves claims counts them; code before it has no such count.
+const contestedOutput = (figures, tag, resolutions) => ({
+  drones: 50,
+  vehicles: 12,
+  ticks: 12000,
+  ...(resolutions ? { resolutions } : {}),
+  seeds: Array.from({ length: SEEDS }, (_, k) => ({ ...identityRow(CONTESTED_PROBE.first + k, figures(k)), final_digest: `${tag}${String(k).padStart(2, '0')}`.padEnd(64, '0') })),
+});
+
+test('the jammed probe is Valley Watch with its jammers on, on the tuning cell\'s seeds, and its before is the commit before the rule', () => {
+  assert.deepEqual(CONTESTED_PROBE, { scenario: 'scenarios/valley-watch-contested.json', arm: 'decentralized', drones: 50, first: 21 });
+  assert.ok(existsSync(join(ROOT, CONTESTED_PROBE.scenario)));
+  assert.equal(CONTESTED_PROBE.first, TUNING[0].first);
+  const seeds = Array.from({ length: SEEDS }, (_, k) => CONTESTED_PROBE.first + k);
+  assert.ok(seeds.every((s) => !(s >= 1 && s <= 20) && !(s >= 101 && s <= 120)));
+  assert.match(CONTESTED_BEFORE, /^[0-9a-f]{40}$/);
+});
+
+test('a jammed probe pairs its two halves seed by seed with no verdict, and one that is not sound is found without a run', () => {
+  const at = points()[4];
+  const counts = resolved({ right_same_name: 880, right_other_name: 100, wrong_other_name: 12, missed: 8, unresolved: 7 }, { right_same_name: 880, missed: 120, unresolved: 7 });
+  const made = () => {
+    const before = contestedHalf(contestedOutput(FAULT, 'b'), CONTESTED_BEFORE);
+    const after = contestedHalf(contestedOutput(FIXED, 'a', counts), 'c'.repeat(40));
+    return contestedProbe(before, after, at);
+  };
+  const probe = made();
+  assert.deepEqual(probe.constants, at);
+  assert.deepEqual(probe.cell, { scenario: 'scenarios/valley-watch-contested.json', arm: 'decentralized', drones: 50, seeds: [21, 40], skein_check_identity: '--scenario scenarios/valley-watch-contested.json --seeds 20 --first 21' });
+  // Each half: the commit it was read on, a digest a seed, and rows 1 to 5. The "before" resolved no claim.
+  assert.deepEqual(Object.keys(probe.before), ['code_commit', 'vehicles', 'ticks', 'final_digest', 'rows']);
+  assert.deepEqual(Object.keys(probe.after), ['code_commit', 'vehicles', 'ticks', 'final_digest', 'resolutions', 'figure', 'figure_by_name', 'wrong', 'rows']);
+  assert.equal(probe.before.code_commit, CONTESTED_BEFORE);
+  assert.deepEqual(probe.before.rows, countRows(contestedOutput(FAULT, 'b')));
+  assert.deepEqual([probe.after.figure, probe.after.figure_by_name, probe.after.wrong], [20 / 1000, 120 / 1000, 12]);
+  // Paired, a seed with itself: row 1 is 4, 5 or 6 before and 0 or 1 after.
+  const d = Array.from({ length: SEEDS }, (_, k) => 4 + (k % 3) - (k % 2));
+  const meanOf = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const se = Math.sqrt(d.reduce((sum, x) => sum + (x - meanOf(d)) ** 2, 0) / (SEEDS - 1) / SEEDS);
+  assert.deepEqual(probe.paired[0], { row: 1, figure: probe.before.rows[0].figure, before_mean: 4.95, after_mean: 0.5, mean_before_less_after: meanOf(d), standard_error: se });
+  assert.deepEqual(probe.paired.map((r) => r.row), [1, 2, 3, 4, 5]);
+  assert.deepEqual(contestedPairs(probe.before, probe.after), probe.paired);
+  // No row holds or fails: the probe gates nothing.
+  for (const r of probe.paired) assert.ok(!('holds' in r) && !('rule' in r));
+  assert.deepEqual(contestedProblems(probe), []);
+  const found = (edit) => {
+    const p = structuredClone(made());
+    edit(p);
+    return contestedProblems(p);
+  };
+  assert.match(found((p) => (p.cell.seeds = [1, 20]))[0], /the cell is not the jammed probe's/);
+  assert.match(found((p) => (p.cell.scenario = 'scenarios/valley-watch-radio.json'))[0], /the cell is not the jammed probe's/);
+  assert.match(found((p) => delete p.constants.claim_gate)[0], /the constants are not three numbers/);
+  // The "before" is one commit's reading, and no other's: not the after's commit, and no count of claims resolved.
+  assert.match(found((p) => (p.before.code_commit = 'c'.repeat(40)))[0], /the before is not a reading of d6ce1ee/);
+  assert.match(found((p) => (p.after.code_commit = p.before.code_commit))[0], /the after's code_commit is not a commit hash of its own/);
+  assert.match(found((p) => (p.before.resolutions = p.after.resolutions))[0], /the before resolves claims/);
+  assert.match(found((p) => delete p.after.resolutions)[0], /the after has no claims resolved/);
+  assert.match(found((p) => (p.after.resolutions.by_rule.missed += 1))[0], /by_rule does not add up/);
+  assert.match(found((p) => (p.after.figure = 0))[0], /the after's figures are not its counts'/);
+  assert.match(found((p) => (p.before.rows[2].by_seed[4] += 1))[0], /the before's row 3's mean is not its seeds'/);
+  assert.match(found((p) => p.after.rows.pop())[0], /the after has not rows 1 to 5/);
+  assert.match(found((p) => p.before.final_digest.pop())[0], /the before has not a final digest for each of its 20 seeds/);
+  assert.match(found((p) => (p.after.final_digest[3] = p.before.final_digest[3]))[0], /they are not two behaviours/);
+  assert.match(found((p) => (p.paired[0].standard_error = 0))[0], /the paired rows are not the two halves'/);
+  assert.match(found((p) => (p.paired[4].after_mean += 1))[0], /the paired rows are not the two halves'/);
+  // A run of another cell or of an arm is no half of it.
+  assert.throws(() => contestedHalf({ ...contestedOutput(FAULT, 'b'), drones: 12 }, CONTESTED_BEFORE), /is not 50 drones on 20 seeds from 21/);
+  assert.throws(() => contestedHalf({ ...contestedOutput(FAULT, 'b'), seeds: contestedOutput(FAULT, 'b').seeds.slice(1) }, CONTESTED_BEFORE), /is not 50 drones on 20 seeds from 21/);
+  assert.throws(() => contestedHalf({ ...contestedOutput(FAULT, 'b'), arm: 'allocation central' }, CONTESTED_BEFORE), /ran an arm/);
+});
+
+test('the committed jammed probe is sound, its before the reading of the commit before the rule, and it gives the note\'s table', { skip: !existsSync(join(ROOT, 'docs/perf/identity/contested-probe.json')) }, () => {
+  const probe = read('docs/perf/identity/contested-probe.json');
+  assert.deepEqual(contestedProblems(probe), []);
+  assert.deepEqual([probe.cell.scenario, probe.cell.arm, probe.cell.drones, probe.cell.seeds], ['scenarios/valley-watch-contested.json', 'decentralized', 50, [21, 40]]);
+  assert.equal(probe.before.code_commit, CONTESTED_BEFORE);
+  // The scenario sets no constant, so the "after" ran at the code's defaults: if they move, it is another point's.
+  assert.deepEqual(probe.constants, defaultsOf(readFileSync(join(ROOT, PARAMS), 'utf8')));
+  // The design note's table (its second addendum, "The radio channel, and a jammed one"), as it rounds each figure.
+  const to = (places) => (x) => Number(x.toFixed(places));
+  const [r1, r2, r3, r4, r5] = probe.paired;
+  assert.deepEqual([r1.before_mean, r1.after_mean].map(to(2)), [14.15, 7.65]);
+  assert.deepEqual([r2.before_mean, r2.after_mean].map(to(2)), [11.8, 7.15]);
+  assert.deepEqual([r3.before_mean, r3.after_mean].map(to(0)), [23372, 14104]);
+  assert.deepEqual([r4.before_mean, r4.after_mean].map(to(2)), [4.04, 2.69]);
+  assert.deepEqual([r5.before_mean, r5.after_mean].map(to(3)), [0.104, 0.052]);
+  assert.deepEqual([r1.mean_before_less_after, r1.standard_error].map(to(2)), [6.5, 1.16]);
+  // And the claims that are read there: 0.52 % wrong or missed by the rule, 14.5 % by name.
+  assert.deepEqual([to(4)(probe.after.figure), to(3)(probe.after.figure_by_name)], [0.0052, 0.145]);
 });

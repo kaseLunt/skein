@@ -42,6 +42,22 @@
 //   node tools/metrics/identity-tuning.mjs --verify-radio [FILE]
 //                                                            no run: its figures are its counts', its rows' means
 //                                                            their seeds', and the ideal cell beside it tuning.json's
+//
+// docs/perf/identity/contested-probe.json is a second probe, with no rule and no part in the choice either: Valley
+// Watch with its jammers on, decentralized, fifty drones, on seeds 21 to 40, the count read before claims carried
+// position and after, paired seed by seed on the figures the gate's rows 1 to 5 read. Its "before" half is a reading
+// of d6ce1ee, the last commit before the rule was built: this code cannot make it again, and the file keeps it as it
+// was read. Its "after" half is the scenario as committed, at the code's default constants.
+//   node tools/metrics/identity-tuning.mjs --contested [--before RAW.json]
+//                                                            run the "after" half on the code as it stands (committed)
+//                                                            and rewrite the file. The "before" half is kept from the
+//                                                            committed file; with --before it is taken from skein
+//                                                            check-identity's output on the same cell, saved from a
+//                                                            checkout of d6ce1ee
+//   node tools/metrics/identity-tuning.mjs --verify-contested [FILE]
+//                                                            no run: each half's rows' means are their seeds', the
+//                                                            after's figures its counts', the paired rows the two
+//                                                            halves', and the before the reading of d6ce1ee
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,16 +66,22 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName } from './identity-lib.mjs';
-import { GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, defaultsOf, differences, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor } from './identity-tuning-lib.mjs';
+import {
+  CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedProbe,
+  contestedProblems, defaultsOf, differences, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor,
+} from './identity-tuning-lib.mjs';
 
 const here = process.cwd();
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 const BEFORE = 'docs/perf/identity/before.json';
 const TUNED = 'docs/perf/identity/tuning.json';
 const RADIO_FILE = 'docs/perf/identity/radio-probe.json';
+const CONTESTED_FILE = 'docs/perf/identity/contested-probe.json';
 /// What a reading is a reading of: a change under any of these is another behaviour's.
 const CODE = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
-const usage = 'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE] | --points SIGMA,MISMATCH,GATE... | --radio | --verify-radio [FILE]]';
+const usage =
+  'usage: node tools/metrics/identity-tuning.mjs [--verify [FILE] | --points SIGMA,MISMATCH,GATE... | --radio | --verify-radio [FILE] | ' +
+  '--contested [--before RAW.json] | --verify-contested [FILE]]';
 const [mode, ...rest] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -134,6 +156,29 @@ const aboutRadio =
   'ideal channel on the same seeds at the same constants, from tuning.json\'s point: its figures of the claims ' +
   'resolved and the claims it read, and each row\'s mean before and after there, for the size of the fault and of ' +
   'its repair where both were read.';
+
+const aboutContested =
+  'A probe of the identity rule with the jammers on (docs/specs/2026-11-24-identity-under-scarcity.md, its second ' +
+  'addendum), from tools/metrics/identity-tuning.mjs --contested. It has no rule and no part in the choice of the ' +
+  'rule\'s constants, and holds no seed of the gate\'s. The gate is read on the ideal channel, where every claim is ' +
+  'heard; here custodians may not hear each other\'s claims. cell is Valley Watch with its jammers on ' +
+  '(valley-watch-contested.json), decentralized, fifty drones, run from launch to the scenario\'s end on seeds 21 to ' +
+  '40, the seeds of the fifty-drone tuning cell, with skein check-identity\'s arguments. before and after are that ' +
+  'command\'s output on two commits, each named by its code_commit. before is a reading of the last commit before ' +
+  'claims carried position: the auction has changed since, so it cannot be made again from the code as it stands, ' +
+  'and is kept as it was read. after is the scenario as committed on the code its code_commit names, which sets none ' +
+  'of the three constants: constants is the point it ran at, the code\'s defaults on that commit. Under each half, ' +
+  'final_digest names each seed\'s run, in seed order, and rows holds the figures of the count that the gate\'s rows ' +
+  '1 to 5 read, each with its seeds\' figures in seed order and their mean: 1, duplicate-custody episodes over 30 s; ' +
+  '2, the same with gaps under a round bridged; 3, duplicated vehicle-ticks; 4, drones on duty beyond a vehicle\'s ' +
+  'slots, hand-over included, per tick; 5, vehicles with no drone on duty from first attended, per tick. The after ' +
+  'has also the claims resolved, summed over the twenty seeds, with by_rule, by_name, set_against_none_missed, ' +
+  'set_against_none_unresolved and claims_not_kept as tuning.json\'s about describes them; figure is wrong and missed ' +
+  'over right, wrong and missed, by the rule; figure_by_name the same of by_name; wrong the claims resolved wrongly ' +
+  'by the rule. The before was read on code that resolved no claim, and has none of it. paired sets the two halves ' +
+  'together row by row, each seed with itself: the mean before and after, the mean of before less after, and its ' +
+  'standard error, the sample standard deviation of the seeds\' differences (n - 1 below the line) over the square ' +
+  'root of their number. No row holds or fails: the probe is reported beside the gate, and gates nothing.';
 
 const named = (point) => KEYS.map((key) => `${key} ${point[key]}`).join(', ');
 
@@ -265,6 +310,37 @@ if (mode === undefined && rest.length === 0) {
     process.exit(1);
   }
   console.log(`${path}: its figures are its counts', its rows' means their seeds', the ideal cell beside it the tuning's: figure ${probe.figure} at ${named(probe.constants)}`);
+} else if (mode === '--contested' && (rest.length === 0 || (rest.length === 2 && rest[0] === '--before'))) {
+  // The "before" half is a reading of a commit this code cannot run as: kept from the committed file, or taken from
+  // skein check-identity's own output saved from a checkout of that commit. Which commit a saved output was made on is
+  // not in it: the half is recorded as `CONTESTED_BEFORE`'s on the word of whoever passes it, and must be a count that
+  // resolved no claim, as that code's was.
+  const before = rest.length === 2 ? contestedHalf(read(resolve(here, rest[1])), CONTESTED_BEFORE) : read(CONTESTED_FILE).before;
+  if ('resolutions' in before) fail(`the "before" resolves claims, which the code of ${CONTESTED_BEFORE} could not: it is not a reading of that commit`);
+  const { commit, skein } = built();
+  const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
+  const identity = await skein('check-identity', ...cellCommand(CONTESTED_PROBE).args);
+  const made = { about: aboutContested, ...contestedProbe(before, contestedHalf(identity, commit), defaults) };
+  const wrong = contestedProblems(made);
+  if (wrong.length) fail(`the probe made is not sound:\n${wrong.join('\n')}`);
+  mkdirSync(dirname(CONTESTED_FILE), { recursive: true });
+  writeFileSync(CONTESTED_FILE, text(made));
+  console.log(`wrote ${CONTESTED_FILE}`);
+  console.log(`figure ${made.after.figure} by the rule, ${made.after.figure_by_name} by name; rows 1 to 5 before ${made.paired.map((r) => r.before_mean).join(', ')}; after ${made.paired.map((r) => r.after_mean).join(', ')}`);
+} else if (mode === '--verify-contested' && rest.length <= 1) {
+  const path = rest[0] ? resolve(here, rest[0]) : CONTESTED_FILE;
+  const probe = read(path);
+  const wrong = contestedProblems(probe);
+  if (readFileSync(path, 'utf8') !== text(probe)) wrong.push('it is not written as this tool writes it');
+  if (wrong.length) {
+    console.error(`${path} is not a sound probe:\n${wrong.join('\n')}`);
+    process.exit(1);
+  }
+  const first = probe.paired[0];
+  console.log(
+    `${path}: each half's rows' means are their seeds', the after's figures its counts', the paired rows the two halves': ` +
+    `episodes over 30 s ${first.before_mean} before (${probe.before.code_commit.slice(0, 7)}) and ${first.after_mean} after (${probe.after.code_commit.slice(0, 7)})`,
+  );
 } else if (mode === '--points' && rest.length >= 1) {
   const list = rest.map(pointNamed);
   const committed = read(TUNED);

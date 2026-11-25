@@ -1,9 +1,10 @@
 // The pure parts of tools/metrics/identity-tuning.mjs: the grid the identity rule's constants are tuned on, the figure
 // a point is judged by, the rule that chooses a point, and what a tuning file must hold (design note
-// docs/specs/2026-11-24-identity-under-scarcity.md, its addendum's "Seeds, and the order of work"). Tested by
+// docs/specs/2026-11-24-identity-under-scarcity.md, its addendum's "Seeds, and the order of work"), and the two
+// probes beside the tuning, on the radio channel and with the jammers on. Tested by
 // tools/metrics/identity-tuning.test.mjs (node --test). Nothing here runs the engine.
 import { isAbsolute, resolve } from 'node:path';
-import { CELLS, GATE, RADIO, SEEDS, cellCommand, fail, gateRow, mean } from './identity-lib.mjs';
+import { CELLS, GATE, RADIO, SEEDS, cellCommand, fail, gateRow, mean, standardError } from './identity-lib.mjs';
 
 /// The grid, as the note fixes it: the claimant's error σ_c in metres, the cost of another identity in units of d²,
 /// and the gate on d². Twenty-seven points, the first constant the slowest to move.
@@ -241,6 +242,99 @@ export function radioProblems(probe, tuning) {
     }
   }
   if (found.length === 0 && JSON.stringify(probe.ideal) !== JSON.stringify(idealBeside(tuning, probe.constants))) found.push('the ideal cell beside it is not the tuning file\'s at these constants');
+  return found;
+}
+
+/// The jammed probe's cell: Valley Watch with its jammers on, decentralized, fifty drones, on the seeds of the
+/// fifty-drone tuning cell. The gate is on the ideal channel, where every claim is heard; under jamming custodians may
+/// not hear each other's claims, which no way of reading a claim mends. The probe pairs the count before claims
+/// carried position with the count after, seed by seed, with no rule and no part in the choice of a point.
+export const CONTESTED = 'scenarios/valley-watch-contested.json';
+export const CONTESTED_PROBE = { scenario: CONTESTED, arm: 'decentralized', drones: 50, first: 21 };
+/// The commit the probe's "before" half is a reading of: the last before the rule was built. The auction has changed
+/// since, so that half cannot be made again from the code as it stands. It is kept as it was read, and names this.
+export const CONTESTED_BEFORE = 'd6ce1ee2133e06617c83c77f9e548a74d078a5b4';
+
+/// One half of the jammed probe, from skein check-identity's output on its cell read on `commit`: each seed's final
+/// digest, which names its run, and the count's figures that the gate's rows 1 to 5 read. A half read on code that
+/// resolves claims has the claims resolved and their figures too; the "before" was read on code that resolved none.
+export function contestedHalf(identity, commit) {
+  if (identity.drones !== CONTESTED_PROBE.drones || identity.seeds.length !== SEEDS || !identity.seeds.every((s, k) => s.seed === CONTESTED_PROBE.first + k)) {
+    fail(`a half of the jammed probe is not ${CONTESTED_PROBE.drones} drones on ${SEEDS} seeds from ${CONTESTED_PROBE.first}`);
+  }
+  if ((identity.arm ?? null) !== null) fail('check-identity ran an arm, not the scenario as written');
+  const r = identity.resolutions;
+  return {
+    code_commit: commit,
+    vehicles: identity.vehicles,
+    ticks: identity.ticks,
+    final_digest: identity.seeds.map((s) => s.final_digest),
+    ...(r ? { resolutions: r, figure: figure(r.by_rule), figure_by_name: figure(r.by_name), wrong: wrong(r.by_rule) } : {}),
+    rows: countRows(identity),
+  };
+}
+
+/// Rows 1 to 5 of the two halves paired by seed, with no rule: the mean before and after, the mean of before less
+/// after, and its standard error as the note defines one.
+export function contestedPairs(before, after) {
+  return before.rows.map((b, k) => {
+    const a = after.rows[k];
+    if (a?.row !== b.row || a.by_seed.length !== b.by_seed.length) fail(`row ${b.row} is not in both halves on the same seeds`);
+    const d = b.by_seed.map((x, i) => x - a.by_seed[i]);
+    return { row: b.row, figure: b.figure, before_mean: b.mean, after_mean: a.mean, mean_before_less_after: mean(d), standard_error: standardError(d) };
+  });
+}
+
+/// The jammed probe from its two halves: `before` as `contestedHalf` made it on `CONTESTED_BEFORE`, `after` likewise on
+/// the code as it stands, at that code's default constants.
+export function contestedProbe(before, after, defaults) {
+  const { args } = cellCommand(CONTESTED_PROBE);
+  return {
+    constants: defaults,
+    cell: { scenario: CONTESTED_PROBE.scenario, arm: CONTESTED_PROBE.arm, drones: CONTESTED_PROBE.drones, seeds: [CONTESTED_PROBE.first, CONTESTED_PROBE.first + SEEDS - 1], skein_check_identity: args.join(' ') },
+    before,
+    after,
+    paired: contestedPairs(before, after),
+  };
+}
+
+/// Everything wrong with a jammed probe file that needs no run to find: an empty list for a sound one. Its cell is
+/// the probe's; its "before" names the commit before the rule and resolves no claim; its "after" names another, and its
+/// counts add up and its figures are theirs; each half has rows 1 to 5 on the cell's twenty seeds, each row's mean its
+/// seeds'; and the paired rows are the two halves'.
+export function contestedProblems(probe) {
+  const found = [];
+  const { args } = cellCommand(CONTESTED_PROBE);
+  const cell = probe.cell ?? {};
+  if (cell.scenario !== CONTESTED_PROBE.scenario || cell.arm !== CONTESTED_PROBE.arm || cell.drones !== CONTESTED_PROBE.drones || cell.seeds?.[0] !== CONTESTED_PROBE.first || cell.seeds?.[1] !== CONTESTED_PROBE.first + SEEDS - 1 || cell.skein_check_identity !== args.join(' ')) return ['the cell is not the jammed probe\'s'];
+  if (!KEYS.every((k) => Number.isFinite(probe.constants?.[k]))) return ['the constants are not three numbers'];
+  const [before, after] = [probe.before ?? {}, probe.after ?? {}];
+  if (before.code_commit !== CONTESTED_BEFORE) found.push(`the before is not a reading of ${CONTESTED_BEFORE}`);
+  if (!/^[0-9a-f]{40}$/.test(after.code_commit ?? '') || after.code_commit === before.code_commit) found.push('the after\'s code_commit is not a commit hash of its own');
+  if ('resolutions' in before) found.push('the before resolves claims, which the code it names could not');
+  const r = after.resolutions;
+  if (!r) found.push('the after has no claims resolved');
+  else {
+    for (const reading of ['by_rule', 'by_name']) {
+      if (sumOf(Object.values(r[reading])) + r.claims_not_kept !== r.read) found.push(`${reading} does not add up to the claims read`);
+    }
+    if (after.figure !== figure(r.by_rule) || after.figure_by_name !== figure(r.by_name) || after.wrong !== wrong(r.by_rule)) found.push('the after\'s figures are not its counts\'');
+  }
+  for (const [name, half] of [['before', before], ['after', after]]) {
+    const rows = half.rows ?? [];
+    if (half.final_digest?.length !== SEEDS || !half.final_digest.every((d) => /^[0-9a-f]{64}$/.test(d))) found.push(`the ${name} has not a final digest for each of its ${SEEDS} seeds`);
+    if (rows.length !== 5 || !rows.every((row, k) => row.row === k + 1 && row.figure === GATE[k].figure)) found.push(`the ${name} has not rows 1 to 5`);
+    else {
+      for (const row of rows) {
+        if (row.by_seed?.length !== SEEDS || !row.by_seed.every(Number.isFinite)) found.push(`the ${name}'s row ${row.row} has not a figure for each of its ${SEEDS} seeds`);
+        else if (row.mean !== mean(row.by_seed)) found.push(`the ${name}'s row ${row.row}'s mean is not its seeds'`);
+      }
+    }
+  }
+  if (found.length === 0) {
+    if (before.final_digest.some((d, k) => d === after.final_digest[k])) found.push('a seed\'s run is the same in both halves: they are not two behaviours');
+    if (JSON.stringify(probe.paired) !== JSON.stringify(contestedPairs(before, after))) found.push('the paired rows are not the two halves\'');
+  }
   return found;
 }
 
