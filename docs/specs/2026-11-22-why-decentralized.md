@@ -314,3 +314,73 @@ under every arm, and a vehicle that stays watched with no custodian named.
 
 **This is the last run of this slice.** Whatever it reads is published. A scarcer fleet, vehicles that arrive during
 a cut and drones that are lost are other questions. They go to the roadmap and are defined before they are run.
+
+## Fourth addendum: every arm reads a claim by position, and the study is run again
+
+Written on 2026-11-25, before any run of it. The third addendum called its run the last of the slice, and for the
+arms as they were it was (commit `4bef17a`; its readings are kept as
+`docs/perf/why-decentralized/sweep-third.json`). The arms have changed since. A reference to a track now carries
+where its author held the track, and each reader takes it for one of its own confirmed tracks by position
+([the identity note](2026-11-24-identity-under-scarcity.md)). One function does it for every reader: a drone reading
+a teammate's claim, a drone reading the station's order, and the station reading the slot a heartbeat reports. So
+all four arms decide differently, and by this note's own rule every arm is run again.
+
+### What does not change
+
+The four arms as the third addendum has them, the three families and their steps, seeds 1 to 60, the measures, the
+primary measure, the three questions with their contrasts and claim cells, the fourth contrast as description, and
+the tool but for the file and the addenda it names. The code is the commit the identity gate was read on
+(`1b6545d`). Nothing in it was chosen by its effect on a contrast of this study: the study's tool has not been run
+on that code, in whole or in sample.
+
+The check of the ideal baseline stands as it was written. If the central arm loses there to the decentralized team
+by more than two standard errors, the tool stops with nothing written, and the cause is found before anything else
+is done.
+
+### What is already known, and so is no prediction
+
+From the identity gate, read on 2026-11-25, on Valley Watch's ideal channel at seeds 1 to 20. Those are twenty of
+this study's sixty baseline seeds.
+
+- The decentralized team's custody rose by 0.0027 with a standard error of 0.0016, which is not a rise at two
+  standard errors.
+- The central arm changed. Its vehicles once found go without a drone less often (0.113 of a vehicle a tick became
+  0.083), and it has fewer short duplicates. Its custody was not computed there.
+
+### The prediction, and how it is read
+
+The identity note predicted, before its fix was built: the decentralized team's custody rises, and the controller's
+lead over it at the undisturbed settings is smaller than a third of a point. A third of a point is what the lead
+was. On the ideal channel the third reading has decentralized minus central at −0.0032 with a standard error of
+0.0011. Read to the letter, "smaller than a third of a point" would hold if nothing moved, so it is read as a
+change, by a rule set here before the run.
+
+- **The cell.** The ideal baseline: Valley Watch on the ideal channel, seeds 1 to 60, by the primary measure.
+- **The rise.** Each seed's decentralized custody in the new reading less the same seed's in the third. A rise is
+  shown if the mean is above two of its standard errors.
+- **The lead.** Each seed's decentralized minus central in the new reading, less the same seed's in the third. The
+  lead is shown smaller if that mean is above two of its standard errors, shown larger if it is below minus two, and
+  otherwise not shown to have moved.
+- **Beside them, as description:** the same two figures at the other two undisturbed steps, Valley Watch
+  (contested) with no source (−0.0031 in the third reading) and Cut Off's world with no cut (−0.0048), and the lead
+  that remains with its own standard error.
+
+What each outcome is taken to mean:
+
+- **Smaller, and what remains is within two standard errors of zero.** Names that had diverged account for the
+  lead, as far as sixty seeds can show.
+- **Smaller, and a lead remains.** They account for part of it, and the rest is still unexplained.
+- **Not shown to have moved.** Diverged names are not shown to be its cause. That is the finding, and the cause the
+  v0.3 study narrowed and did not find stays open.
+- **Larger.** Reading claims by position helps the controller more than the team, and that is said.
+
+Questions 1 to 3 are read again by their own rules at their own claim cells, whichever way each comes out. Question
+1's answer in the third reading was no, at no step. Its claim cells are every step, and of that many some will pass
+two standard errors by chance. So one step that now reads the other way is reported as that step's reading and does
+not change the answer: the answer changes for a family only if the decentralized team is ahead by more than two
+standard errors at more than one of its steps.
+
+### What follows the new file
+
+The README, the About panel, the study note and the charts follow it. The third reading stays in the repository
+beside the first two, and what moved between the third and this one is reported arm by arm.
