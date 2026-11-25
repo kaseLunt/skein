@@ -498,6 +498,40 @@ If a gate fails and the code changes for it, the change is made blind to the ide
 change before it, and this section names the new commit and what changed. When the gates have passed, a line is
 added here saying that the code is fixed and at which commit. Only then is the "after" read.
 
+**Fixed at `1b6545d`, on 2026-11-25.** The six gates were run on `b9e019f`, which differs from `1b6545d` in this
+note, the README and `CLAUDE.md` and in nothing under the paths above. Each passed:
+
+| Gate | Read | Bound |
+|---|---|---|
+| Ridge Handoff, 100 seeds | 100 crossings of 100 held | every one |
+| Cut Off's contact, 20 seeds | passes | 5 s |
+| Far Valleys' mast, 20 seeds | passes | 5 s |
+| Cut Off's order, 34 seeds | 0.1 s at the p90 and at the most | 1 s at the p90 |
+| Stranded's reconnect, 100 seeds | a median of 19.1 s and a p90 of 23.3 s | 20 s and 26 s |
+| The contested region, 20 seeds | passes on every seed | |
+
+Stranded moved less over its hundred seeds than on the two the tests pin. Before the rule its median was 18.7 s and
+its p90 23.1 s (`docs/perf/m2c/check-reconnect.json`), so its room under the median's bound is 0.9 s where it was
+1.3 s. No seed is censored and none is cut off again, as before. One count of what its runs exercise went to nothing:
+a relay held a slot for 118 drone-ticks before, in two seeds of the hundred, and for none now. The gate does not read
+it and why it is in no seed now was not traced. That a relay can still hold a slot and give it up is shown in flight
+by `a_relay_holding_a_slot_gives_it_up_to_a_teammates_bid_in_flight`, which passes.
+
+The contested gate runs seeds 1 to 20 of the jammed world, which is none of the count's seven cells. Its output went
+to a file, and of that file only the verdicts were read.
+
+Two of CI's gates are not among the six, because each reads custody on seeds the gate reads: `check-custody` on
+Valley Watch, whose figure is row 6's own, and the contested gate's quiet arm, on the radio channel's seeds 1 to 20.
+Both are run after the "after" is read and before the slice merges. A failure of either is reported with the gate's
+result, and is mended only as a second attempt.
+
+The suite was run again on the same commit, and read for what passes and fails only: 914 tests pass, none fails and
+12 are ignored; of the tools' 98 tests 97 pass and one is skipped; the format check, clippy and the boundary check
+are clean; parity holds on 16 cases of 16.
+
+The "after" is read next, once, in one pass over all seven cells, on the commit that adds this paragraph. Its code
+is `1b6545d`'s.
+
 ### Where this departs from the M2 spec, further
 
 - **σ_c is 10 m, not 20.** The gate then reaches about 46 m around a tight track where the spec says about 86 m,
