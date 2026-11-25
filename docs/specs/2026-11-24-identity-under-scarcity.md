@@ -541,3 +541,115 @@ is `1b6545d`'s.
   this slice repairs. One name comes to stand for two vehicles another way: a track captured by a passing vehicle,
   or a report fused into the wrong track. The heal tests are built so: each side's own names, and crossed names as
   the family that needs position.
+
+## Addendum: the gate, read
+
+Read once, on 2026-11-25, on `2cb1ecc`, whose code is `1b6545d`'s: one pass over the count's seven cells
+(`node tools/metrics/identity.mjs --after docs/perf/identity/after.json`) and then the gate (`--gate` on that file).
+`after.json` and the gate's result as printed, `gate.json`, were committed as they came, before anything else was run
+or changed. No cell was run twice.
+
+**The gate passes: all eight rows hold.** Valley Watch, ideal channel, fifty drones, seeds 1 to 20, a seed:
+
+| | Figure | Before | After | Mean d | SE | By its rule |
+|---|---|---|---|---|---|---|
+| 1 | Episodes over 30 s | 4.55 | 0 | 4.55 | 0.70 | d − 2 SE is 3.15: holds |
+| 2 | The same, gaps under a round bridged | 3.00 | 0 | 3.00 | 0.45 | d − 2 SE is 2.09: holds |
+| 3 | Duplicated vehicle-ticks | 8,666 | 664 | 8,002 | 1,422 | d − 2 SE is 5,158: holds |
+| 4 | Drones on duty beyond slots, a tick | 0.850 | 0.106 | 0.743 | 0.122 | d − 2 SE is 0.499: holds |
+| 5 | No drone on duty, from first attended, a tick | 0.086 | 0.046 | 0.040 | 0.006 | it fell: holds |
+| 6 | Custody | 0.8330 | 0.8357 | −0.0027 | 0.0016 | it did not fall: holds |
+| 7 | Transfers, the twenty seeds' sum | 1,193 | 1,155 | | | fails above 1,312: holds |
+| 8 | Flips, the twenty seeds' sum | 36 | 39 | | | fails above 56: holds |
+
+Every one of the twenty seeds had an episode over 30 s before, and none has one after. The longest duplicate in any
+seed was 1,039 s and is 7.5 s; with gaps under a round bridged, 1,199.9 s and 13.5 s.
+
+### Beside the rows, with no rule
+
+- **Row 7.** 76 of the 1,155 transfers are from a claim under another name: takes that were plain wins before, which
+  the "before" could not count. Without them the "after" has 1,079.
+- **Row 5 as a rate.** From its first attended tick a vehicle has no drone on duty for 0.46 % of its ticks, where it
+  had none for 0.86 % (the mean of the seeds' shares; 0.45 % and 0.84 % of the ticks pooled).
+- **The other churn**, the twenty seeds' sums: rapid transfers 675 before and 678 after, sub-second 234 and 226,
+  same-tick 146 and 116, chains 7 and 8.
+- **Claims resolved.** Of the 13,245,004 read on the gate's cell, 0.385 % are wrong or missed by the rule, and 6.12 %
+  read by name. 770,771 of them, 5.8 %, are resolved rightly to a track under another name than the claim's: the
+  claims the rule is for.
+- **What was expected**, written before the read: rows 1 to 4 fall as on the tuning cell, row 5 does not rise, and
+  custody moves by about a tenth of a point. Rows 1 to 4 fell as there. Row 5 fell, by six of its standard errors.
+  Custody moved by 0.27 of a point.
+
+### The rule ends a duplicate, and does not stop one starting
+
+The cell has 105.2 duplicate episodes a seed before and 105.2 after. With gaps under a round bridged it has 82.5
+before and 88.0 after, a rise of 5.5 with a standard error of 1.5. Two drones still win one slot in the same round as
+often as they did. What changed is how long that lasts: 8,666 duplicated vehicle-ticks a seed became 664, about 6
+ticks an episode. A result that says duplicates are gone is wrong. They are short.
+
+### Custody, and the prediction
+
+Row 6 asks only that custody not fall, and it did not. This note predicted that it would rise. It rose by 0.0027,
+which is 1.7 of its standard errors: by the standard rows 1 to 4 are held to, a rise is not shown on twenty seeds. On
+the tuning cell it rose by 0.0010. The prediction's other half, that the controller's lead at the undisturbed
+settings is under a third of a point, is the study's to read when it is run again. The central arm changed too
+(below), so nothing here says which way that goes.
+
+### The other cells
+
+Each seed is paired with its "before". Where a figure is followed by a number in brackets, that is the mean fall
+over its standard error.
+
+| Decentralized, ideal channel | Sixteen drones, seeds 101 to 120 | Twelve drones, seeds 101 to 120 |
+|---|---|---|
+| Episodes over 30 s, a seed | 4.85 → 0 | 3.25 → 0 |
+| Seeds of twenty with one | 18 → 0 | 17 → 0 |
+| Duplicated vehicle-ticks | 7,791 → 483 | 5,676 → 315 |
+| Longest duplicate in any seed | 628.6 s → 7.1 s | 616.2 s → 9.3 s |
+| Drones on duty beyond slots, a tick | 0.762 → 0.061 | 0.502 → 0.038 |
+| No drone on duty, from first attended, a tick | 0.446 → 0.237 (2.6) | 0.813 → 0.682 (1.4) |
+| The same as a share of those ticks | 4.74 % → 2.43 % | 8.70 % → 7.27 % |
+| Vehicles never attended, a seed | 0.25 → 0.20 | 1.25 → 1.00 |
+| Claims wrong or missed: by the rule, by name | 0.440 %, 8.26 % | 0.448 %, 8.53 % |
+
+| Fifty drones, seeds 1 to 20 | Decentralized, radio channel | Central, ideal channel |
+|---|---|---|
+| Episodes over 30 s, a seed | 5.00 → 0 | 0 → 0 |
+| Seeds of twenty with one | 19 → 0 | 0 → 0 |
+| Duplicate episodes of any length, a seed | 105.6 → 104.8 | 86.2 → 71.3 (2.1) |
+| Duplicated vehicle-ticks | 9,576 → 661 | 390 → 354 |
+| Longest duplicate in any seed | 1,039 s → 7.5 s | 14 s → 14 s |
+| Drones on duty beyond slots, a tick | 0.912 → 0.108 | 0.077 → 0.059 |
+| No drone on duty, from first attended, a tick | 0.089 → 0.046 (5.8) | 0.113 → 0.083 (3.7) |
+| The same as a share of those ticks | 0.89 % → 0.46 % | 1.13 % → 0.82 % |
+| Claims wrong or missed: by the rule, by name | 0.404 %, 6.50 % | 0.328 %, 1.95 % |
+
+- **Scarce fleets.** The repair is as whole at sixteen and twelve drones as at fifty: no episode over 30 s on any
+  seed. A fleet of sixteen had 0.76 of a drone a tick on a vehicle whose slots were filled, and has 0.06, and a
+  vehicle once found goes without a drone about half as often. At twelve that last figure falls less, by 1.4 of its
+  standard errors, which does not show a fall. No custody or watch figure was computed at these fleets, as the
+  count's rule has it. What the freed drones do for the watch is the scarce-fleet study's to read, on a new pilot.
+- **The radio channel** reads as the ideal one does.
+- **The central arm changed.** It had no episode over 30 s and has none. Its vehicles once found go without a drone
+  less often, and it has fewer short duplicates. It reads claims by the same rule, as this note's fairness rule
+  requires, so it is another arm now and v0.3's study is run again whole.
+- **Names.** Vehicles under two names a tick are 1.61 before and 1.53 after on the gate's cell, 1.77 and 1.53 at
+  sixteen drones, 1.55 and 1.42 at twelve. The largest of those falls is 1.1 of its standard errors. The rise on the
+  twelve-drone tuning cell (0.84 to 1.02), the fourth limit above, is not repeated on these seeds, and no fall is
+  shown either. The rule does not make names converge, and was not built to.
+
+### The two gates that waited
+
+`check-custody` on Valley Watch reads 0.8357 against its floor of 0.80, and the contested gate's quiet arm passes on
+each of the radio channel's twenty seeds. Both were run after the read, on the same code.
+
+### What this says, and what it does not
+
+- On one scenario, at twenty seeds a cell, where every claim is heard: the fault the spec's gate names is repaired,
+  at fifty, sixteen and twelve drones and on the radio channel, and none of the rows set to catch a repair that costs
+  something elsewhere moved against it.
+- Under jamming about half of the long duplicates remained on the probe above. The gate does not reach there.
+- The limits of the second addendum stand as written. Nothing read here bears on crossed names nearer than about
+  21 m, on how a claim's age moves the gate, or on an order matched by name.
+- Every committed digest, summary and reading made on the old code is stale, and is made again before this merges.
+  The five tests ignored on the gate's seeds are found again by their premises.
