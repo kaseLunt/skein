@@ -121,7 +121,7 @@ Every figure below comes from a file or a command in this repository.
 | A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 19.1 s at the median and 23.3 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
 | An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 4.0 s after the heal at the median and 6.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
 | Two custodians of one vehicle contend for it, whatever each calls it | on Valley Watch every one of 20 seeds had two custodians on one vehicle for over 30 s, 4.55 such episodes a seed; since a claim carries where its author holds the track none has one, and all eight rows of a gate written before the change hold, read once. Such doubles still start as often and last about 6 ticks. With jamming on, about half of the long ones remained on a probe | `node tools/metrics/identity.mjs --gate docs/perf/identity/after.json` (no run: it pairs the two committed readings) · [gate.json](docs/perf/identity/gate.json) · [before](docs/perf/identity/before.json) · [after](docs/perf/identity/after.json) · [probe](docs/perf/identity/contested-probe.json) · [study note](docs/study/v032-identity.md) |
-| The auction is measured against a controller | in 14 of 14 settings the team and a station that assigns custody are within two standard errors of each other in the operator's picture, over 60 paired seeds; the station led in all 14 until a fault in the team was repaired, and seed against seed that lead fell by 0.30 points of custody on a perfect network; what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [the reading before](docs/perf/why-decentralized/sweep-third.json) · [below](#against-a-central-controller) |
+| The auction is measured against a controller | over 60 paired seeds the team and a station that assigns custody are within two standard errors of each other in the operator's picture in 14 of 14 settings, with the station's sign on every difference; the station led in all 14 before a fault in the team was repaired, and on a perfect network the team's custody then rose by 0.25 points (standard error 0.09); what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [the reading before](docs/perf/why-decentralized/sweep-third.json) · [below](#against-a-central-controller) |
 | Native and browser builds agree | identical state digests on every tick, 16 of 16 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
 | The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
 | It is tested | 919 Rust tests and 7 more that run only in release, 1,493 web unit tests and 96 browser tests. CI runs them with the parity check, seven multi-seed gates and Ridge Handoff's 100 seeds, a sampled check of the comparison study, the identity readings held to themselves with no run, and the tour's scenes searched again | `cargo test --workspace` · `cd web && npm test` · [ci.yml](.github/workflows/ci.yml) |
@@ -130,8 +130,9 @@ Every figure below comes from a file or a command in this repository.
 
 Skein's team has no central controller. v0.3 built one and measured the team against it, with the
 question put so that it could come out either way. It came out against the auction, by a third of
-a point of custody that the study could not explain. v0.3.2 found a cause in the team, repaired
-it, and ran the whole study again. The two are no longer told apart in any setting.
+a point of custody that the study could not explain. v0.3.2 found a fault in the team, repaired
+it, and ran the whole study again. The team holds more than it did, and on the study's sixty
+seeds the controller's lead no longer shows.
 
 The controller is the ground station assigning every custody slot once a second, by an exact
 assignment over its own picture, with the same scoring, sensors, radio and seeds as the auction.
@@ -145,13 +146,15 @@ drones, on 60 paired seeds each: 3,360 runs.
 | Central, each for itself | takes a vehicle its own sensor is watching, and tells nobody |
 | Controller alone | keeps the task it was last given, then searches |
 
-- **Neither holds more custody than the other in any of the 14 settings.** In the operator's
-  picture the team is under the controller by 0.01 to 0.56 points of custody, and every one of
-  those differences is within two standard errors of zero. On a perfect network it is 0.02 points
-  with a standard error of 0.12. The 14 settings are one world and one set of seeds, so they are
-  not fourteen findings, and all 14 differences still have the controller's sign.
-- **The lead the controller had went with a fault in the team.** As first measured the controller
-  led in all 14 settings, by 0.32 points on a perfect network
+- **On sixty seeds neither is shown to hold more custody, in any of the 14 settings.** In the
+  operator's picture the team is under the controller by 0.01 to 0.56 points of custody, and every
+  one of those differences is within two standard errors of zero. On a perfect network it is 0.02
+  points with a standard error of 0.12. That is not the same as no difference. All 14 have the
+  controller's sign, the 14 settings are one world and one set of seeds, and the widest, 0.56
+  points with the station lost to 30 of the 50 drones, is 1.7 standard errors: sixty seeds cannot
+  tell it from a real lead.
+- **The team holds more than it did, and the controller's lead no longer shows.** As first
+  measured the controller led in all 14 settings, by 0.32 points on a perfect network
   ([the reading before](docs/perf/why-decentralized/sweep-third.json)). The team had a fault the
   controller did not: a claim named its vehicle by a track's identity, identities differ from
   drone to drone, and so two drones could hold one vehicle under two names for minutes without
@@ -160,10 +163,13 @@ drones, on 60 paired seeds each: 3,360 runs.
   own by position, and no seed has one ([gate.json](docs/perf/identity/gate.json),
   [design note](docs/specs/2026-11-24-identity-under-scarcity.md)). That the lead would shrink was
   predicted before the fix was built, and the rule for reading it was committed before the study
-  ran again. Seed against seed on a perfect network, the team's custody rose by 0.25 points
-  (standard error 0.09) and the lead fell by 0.30 (standard error 0.13). Sixty seeds could only
-  just have shown a lead of the old size, so it is that paired change which carries the result,
-  and not the absence of a lead.
+  ran again, though the team's own custody had by then been read on forty of the sixty seeds.
+  Seed against seed on a perfect network, the team's custody rose by 0.25 points (standard error
+  0.09), and the lead fell by 0.30 (standard error 0.13). The rise is shown. The fall passes the
+  rule on a test that could be relied on to show only a fall of 0.37 or more, which is more than
+  the whole lead, so that the repair accounts for the lead is the likely reading and is not
+  settled. It is to be read again on seeds the study did not use, by a rule written first
+  ([the note's correction](docs/specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
 - **What a drone does when no order reaches it made no measurable difference.** The three arms with
   a controller are within 0.0011 of each other at all eight cells the design named for the claim,
   each inside two standard errors, where differences of 0.0002 to 0.0020 would have shown.
