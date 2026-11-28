@@ -1,5 +1,9 @@
 # M1b Search and Custody — study note
 
+2026-11-28: this note's figures are as read when it was written. The committed metrics it cites have
+been made again since, on later code, and the table at the note's end,
+[Since this note](#since-this-note), lists what moved in the Valley Watch figures.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1b branch at `36840c7`; code links point at that commit's line
@@ -1012,3 +1016,23 @@ swaps do not rise.
 - A. J. Viterbi, A. M. Viterbi, K. S. Gilhousen, E. Zehavi, "Soft handoff extends CDMA cell coverage
   and increases reverse link capacity," *IEEE Journal on Selected Areas in Communications* 12(8),
   1994. Make-before-break handoff in cellular networks.
+
+---
+
+## Since this note
+
+`docs/metrics/valley-watch.json` is seed 1 of Valley Watch on the code as it stands, and
+`valley-watch-m0.json` the same world under patrol. Both have been made again with each change of
+behaviour since M1b, most lately in v0.3.2, where a drone reads a teammate's claim by position
+([design note](../specs/2026-11-24-identity-under-scarcity.md)). The table covers the figures this
+note gives from those two files, and the fault its §6 measures. The note's other numbers were not
+read again here.
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Valley Watch, seed 1: custody 0.8665; by the candidate rules 0.8680, 0.8665, 0.8676, 0.8654 and 0.8666 | §1; §7's table; §9's table; §10; §12, question 22 | 0.8800; by the rules, in the table's order, 0.8811, 0.8800, 0.8810, 0.8786 and 0.8799 | `docs/metrics/valley-watch.json`, `evaluation.custody_fraction` and `custody_by_rule` | `62d1693` |
+| The M1 custody column: breaks 262; identity changes and swaps 139 and 116; mean time to first detection 143.01 s; mean and maximum position error 4.83 m and 77.32 m; messages and bytes per drone-second 3.52 and 478.97; custody transfers 262 | §9's table; §10 repeats three of them | 274; 151 and 120; 127.12 s; 3.80 m and 109.33 m; 4.50 and 976.53; 84. All 12 vehicles are detected, as before. Two of these are no longer the same measure: position error has been taken over the full association since `e269c96`, and the transfers fell with M2a's rule that a custodian keeps station with its vehicle (`e0ab314`: 262 to 84) | The same file: `evaluation.breaks`, `id_changes`, `swaps`, `time_to_first_detection.mean_s`, `position_error_m`; `load.drone_mean`; `metrics.custody_transfers` | `62d1693` |
+| The M0 patrol column: mean and maximum position error 4.75 m and 75.15 m; bytes per drone-second 390.09 | §9's table; §7 gives the maximum as 75.1 m | 6.36 m and 563.06 m, taken over the full association since `e269c96`; 411.94. The column's other cells are unchanged: 0.7832, 312, 161 and 107, 11 of 12, 117.06 s, 2.98, 0 | `docs/metrics/valley-watch-m0.json`, the same keys | `c1e551b` for the position error; `d1db73a` for the bytes |
+| Seeds 1 to 20: mean custody 0.8283, standard deviation 0.0401, range 0.7737 to 0.9188, mean less two standard errors 0.8104; threshold 0.80 | §7, "The threshold"; §10 | 0.8357, 0.0393, 0.7660 to 0.9152, 0.8181. The threshold is 0.80, as it was | `docs/perf/m2b/custody.json`, `mean`, `seeds[].custody_fraction`, `threshold` | The note's figures are `skein check-custody`'s printed output at M1b. No file of that time held them |
+| Seed 1's 144,000 vehicle-ticks: 124,786 held and 19,214 not; of the 19,214, 17,162 (89.3 %) before the vehicle's first detection (mean 143.01 s a vehicle), 262 between first detection and first hold, 1,790 after the first hold; from first hold, held 98.5 % of the time (124,786 of 126,576); all 116 swaps crowded | §10; §12, question 22 | 126,722 held and 17,278 not; of the 17,278, 15,254 (88.3 %) before first detection (mean 127.12 s), 354 between, 1,670 after; from first hold, held 98.7 % (126,722 of 128,392); all 120 swaps crowded. Under patrol the split is unchanged: 112,785 of 118,753, and 24,877 of 31,215 | `docs/metrics/valley-watch.json`, `evaluation.vehicles[]` (`custody_fraction`, `first_detection_s`, `first_held_s`), `swaps`, `crowded_swaps`; `valley-watch-m0.json` | `62d1693` |
+| "nothing in M1b repairs a collided identity": 24 of 655 duplicate-custody episodes over 30 s on Valley Watch (M1), seeds 1 to 3, the longest 552.0 s; the design "carried to M1c or M2" | §6; §10; §11; §12, questions 13 and 23 | v0.3.2 built the second of the two designs the note names: claims carry a position. On Valley Watch, seeds 1 to 20, every seed had an episode over 30 s before it and none has one after, and the longest fell from 1,039 s to 7.5 s. The fault still starts as often, and names still diverge ([v0.3.2 study note](v032-identity.md), §6 and §10). The note's own count is of M1's code, printed by a test, and was not made again | `docs/perf/identity/gate.json`, `rows[0]`; `before.json` and `after.json`, `cells[0].mean.duplicate_longest_s` | A test's printed output at `36840c7` |
