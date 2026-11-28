@@ -9166,7 +9166,8 @@ test("after a seek the selected track's card names the selected track: Cut Off s
   // The scene, found again by its premise since a claim is read by position (v0.3.2): a station number that takes, by a
   // rename, an identity another number held before it. It stood on Cut Off seed 1, where T006 was lost at the cut (3,299)
   // and T014 took its identity, D1·#13, at the heal; seed 1 now drops no track, and of seeds 1 to 20 only seed 10 loses
-  // one, whose identity no track takes again. On seed 4 the same thing happens with a merge where the loss was: T007 is
+  // one, whose identity no track takes again (`node tools/tour/identity-takes.mjs` states the premise and makes the
+  // scan again). On seed 4, the first seed with such a take, the same thing happens with a merge where the loss was: T007 is
   // D8·#2 from 1,683 until it merges into T006 at 3,349, in the cut; T008 is confirmed as D10·#2 at 3,361, takes D8·#2 at
   // the heal, 4,200, and merges into T006 at 5,443. So no lost square stands on the map while T008 is not yet in the
   // picture, as T006's did: the map check below reads only that no track is T008 or D8·#2 then.
