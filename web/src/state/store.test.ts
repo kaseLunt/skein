@@ -1135,12 +1135,19 @@ describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
     expect([keys(), useStore.getState().alertToast?.onset]).toEqual([[41, 42, 43], 500]);
   });
 
-  test("the real cases: playing across Cut Off seed 1's T006 raises its toast at the last measured position; across a likely duplicate, none (Task 1 review)", () => {
-    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: LOGS.lost.events, curr: frameAt(3290, { preview: false }) });
+  test('the real cases: playing across a track Cut Off loses raises its toast at the last measured position; across a likely duplicate, none (Task 1 review)', () => {
+    // The lost track's log ends in its drop, with no neighbor, as the engine logged it: the toast's entry is read from that
+    // event, so it holds whichever track the log is of (Cut Off seed 10's T013, dropped at 3,297, as this is written).
+    const last = LOGS.lost.events.at(-1)!;
+    if (!('TrackDropped' in last.kind) || last.kind.TrackDropped.neighbor !== null) throw new Error("the lost track's log does not end in a drop with no neighbor");
+    const { number, track, last_measured: where } = last.kind.TrackDropped;
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: LOGS.lost.events, curr: frameAt(last.tick - 9, { preview: false }) });
     const stop = watchAlertToasts();
     onTestFinished(stop);
-    useStore.setState({ curr: frameAt(3300, { preview: false, ticksStepped: 10 }) });
-    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: 'lost:6:3299@3299', key: 'lost:6:3299', number: 6, track: { origin: 1, seq: 13 }, e: 5497.531071929168, n: 3964.123921696716 }]);
+    useStore.setState({ curr: frameAt(last.tick + 1, { preview: false, ticksStepped: 10 }) });
+    const key = `lost:${number}:${last.tick}`;
+    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: `${key}@${last.tick}`, key, number, track, e: where.e, n: where.n }]);
+    expect(LOGS.duplicates.length).toBe(3);
     for (const d of LOGS.duplicates) {
       const at = d.events.at(-1)!.tick;
       useStore.setState({ alertToast: null, events: d.events, curr: frameAt(at - 10, { preview: false, ticksStepped: 0 }) });

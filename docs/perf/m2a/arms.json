@@ -1,26 +1,26 @@
 {
   "about": "Paired arms (M2 spec §13), from tools/metrics/arms.mjs: every figure from skein run and skein check-custody at the commit that holds this file, and none timed. Custody is the share of vehicle-ticks held under the M1 rule; mesh contact the share of drone-ticks the station heard by its contact rule (§7.2); picture age the Age of Information of operator tracks and drone heartbeats (§13), in s.",
-  "moment_3_headline": "Inside the cut, (300, 420] s, over seeds 1–20: custody averages 0.728 with the cut against 0.751 on the ideal channel, a paired difference of −0.0227 (standard error 0.0079; 12 of 20 seeds lower). The radio without the cut averages 0.751 there (with the cut minus without: −0.0227, standard error 0.0079). The worst 10 s bin under the cut is 0.493 (seed 13, (320, 330] s), and each seed's lowest bin lies between 0.493 and 0.912. Over the whole 720 s run the difference is −0.0047 against the ideal channel (standard error 0.0014) and −0.0046 against the radio without the cut (0.0014): the cut lasts 120 s of 720.",
+  "moment_3_headline": "Inside the cut, (300, 420] s, over seeds 1–20: custody averages 0.745 with the cut against 0.762 on the ideal channel, a paired difference of −0.0161 (standard error 0.0041; 18 of 20 seeds lower). The radio without the cut averages 0.762 there (with the cut minus without: −0.0161, standard error 0.0041). The worst 10 s bin under the cut is 0.499 (seed 4, (310, 320] s), and each seed's lowest bin lies between 0.499 and 0.913. Over the whole 720 s run the difference is −0.0038 against the ideal channel (standard error 0.0017) and −0.0039 against the radio without the cut (0.0017): the cut lasts 120 s of 720.",
   "valley_watch_radio_seed_1": {
     "mast_up": {
       "arm": "as written",
-      "final_digest": "782d42d2d2bb990d5663121030358ba67ff0d22988b8f89979ebaa63b6da191d",
-      "custody": 0.8792222222222223,
+      "final_digest": "77f699cb31a668b239273394efb62272b987534c7816e29c9c3c3f86dc1c9f9b",
+      "custody": 0.8806875,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
         "track": {
-          "samples": 127642,
+          "samples": 127855,
           "past_cap": 0,
-          "mean_s": 0.3186247473402172,
+          "mean_s": 0.320058660201009,
           "p95_s": 0.5,
-          "max_s": 15.9
+          "max_s": 12
         },
         "heartbeat": {
           "samples": 600000,
           "past_cap": 0,
-          "mean_s": 0.5503791666666666,
+          "mean_s": 0.5500625,
           "p95_s": 1,
-          "max_s": 3
+          "max_s": 2
         }
       },
       "picture_age_p95": {
@@ -28,7 +28,7 @@
         "heartbeat": "1 s"
       },
       "channel": {
-        "lost_to_error": 165913,
+        "lost_to_error": 155684,
         "unreachable": 0,
         "max_hops": 2,
         "by_class": {
@@ -40,26 +40,26 @@
           },
           "coordination": {
             "sent": 60000,
-            "delivered": 2962661,
-            "lost_to_error": 37089,
+            "delivered": 2964578,
+            "lost_to_error": 35172,
             "unreachable": 0
           },
           "reports": {
-            "sent": 31348,
-            "delivered": 1550315,
-            "lost_to_error": 16985,
+            "sent": 29957,
+            "delivered": 1482025,
+            "lost_to_error": 15675,
             "unreachable": 0
           },
           "heartbeat": {
             "sent": 61200,
-            "delivered": 3022475,
-            "lost_to_error": 37225,
+            "delivered": 3024509,
+            "lost_to_error": 35191,
             "unreachable": 0
           },
           "coverage": {
             "sent": 120000,
-            "delivered": 5924886,
-            "lost_to_error": 74614,
+            "delivered": 5929854,
+            "lost_to_error": 69646,
             "unreachable": 0
           }
         }
@@ -67,21 +67,21 @@
     },
     "mast_off": {
       "arm": "mast off",
-      "final_digest": "8b3f5de3822e2b08ffbe5e12753a79b896110ef82728e313aabbc7dc0fde3b89",
-      "custody": 0.8792083333333335,
+      "final_digest": "d57f908c2402ba2b8a60fd460708105026ed4ee54fc028fb3083fcee75bb41a7",
+      "custody": 0.8806527777777777,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
         "track": {
-          "samples": 127642,
+          "samples": 127855,
           "past_cap": 0,
-          "mean_s": 0.3196745585308911,
+          "mean_s": 0.32083688553439443,
           "p95_s": 0.5,
-          "max_s": 15.9
+          "max_s": 12
         },
         "heartbeat": {
           "samples": 600000,
           "past_cap": 0,
-          "mean_s": 0.5528291666666667,
+          "mean_s": 0.5522458333333333,
           "p95_s": 1,
           "max_s": 3
         }
@@ -91,7 +91,7 @@
         "heartbeat": "1 s"
       },
       "channel": {
-        "lost_to_error": 167145,
+        "lost_to_error": 156579,
         "unreachable": 0,
         "max_hops": 2,
         "by_class": {
@@ -103,26 +103,26 @@
           },
           "coordination": {
             "sent": 60000,
-            "delivered": 2962388,
-            "lost_to_error": 37362,
+            "delivered": 2964368,
+            "lost_to_error": 35382,
             "unreachable": 0
           },
           "reports": {
-            "sent": 31348,
-            "delivered": 1550152,
-            "lost_to_error": 17148,
+            "sent": 29957,
+            "delivered": 1481938,
+            "lost_to_error": 15762,
             "unreachable": 0
           },
           "heartbeat": {
             "sent": 61200,
-            "delivered": 3022208,
-            "lost_to_error": 37492,
+            "delivered": 3024315,
+            "lost_to_error": 35385,
             "unreachable": 0
           },
           "coverage": {
             "sent": 120000,
-            "delivered": 5924357,
-            "lost_to_error": 75143,
+            "delivered": 5929450,
+            "lost_to_error": 70050,
             "unreachable": 0
           }
         }
@@ -141,7 +141,7 @@
         "antenna_90_m": 0.9081122645136486
       }
     },
-    "reading": "Raising the mast from 2 m to 90 m grows the station's direct reach from 54.0 % to 90.8 % of the tile at 250 m AGL (50.0 % to 82.2 % at 150 m). On Valley Watch (radio) the mesh relays every drone to the station in at most 2 hops with the mast up or off, and the mast moves mesh contact not at all and custody by 2 of 144,000 vehicle-ticks (126,608 up, 126,606 off). On Cut Off a scripted cut downs every link crossing it whatever the antenna, and the mast moves neither custody nor mesh contact. The mast only reshapes routes: on Valley Watch (radio) the heartbeat age's mean is 0.550 s up and 0.553 s off, with 165,913 and 167,145 receptions lost to packet error; on Cut Off its p95 is 1.5 s up and 1.9 s off. The dynamic comparison, a group in the station's radio shadow brought back by the mast, awaits Far Valleys (OD18, the M2a UI part); north-star moment 4 needs Far Valleys and M2c's relay climb."
+    "reading": "Raising the mast from 2 m to 90 m grows the station's direct reach from 54.0 % to 90.8 % of the tile at 250 m AGL (50.0 % to 82.2 % at 150 m). On Valley Watch (radio) the mesh relays every drone to the station in at most 2 hops with the mast up or off, and the mast moves mesh contact not at all and custody by 5 of 144,000 vehicle-ticks (126,819 up, 126,814 off). On Cut Off a scripted cut downs every link crossing it whatever the antenna, and the mast moves neither custody nor mesh contact. The mast only reshapes routes: on Valley Watch (radio) the heartbeat age's mean is 0.550 s up and 0.552 s off, with 155,684 and 156,579 receptions lost to packet error; on Cut Off its p95 is 1.3 s up and 1.9 s off. The dynamic comparison, a group in the station's radio shadow brought back by the mast, awaits Far Valleys (OD18, the M2a UI part); north-star moment 4 needs Far Valleys and M2c's relay climb."
   },
   "cut_off_20_seeds": {
     "seeds": [
@@ -155,7 +155,7 @@
       ],
       "about": "Each seed's mean custody over the 12 bins of 10 s inside (300, 420] s, from its run's custody per 10 s; the seeds' mean, and the lowest bin",
       "ideal": {
-        "custody": 0.7505902777777778,
+        "custody": 0.7615659722222223,
         "lowest_bin": {
           "worst": {
             "seed": 17,
@@ -163,16 +163,16 @@
               340,
               350
             ],
-            "custody": 0.5233333333333333
+            "custody": 0.5175
           },
           "per_seed_lowest_range": [
-            0.5233333333333333,
-            0.9891666666666666
+            0.5175,
+            0.9841666666666666
           ]
         }
       },
       "radio_no_cut": {
-        "custody": 0.7505902777777778,
+        "custody": 0.7615659722222223,
         "lowest_bin": {
           "worst": {
             "seed": 17,
@@ -180,45 +180,45 @@
               340,
               350
             ],
-            "custody": 0.5233333333333333
+            "custody": 0.5175
           },
           "per_seed_lowest_range": [
-            0.5233333333333333,
-            0.9891666666666666
+            0.5175,
+            0.9841666666666666
           ]
         }
       },
       "radio_with_cut": {
-        "custody": 0.7279236111111111,
+        "custody": 0.7454548611111111,
         "lowest_bin": {
           "worst": {
-            "seed": 13,
+            "seed": 4,
             "bin_s": [
-              320,
-              330
+              310,
+              320
             ],
-            "custody": 0.49333333333333335
+            "custody": 0.49916666666666665
           },
           "per_seed_lowest_range": [
-            0.49333333333333335,
-            0.9116666666666666
+            0.49916666666666665,
+            0.9133333333333333
           ]
         }
       },
       "paired_deltas": {
         "with_cut_minus_ideal": {
-          "mean": -0.02266666666666667,
-          "standard_error": 0.007946316437933606,
-          "seeds_lower": 12,
+          "mean": -0.016111111111111114,
+          "standard_error": 0.004118791722903721,
+          "seeds_lower": 18,
           "seeds_equal": 0,
-          "seeds_higher": 8
+          "seeds_higher": 2
         },
         "with_cut_minus_no_cut": {
-          "mean": -0.02266666666666667,
-          "standard_error": 0.007946316437933606,
-          "seeds_lower": 12,
+          "mean": -0.016111111111111114,
+          "standard_error": 0.004118791722903721,
+          "seeds_lower": 18,
           "seeds_equal": 0,
-          "seeds_higher": 8
+          "seeds_higher": 2
         },
         "no_cut_minus_ideal": {
           "mean": 0,
@@ -233,59 +233,59 @@
       "duration_s": 720,
       "about": "over the whole 720 s run, of which the cut is 120 s",
       "ideal": {
-        "custody": 0.729158564814815,
+        "custody": 0.7335515046296297,
         "churn": {
-          "transfers": 877,
-          "rapid": 503,
-          "sub_second": 147,
-          "same_tick": 103,
-          "flips": 28,
-          "chains": 4
+          "transfers": 816,
+          "rapid": 477,
+          "sub_second": 134,
+          "same_tick": 70,
+          "flips": 23,
+          "chains": 1
         }
       },
       "radio_no_cut": {
-        "custody": 0.7290752314814813,
+        "custody": 0.7335833333333333,
         "churn": {
-          "transfers": 878,
-          "rapid": 503,
-          "sub_second": 142,
-          "same_tick": 109,
+          "transfers": 817,
+          "rapid": 477,
+          "sub_second": 131,
+          "same_tick": 69,
           "flips": 25,
-          "chains": 4
+          "chains": 2
         }
       },
       "radio_with_cut": {
-        "custody": 0.7244490740740741,
+        "custody": 0.7297175925925925,
         "churn": {
-          "transfers": 1069,
-          "rapid": 604,
-          "sub_second": 176,
-          "same_tick": 117,
-          "flips": 26,
-          "chains": 4
+          "transfers": 1035,
+          "rapid": 600,
+          "sub_second": 171,
+          "same_tick": 95,
+          "flips": 30,
+          "chains": 3
         }
       },
       "paired_deltas": {
         "with_cut_minus_ideal": {
-          "mean": -0.004709490740740741,
-          "standard_error": 0.001357832269704496,
-          "seeds_lower": 15,
+          "mean": -0.0038339120370370293,
+          "standard_error": 0.001693858165223539,
+          "seeds_lower": 16,
           "seeds_equal": 0,
-          "seeds_higher": 5
+          "seeds_higher": 4
         },
         "with_cut_minus_no_cut": {
-          "mean": -0.004626157407407389,
-          "standard_error": 0.0013759627590197502,
-          "seeds_lower": 14,
+          "mean": -0.0038657407407407195,
+          "standard_error": 0.0016925165406330841,
+          "seeds_lower": 16,
           "seeds_equal": 0,
-          "seeds_higher": 6
+          "seeds_higher": 4
         },
         "no_cut_minus_ideal": {
-          "mean": -0.00008333333333335191,
-          "standard_error": 0.00009131442972393893,
-          "seeds_lower": 6,
-          "seeds_equal": 5,
-          "seeds_higher": 9
+          "mean": 0.000031828703703690175,
+          "standard_error": 0.00008231726290304114,
+          "seeds_lower": 7,
+          "seeds_equal": 7,
+          "seeds_higher": 6
         }
       }
     }
@@ -293,16 +293,16 @@
   "cut_off_seed_1": {
     "ideal": {
       "arm": "ideal",
-      "final_digest": "e29615be5f0fcb74f1bf73699b43bcdd023a53d762c619228c63a5d3db268530",
-      "custody": 0.8067708333333332,
+      "final_digest": "5de11406f0db64c05291c592730c3c3d77c8ca65869fe372b1b4143403a22435",
+      "custody": 0.8080787037037037,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
         "track": {
-          "samples": 70383,
+          "samples": 70544,
           "past_cap": 0,
-          "mean_s": 0.3412216018072546,
+          "mean_s": 0.341518768428215,
           "p95_s": 0.5,
-          "max_s": 15.9
+          "max_s": 12
         },
         "heartbeat": {
           "samples": 360000,
@@ -321,23 +321,23 @@
     },
     "radio_no_cut": {
       "arm": "cuts off",
-      "final_digest": "8c2b6f8985941d3b70872fbda8a0c8dcba40c424b833f635d25386aae1df2094",
-      "custody": 0.8068634259259259,
+      "final_digest": "f02abe2168890087bd4f8e376d8e1744acffcb14f48010fac840d0364759913a",
+      "custody": 0.8080787037037037,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
         "track": {
-          "samples": 70386,
+          "samples": 70544,
           "past_cap": 0,
-          "mean_s": 0.3427926008012957,
+          "mean_s": 0.3426584826491268,
           "p95_s": 0.5,
-          "max_s": 15.9
+          "max_s": 12
         },
         "heartbeat": {
           "samples": 360000,
           "past_cap": 0,
-          "mean_s": 0.5501597222222222,
+          "mean_s": 0.5499097222222222,
           "p95_s": 1,
-          "max_s": 3
+          "max_s": 2
         }
       },
       "picture_age_p95": {
@@ -345,7 +345,7 @@
         "heartbeat": "1 s"
       },
       "channel": {
-        "lost_to_error": 91918,
+        "lost_to_error": 83677,
         "unreachable": 0,
         "max_hops": 2,
         "by_class": {
@@ -357,26 +357,26 @@
           },
           "coordination": {
             "sent": 36000,
-            "delivered": 1779071,
-            "lost_to_error": 20679,
+            "delivered": 1780662,
+            "lost_to_error": 19088,
             "unreachable": 0
           },
           "reports": {
-            "sent": 16491,
-            "delivered": 816033,
-            "lost_to_error": 8417,
+            "sent": 16038,
+            "delivered": 794077,
+            "lost_to_error": 7573,
             "unreachable": 0
           },
           "heartbeat": {
             "sent": 36720,
-            "delivered": 1814864,
-            "lost_to_error": 20836,
+            "delivered": 1816574,
+            "lost_to_error": 19126,
             "unreachable": 0
           },
           "coverage": {
             "sent": 72000,
-            "delivered": 3557514,
-            "lost_to_error": 41986,
+            "delivered": 3561610,
+            "lost_to_error": 37890,
             "unreachable": 0
           }
         }
@@ -384,32 +384,32 @@
     },
     "radio_with_cut": {
       "arm": "as written",
-      "final_digest": "a95fe2b25b42826b9bbc91e0de9a19b6367ece001a97013407c01b85643c7f4a",
-      "custody": 0.7915625,
+      "final_digest": "df09340e68d651d709a0d6f47127f21eb4e0abce3a6b5883fa10ba1ea1d44c9e",
+      "custody": 0.8023611111111112,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
         "track": {
-          "samples": 69364,
+          "samples": 70450,
           "past_cap": 0,
-          "mean_s": 0.4216178421082983,
-          "p95_s": 0.5,
-          "max_s": 30
+          "mean_s": 0.4160042583392477,
+          "p95_s": 0.6,
+          "max_s": 22.9
         },
         "heartbeat": {
           "samples": 360000,
           "past_cap": 9165,
-          "mean_s": 3.5751875,
-          "p95_s": 1.5,
+          "mean_s": 3.5749375,
+          "p95_s": 1.3,
           "max_s": 121
         }
       },
       "picture_age_p95": {
-        "track": "0.5 s",
-        "heartbeat": "1.5 s (2.5 % of drone-seconds at 60 s or more)"
+        "track": "0.6 s",
+        "heartbeat": "1.3 s (2.5 % of drone-seconds at 60 s or more)"
       },
       "channel": {
-        "lost_to_error": 75719,
-        "unreachable": 654276,
+        "lost_to_error": 72532,
+        "unreachable": 635334,
         "max_hops": 2,
         "by_class": {
           "intent": {
@@ -420,26 +420,26 @@
           },
           "coordination": {
             "sent": 36000,
-            "delivered": 1655263,
-            "lost_to_error": 16687,
+            "delivered": 1655660,
+            "lost_to_error": 16290,
             "unreachable": 127800
           },
           "reports": {
-            "sent": 19306,
-            "delivered": 815774,
-            "lost_to_error": 8100,
-            "unreachable": 141276
+            "sent": 18175,
+            "delivered": 778692,
+            "lost_to_error": 7474,
+            "unreachable": 122334
           },
           "heartbeat": {
             "sent": 36720,
-            "delivered": 1689137,
-            "lost_to_error": 16963,
+            "delivered": 1689949,
+            "lost_to_error": 16151,
             "unreachable": 129600
           },
           "coverage": {
             "sent": 72000,
-            "delivered": 3309931,
-            "lost_to_error": 33969,
+            "delivered": 3311283,
+            "lost_to_error": 32617,
             "unreachable": 255600
           }
         }
@@ -447,32 +447,32 @@
     },
     "radio_with_cut_mast_off": {
       "arm": "mast off",
-      "final_digest": "2c3072e2377fd658ca4868ed5355bca30ed58827770936b3cf84b1f92504538a",
-      "custody": 0.7915625,
+      "final_digest": "c19396294dba12183dca75a7149a534b61211122662ac20c7eeac7958e9ef6bf",
+      "custody": 0.8023611111111112,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
         "track": {
-          "samples": 69364,
+          "samples": 70450,
           "past_cap": 0,
-          "mean_s": 0.4220575514676201,
-          "p95_s": 0.5,
-          "max_s": 30
+          "mean_s": 0.41673527324343507,
+          "p95_s": 0.6,
+          "max_s": 22.9
         },
         "heartbeat": {
           "samples": 360000,
           "past_cap": 9165,
-          "mean_s": 3.5767152777777778,
+          "mean_s": 3.576798611111111,
           "p95_s": 1.9,
           "max_s": 121
         }
       },
       "picture_age_p95": {
-        "track": "0.5 s",
+        "track": "0.6 s",
         "heartbeat": "1.9 s (2.5 % of drone-seconds at 60 s or more)"
       },
       "channel": {
-        "lost_to_error": 76112,
-        "unreachable": 654276,
+        "lost_to_error": 72950,
+        "unreachable": 635334,
         "max_hops": 2,
         "by_class": {
           "intent": {
@@ -483,26 +483,26 @@
           },
           "coordination": {
             "sent": 36000,
-            "delivered": 1655190,
-            "lost_to_error": 16760,
+            "delivered": 1655571,
+            "lost_to_error": 16379,
             "unreachable": 127800
           },
           "reports": {
-            "sent": 19306,
-            "delivered": 815744,
-            "lost_to_error": 8130,
-            "unreachable": 141276
+            "sent": 18175,
+            "delivered": 778651,
+            "lost_to_error": 7515,
+            "unreachable": 122334
           },
           "heartbeat": {
             "sent": 36720,
-            "delivered": 1689041,
-            "lost_to_error": 17059,
+            "delivered": 1689856,
+            "lost_to_error": 16244,
             "unreachable": 129600
           },
           "coverage": {
             "sent": 72000,
-            "delivered": 3309737,
-            "lost_to_error": 34163,
+            "delivered": 3311088,
+            "lost_to_error": 32812,
             "unreachable": 255600
           }
         }
@@ -513,22 +513,22 @@
         300,
         420
       ],
-      "last_10_s_before_the_cut": 0.9166666666666666,
+      "last_10_s_before_the_cut": 0.9141666666666667,
       "lowest_in_the_cut": {
         "bin_s": [
           310,
           320
         ],
-        "custody": 0.7741666666666667
+        "custody": 0.7483333333333333
       },
-      "highest_from_the_second_bin_of_the_cut_to_30_s_before_the_heal": 0.8333333333333334,
+      "highest_from_the_second_bin_of_the_cut_to_30_s_before_the_heal": 0.9166666666666666,
       "last_30_s_of_the_cut": [
-        0.8991666666666667,
-        0.9058333333333334,
-        0.9133333333333333
+        0.945,
+        0.98,
+        1
       ],
-      "first_10_s_after_the_heal": 0.9833333333333333,
-      "reading": "Custody falls from 0.917 in the 10 s before the cut to 0.774 at (310, 320] s, and holds at or below 0.833 until 30 s before the heal. Recovery starts before the heal (0.899, 0.906, 0.913 over (390, 420] s), and custody is above 0.98 in the first 10 s after it (0.983 at (420, 430] s)."
+      "first_10_s_after_the_heal": 0.99,
+      "reading": "Custody falls from 0.914 in the 10 s before the cut to 0.748 at (310, 320] s, and holds at or below 0.917 until 30 s before the heal. Recovery starts before the heal (0.945, 0.980, 1.000 over (390, 420] s), and custody is above 0.98 in the first 10 s after it (0.990 at (420, 430] s)."
     }
   }
 }

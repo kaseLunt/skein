@@ -12,12 +12,12 @@ pub use skein_autonomy::climb::Climb;
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
-use skein_model::msg::{Claim, Held, NodeId, TrackId};
+use skein_model::msg::{Held, NodeId, TrackId};
 use skein_model::params::SensorParams;
 use skein_model::radio_observation::RadioReport;
 use skein_model::sensor::{TARGET_HEIGHT_M, observable};
 use skein_model::terrain::Terrain;
-use skein_model::view::Activity;
+use skein_model::view::{Activity, ClaimRow};
 
 /// The coverage age of a cell never observed.
 pub const NEVER_OBSERVED: u16 = u16::MAX;
@@ -51,8 +51,9 @@ pub struct DroneView {
     /// What it is doing, from its own decision record at `tick`, as its claims are.
     pub activity: Activity,
     pub tracks: Vec<ViewTrack>,
-    /// The winning claims it knows, in slot order; none for a drone without custody.
-    pub claims: Vec<Claim>,
+    /// The winning claims it knows, in slot order, each slot under its own name for it; none for a drone without
+    /// custody.
+    pub claims: Vec<ClaimRow>,
     /// The version of the operator's intent it last received.
     pub intent_version: u32,
     /// The drone's own copy of the operator's intent (watch areas and high-priority tracks): the

@@ -24,12 +24,14 @@ export const SIMULATED: readonly [string, string][] = [
 
 /**
  * Against a central controller: what the study of docs/specs/2026-11-22-why-decentralized.md found, a paragraph each for
- * what was run, the lead, the station cut off from every drone, and what was not measured. Every figure is read from
- * docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles are the scenes'.
+ * what was run, the two set against each other, the station cut off from every drone, and what was not measured. Every
+ * figure is read from docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles
+ * are the scenes'. The earlier reading is sweep-third.json beside it, and the fault is the one
+ * docs/perf/identity/gate.json counts before and after its repair.
  */
 export const AGAINST_CENTRAL: readonly string[] = [
   'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
-  'The station’s assignment held slightly more vehicles in the operator’s picture in every setting, by 0.3 to 0.8 points of custody in 12 of the 14. What a drone did when no order reached it made no measurable difference.',
+  'Neither came out ahead: in every setting the two were within 0.6 points of custody in the operator’s picture, and no difference between them was measurable. An earlier reading had the station slightly ahead in every setting. That traced to a fault in the team, two drones holding one vehicle under different names, and with it repaired the lead is gone. What a drone did when no order reached it made no measurable difference.',
   'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing. The team went on as before: what its own drones were watching was the same as with no break, on every one of the 60 seeds.',
   'These scenes fly 50 drones over 12 vehicles, which leaves an auction little to decide. A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
 ];
@@ -37,7 +39,7 @@ export const AGAINST_CENTRAL: readonly string[] = [
 /** The limits (docs/releases/m2b-jamming.md "Limits", m2a-radio-engine.md and m2a-ui.md "Honest limits"). */
 export const LIMITS: readonly string[] = [
   // tools/parity/cases.txt: native and WebAssembly digests agree on each of its cases.
-  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 15 of 15 test cases. It has not been compared with real radios or field data.',
+  'It is a model, not a prediction. The software is checked against itself: the same run gives the same result natively and in the browser, on 16 of 16 test cases. It has not been compared with real radios or field data.',
   'The radio model is simple: loss over distance and over one terrain edge, with no fading and no limit on how much a link can carry.',
   'The tracker can merge or swap two vehicles that pass close together, and is overconfident while a vehicle turns.',
   'The measured interference region shows where radios suffer. It never locates the source.',

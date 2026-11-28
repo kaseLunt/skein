@@ -8,22 +8,29 @@ import type { SlotPanel } from '../ui/lists';
  * shows captions keyed by simulated second. `steps.test.ts` checks every step against the scenario files, and
  * `e2e/guide.spec.ts` each scene's figures at its start; every figure a caption quotes names its measurement here.
  *
- * Captions say what is on screen at their second on their seed, so they are timed round what the run does:
- * - Step 1 starts at T+05:34, not T+05:00: Valley Watch seed 1 reads 11/12 held from tick 3330 to 3795 with no dip (two
- *   tracks merge at 3315 and the count reads 10/12 until 3329), and the twelfth vehicle is found at tick 3796, where its
- *   third caption starts.
- * - Step 2 is Valley Watch seed 9, where custody of one vehicle passes from one drone to another ahead of a predicted
- *   loss of sight: D47 has held T018 since T+03:52 (45 s); at tick 2772 D28, which held no claim on it, takes it; at 2773
- *   D47 is outbid, predicting the loss 12 s ahead, and watches until 2778, when D28 has reported; D28 holds it for 75 s
- *   more, and the count reads 9/12 throughout. Found by searching every custody scenario over seeds 1 to 20 for such a
- *   transfer; Crossing seed 6, used before, is a second drone's claim on a vehicle already held, not a transfer. Half a
- *   second at 1×, so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`).
+ * Captions say what is on screen at their second on their seed, so they are timed round what the run does. Each scene is
+ * found by its premise (`tools/tour/scenes.mjs`, which states it, searches for it and writes docs/perf/tour/scenes.json), and
+ * `steps.test.ts` holds every caption that names a moment to that record. The scenes below are the run's since a teammate's
+ * claim is read by position (v0.3.2), which made every run another run: the design note's addendum lists what moved.
+ * - Step 1 is Valley Watch seed 1 from T+06:03 at 1×: the count reads 11/12 held from tick 3315 to 3865 with no dip, and
+ *   the twelfth vehicle's track is confirmed at tick 3866, where its third caption starts. The count stands at 12/12 to
+ *   tick 3930, past that caption's reading (a duplicate track is confirmed at 3931 and merged at 3944). At 2×, as it first
+ *   played, that caption would be read into the duplicate.
+ * - Step 2 is Valley Watch seed 5, where custody of one vehicle passes from one drone to another ahead of a predicted
+ *   loss of sight: D19 has held T017 since T+03:53 (45 s); at tick 2775 D35, which held no claim on it, takes it, and the
+ *   station's row names both from 2776; at 2781 D19 is outbid, predicting the loss 18 s ahead, and watches until 2786,
+ *   when D35 has reported; the count reads 11/12 throughout. The first seed of 1 to 20 with such a transfer, between a
+ *   drone that had held the vehicle for 20 s and one that had not, in a run's first seven minutes. Half a second at 1×,
+ *   so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`). The first
+ *   caption does not read the row, which names both drones for the half second before the hold.
  * - Step 5 is Stranded seed 1 with its order (docs/specs/2026-11-21-heal-console.md): six drones behind a ridge, 4 km
  *   north of the station, in the tile's top right corner, so the map is framed on them. The team is out from 24.9 s, the
- *   order is made at 28.0 s, D3 climbs at 29.0 s, the station hears it again at 37.8 s and the last of the six at 39.6 s,
- *   and the station's count of the order is whole at 41.0 s. Seventeen seconds, so it plays at 1× and holds on the order.
- *   Then the team finds its three vehicles, 3/3 held for good from 89.5 s: that stretch has nothing to read, so one
- *   caption plays it at 8× (`Caption.speed`), and the step ends on the count at 92.8 s, at 1× again.
+ *   order is made at 28.0 s, D3 climbs at 32.7 s, the station hears it again at 43.8 s and the last of the six at 44.7 s,
+ *   and the station's count of the order is whole at 51.0 s. Twenty-seven seconds, so it plays at 1× and holds on the
+ *   order. The team's three vehicles are in the count by 52.7 s, but two tracks on one vehicle are merged three times
+ *   after that and the count dips to 2/3 each time; it stands at 3/3 for half a minute and more from 88.9 s. That stretch
+ *   has nothing to read, so one caption plays it at 8× (`Caption.speed`), and the step ends on the count at 88.9 s, at
+ *   1× again.
  *   The climb is shown in Truth while the picture cannot know of it: the selected drone's ghost reads its true height
  *   beside the station's label for it, which stands at its last report's. The order is the scenario's own input log,
  *   carried in the step's address (`inputs`), and the Orders panel is open to show its line (`panel`).
@@ -31,8 +38,8 @@ import type { SlotPanel } from '../ui/lists';
  *   a second, and two seconds more) at the step's speed; a hold waits for the visitor. So a step's speed and its caption
  *   times follow from its words and from the run: a caption that names a moment still starts on it, and the time before
  *   it is the reading of the caption before. Step 4's cut lasts two minutes of the run, so it plays at 4× and its three
- *   captions between the cut and the heal are short; the others play at 1× or 2×. Step 5's Truth caption has the 8.8 s
- *   between the climb and the station hearing of it, so it is twenty words.
+ *   captions between the cut and the heal are short; the others play at 1×. Step 5's Truth caption has the 11.1 s between
+ *   the climb and the station hearing of it.
  */
 
 /** What the tour sets on the view beside the scene: the lens, the Comms layer and the selection. */
@@ -103,48 +110,48 @@ const STRANDED_ORDER: readonly RecordedInput[] = [
     },
   },
 ];
-const D28: Selection = { kind: 'drone', id: 28 };
-const D47: Selection = { kind: 'drone', id: 47 };
+const D19: Selection = { kind: 'drone', id: 19 };
+const D35: Selection = { kind: 'drone', id: 35 };
 
 export const STEPS: readonly Step[] = [
   {
     title: 'Held at a glance',
     scenario: '/valley-watch.json',
     seed: 1,
-    start: 333,
+    start: 363,
     lens: 'picture',
     comms: false,
     select: null,
-    speed: 2,
+    speed: 1,
     captions: [
-      { at: 333, text: 'Fifty drones (blue) search five areas for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
-      { at: 353, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One is not found yet: 1 untracked.' },
-      { at: 379.5, text: '12/12 held: a drone has just found the twelfth vehicle.' },
-      { at: 390.5, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
+      { at: 363, text: 'Fifty drones (blue) search five areas for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
+      { at: 373.6, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One is not found yet: 1 untracked.' },
+      { at: 386.6, text: '12/12 held: a drone has just found the twelfth vehicle.' },
+      { at: 392, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
     ],
   },
   {
     title: 'Hand off before losing sight',
     scenario: '/valley-watch.json',
-    seed: 9,
-    start: 262,
+    seed: 5,
+    start: 266,
     lens: 'picture',
     comms: false,
-    select: D47,
+    select: D19,
     speed: 1,
-    frame: { e0: 900, n0: 3250, e1: 3300, n1: 4950 },
+    frame: { e0: 1150, n0: 2600, e1: 3000, n1: 4050 },
     captions: [
-      { at: 262, text: 'The same valley on another run, closer in and at real speed. D47, ringed, has held vehicle T018 since T+03:52: its row in the list reads held · D47. The thin outline is the ground its camera can see.' },
+      { at: 266, text: 'The same valley on another run, closer in and at real speed. D19, ringed, has held vehicle T017 since T+03:53. The thin outline is the ground its camera can see.' },
       {
-        at: 277.3,
+        at: 278.1,
         hold: true,
-        text: 'D47 predicts it will lose sight of T018 in 12 s, and D28, coming in from the north-east, has outbid it. D47’s card says it is handing over, and still watching until D28 reports. The row names both for a moment, held · D28 D47, then D28 alone.',
+        text: 'D19 predicts it will lose sight of T017 in 18 s, and D35, to its north-west, has outbid it. D19’s card says it is handing over, and still watching until D35 reports. T017’s row names both for a moment, held · D19 D35, then D35 alone.',
       },
-      { at: 277.8, text: 'Handed over. D47 is back to searching and the row reads held · D28. T018 was held throughout, and the count stayed at 9/12 held.' },
-      // D47's card says "Handed over to D28" until T+04:49, when it chooses its next search cell: D28's turn before that.
-      { at: 288.5, select: D28, text: 'D28 is selected now. Its card says it took custody of T018 from D47, and how much of the next 20 s it expects to see it.' },
+      { at: 278.6, text: 'Handed over. D19 is back to searching and the row reads held · D35. T017 was held throughout: the count stayed at 11/12 held.' },
+      // D19's card says "Handed over to D35" until T+04:52, when it chooses its next search cell: D35's turn before that.
+      { at: 288.6, select: D35, text: 'D35 is selected now. Its card says it took custody of T017 from D19, and how much of the next 20 s it expects to see it.' },
       // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after.
-      { at: 299.5, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
+      { at: 299.6, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
     ],
   },
   {
@@ -189,7 +196,9 @@ export const STEPS: readonly Step[] = [
       { at: 304.9, text: 'Mesh 35/50 · 1 group out. After 5 s of silence the station rings each missing drone where last heard, and badges the group: 15 OUT.' },
       { at: 348, lens: 'truth', text: 'Truth: the grey outlines are where the silent drones really are. Each keeps searching and tracking on the instructions it last received.' },
       { at: 386, lens: 'picture', text: 'Back to the operator’s picture: it cannot show what the silent drones see. The break heals at T+07:00.' },
-      { at: 420.9, text: 'Heard again: Mesh 50/50. The count is up to 12/12 held: a returning drone reports a vehicle it held while cut off. In 20 test runs every cut-off drone was heard within 0.9 s of the heal.' },
+      // D37, one of the 15, has held T009 since T+02:09 by its own record. The station gave the track to others while it was
+      // silent; on the tick the last of the 15 is heard, its row names D37 again.
+      { at: 420.9, text: 'Heard again: Mesh 50/50. T009’s row reads held · D37: a returning drone reports a vehicle it held while cut off. In 20 test runs every cut-off drone was heard within 0.9 s of the heal.' },
     ],
   },
   {
@@ -208,19 +217,21 @@ export const STEPS: readonly Step[] = [
       { at: 17, text: 'Six drones search a valley about 4 km north of the ground station, behind a ridge that is about to block every radio link: watch Mesh.' },
       // docs/perf/m2c/check-reconnect.json, seed 1: the team out from 24.9 s, the order made at 28.0 s.
       { at: 28, hold: true, text: 'Cut off: Mesh 0/6 · 1 group out, each drone ringed where last heard: 6 OUT. An order goes out; its line on the left reads received by 0 of 6.' },
-      // D3 climbs at 29.0 s, by its own rule: 10 s without the station. Its true height reads 150 M AGL then, under the
+      // D3 climbs at 32.7 s, by its own rule: 10 s without the station. Its true height reads 150 M AGL then, under the
       // station's last report of it, and 230 M AGL by the tick before the station hears it.
-      { at: 29, lens: 'truth', select: D3, text: 'Truth, D3 selected: it climbs on its own. Watch its true height pass the station’s last reading, 160 M AGL.' },
-      // The station hears D3 again at 37.8 s, the last of the six at 39.6 s; its count of the order is whole at 41.0 s.
+      { at: 32.7, lens: 'truth', select: D3, text: 'Truth, D3 selected: it climbs on its own. Watch its true height pass the station’s last reading, 160 M AGL.' },
+      // The station hears D3 again at 43.8 s, the last of the six at 44.7 s; its count of the order is whole at 51.0 s.
       // Nothing selected, so at the laptop's size the Orders panel is back in its slot, where a card would stand.
-      { at: 37.8, lens: 'picture', select: null, text: 'The operator’s picture: the station hears D3, marked with a chevron and named RELAY. The other five return through it; the order’s line counts up to received by all 6.' },
-      // The team finds its vehicles: 1/3 held from 53.5 s, 3/3 first at 63.0 s and for good from 89.5 s. Played at 8×,
-      // five seconds of the visitor's time, to the tick the lost track's square leaves the map (928), a minute after its drop.
-      // The vehicles are north-west of the team, up to the tile's edge: the map is framed further north from here, with
-      // D3, which stays where it climbed, still in it.
-      { at: 49.8, speed: 8, frame: { e0: 8500, n0: 8600, e1: 10200, n1: 10240 }, text: 'Faster now. Red T001: a vehicle glimpsed at launch, lost.' },
+      { at: 43.8, lens: 'picture', select: null, text: 'The operator’s picture: the station hears D3, marked with a chevron and named RELAY. The other five return through it; the order’s line counts up to received by all 6.' },
+      // The team's vehicles are all in the count by 52.7 s, and the picture is still settling: two tracks on one vehicle
+      // are merged at 57.2, 78.0 and 88.0 s, the count reading 2/3 for a second or two each time. Played at 8×, four
+      // seconds of the visitor's time, to the first tick from which it reads 3/3 for half a minute (889; it stands to
+      // 151.7 s). The vehicles are north-west of the team, up to the tile's edge: the map is framed further north from
+      // here, with D3, which stays where it climbed, still in it, 500 m above the frame's foot: at 1600 × 900
+      // its label then stands above the stage's instruments whichever side of the mark the label solver puts it.
+      { at: 55.8, speed: 8, frame: { e0: 8500, n0: 8300, e1: 10200, n1: 10240 }, text: 'Faster now, while the picture settles.' },
       // docs/perf/m2c/check-reconnect-none.json: with no climb, none of 100 seeds is heard again.
-      { at: 92.8, speed: 1, select: D3, text: '3/3 held: every vehicle watched. The station can show it because each report reaches it through D3: its card says why it holds its place. With no climb the team is never heard again, in 100 of 100 runs.' },
+      { at: 88.9, speed: 1, select: D3, text: '3/3 held: every vehicle watched. The station can show it because each report reaches it through D3: its card says why it holds its place. With no climb the team is never heard again, in 100 of 100 runs.' },
     ],
   },
 ];
@@ -303,8 +314,10 @@ export function scriptedSeconds(steps: readonly Step[] = STEPS): number {
 }
 
 /**
- * How long a step's page takes to load and simulate its scene to the step's start, s: 7.4, 5.4, 9.2, 7.9 and 2.8 s for
- * the five steps on the desktop they were written on, 6.5 s on average, and longer on a slower machine.
+ * How long a step's page takes to load and simulate its scene to the step's start, s: 8.1, 5.8, 8.8, 8.6 and 0.3 s for
+ * the five steps on the desktop they were timed on (the median of three loads each in a headless browser, from the
+ * address to the first caption), 6.3 s on average, and longer on a slower machine. The steps as first written took 7.4,
+ * 5.4, 9.2, 7.9 and 2.8 s, 6.5 s on average.
  */
 export const LOAD_SECONDS = 7;
 

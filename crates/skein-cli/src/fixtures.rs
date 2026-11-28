@@ -20,10 +20,10 @@ use skein_engine::sim::{
 use skein_engine::testworld::radio_crossing_bundle;
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Held, OperatorInput, PatrolArea, SlotId, TrackId};
+use skein_model::msg::{Held, OperatorInput, PatrolArea, SlotId, TrackId};
 use skein_model::params::{CustodyParams, Helpers, SearchParams, SensorParams};
 use skein_model::sensor::TARGET_HEIGHT_M;
-use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
+use skein_model::view::{Activity, Alternative, ClaimRow, DecisionRecord, MotionCommand, Reason};
 use std::sync::Arc;
 
 const T: TrackId = TrackId { origin: 12, seq: 3 };
@@ -314,7 +314,7 @@ fn drone_info() -> DroneInfo {
                 hold(SlotId { track: U, index: 1 }, 0.3),
             ],
             chosen: Some(0),
-            claims: vec![Claim {
+            claims: vec![ClaimRow {
                 holder: 12,
                 slot: Some(SLOT),
                 bid: 0.756,
@@ -361,7 +361,7 @@ fn drone_view() -> DroneView {
             age_s: 0.4,
             confirmed: true,
         }],
-        claims: vec![Claim {
+        claims: vec![ClaimRow {
             holder: 7,
             slot: None,
             bid: 0.0,

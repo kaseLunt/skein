@@ -2,11 +2,11 @@
   "scenario": "Cut Off — Valley of Fire, NV",
   "inputs": 1,
   "bound_s": 1.0,
-  "baseline": true,
+  "baseline": false,
   "p90_s": 0.1,
   "max_s": 0.1,
   "within_design_share": 1.0,
-  "attempts_mean": 4.0,
+  "attempts_mean": 3.9411764705882355,
   "seeds": [
     {
       "seed": 1,
@@ -105,7 +105,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -206,7 +206,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 45.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -408,7 +408,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -509,7 +509,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 46.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -610,7 +610,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -711,7 +711,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -812,7 +812,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 40.0,
+      "coverage_agreed_s": 43.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -913,7 +913,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 44.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1014,7 +1014,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 40.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1115,7 +1115,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 42.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1216,7 +1216,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 46.0,
+      "coverage_agreed_s": 38.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1418,7 +1418,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 40.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1430,91 +1430,91 @@
           "drone": 36,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 37,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 38,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 39,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 40,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 41,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 42,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 43,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 44,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 45,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 46,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 47,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 48,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 49,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 50,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         }
       ],
       "all_delivered": true,
@@ -1620,7 +1620,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 46.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -1923,7 +1923,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 45.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2226,7 +2226,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 44.0,
+      "coverage_agreed_s": 38.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2238,91 +2238,91 @@
           "drone": 36,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 37,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 38,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 39,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 40,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 41,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 42,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 43,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 44,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 45,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 46,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 47,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 48,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 49,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         },
         {
           "drone": 50,
           "version": 1,
           "delay_s": 0.1,
-          "attempts": 4
+          "attempts": 3
         }
       ],
       "all_delivered": true,
@@ -2428,7 +2428,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 42.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2529,7 +2529,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2630,7 +2630,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 39.0,
+      "coverage_agreed_s": 35.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2731,7 +2731,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 38.0,
+      "coverage_agreed_s": 45.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2832,7 +2832,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 44.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -2933,7 +2933,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 46.0,
+      "coverage_agreed_s": 42.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -3034,7 +3034,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 46.0,
+      "coverage_agreed_s": 47.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -3135,7 +3135,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 41.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },
@@ -3337,7 +3337,7 @@
       ],
       "all_delivered": true,
       "slowest_s": 0.1,
-      "coverage_agreed_s": 47.0,
+      "coverage_agreed_s": 46.0,
       "coverage_lost": true,
       "coverage_ok": true
     },

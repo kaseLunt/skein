@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "aa48036968da3aae3cbd3f18baf9b35a12274150da55c3b62005b572f5b44bf7",
+  "final_digest": "cbc762b1d602ad15cb583f35f822a50a7f6721c53075d5ae3997edb5e3bfb9ed",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -228,6 +228,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -314,6 +315,87 @@
       0.9975,
       0.96
     ],
+    "identity": {
+      "ticks": 6000,
+      "duplicate_custody": {
+        "episodes": 0,
+        "vehicle_ticks": 0,
+        "over_30s": 0,
+        "over_30s_vehicle_ticks": 0,
+        "longest_s": 0.0
+      },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
+      "surplus_custodians": {
+        "mean": 0.0,
+        "custodian_ticks": 0,
+        "mean_under_two_names": 0.0,
+        "custodian_ticks_under_two_names": 0
+      },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
+      "unattended_vehicles": {
+        "mean": 4.0,
+        "never_attended": 4,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
+        "episodes": {
+          "episodes": 4,
+          "vehicle_ticks": 24000,
+          "over_30s": 4,
+          "over_30s_vehicle_ticks": 24000,
+          "longest_s": 600.0
+        }
+      },
+      "names": {
+        "samples": 6000,
+        "names_on_two_vehicles": {
+          "mean": 0.010833333333333334,
+          "total": 65,
+          "samples_with_any": 65
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.0033333333333333335,
+          "total": 20,
+          "samples_with_any": 17
+        }
+      },
+      "resolutions": {
+        "read": 0,
+        "by_rule": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

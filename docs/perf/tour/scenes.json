@@ -1,0 +1,121 @@
+{
+  "generator": "node tools/tour/scenes.mjs",
+  "engine": "0.1.0",
+  "tick_hz": 10,
+  "seeds": 20,
+  "search_ticks": 4200,
+  "premise": {
+    "short_s": 24,
+    "whole_s": 6,
+    "held_s": 20,
+    "won_within_s": 2,
+    "handover_within_s": 10,
+    "count_before_s": 13,
+    "count_after_s": 10,
+    "handed_over_said_s": 10,
+    "won_said_s": 22,
+    "heard_within_s": 1,
+    "held_all_s": 30
+  },
+  "steps": [
+    {
+      "step": 1,
+      "title": "Held at a glance",
+      "scenario": "scenarios/valley-watch.json",
+      "seed": 1,
+      "seeds_searched": 1,
+      "vehicles": 12,
+      "short_from_tick": 3315,
+      "found_tick": 3866,
+      "found_number": 17,
+      "whole_through_tick": 3930
+    },
+    {
+      "step": 2,
+      "title": "Hand off before losing sight",
+      "scenario": "scenarios/valley-watch.json",
+      "seed": 5,
+      "seeds_searched": 5,
+      "track_number": 17,
+      "from_drone": 19,
+      "to_drone": 35,
+      "held_since_tick": 2331,
+      "won_tick": 2775,
+      "row_both_from_tick": 2776,
+      "outbid_tick": 2781,
+      "los_loss_s": 18,
+      "handed_over_tick": 2786,
+      "says_handed_over_through_tick": 2920,
+      "says_won_through_tick": 3244,
+      "count": {
+        "held": 11,
+        "tracks": 11,
+        "from_tick": 2348,
+        "through_tick": 2915
+      },
+      "followed_through_tick": 3245,
+      "at_outbid": {
+        "from_drone": {
+          "e": 2410,
+          "n": 3219
+        },
+        "to_drone": {
+          "e": 2132,
+          "n": 3637
+        },
+        "track": {
+          "e": 1722,
+          "n": 3124
+        },
+        "to_drone_lies": "north-west"
+      }
+    },
+    {
+      "step": 3,
+      "title": "Jammed",
+      "scenario": "scenarios/valley-watch-contested.json",
+      "seed": 1,
+      "seeds_searched": 1,
+      "on_tick": 3000,
+      "first_measured_tick": 3021,
+      "gate_bound_ticks": 22
+    },
+    {
+      "step": 4,
+      "title": "Cut off, still working",
+      "scenario": "scenarios/cut-off.json",
+      "seed": 1,
+      "seeds_searched": 1,
+      "fleet": 50,
+      "cut_drones": 15,
+      "cut_from_tick": 3000,
+      "cut_to_tick": 4200,
+      "all_silent_tick": 3049,
+      "all_heard_tick": 4209,
+      "returning": {
+        "drone": 37,
+        "track_number": 9,
+        "held_since_tick": 1293
+      }
+    },
+    {
+      "step": 5,
+      "title": "Cut off by terrain, back by itself",
+      "scenario": "scenarios/stranded.json",
+      "seed": 1,
+      "seeds_searched": 1,
+      "fleet": 6,
+      "vehicles": 3,
+      "inputs": "scenarios/inputs/stranded-order.json",
+      "order_tick": 280,
+      "out_tick": 249,
+      "climb_tick": 327,
+      "climb_drone": 3,
+      "heard_tick": 438,
+      "heard_drone": 3,
+      "all_heard_tick": 447,
+      "order_whole_tick": 510,
+      "held_all_tick": 889
+    }
+  ]
+}

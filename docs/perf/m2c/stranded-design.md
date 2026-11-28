@@ -7,6 +7,10 @@ cut off from its station by terrain, which reaches the operator again by climbin
 
 Every figure below names the command it comes from. Build first with `cargo build --release -p skein-cli`.
 
+2026-11-25: the figures in this record are as read at `63bf715`, before a teammate's claim was read by position
+(`1b6545d`), and they stay; the committed files hold the readings made again on that code, C3's with the gate's
+bounds given (`--max-median 20 --max-p90 26`).
+
 ## The commands
 
 | | Command | What it gives |

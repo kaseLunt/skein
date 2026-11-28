@@ -26,15 +26,70 @@ interface ScenarioFile {
 
 const scenarioOf = (step: Step): ScenarioFile => JSON.parse(readFileSync(join(SCENARIOS, step.scenario), 'utf8')) as ScenarioFile;
 const perf = (file: string) => JSON.parse(readFileSync(join(ROOT, 'docs/perf', file), 'utf8'));
+/**
+ * The reconnect gate's record of Stranded (docs/perf/m2c/check-reconnect.json) and its run of `seed`, with `back`, the
+ * second the station hears a member again: the outage's start and the time to reconnect, to a tenth.
+ */
+function strandedRecord(seed: number) {
+  const gate = perf('m2c/check-reconnect.json') as { scenario: string; passed: boolean; seeds: { seed: number; episode_start_s: number; reconnect_s: number; all_heard_s: number; order_s: number; climbs: { drone: number; climbed_s: number }[] }[] };
+  const run = gate.seeds.find((x) => x.seed === seed)!;
+  return { gate, run, back: Math.round((run.episode_start_s + run.reconnect_s) * 10) / 10 };
+}
+/**
+ * The tour's scenes as `tools/tour/scenes.mjs` found them (docs/perf/tour/scenes.json): each step's seed and the ticks of
+ * the moments its premise names, from the engine's events, its frame layers and the drones' own records. The steps are
+ * held to it below, so a scene that moves is found again by that command, and a caption left on a moment that has moved
+ * fails here before any browser runs.
+ */
+interface Scenes {
+  generator: string;
+  tick_hz: number;
+  /** How long the search asked each premise to stand, s: here, the stretch of the row it read round step 2's handover. */
+  premise: { count_before_s: number; count_after_s: number };
+  steps: [
+    { scenario: string; seed: number; vehicles: number; short_from_tick: number; found_tick: number; found_number: number; whole_through_tick: number },
+    {
+      scenario: string;
+      seed: number;
+      track_number: number;
+      from_drone: number;
+      to_drone: number;
+      held_since_tick: number;
+      won_tick: number;
+      row_both_from_tick: number;
+      outbid_tick: number;
+      los_loss_s: number;
+      handed_over_tick: number;
+      says_handed_over_through_tick: number;
+      says_won_through_tick: number;
+      count: { held: number; tracks: number; from_tick: number; through_tick: number };
+      at_outbid: { to_drone_lies: string };
+    },
+    { scenario: string; seed: number; on_tick: number; first_measured_tick: number; gate_bound_ticks: number },
+    { scenario: string; seed: number; fleet: number; cut_drones: number; cut_from_tick: number; cut_to_tick: number; all_silent_tick: number; all_heard_tick: number; returning: { drone: number; track_number: number; held_since_tick: number } },
+    { scenario: string; seed: number; fleet: number; vehicles: number; inputs: string; order_tick: number; out_tick: number; climb_tick: number; climb_drone: number; heard_tick: number; heard_drone: number; all_heard_tick: number; order_whole_tick: number; held_all_tick: number },
+  ];
+}
+const scenes = () => perf('tour/scenes.json') as Scenes;
+/** A caption's second as its tick, at the run's 10 Hz. */
+const tickOf = (c: { at: number }) => Math.round(c.at * 10);
+/** A station number as the console names the track: `T017`. */
+const trackName = (n: number) => `T${String(n).padStart(3, '0')}`;
 /** A simulated second as the clock writes it: `T+05:00`. */
 const clock = (s: number) => `T+${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+/** A tick as the clock writes it, the second it lies in: tick 2331 is `T+03:53`. */
+const clockAt = (tick: number) => clock(Math.floor(tick / 10));
 /** A count as the captions write it: `3,921`. */
 const count = (n: number) => n.toLocaleString('en-US');
 
 describe('the tour’s steps against the committed scenarios (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   test('five steps, one per moment, in the design’s order', () => {
     expect(STEPS.map((s) => s.title)).toEqual(['Held at a glance', 'Hand off before losing sight', 'Jammed', 'Cut off, still working', 'Cut off by terrain, back by itself']);
-    expect(STEPS.map((s) => `${s.scenario} ${s.seed}`)).toEqual(['/valley-watch.json 1', '/valley-watch.json 9', '/valley-watch-contested.json 1', '/cut-off.json 1', '/stranded.json 1']);
+    expect(STEPS.map((s) => `${s.scenario} ${s.seed}`)).toEqual(['/valley-watch.json 1', '/valley-watch.json 5', '/valley-watch-contested.json 1', '/cut-off.json 1', '/stranded.json 1']);
+    // Each is the scene the search found by the step's premise (`tools/tour/scenes.mjs`): its scenario and its seed.
+    const found = scenes();
+    expect([found.generator, found.tick_hz]).toEqual(['node tools/tour/scenes.mjs', 10]);
+    expect(STEPS.map((s) => `scenarios${s.scenario} ${s.seed}`)).toEqual(found.steps.map((s) => `${s.scenario} ${s.seed}`));
   });
 
   test('every step’s scenario file exists, its start and every caption lie inside the run, and its captions are in order from its start', () => {
@@ -111,12 +166,13 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     }
     expect(short).toEqual([]);
     expect(captions).toBe(19);
-    // One caption plays faster than its step: step 5's, over the stretch in which the team finds its vehicles, with
-    // nothing to read but its ten words. Every other caption plays at its step's speed, and the last one at 1× again.
+    // One caption plays faster than its step: step 5's, over the stretch in which the picture of the team's vehicles
+    // settles, with nothing to read but its six words. Every other caption plays at its step's speed, and the last one
+    // at 1× again.
     expect(STEPS.map((s) => s.captions.map((c) => c.speed ?? null))).toEqual([[null, null, null, null], [null, null, null, null, null], [null, null, null, null], [null, null, null, null, null], [null, null, null, null, 8, 1]]);
     expect([0, 3, 4, 5].map((i) => speedAt(STEPS[4], i))).toEqual([1, 1, 8, 1]);
     const fast = STEPS[4].captions[4];
-    expect([fast.text.trim().split(/\s+/).length, (STEPS[4].captions[5].at - fast.at) / 8 >= readingSeconds(fast.text), (STEPS[4].captions[5].at - fast.at) / 16 >= readingSeconds(fast.text)]).toEqual([10, true, false]);
+    expect([fast.text.trim().split(/\s+/).length, (STEPS[4].captions[5].at - fast.at) / 8 >= readingSeconds(fast.text), (STEPS[4].captions[5].at - fast.at) / 16 >= readingSeconds(fast.text)]).toEqual([6, true, false]);
     // The rule bites: at the speeds and times the tour first shipped with, sixteen of its seventeen were short.
     const was: Step = { ...STEPS[2], speed: 2, captions: [{ ...STEPS[2].captions[0], at: 290 }, { ...STEPS[2].captions[1], at: 302.2 }] };
     expect((was.captions[1].at - was.captions[0].at) / was.speed).toBeLessThan(readingSeconds(was.captions[0].text));
@@ -125,9 +181,11 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
       const held = STEPS[n].captions[i];
       expect([held.hold, (STEPS[n].captions[i + 1].at - held.at) / STEPS[n].speed < readingSeconds(held.text)], `step ${n + 1}`).toEqual([true, true]);
     }
-    // Step 5's Truth caption has the time between the climb and the station hearing of it, and is as long as that allows.
-    const truth = STEPS[4].captions[2];
-    expect([truth.text.trim().split(/\s+/).length, Math.round((STEPS[4].captions[3].at - truth.at) * 10) / 10]).toEqual([20, 8.8]);
+    // Step 5's Truth caption has the time between the climb and the station hearing of it, by the search's record, and
+    // is read inside it.
+    const [truth, s5] = [STEPS[4].captions[2], scenes().steps[4]];
+    expect(Math.round((STEPS[4].captions[3].at - truth.at) * 10)).toBe(s5.heard_tick - s5.climb_tick);
+    expect([truth.text.trim().split(/\s+/).length, readingSeconds(truth.text) <= (s5.heard_tick - s5.climb_tick) / 10]).toEqual([20, true]);
   });
 
   test('a caption that names a moment starts on it: the station’s first lines after the switch-on, the 15 silent after 5 s, heard again after the heal, the order, the climb and the station hearing the climber', () => {
@@ -149,19 +207,94 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(contact.seeds.find((s) => s.seed === cut.seed)).toMatchObject({ silent_after_s: silent, heard_again_s: heard });
     expect(cut.captions.map((x) => x.at)).toEqual([cut.start, c.from_s + silent, 348, 386, c.to_s + heard]);
     expect([cut.start < c.from_s, cut.captions[1].text.startsWith('Mesh 35/50'), cut.captions[3].at < c.to_s, cut.captions[4].text.startsWith('Heard again')]).toEqual([true, true, true, true]);
-    // Stranded, seed 1, by the reconnect gate's own record (docs/perf/m2c/check-reconnect.json): the team out at 24.9 s,
-    // the order made at 28.0 s, drone 3 climbed at 29.0 s, the station hearing it again 12.9 s after the team went out,
-    // and the last of the six 14.7 s after. The order's caption is on the order's tick, the Truth caption on the
-    // climb's, and the picture's on the tick the station hears the climber; the last comes once all six are heard.
-    const gate = perf('m2c/check-reconnect.json') as { scenario: string; passed: boolean; seeds: { seed: number; episode_start_s: number; reconnect_s: number; all_heard_s: number; order_s: number; climbs: { drone: number; climbed_s: number }[] }[] };
-    const run = gate.seeds.find((x) => x.seed === stranded.seed)!;
+    // Stranded, seed 1, by the reconnect gate's own record (docs/perf/m2c/check-reconnect.json), read and not pinned: the
+    // team out, the order made inside the outage, one drone climbed after it, the station hearing that drone and then the
+    // last of the six. What the record cannot move holds here: the step opens before the outage, its order is the
+    // record's and its caption is on the order's tick, the Truth caption selects the drone that climbs, and the 8×
+    // caption comes once all six are heard. Whether the captions start on the record's later moments is the next test's.
+    const { gate, run, back } = strandedRecord(stranded.seed);
     expect([gate.scenario.startsWith('Stranded'), gate.passed, scenarioOf(stranded).custody?.helpers]).toEqual([true, true, 'climb']);
-    expect([run.episode_start_s, run.order_s, run.climbs, run.reconnect_s, run.all_heard_s]).toEqual([24.9, 28, [expect.objectContaining({ drone: 3, climbed_s: 29 })], 12.9, 14.7]);
-    const back = Math.round((run.episode_start_s + run.reconnect_s) * 10) / 10;
-    // The last two are the run's own on the app, which no committed file holds: the browser test finds the last by
-    // premise (the first tick with the lost track's square gone, 3/3 held then and half a minute on).
-    expect(stranded.captions.map((x) => x.at)).toEqual([stranded.start, run.order_s, run.climbs[0].climbed_s, back, 49.8, 92.8]);
-    expect([stranded.start < run.episode_start_s, stranded.inputs![0].tick, stranded.captions[2].select, stranded.captions[4].at > run.episode_start_s + run.all_heard_s]).toEqual([true, run.order_s * 10, { kind: 'drone', id: run.climbs[0].drone }, true]);
+    expect([run.climbs.length, run.episode_start_s < run.order_s, run.order_s < run.climbs[0].climbed_s, run.climbs[0].climbed_s < back, run.reconnect_s <= run.all_heard_s]).toEqual([1, true, true, true, true]);
+    expect([stranded.start < run.episode_start_s, stranded.captions[1].at, stranded.inputs![0].tick, stranded.captions[2].select, stranded.captions[4].at > run.episode_start_s + run.all_heard_s]).toEqual([
+      true,
+      run.order_s,
+      run.order_s * 10,
+      { kind: 'drone', id: run.climbs[0].drone },
+      true,
+    ]);
+  });
+
+  // The record was made again on the code that reads a teammate's claim by position (v0.3.2), and the climb and the
+  // station's hearing of it moved in it: from 29.0 s and 37.8 s to 32.7 s and 43.8 s. The step follows the record.
+  test('step 5’s Truth caption is on the climb’s tick and its picture caption on the tick the station hears the climber, by the reconnect gate’s record', () => {
+    const stranded = STEPS[4];
+    const { run, back } = strandedRecord(stranded.seed);
+    expect(stranded.captions.slice(2, 4).map((x) => x.at)).toEqual([run.climbs[0].climbed_s, back]);
+  });
+
+  test('every step’s scene is the one its premise finds (tools/tour/scenes.mjs, docs/perf/tour/scenes.json): a caption that names a moment is on the tick the search found, one that says something lasts is read inside the stretch it lasts, and the drones, the track and the figures it names are the record’s', () => {
+    const [glance, handoff, jammed, cut, stranded] = STEPS;
+    const [s1, s2, s3, s4, s5] = scenes().steps;
+    /** Caption `i`'s last tick: the tick before the next caption's. */
+    const lastTick = (step: Step, i: number) => tickOf(step.captions[i + 1]) - 1;
+    const drone = (id: number) => ({ kind: 'drone', id });
+
+    // Step 1. The count one short from before the step opens to the tick the last vehicle's track is confirmed, where the
+    // caption that says so starts; and whole from there past that caption's last tick.
+    expect(s1.vehicles).toBe(scenarioOf(glance).vehicles.count);
+    expect([glance.start * 10 >= s1.short_from_tick, tickOf(glance.captions[2]), lastTick(glance, 2) <= s1.whole_through_tick]).toEqual([true, s1.found_tick, true]);
+    expect([glance.captions[1].text.includes(`${s1.vehicles - 1}/${s1.vehicles} held`), glance.captions[2].text.startsWith(`${s1.vehicles}/${s1.vehicles} held: a drone has just found the twelfth vehicle`)]).toEqual([true, true]);
+
+    // Step 2. The step opens with the old custodian alone on the row and the count standing, and its first caption ends
+    // on the tick before that drone is outbid; the hold is on that tick and the next caption on the tick it has handed
+    // over. The handed-over caption is read while the old custodian's record still says so and the count still stands,
+    // and the newcomer's while its record still says it won the slot from the other.
+    const [a, b, t] = [`D${s2.from_drone}`, `D${s2.to_drone}`, trackName(s2.track_number)];
+    expect([handoff.select, handoff.captions[3].select]).toEqual([drone(s2.from_drone), drone(s2.to_drone)]);
+    expect([handoff.start * 10 >= s2.count.from_tick, handoff.start * 10 > s2.held_since_tick, handoff.start * 10 < s2.row_both_from_tick, s2.won_tick < s2.outbid_tick]).toEqual([true, true, true, true]);
+    // The row is read from the step's first tick to the handed-over caption's last: inside the stretch the search read it over.
+    const asked = scenes().premise;
+    expect([handoff.start * 10 >= s2.outbid_tick - asked.count_before_s * 10, lastTick(handoff, 2) <= s2.handed_over_tick + asked.count_after_s * 10]).toEqual([true, true]);
+    expect([tickOf(handoff.captions[1]), tickOf(handoff.captions[2]), handoff.captions[1].hold]).toEqual([s2.outbid_tick, s2.handed_over_tick, true]);
+    expect([lastTick(handoff, 2) <= s2.says_handed_over_through_tick, lastTick(handoff, 2) <= s2.count.through_tick, lastTick(handoff, 3) <= s2.says_won_through_tick]).toEqual([true, true, true]);
+    // Its words: who held what since when, the loss predicted that far ahead, where the newcomer lies, and the count.
+    const declared = scenarioOf(handoff).vehicles.count;
+    expect(handoff.captions[0].text).toContain(`${a}, ringed, has held vehicle ${t} since ${clockAt(s2.held_since_tick)}`);
+    expect(handoff.captions[1].text).toContain(`${a} predicts it will lose sight of ${t} in ${Math.floor(s2.los_loss_s)} s, and ${b}, to its ${s2.at_outbid.to_drone_lies}, has outbid it`);
+    expect(handoff.captions[1].text).toContain(`${t}’s row names both for a moment, held · ${[s2.from_drone, s2.to_drone].sort((x, y) => x - y).map((d) => `D${d}`).join(' ')}, then ${b} alone`);
+    expect(handoff.captions[2].text).toContain(`${a} is back to searching and the row reads held · ${b}. ${t} was held throughout: the count stayed at ${s2.count.held}/${declared} held`);
+    expect(handoff.captions[3].text).toContain(`${b} is selected now. Its card says it took custody of ${t} from ${a}`);
+    // The README's row for the step gives the same hold and the same warning, in whole seconds.
+    const held = (s2.outbid_tick - s2.held_since_tick) / 10;
+    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`A drone that has held a vehicle for ${Math.floor(held)} s predicts it will lose sight of it in ${Math.floor(s2.los_loss_s)} s, and is outbid by one that had no claim on it.`);
+    expect(held).toBeGreaterThanOrEqual(20);
+
+    // Step 3. The source on at the scenario's second, after the step opens; the Comms caption comes when the station
+    // has its first measured cell in every one of the gate's seeds, this one's among them.
+    expect([jammed.start * 10 < s3.on_tick, tickOf(jammed.captions[1]), s3.first_measured_tick <= s3.on_tick + s3.gate_bound_ticks]).toEqual([true, s3.on_tick + s3.gate_bound_ticks, true]);
+
+    // Step 4. Its second caption on the tick the last of the cut's drones is silent, its last on the tick the last is
+    // heard again; and the drone that caption says returns is one of them, by its own record the holder of that track
+    // since before the cut.
+    const c = scenarioOf(cut).link_cuts![0];
+    expect([s4.cut_from_tick, s4.cut_to_tick, s4.cut_drones, s4.fleet]).toEqual([c.from_s * 10, c.to_s * 10, c.nodes.length, scenarioOf(cut).fleet.count]);
+    expect([tickOf(cut.captions[1]), tickOf(cut.captions[4])]).toEqual([s4.all_silent_tick, s4.all_heard_tick]);
+    expect([c.nodes.includes(s4.returning.drone), s4.returning.held_since_tick < s4.cut_from_tick]).toEqual([true, true]);
+    expect(cut.captions[4].text).toContain(`${trackName(s4.returning.track_number)}’s row reads held · D${s4.returning.drone}: a returning drone reports a vehicle it held while cut off`);
+    expect([cut.captions[1].text.startsWith(`Mesh ${s4.fleet - s4.cut_drones}/${s4.fleet} · 1 group out`), cut.captions[4].text.startsWith(`Heard again: Mesh ${s4.fleet}/${s4.fleet}`)]).toEqual([true, true]);
+
+    // Step 5. The order's caption on the order's tick, with the team already out; the Truth caption on the climb's tick,
+    // the climber selected; the picture's on the tick the station hears that drone, and still up when its count of the
+    // order is whole; the 8× caption after that; and the last on the first tick from which the count of vehicles stands
+    // whole for half a minute. The search's ticks are the reconnect gate's seconds, where the gate records them.
+    const { run, back } = strandedRecord(stranded.seed);
+    expect([s5.out_tick / 10, s5.order_tick / 10, s5.climb_tick / 10, s5.heard_tick / 10, s5.climb_drone, s5.heard_drone]).toEqual([run.episode_start_s, run.order_s, run.climbs[0].climbed_s, back, run.climbs[0].drone, run.climbs[0].drone]);
+    expect(s5.all_heard_tick).toBe(Math.round((run.episode_start_s + run.all_heard_s) * 10));
+    expect([s5.fleet, s5.vehicles, s5.inputs]).toEqual([scenarioOf(stranded).fleet.count, scenarioOf(stranded).vehicles.count, 'scenarios/inputs/stranded-order.json']);
+    expect(stranded.captions.map(tickOf).slice(1)).toEqual([s5.order_tick, s5.climb_tick, s5.heard_tick, tickOf(stranded.captions[4]), s5.held_all_tick]);
+    expect([stranded.start * 10 < s5.out_tick, s5.out_tick < s5.order_tick, lastTick(stranded, 3) >= s5.order_whole_tick, tickOf(stranded.captions[4]) > s5.order_whole_tick, tickOf(stranded.captions[4]) < s5.held_all_tick]).toEqual([true, true, true, true, true]);
+    expect([stranded.captions[2].select, stranded.captions[5].select]).toEqual([drone(s5.climb_drone), drone(s5.climb_drone)]);
+    expect(stranded.captions[5].text.startsWith(`${s5.vehicles}/${s5.vehicles} held: every vehicle watched`)).toBe(true);
   });
 
   test('every figure a caption gives is the run’s own, read off the app by the browser test, or comes from the file named here: no numeral is left over', () => {
@@ -274,7 +407,9 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
     expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
     // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
-    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 99, 35, 5]);
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([196, 98, 35, 5]);
+    // Five minutes with a second to spare: the sum is under five and a half, where the minutes said would turn to six.
+    expect(tourSeconds()).toBeLessThan(330);
     // Wherever the length is written, it is this one.
     const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TOUR_MINUTES];
     expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`[Take the ${word}-minute tour]`);
@@ -367,18 +502,21 @@ describe('the caption shown and the view it sets', () => {
     expect([holdTick(step, null, 1, true, 10), holdTick(step, 0, 1, false, 10), holdTick(step, 2, 1, true, 10), holdTick(step, 1, 1, true, 10), holdTick(step, 1, 2, true, 10), holdTick(step, 2, 3, true, 10)]).toEqual([null, null, null, null, null, null]);
   });
 
-  test('the shipped steps: Jammed opens with the Comms layer on, hides it and then shows Truth; Cut off shows Truth and returns; step 2 selects D47 and then D28, and holds at the handover; the last step holds at its order, shows the climb in Truth with D3 selected, returns to the picture with nothing selected, and selects D3 again for its card', () => {
+  test('the shipped steps: Jammed opens with the Comms layer on, hides it and then shows Truth; Cut off shows Truth and returns; step 2 selects the drone that hands over and then the one that takes over, and holds at the handover; the last step holds at its order, shows the climb in Truth with D3 selected, returns to the picture with nothing selected, and selects D3 again for its card', () => {
     const views = (s: Step) => s.captions.map((_, i) => viewAt(s, i));
     expect(views(STEPS[2]).map((v) => `${v.lens} ${v.comms}`)).toEqual(['picture true', 'picture true', 'picture false', 'truth false']);
     expect(views(STEPS[3]).map((v) => v.lens)).toEqual(['picture', 'picture', 'truth', 'picture', 'picture']);
     expect(views(STEPS[4]).map((v) => [v.lens, v.select?.kind === 'drone' ? v.select.id : null])).toEqual([['picture', null], ['picture', null], ['truth', 3], ['picture', null], ['picture', null], ['picture', 3]]);
     // The picture's caption closes the card the Truth caption opened, and the last opens it again.
     expect([viewChanges(STEPS[4], 2, 3), viewChanges(STEPS[4], 3, 4), viewChanges(STEPS[4], 4, 5)]).toEqual([{ lens: 'picture', select: null }, {}, { select: { kind: 'drone', id: 3 } }]);
-    expect(views(STEPS[1]).map((v) => (v.select?.kind === 'drone' ? v.select.id : null))).toEqual([47, 47, 47, 28, 28]);
+    // The handover the search found (docs/perf/tour/scenes.json; Valley Watch seed 5, D19 to D35): the old custodian
+    // selected until the caption that selects the newcomer, and the run held on the tick the old one is outbid.
+    const found = scenes().steps[1];
+    const [from, to] = [found.from_drone, found.to_drone];
+    expect(views(STEPS[1]).map((v) => (v.select?.kind === 'drone' ? v.select.id : null))).toEqual([from, from, from, to, to]);
     expect(STEPS.map((s) => s.captions.map((c) => c.hold === true).indexOf(true))).toEqual([-1, 1, -1, -1, 1]);
-    expect(holdTick(STEPS[4], 0, 1, true, 10)).toBe(280);
-    // The handover the search found (Valley Watch seed 9): D47 outbid at tick 2773, handed over at 2778.
-    expect([Math.round(STEPS[1].captions[1].at * 10), Math.round(STEPS[1].captions[2].at * 10)]).toEqual([2773, 2778]);
-    expect(holdTick(STEPS[1], 0, 1, true, 10)).toBe(2773);
+    expect(holdTick(STEPS[4], 0, 1, true, 10)).toBe(scenes().steps[4].order_tick);
+    expect([Math.round(STEPS[1].captions[1].at * 10), Math.round(STEPS[1].captions[2].at * 10)]).toEqual([found.outbid_tick, found.handed_over_tick]);
+    expect(holdTick(STEPS[1], 0, 1, true, 10)).toBe(found.outbid_tick);
   });
 });

@@ -11,7 +11,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 59541
+      "lost_to_error": 72532
     },
     {
       "seed": 2,
@@ -21,7 +21,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 72283
+      "lost_to_error": 85273
     },
     {
       "seed": 3,
@@ -31,7 +31,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 57738
+      "lost_to_error": 73772
     },
     {
       "seed": 4,
@@ -41,7 +41,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 61808
+      "lost_to_error": 82333
     },
     {
       "seed": 5,
@@ -51,7 +51,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 60103
+      "lost_to_error": 76633
     },
     {
       "seed": 6,
@@ -61,7 +61,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 59664
+      "lost_to_error": 80819
     },
     {
       "seed": 7,
@@ -71,7 +71,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 59487
+      "lost_to_error": 73017
     },
     {
       "seed": 8,
@@ -81,7 +81,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 72845
+      "lost_to_error": 80813
     },
     {
       "seed": 9,
@@ -91,7 +91,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 57034
+      "lost_to_error": 75212
     },
     {
       "seed": 10,
@@ -101,7 +101,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 59634
+      "lost_to_error": 74683
     },
     {
       "seed": 11,
@@ -111,7 +111,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 58514
+      "lost_to_error": 70501
     },
     {
       "seed": 12,
@@ -121,7 +121,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 69646
+      "lost_to_error": 103999
     },
     {
       "seed": 13,
@@ -131,7 +131,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 59717
+      "lost_to_error": 80852
     },
     {
       "seed": 14,
@@ -141,7 +141,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 60313
+      "lost_to_error": 81883
     },
     {
       "seed": 15,
@@ -151,7 +151,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 68410
+      "lost_to_error": 88672
     },
     {
       "seed": 16,
@@ -161,7 +161,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 67685
+      "lost_to_error": 86362
     },
     {
       "seed": 17,
@@ -171,7 +171,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 68653
+      "lost_to_error": 93209
     },
     {
       "seed": 18,
@@ -181,7 +181,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 71357
+      "lost_to_error": 91385
     },
     {
       "seed": 19,
@@ -191,7 +191,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 63130
+      "lost_to_error": 82930
     },
     {
       "seed": 20,
@@ -201,7 +201,7 @@
       "other_silent_s": 6.0,
       "longest_other_silent_s": 0.9,
       "max_hops": 2,
-      "lost_to_error": 64717
+      "lost_to_error": 81126
     }
   ],
   "passed": true

@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (M0) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "ee5d8d16a96dc6b6f27a9b301aef19bdc51bbafa40ef1b2407cdee45fab3a00d",
+  "final_digest": "cde9fb117e50f6437d99382edaf704617778201a5822a9b4c52f0f7efdfd4837",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -312,6 +312,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -458,6 +459,87 @@
       0.745,
       0.8283333333333334
     ],
+    "identity": {
+      "ticks": 12000,
+      "duplicate_custody": {
+        "episodes": 0,
+        "vehicle_ticks": 0,
+        "over_30s": 0,
+        "over_30s_vehicle_ticks": 0,
+        "longest_s": 0.0
+      },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
+      "surplus_custodians": {
+        "mean": 0.0,
+        "custodian_ticks": 0,
+        "mean_under_two_names": 0.0,
+        "custodian_ticks_under_two_names": 0
+      },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
+      "unattended_vehicles": {
+        "mean": 12.0,
+        "never_attended": 12,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
+        "episodes": {
+          "episodes": 12,
+          "vehicle_ticks": 144000,
+          "over_30s": 12,
+          "over_30s_vehicle_ticks": 144000,
+          "longest_s": 1200.0
+        }
+      },
+      "names": {
+        "samples": 12000,
+        "names_on_two_vehicles": {
+          "mean": 0.045,
+          "total": 540,
+          "samples_with_any": 505
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.04925,
+          "total": 591,
+          "samples_with_any": 553
+        }
+      },
+      "resolutions": {
+        "read": 0,
+        "by_rule": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 0,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

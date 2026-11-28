@@ -54,14 +54,31 @@ pub struct SlotId {
     pub index: u8,
 }
 
-/// A drone's latest claim in the custody auction: the slot it bids for or holds and its bid,
-/// stamped with the tick it made the claim. `slot: None` withdraws every earlier claim.
+/// What a claim is on (M2 spec §5.2): a custody slot under the claimant's own name for its track, and the claimant's
+/// own estimate of that track's position at the claim's tick. Names diverge between drones, so a receiver resolves the
+/// two to one of its own tracks (`skein_autonomy::resolve`). The position costs 16 bytes on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Claimed {
+    pub slot: SlotId,
+    pub pos: Vec2,
+}
+
+/// A drone's latest claim in the custody auction: the slot it bids for or holds, where it holds that slot's track,
+/// and its bid, stamped with the tick it made the claim. `on: None` withdraws every earlier claim, and carries no
+/// position. A claim is stored and passed on as its claimant made it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Claim {
     pub holder: NodeId,
-    pub slot: Option<SlotId>,
+    pub on: Option<Claimed>,
     pub bid: f64,
     pub tick: u64,
+}
+
+impl Claim {
+    /// The slot claimed, under the claimant's name for its track.
+    pub fn slot(&self) -> Option<SlotId> {
+        self.on.map(|c| c.slot)
+    }
 }
 
 /// The custody slot a drone holds or hands over, as its heartbeat reports it (M2 spec §4.1). `pos`
@@ -430,20 +447,26 @@ mod tests {
     fn gossip_messages_survive_a_round_trip() {
         let claim = Claim {
             holder: 4,
-            slot: Some(SlotId {
-                track: TrackId { origin: 2, seq: 7 },
-                index: 0,
+            on: Some(Claimed {
+                slot: SlotId {
+                    track: TrackId { origin: 2, seq: 7 },
+                    index: 0,
+                },
+                pos: Vec2::new(1200.0, 3400.5),
             }),
             bid: 0.625,
             tick: 90,
         };
+        assert_eq!(claim.slot(), claim.on.map(|c| c.slot));
+        let withdrawn = Claim { on: None, ..claim };
+        assert_eq!(withdrawn.slot(), None);
         for payload in [
             Payload::Coverage {
                 tick: 90,
                 cells: vec![3, 4, 5, 107],
             },
             Payload::Allocation {
-                claims: vec![claim],
+                claims: vec![claim, withdrawn],
                 search: Some(Vec2::new(150.0, 250.0)),
             },
         ] {

@@ -1,5 +1,9 @@
 # M1c Operator View — study note
 
+2026-11-25: this note's figures are as read when it was written. Some of what it cites has changed
+since, on later code: an input, the test that reads it, and a gate's reading. The table at its end,
+[Since this note](#since-this-note), lists what moved.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` corrected four code
@@ -893,3 +897,16 @@ test fails.
 - H.-L. Choi, L. Brunet, J. P. How, "Consensus-Based Decentralized Auctions for Robust Task
   Allocation", *IEEE Transactions on Robotics* 25(4), 2009 (the auction whose decisions the panel
   explains; it assumes a task list all agents share, which per-drone slot counts depart from, §7).
+
+---
+
+## Since this note
+
+Since v0.3.2 a drone reads a teammate's claim by position, so every run is another run, and what
+this note cites was made again or found again on that code
+([design note](../specs/2026-11-24-identity-under-scarcity.md)).
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| In the Crossing parity case, high priority on track (2, 5) changes no drone's behaviour, and the test asserts it | §7, "Where identity bites"; §11, question 14 | The input names track (1, 2), since `04192a4`: at the rule's tuned constants an order on (2, 5) names no track of the picture and is not applied. The test asserts the other side of the same limit. All six drones hold a confirmed track under (1, 2). The order gives that name a second slot, drone 2 takes one at tick 1,008 and drone 1 holds one too, their estimates of the track never within 400 m of each other: two vehicles under one name. The drones behave differently with the order than without it | `scenarios/inputs/crossing-parity.json`; `crossing_parity_inputs_change_the_digest_and_do_what_they_are_for` in `crates/skein-engine/src/sim.rs` | `d6ce1ee`, the last commit before claims carry position (`1f68ee0`). `6f6e9b2` changed the test and `04192a4` the input |
+| Valley Watch custody, seeds 1–20: mean 0.828374652777778 | §9's table | 0.83568125. It was 0.8329614583333333 after M2a's keep-station | `docs/perf/m2b/custody.json`, `mean`; `docs/perf/m2a/keep-station.json` has the two earlier means as its `before` and `after` | `60c71d3`, in `keep-station.json` still, as its `before` |

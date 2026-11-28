@@ -93,9 +93,9 @@ const CONTESTED_REASONS: Readonly<Record<(typeof CONTESTED_WORLDS)[number], stri
     "falls silent for about 460 s before the mast is raised: that silence is the scenario's design, not the steady-state " +
     "operation ISA-18.2's rate lines describe.",
   stranded:
-    "Reported, not gated. Stranded's team is cut off from its station by terrain, by design (M2c): 21 to 76 s into the " +
+    "Reported, not gated. Stranded's team is cut off from its station by terrain, by design (M2c): 21 to 62 s into the " +
     'run it flies out of the reach of the station, which hears none of it until a drone climbs and the team is heard ' +
-    "through it, 8 to 31 s later over 100 seeds (docs/perf/m2c/check-reconnect.json). Those are the station's " +
+    "through it, 8 to 29 s later over 100 seeds (docs/perf/m2c/check-reconnect.json). Those are the station's " +
     'readings: it counts a drone heard for 5 s after its last heartbeat, so the team is out of contact about 5 s ' +
     "longer than they say. No jammer is involved. That silence is the scenario, not the steady-state operation " +
     "ISA-18.2's rate lines describe.",
@@ -529,7 +529,7 @@ function commsFrame(rows: [id: number, group: number, age: number][]): { contact
 }
 
 /** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (`--check` says whether they are current). */
-const LOGS = JSON.parse(readFileSync(new URL('./ui/fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'patrol', { events: SimEvent[] }>;
+const LOGS = JSON.parse(readFileSync(new URL('./ui/fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'onDelay' | 'patrol', { events: SimEvent[] }>;
 
 /** A world's figures as a test needs them: only the fields the gate reads are given. */
 const world = (name: World, annunciated: number, busiest10Min: number, ticks = 12_000, seeds = 20): WorldFigures => ({
@@ -593,14 +593,18 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
     expect([...view.active, ...view.earlier].find((e) => e.key === 'custody:1:0')?.count).toBe(3);
   });
 
-  test("on the engine's own logs: a custody world's none, a chattering staleness's one, a patrol world's flood", () => {
-    // Valley Watch seed 1, T008 to T010 from 2,450 to 3,315: every spell voided, short of custody or stale (T010's two).
+  test("on the engine's own logs: a custody world's none, a chattering staleness's one and a custody spell's beside it, a patrol world's flood", () => {
+    // Valley Watch seed 1, T013, T014 and T016 from 2,200 to 3,315: every spell voided, short of custody or stale.
     expect(annunciatedBy(alertLog(LOGS.custody.events, HZ), 3315)).toEqual([]);
-    // Valley Watch seed 2, T013 from 3,880 to 4,619: three stale spells voided, the fourth annunciated 10 s on, at 4,563;
-    // its custody, unheld from 4,519 to 4,619 under the station's links, lasts exactly the on-delay and is voided, as its
-    // shorter spells are: one cleared on its onset was never an entry, since a span is half-open, [on, off), so a
-    // condition gone on the onset tick never held there (`clear`).
-    expect(annunciatedBy(alertLog(LOGS.reopens.events, HZ), 4619)).toEqual([4563]);
+    // Valley Watch seed 5, T009 from 1,779 to 2,348: two stale spells voided, the third annunciated 10 s on, at 2,292. Its
+    // custody, unheld from 2,247 to 2,348 under the station's links, lasts one tick longer than the on-delay and is
+    // annunciated on that tick, 2,347; its shorter spells are voided.
+    expect(annunciatedBy(alertLog(LOGS.reopens.events, HZ), 2348)).toEqual([2292, 2347]);
+    // Valley Watch seed 3, T012 from 4,023 to 4,360: its staleness annunciated at 4,299, alone. Its custody, unheld from
+    // 4,260 to 4,360, lasts exactly the on-delay and is voided, as its shorter spells are: one cleared on its onset was
+    // never an entry, since a span is half-open, [on, off), so a condition gone on the onset tick never held there
+    // (`clear`).
+    expect(annunciatedBy(alertLog(LOGS.onDelay.events, HZ), 4360)).toEqual([4299]);
     // Test Ridges seed 1, a patrol world's whole run: 12 in its one 10 minutes, past the flood line (13 in Task 6's n-3,
     // before T002's staleness of exactly 10 s fell inside the on-delay).
     const patrol = annunciatedBy(alertLog(LOGS.patrol.events, HZ), 6000);
@@ -804,29 +808,29 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
 
   test('the queue is read at T+05:10 with nothing acknowledged, and says what it holds', () => {
     expect(formatClock(T0510, HZ)).toBe('T+05:10');
-    // On the engine's log of T013 (Valley Watch seed 2) at 4,600: its staleness, open since 4,563, unacknowledged.
-    const reopens = alertLog(LOGS.reopens.events, HZ);
-    expect(queueAt(reopens, 4600, 12_000)).toEqual({
-      tick: 4600,
-      clock: 'T+07:40',
+    // On the engine's log of T012 (Valley Watch seed 3) at 4,330: its staleness, open since 4,299, unacknowledged.
+    const oneEntry = alertLog(LOGS.onDelay.events, HZ);
+    expect(queueAt(oneEntry, 4330, 12_000)).toEqual({
+      tick: 4330,
+      clock: 'T+07:13',
       counted: 1,
       worst: 'attention',
       nothingFlagged: false,
-      active: [{ name: 'T013', cause: 'stale', level: 'attention', state: 'active', message: 'not measured for 0:23' }],
+      active: [{ name: 'T012', cause: 'stale', level: 'attention', state: 'active', message: 'not measured for 0:23' }],
     });
-    // At 4,700 its one entry has cleared: nothing counted, the bell at none, yet it is listed under Active, so not
+    // At 4,430 its one entry has cleared: nothing counted, the bell at none, yet it is listed under Active, so not
     // "nothing flagged".
-    expect(queueAt(reopens, 4700, 12_000)).toEqual({
-      tick: 4700,
-      clock: 'T+07:50',
+    expect(queueAt(oneEntry, 4430, 12_000)).toEqual({
+      tick: 4430,
+      clock: 'T+07:23',
       counted: 0,
       worst: null,
       nothingFlagged: false,
-      active: [{ name: 'T013', cause: 'stale', level: 'attention', state: 'cleared', message: 'not measured for 0:25' }],
+      active: [{ name: 'T012', cause: 'stale', level: 'attention', state: 'cleared', message: 'not measured for 0:26' }],
     });
-    // Inside Valley Watch seed 1's spell short of custody beside the one-unheld scene (2,603 to 2,606 under the station's
-    // links), T010 unheld 0.1 s and stale 5.9 s at 2,604, both inside the on-delay, and before it: nothing flagged.
-    for (const tick of [2500, 2604]) expect(queueAt(alertLog(LOGS.custody.events, HZ), tick, 12_000)).toMatchObject({ counted: 0, worst: null, nothingFlagged: true, active: [] });
+    // Inside Valley Watch seed 1's stale spell of T016's (2,609 to 2,630), 1.1 s into it at 2,620 and so inside the
+    // on-delay, and before it: nothing flagged.
+    for (const tick of [2500, 2620]) expect(queueAt(alertLog(LOGS.custody.events, HZ), tick, 12_000)).toMatchObject({ counted: 0, worst: null, nothingFlagged: true, active: [] });
   });
 
   test.skipIf(!existsSync(REPORT))("the committed report holds the gate's figures, the patrol and contested worlds apart, and the queue at T+05:10", () => {

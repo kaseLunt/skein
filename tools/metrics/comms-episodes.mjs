@@ -29,7 +29,9 @@ const require = createRequire(import.meta.url);
 const { WasmSim } = require(join(ROOT, 'crates/skein-wasm/pkg-node/skein_wasm.js'));
 const strides = JSON.parse(WasmSim.frameStrides());
 assert.equal(strides.link, 4, 'update the LINK column reader when its contract changes');
-assert.equal(strides.contact, 7, 'update the CONTACT column reader when its contract changes');
+// CONTACT: the drone's id, then its contact code, the two columns read here. The stride is 8 since M2c's `climb` column,
+// its last, which moved neither.
+assert.equal(strides.contact, 8, 'update the CONTACT column reader when its contract changes');
 const codes = JSON.parse(readFileSync(join(ROOT, 'web/src/transport/fixtures/frame-codes.json'), 'utf8'));
 const scenarioPath = resolve(ROOT, scenarioArg);
 const scenarioJson = readFileSync(scenarioPath, 'utf8');

@@ -26,6 +26,21 @@ type Win = {
   __shown?: { is: string | null; text: string; seeking: boolean; tick: number | null; custody: string | null }[];
 };
 
+/**
+ * Step 2's handover, read off the step and its figures, so the tests below follow the scene the search found
+ * (`tools/tour/scenes.mjs`; `steps.test.ts` holds the step to that record): the drone the step opens on, which hands
+ * over; the drone its fourth caption selects, which takes over; the track whose row its figures read; the ticks of the
+ * hold, of the handed-over caption and of the newcomer's; and what the page shows for a figure (`shows`).
+ */
+function handover() {
+  const step = STEPS[1];
+  const id = (sel: (typeof step)['select'] | undefined) => (sel?.kind === 'drone' ? sel.id : -1);
+  const row = RUN_FIGURES[1].find((f) => f.read.at === 'row')!;
+  const [hold, over, next] = [1, 2, 3].map((i) => Math.round(step.captions[i].at * 10));
+  const shows = (caption: number, at: RunFigure['read']['at'], n = 0) => RUN_FIGURES[1].filter((f) => f.caption === caption && f.read.at === at)[n].shows;
+  return { step, from: id(step.select), to: id(step.captions[3].select), track: row.read.at === 'row' ? row.read.track : '', hold, over, next, shows };
+}
+
 /** The welcome's first action, by the name a visitor reads. */
 const TAKE_THE_TOUR = `Take the tour (${TOUR_MINUTES} min)`;
 
@@ -431,11 +446,12 @@ test.describe('a first visit', () => {
     expect(a.read).toEqual(['button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading']);
     await page.getByTestId('guide-next').click();
 
-    // Step 2: Hand off before losing sight. D47 is selected and its card open; D28's after the handover.
+    // Step 2: Hand off before losing sight. The drone that hands over is selected and its card open; the newcomer's
+    // after the handover.
     await loaded(2);
     read.push(await runFigures(page, 2));
     await caption(2, 3);
-    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:28');
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${handover().to}`);
     // Back goes to step 1, and Next from there to step 2 again.
     await page.getByTestId('guide-back').click();
     await page.waitForURL((u) => u.searchParams.get('tour') === '1', { timeout: 60_000 });
@@ -469,8 +485,8 @@ test.describe('a first visit', () => {
     await page.getByTestId('guide-next').click();
 
     // Step 5: Cut off by terrain, back by itself. The order's line with the team out, the climb in Truth, the relay in
-    // the picture, the team's vehicles found at 8×, and D3's card. Its address carries the order, and the Orders panel
-    // is open to show its line.
+    // the picture, the picture of its vehicles settling at 8×, and D3's card. Its address carries the order, and the
+    // Orders panel is open to show its line.
     await loaded(5);
     await expect(page.getByTestId('guide-next')).toHaveText('Finish');
     await expect(page.getByTestId('orders-panel')).toBeVisible();
@@ -480,13 +496,15 @@ test.describe('a first visit', () => {
     expect((await view(page)).rate).toBe(rateOf(8));
     await caption(5, 5);
     expect((await view(page)).rate).toBe(rateOf(1));
-    // Where the step ends, by premise: the first tick with the lost track's square gone from the map, the count at
-    // 3/3 held there and still half a minute on (it stands from T+01:29.5 to about T+02:31, then dips for ten seconds
-    // while one vehicle is lost and found again). The tick before, the square is still drawn.
+    // Where the step ends, by premise: the first tick from which the count stands at 3/3 held for half a minute (the
+    // search's `held_all_tick`; it stands from T+01:28.9 to T+02:31.7). The count is 3/3 there and still half a minute
+    // on; the tick before it is short, two tracks on one vehicle just merged and the vehicle's next track not yet held.
+    // No track is marked lost on the map at either tick: this run drops none.
     const last = Math.round(STEPS[4].captions[5].at * 10);
     const lost = page.locator('.label:not([hidden])', { hasText: /LOST/ });
     await standAt(page, last - 1);
-    await expect(lost).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByTestId('custody')).toHaveText('2/3 held', { timeout: 20_000 });
+    await expect(lost).toHaveCount(0);
     await standAt(page, last + 300);
     await expect(page.getByTestId('custody')).toHaveText('3/3 held', { timeout: 20_000 });
     await standAt(page, last);
@@ -496,9 +514,11 @@ test.describe('a first visit', () => {
     // WHY say it is the relay and why, with no option it will not take; the chip and the line under the summary are
     // the station's reading, by name.
     const relay = page.getByTestId('panel');
+    // The second it climbed in, as its card writes it: the Truth caption's, which is on the climb's tick (`steps.test.ts`).
+    const climbed = `T+00:${String(Math.floor(STEPS[4].captions[2].at)).padStart(2, '0')}`;
     await expect(relay).toHaveAttribute('data-selected', 'drone:3');
     await expect(relay.getByTestId('activity')).toHaveText('RELAY');
-    await expect(relay.locator('.card-summary')).toHaveText('Relay for its team since it climbed at T+00:29: the station’s heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it.', { timeout: 20_000 });
+    await expect(relay.locator('.card-summary')).toHaveText(`Relay for its team since it climbed at ${climbed}: the station’s heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it.`, { timeout: 20_000 });
     await expect(relay.getByTestId('station-climb')).toHaveText('At the station: its last heartbeat reported the climb and the station hears it directly, so the map names it RELAY.', { timeout: 20_000 });
     await expect(relay).toContainText('relay · holding its place');
     await expect(relay.getByTestId('reason')).toContainText('Holding its place as the relay · climbed ');
@@ -512,14 +532,14 @@ test.describe('a first visit', () => {
     await expect(page.getByTestId('guide-play')).toBeFocused();
     // How many ticks each step's figures were read at: every caption's first and last that a figure names.
     console.log(JSON.stringify({ scene: 'run figures', ticks: read }));
-    expect(read).toEqual([4, 8, 2, 4, 9]);
+    expect(read).toEqual([4, 8, 2, 4, 7]);
 
     // View as D3: the same account, the drone's own, and no line from the station. The visitor collapses the card and
     // shows it again: the lens stays the one they took, and D3 stays selected (the card shown again sets nothing a
     // caption did not just change).
     await page.keyboard.press('3');
     await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
-    await expect(relay.locator('.card-summary')).toContainText('Relay for its team since it climbed at T+00:29', { timeout: 20_000 });
+    await expect(relay.locator('.card-summary')).toContainText(`Relay for its team since it climbed at ${climbed}`, { timeout: 20_000 });
     await expect(relay.getByTestId('activity')).toHaveText('RELAY');
     await expect(relay.getByTestId('station-climb')).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -566,14 +586,14 @@ test.describe('a first visit', () => {
     await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'drone:3');
     // The order the closing card invites, as it says: a vehicle's card, Set high priority. Sent through the ground
     // station, pending while the run is paused, then the vehicle has two custody slots, one of them filled. Given in
-    // Far Valleys, one of the closing card's scenes, after its mast is up, where D3 holds T003 alone: Stranded's three
-    // vehicles are not yet tracked at the step's last caption.
+    // Far Valleys, one of the closing card's scenes, after its mast is up, where one drone holds T003 alone: which
+    // drone is the run's to say (D3, then D5 once a claim was read by position), and the summary names one and no more.
     await page.goto('/?scenario=/far-valleys.json&seed=1&at=507.5&lookahead=0');
     await started(page);
     await standAt(page, 5075);
     await page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: /^T003$/ }) }).click();
     const order = page.getByTestId('panel');
-    await expect(order.locator('.card-summary')).toContainText('now by D3', { timeout: 20_000 });
+    await expect(order.locator('.card-summary')).toHaveText(/^Held since T\+\d\d:\d\d, now by D\d+\. Last measured /, { timeout: 20_000 });
     await order.getByRole('button', { name: 'Set high priority' }).click();
     await expect(order.getByRole('button', { name: 'Pending · applies on play' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Orders: 1 in progress' })).toBeVisible();
@@ -584,9 +604,10 @@ test.describe('a first visit', () => {
   });
 });
 
-test('step 2 holds at the handover: the run pauses on the tick D47 is outbid with the focus on Play, both cards and the row say what the caption says, Enter plays on to the handed-over caption and never skips the step, the hold’s line shows only while the run stands there, and played into again the run stops there again; Exit leaves the tour in the scene, with no reload', async ({ page }) => {
-  // The handover is played into from 7.3 s before it, and once more from 1.3 s before it: 22.6, 21.7 and 22.8 s over
-  // three runs on one worker (30.0 s when it played from the step's start; 46 s on PR #15's runner).
+test('step 2 holds at the handover: the run pauses on the tick the old custodian is outbid with the focus on Play, both cards and the row say what the caption says, Enter plays on to the handed-over caption and never skips the step, the hold’s line shows only while the run stands there, and played into again the run stops there again; Exit leaves the tour in the scene, with no reload', async ({ page }) => {
+  // The handover is played into from 4.1 s before it, and once more from 1.3 s before it: 19.8 s on one worker (22.6,
+  // 21.7 and 22.8 s over three runs when the first was from 7.3 s before it; 30.0 s when it played from the step's
+  // start; 46 s on PR #15's runner).
   test.setTimeout(ciTimeout(30_000));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -596,7 +617,9 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
   await started(page);
   const page0 = { pathname: '/', search: '?lookahead=0' };
   expect(await address(page)).toBe(stepUrl(2, page0));
-  const step = STEPS[1];
+  // The scene as the search found it: the drone that hands over (`from`), the one that takes over (`to`), the track,
+  // and the ticks of the hold (the old custodian outbid), of the handed-over caption and of the newcomer's.
+  const { step, from, to, track, hold, over, next, shows } = handover();
   const caption = page.getByTestId('guide-caption');
   const held = page.getByTestId('guide-held');
   const hint = page.getByTestId('guide-hint');
@@ -623,36 +646,40 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
       const s = (window as unknown as Win).__skeinStore.getState();
       return !s.playing && s.seekTo === null && s.landed === t && s.curr?.tick === t;
     }, tick, { timeout: 60_000 });
-  // The step plays from its own second with D47 selected: one frame's reading, in the page (`playing`).
-  expect((await playing(page, 2)).select).toBe('D47');
-  // Before the hold, stood on a tick eight seconds into the step: D47 holds T018 alone, as its card and its row say, and
-  // no line says the run was stopped to be read. The hold is 15.3 s of playback from the step's start, and a runner may
-  // take longer than that over these lines.
+  // The step plays from its own second with the old custodian selected: one frame's reading, in the page (`playing`).
+  expect((await playing(page, 2)).select).toBe(`D${from}`);
+  // Before the hold, stood on a tick eight seconds into the step: the old custodian holds the track alone, as its card
+  // and its row say, and no line says the run was stopped to be read. The hold is 12.1 s of playback from the step's
+  // start, and a runner may take longer than that over these lines.
   const panel = page.getByTestId('panel');
-  const row = page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: /^T018$/ }) }).locator('.status');
-  await standAt(page, 2700);
-  await expect(panel).toHaveAttribute('data-selected', 'drone:47');
-  await expect(panel.locator('.card-summary')).toContainText('Holding T018 since T+03:52, which nobody else held', { timeout: 20_000 });
-  await expect(row).toHaveText('held · D47');
+  const row = page.getByTestId('list-slot').locator('.list-row', { has: page.locator('.name', { hasText: new RegExp(`^${track}$`) }) }).locator('.status');
+  const early = step.start * 10 + 80;
+  expect(early).toBeLessThan(hold - 10);
+  await standAt(page, early);
+  await expect(panel).toHaveAttribute('data-selected', `drone:${from}`);
+  await expect(panel.locator('.card-summary')).toContainText(`${shows(0, 'summary')}, which nobody else held`, { timeout: 20_000 });
+  await expect(row).toHaveText(`held · D${from}`);
   await expect(caption).toHaveText(step.captions[0].text);
   await expect(held).toHaveCount(0);
   await expect(hint).toHaveText('Paused. Play or Space goes on.');
-  // Played on, the run reaches the hold: paused on the very tick D47 is outbid, however late the pause reached the worker.
+  // Played on, the run reaches the hold: paused on the very tick the old custodian is outbid, however late the pause
+  // reached the worker.
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().play());
   await expect(caption).toHaveAttribute('data-caption', '1', { timeout: 60_000 });
   await expect(caption).toHaveText(step.captions[1].text);
-  await standing(2773);
-  // What the caption says is on screen: D47 handing T018 over to D28, the loss predicted 12 s ahead, the row naming both.
-  await expect(panel.locator('.card-summary')).toContainText('Handing T018 over to D28 since T+04:37; it watches until D28 reports', { timeout: 20_000 });
-  await expect(page.getByTestId('reason')).toContainText('Outbid by D28: line of sight predicted lost in 12 s; watching until D28 reports');
-  await expect(row).toHaveText('held · D28 D47');
-  await expect(page.getByTestId('custody')).toHaveText('9/12 held');
+  await standing(hold);
+  // What the caption says is on screen: the old custodian handing the track over to the newcomer, the loss of its line
+  // of sight predicted that far ahead, the row naming both, and the count as the next caption gives it.
+  await expect(panel.locator('.card-summary')).toContainText(shows(1, 'summary'), { timeout: 20_000 });
+  await expect(page.getByTestId('reason')).toContainText(`${shows(1, 'reason', 1)}: ${shows(1, 'reason', 0)}; watching until D${to} reports`);
+  await expect(row).toHaveText(shows(1, 'row', 0));
+  await expect(page.getByTestId('custody')).toHaveText(shows(2, 'custody'));
   await expect(held).toHaveText('Paused here so this can be read. Play or Space goes on.');
   await expect(hint).toHaveCount(0);
   // The focus is on Play, the filled button: Enter plays on. It does not load step 3.
   await expect(page.getByTestId('guide-play')).toBeFocused();
   await page.keyboard.press('Enter');
-  await playedPast(2773);
+  await playedPast(hold);
   // What stays so for as long as it plays, whichever caption the run has reached: on step 2's own address, Play and the
   // hold's line gone, the focus back on Next. (The step holds once; the run plays on from here to its end.)
   expect((await view(page)).playing).toBe(true);
@@ -662,61 +689,65 @@ test('step 2 holds at the handover: the run pauses on the tick D47 is outbid wit
   await expect(page.getByTestId('guide-next')).toBeFocused();
   // Then each caption's words against the cards and the row, stood on a tick of its own: the run plays at 1×, and a
   // runner slower than the captions' ten seconds would otherwise read one caption's words against the next one's card.
-  await standAt(page, 2800);
+  expect([over + 14 < next, over + 24 < next]).toEqual([true, true]);
+  await standAt(page, over + 14);
   await expect(caption).toHaveText(step.captions[2].text);
-  await expect(panel.locator('.card-summary')).toContainText('Handed over to D28; back to search', { timeout: 20_000 });
-  await expect(row).toHaveText('held · D28');
-  // D28's card, once the caption selects it: it took T018 from D47. The focus stays in the guide's card.
-  await standAt(page, 2900);
+  await expect(panel.locator('.card-summary')).toContainText(shows(2, 'summary'), { timeout: 20_000 });
+  await expect(row).toHaveText(`held · D${to}`);
+  // The newcomer's card, once the caption selects it: it took the track from the old custodian. The focus stays in the
+  // guide's card.
+  await standAt(page, next + 14);
   await expect(caption).toHaveAttribute('data-caption', '3');
-  await expect(panel).toHaveAttribute('data-selected', 'drone:28');
-  await expect(page.getByTestId('reason')).toContainText('Took custody of T018 from D47');
+  await expect(panel).toHaveAttribute('data-selected', `drone:${to}`);
+  await expect(page.getByTestId('reason')).toContainText(shows(3, 'reason'));
   await expect(card(page).locator(':focus')).toHaveCount(1);
   // Scrubbed back before the hold and played into it again, the run stops there again: its caption is never played through.
-  await standAt(page, 2760);
+  await standAt(page, hold - 13);
   await expect(caption).toHaveAttribute('data-caption', '0');
   await expect(held).toHaveCount(0);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().play());
   await expect(caption).toHaveAttribute('data-caption', '1', { timeout: 30_000 });
-  await standing(2773);
+  await standing(hold);
   await expect(held).toBeVisible();
   // Space goes on from the hold, as its line says: the focus on Play is the guide's doing, so Space is still play.
   await expect(page.getByTestId('guide-play')).toBeFocused();
   await page.keyboard.press(' ');
-  await playedPast(2773);
+  await playedPast(hold);
   expect((await view(page)).playing).toBe(true);
   await expect(hint).toHaveText('Space pauses.');
   // Paused by the visitor elsewhere in that caption's time, the hold's line is not there: it is the hold's own tick's.
-  await standAt(page, 2775);
+  expect(hold + 2).toBeLessThan(over);
+  await standAt(page, hold + 2);
   await expect(caption).toHaveAttribute('data-caption', '1');
   await expect(page.getByTestId('guide-play')).toBeVisible();
   await expect(held).toHaveCount(0);
   await expect(hint).toHaveText('Paused. Play or Space goes on.');
-  await expect(row).toHaveText('held · D28');
+  await expect(row).toHaveText(`held · D${to}`);
   // A seek past the hold while playing is the visitor's, and is not pulled back to it.
-  await standAt(page, 2760);
-  await page.evaluate(async () => {
+  await standAt(page, hold - 13);
+  await page.evaluate(async (t) => {
     const s = (window as unknown as Win).__skeinStore.getState();
     s.play();
-    await s.seek(2800);
-  });
+    await s.seek(t);
+  }, over + 14);
   // It lands past the hold and plays on from there: never paused, and never back on the hold's tick.
-  await page.waitForFunction(() => {
+  await page.waitForFunction((t) => {
     const s = (window as unknown as Win).__skeinStore.getState();
-    return s.seekTo === null && s.playing && (s.curr?.tick ?? 0) >= 2800;
-  }, undefined, { timeout: 60_000 });
+    return s.seekTo === null && s.playing && (s.curr?.tick ?? 0) >= t;
+  }, over + 14, { timeout: 60_000 });
   expect(Number(await caption.getAttribute('data-caption'))).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => (window as unknown as { __heldWhilePlaying: number[] }).__heldWhilePlaying)).toEqual([]);
-  // Stood on a tick of the handed-over caption, where the guide's selection is D47 again, whatever the run played to.
-  await standAt(page, 2810);
+  // Stood on a tick of the handed-over caption, where the guide's selection is the old custodian again, whatever the
+  // run played to.
+  await standAt(page, over + 24);
   await expect(caption).toHaveAttribute('data-caption', '2');
-  await expect.poll(async () => (await view(page)).select).toBe('D47');
+  await expect.poll(async () => (await view(page)).select).toBe(`D${from}`);
   // Exit: the card goes, the URL drops `tour`, the scene and the session stay.
   await page.getByTestId('guide-exit').click();
   await expect(card(page)).toHaveCount(0);
   expect(await address(page)).toBe(stepUrl(2, page0, false));
   expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
-  expect((await view(page)).select).toBe('D47');
+  expect((await view(page)).select).toBe(`D${from}`);
   // Off the tour, G brings the welcome, not the step.
   await page.keyboard.press('g');
   await expect(card(page)).toHaveAttribute('data-mode', 'welcome');
@@ -742,18 +773,21 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
     });
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
-    // Step 2, stood on its first tick and on the hold's: D47, D28 and T018, and the map drawn close in.
+    // Step 2, stood on its first tick and on the hold's: the two drones and the track, and the map drawn close in.
     await page.goto('/?tour=2&lookahead=0');
     await playing(page, 2);
-    const want2 = { drones: [47, 28], tracks: [18], labels: [] };
+    const h = handover();
+    const want2 = { drones: [h.from, h.to], tracks: [Number(h.track.slice(1))], labels: [] };
     await standAt(page, STEPS[1].start * 10);
     await expect.poll(async () => (await framed(page, want2)).problems, { message: `step 2 at ${width} × ${height}, its first tick`, timeout: 30_000 }).toEqual([]);
-    await standAt(page, 2773);
+    await standAt(page, h.hold);
     await expect.poll(async () => (await framed(page, want2)).problems, { message: `step 2 at ${width} × ${height}`, timeout: 30_000 }).toEqual([]);
     expect(await placement(page), `step 2 at ${width} × ${height}`).toEqual([]);
-    // Close in: D47 and D28, 700 m apart on the ground, stand well over 120 px apart (35 to 61 px on the whole map).
+    // Close in: the two drones, 500 m apart on the ground on that tick (docs/perf/tour/scenes.json, `at_outbid`), stand
+    // over 120 px apart, where the whole map at 1600 × 900, 15.6 m a pixel, would put them 32 px apart.
     const at = (await framed(page, want2)).at;
-    apart.push(Math.round(Math.hypot(at.D47[0] - at.D28[0], at.D47[1] - at.D28[1])));
+    const [p, q] = [at[`D${h.from}`], at[`D${h.to}`]];
+    apart.push(Math.round(Math.hypot(p[0] - q[0], p[1] - q[1])));
     // Step 5, close in on the stranded team: in contact as it opens, cut off at the hold, in Truth with D3's card open
     // (which narrows the stage, or takes the list's place on the laptop), heard again with the relay named, and at the
     // last caption, the vehicles found, with D3's card again. All six drones stand inside the stage each time, with the label the caption reads.
@@ -775,7 +809,7 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
     }
     expect(await placement(page), `step 5 at ${width} × ${height}`).toEqual([]);
     // The chevron, by the map's own marks. On the last tick before the station hears D3 the picture marks no climb,
-    // though D3 has been climbing for 8.8 s: its cell is the silent searcher's. On the next it is the climbed cell, with
+    // though D3 has been climbing for 11.1 s: its cell is the silent searcher's. On the next it is the climbed cell, with
     // RELAY, and no other drone carries either.
     const climb = DRONE_CLIMBED | DRONE_RELAY;
     await standAt(page, c3 - 1);
@@ -795,7 +829,7 @@ test('steps 2 and 5 are framed: at 1600 × 900, 1920 × 1080 and 1366 × 630 the
     await page.getByTestId('guide-back').click();
     await expect(card(page)).toHaveAttribute('data-mode', 'step');
   }
-  console.log(JSON.stringify({ scene: 'framed', d47ToD28Px: apart, strandedMetresPerPx: closeIn }));
+  console.log(JSON.stringify({ scene: 'framed', handoverDronesPx: apart, strandedMetresPerPx: closeIn }));
   expect(apart.every((px) => px > 120), String(apart)).toBe(true);
   // Close in: under 5 m a pixel, where every drone's label carries its height, the figure the Truth caption reads.
   expect(closeIn.every((mpp) => mpp < 5), String(closeIn)).toBe(true);
@@ -965,7 +999,7 @@ test('G and the rail’s Guide button show the card and collapse it, the focus i
   expect(errors).toEqual([]);
 });
 
-test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pressable above Keys, and step 2’s card stands at the right, clear of the strip, the timeline, the stage’s controls and the map’s centre, with D47’s card in the list slot and the handover clear of both', async ({ page }) => {
+test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pressable above Keys, and step 2’s card stands at the right, clear of the strip, the timeline, the stage’s controls and the map’s centre, with the old custodian’s card in the list slot and the handover clear of both', async ({ page }) => {
   // 5.9, 6.0 and 6.1 s over three runs on one worker, 12.9 s in one earlier: one load of the fifty-drone scene and a
   // seek in it.
   test.setTimeout(ciTimeout(12_900));
@@ -973,15 +1007,16 @@ test('at the laptop’s 1366 × 630 the rail holds the Guide button whole and pr
   await page.goto('/?tour=2&lookahead=0');
   // The guide made the selection, so the focus stays on its Next, though a selection gives the card's heading the focus
   // at this size: Enter goes on. Read in the page, in the frame the step first plays (`playing` waits for it).
-  expect((await playing(page, 2)).select).toBe('D47');
+  const h = handover();
+  expect((await playing(page, 2)).select).toBe(`D${h.from}`);
   // Stood eight seconds into the step, well before its hold, so what follows is read of one tick however slow the machine.
-  await standAt(page, 2700);
-  // D47's card takes the list slot here, and the map stands at the canvas's middle: the guide's card stands at the right,
-  // and the step's frame puts the handover in the stage between the two.
+  await standAt(page, h.step.start * 10 + 80);
+  // The old custodian's card takes the list slot here, and the map stands at the canvas's middle: the guide's card stands
+  // at the right, and the step's frame puts the handover in the stage between the two.
   await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
   await expect(card(page)).toHaveAttribute('data-side', 'right', { timeout: 20_000 });
   await expect.poll(() => placement(page), { timeout: 20_000 }).toEqual([]);
-  await expect.poll(async () => (await framed(page, { drones: [47, 28], tracks: [18], labels: [] })).problems, { timeout: 30_000 }).toEqual([]);
+  await expect.poll(async () => (await framed(page, { drones: [h.from, h.to], tracks: [Number(h.track.slice(1))], labels: [] })).problems, { timeout: 30_000 }).toEqual([]);
   // Paused, the focus is still in the guide's card, on Play.
   await expect(page.getByTestId('guide-play')).toBeFocused();
   const railRead = await page.locator('.tool-rail').evaluate((nav) => {

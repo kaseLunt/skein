@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "776022fc612593e4081a373fc3a85e3448c40476c338e25d9544ed50a273459e",
+  "final_digest": "916312647d2b3eeca1cbdce2dd453e452ae51ba4fe6a31bfe713904a0d79a8f6",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 9200,
     "messages_delivered": 45990,
     "inputs_applied": 0,
-    "bytes_sent": 689507,
+    "bytes_sent": 721507,
     "sent_by_node": [
       400,
       1600,
@@ -21,11 +21,11 @@
     ],
     "bytes_by_node": [
       27460,
-      102438,
-      107252,
-      105655,
-      100977,
-      245725
+      108838,
+      113652,
+      112055,
+      107377,
+      252125
     ],
     "custody_transfers": 0,
     "station_received": 8799
@@ -37,11 +37,11 @@
     },
     "drone_mean": {
       "messages_per_s": 4.4,
-      "bytes_per_s": 331.0235
+      "bytes_per_s": 347.0235
     },
     "drone_max": {
       "messages_per_s": 6.0,
-      "bytes_per_s": 614.3125
+      "bytes_per_s": 630.3125
     },
     "busiest_drone": 5
   },
@@ -222,6 +222,7 @@
     },
     "churn": {
       "transfers": 0,
+      "transfers_from_another_name": 0,
       "per_held_vehicle_minute": 0.0,
       "rapid": 0,
       "sub_second": 0,
@@ -288,6 +289,87 @@
       1.0,
       1.0
     ],
+    "identity": {
+      "ticks": 4000,
+      "duplicate_custody": {
+        "episodes": 0,
+        "vehicle_ticks": 0,
+        "over_30s": 0,
+        "over_30s_vehicle_ticks": 0,
+        "longest_s": 0.0
+      },
+      "duplicate_custody_bridged": {
+        "gaps_under_ticks": 10,
+        "episodes": 0,
+        "over_30s": 0,
+        "longest_s": 0.0
+      },
+      "surplus_custodians": {
+        "mean": 0.0,
+        "custodian_ticks": 0,
+        "mean_under_two_names": 0.0,
+        "custodian_ticks_under_two_names": 0
+      },
+      "on_duty_beyond_slots": {
+        "mean": 0.0,
+        "drone_ticks": 0
+      },
+      "unattended_vehicles": {
+        "mean": 0.001,
+        "never_attended": 0,
+        "from_first_attended": {
+          "mean": 0.0,
+          "vehicle_ticks": 0,
+          "over_30s": 0
+        },
+        "episodes": {
+          "episodes": 1,
+          "vehicle_ticks": 4,
+          "over_30s": 0,
+          "over_30s_vehicle_ticks": 0,
+          "longest_s": 0.4
+        }
+      },
+      "names": {
+        "samples": 4000,
+        "names_on_two_vehicles": {
+          "mean": 0.0,
+          "total": 0,
+          "samples_with_any": 0
+        },
+        "vehicles_under_two_names": {
+          "mean": 0.001,
+          "total": 4,
+          "samples_with_any": 4
+        }
+      },
+      "resolutions": {
+        "read": 1600,
+        "by_rule": {
+          "right_same_name": 1600,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "by_name": {
+          "right_same_name": 1600,
+          "right_other_name": 0,
+          "wrong_same_name": 0,
+          "wrong_other_name": 0,
+          "missed": 0,
+          "unresolved": 0,
+          "claimant_on_no_vehicle": 0,
+          "track_on_no_vehicle": 0
+        },
+        "set_against_none_missed": 0,
+        "set_against_none_unresolved": 0,
+        "claims_not_kept": 0
+      }
+    },
     "vehicles": [
       {
         "vehicle": 0,

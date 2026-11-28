@@ -20,6 +20,20 @@ jobs:
       - name: Information boundary
         run: python3 tools/check_boundary.py
 
+  # The release-only tests: the `#[ignore]`d ones, each a few full runs of a committed scenario, too long for the debug
+  # build `rust` tests in. No job ran them, so two failed unseen when a claim came to be read by position (v0.3.2) and
+  # every run became another run: one on a pinned count of Cut Off seed 1's takes, one on Valley Watch seed 1's wins
+  # (commits bf4f952 and 0305220 state each again by its premise). Seven tests today, in two binaries: 115 s of tests on
+  # the desktop's 20 threads (64 s and 51 s), 3 min 43 s with the release build of every test binary before them.
+  release-only:
+    name: release-only tests (ignored in the debug run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --workspace -- --ignored
+
   parity:
     runs-on: ubuntu-latest
     steps:
@@ -42,6 +56,19 @@ jobs:
         run: node tools/fixtures/alert-logs.mjs --check
       - name: The paired arms' readings (tools/metrics/arms-lib.mjs)
         run: node --test 'tools/metrics/*.test.mjs'
+      # The identity slice's committed readings (docs/perf/identity/), each held to itself with no run: the count's
+      # "before" and "after" are sound readings of its seven cells; the tuning grid's figures are its counts' and its
+      # choice the rule's; and the two probes beside it, on the radio channel and with the jammers on, are their
+      # counts' and their seeds'. Each is a reading of the commit it names and can be made again by a run on that
+      # commit alone, so no run is made here. The tests above pin the two readings' bytes and hold the gate's result
+      # to what `identity.mjs --gate` prints from them.
+      - name: The identity readings are sound (tools/metrics/identity.mjs, identity-tuning.mjs; no run)
+        run: |
+          node tools/metrics/identity.mjs --verify
+          node tools/metrics/identity.mjs --verify docs/perf/identity/after.json
+          node tools/metrics/identity-tuning.mjs --verify
+          node tools/metrics/identity-tuning.mjs --verify-radio
+          node tools/metrics/identity-tuning.mjs --verify-contested
       - name: Ridge Handoff, 100 seeds (spec §13)
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
@@ -80,16 +107,20 @@ jobs:
       - name: Contested measured region, 20 seeds (M2b D24)
         if: matrix.gate == 'interference-contested'
         run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true
-      # M2c Task 6 (D18; owner-approved, M2c-Q6). The bound is the first baseline's X(34) rounded up, committed in
-      # docs/perf/m2c/check-intent.json and never regenerated. 34 seeds took 43 s on the desktop's 20 threads (the
-      # runner's time is the release build plus that, as check-mast's is mostly the build).
+      # M2c Task 6 (D18; owner-approved, M2c-Q6). The bound, 1 s, was set from the first baseline: its X(34), 0.1 s,
+      # rounded up (docs/perf/m2c/check-intent.json as commit 585243d holds it). It is a constant here and does not
+      # move when that file is made again: the file now holds this gate's run on the code as it stands. 34 seeds took
+      # 43 s on the desktop's 20 threads (the runner's time is the release build plus that, as check-mast's is mostly
+      # the build).
       - name: Cut Off intent delivery, 34 seeds (M2c, D18)
         if: matrix.gate == 'intent'
         run: ./target/release/skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1
-      # M2c Tasks 9b and 10 (D6, D13; lead-approved, 2026-11-20). The bounds are the first baseline's X(60) and X(96) of 100,
-      # rounded up, committed in docs/perf/m2c/check-reconnect.json: its median is 18.7 s and its p90 23.1 s. The gate also
-      # fails on a seed with no episode, on more than 4 censored, and on any seed cut off again for 5 s or more after its
-      # heal. 100 seeds took 11 s on the desktop's 20 threads, on a busy machine.
+      # M2c Tasks 9b and 10 (D6, D13; lead-approved, 2026-11-20). The bounds, 20 s and 26 s, were set from the first
+      # baseline: its X(60) and X(96) of 100, rounded up, where its median was 18.7 s and its p90 23.1 s
+      # (docs/perf/m2c/check-reconnect.json as commit 325a67b holds it). They are constants here and do not move when
+      # that file is made again: the file now holds this gate's run on the code as it stands. The gate also fails on a
+      # seed with no episode, on more than 4 censored, and on any seed cut off again for 5 s or more after its heal.
+      # 100 seeds took 11 s on the desktop's 20 threads, on a busy machine.
       - name: Stranded time to reconnect, climb arm, 100 seeds (M2c, D6, D13)
         if: matrix.gate == 'reconnect'
         run: ./target/release/skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26

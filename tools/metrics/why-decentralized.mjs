@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Why decentralized (design note docs/specs/2026-11-22-why-decentralized.md and its three addenda): custody under four
+// Why decentralized (design note docs/specs/2026-11-22-why-decentralized.md and its four addenda): custody under four
 // arms as the network is disrupted. The decentralized team; a central controller whose drones fall back to the
 // auction; the same with each drone for itself; and the controller alone. Committed as
 // docs/perf/why-decentralized/sweep.json and its charts, sweep.svg, watched.svg and return.svg. Nothing here is timed,
-// so the files are the same on every machine. (The two earlier readings are kept beside them and this script does not
-// touch them: sweep-first.json and sweep-first.svg, of two arms, and sweep-second.json, of the four arms as they were
-// first defined.)
+// so the files are the same on every machine. (The three earlier readings are kept beside them and this script does
+// not touch them: sweep-first.json and sweep-first.svg, of two arms; sweep-second.json, of the four arms as they were
+// first defined; and sweep-third.json, of the four arms as the third addendum has them, read at commit 4bef17a, before
+// a claim was read by position.)
 // - The ideal baseline: Valley Watch on the ideal channel. If the central arm loses there to the decentralized team by
 //   more than two standard errors the script stops with nothing written: a baseline that loses with a perfect network
 //   is suspect.

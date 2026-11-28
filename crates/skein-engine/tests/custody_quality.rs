@@ -9,7 +9,9 @@
 //!   custodian's track under the first custodian's identity lies more than `DUPLICATE_MATCH_M`
 //!   from the vehicle (a cross-node identity collision: one identity names different tracks at
 //!   different nodes), or where that custodian has no track under it, or where its track under
-//!   it is on this vehicle too.
+//!   it is on this vehicle too. This is M1b's measure, and it reads slot 0 alone. The M2 spec's (§13) takes every slot
+//!   index, a vehicle being duplicated when two of its custodians share one, and is the evaluator's
+//!   (`Evaluation::identity`): this test makes that count again beside its own and holds the evaluator to it.
 //! - (b) what decision records hold: the number of `alternatives` at each drone's allocation round,
 //!   by activity, and how many searcher rounds include a `Hold` option.
 //! - (c) custody links, the station's (M2 §9; departure 5 retired). Wrong links: link-ticks whose
@@ -36,6 +38,7 @@
 
 use skein_autonomy::Duty;
 use skein_autonomy::station::Contact;
+use skein_engine::evaluator::EpisodeSummary;
 use skein_engine::frame::{LINK_MATCH_M, LINK_STRIDE};
 use skein_engine::scenario::{Scenario, ScenarioBundle};
 use skein_engine::sim::Sim;
@@ -95,6 +98,9 @@ struct Quality {
     ticks: u64,
     /// (a) Every duplicate custody episode, per vehicle, in end order.
     episodes: Vec<Episode>,
+    /// (a) The same over every slot index (M2 spec §13): the length of each episode in which two custodians of one
+    /// vehicle share a slot index.
+    every_index: Vec<u64>,
     /// (b) Allocation rounds by activity (0 custody, 1 handover, 2 search) and number of
     /// alternatives.
     alternatives: [BTreeMap<usize, u64>; 3],
@@ -142,12 +148,14 @@ fn classify(sim: &Sim, vehicle: Vec2, holders: &[(NodeId, TrackId)]) -> usize {
     class
 }
 
-fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
+/// `seed`'s run, measured, and the evaluator's own count of its duplicate custody.
+fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> (Quality, EpisodeSummary) {
     let b = bundle.as_ref();
     let mut sim = Sim::new(Arc::clone(bundle), seed);
     let round = TrackingParams::ticks(b.scenario.custody.round_period_s, DT);
     let mut q = Quality::default();
     let mut open = vec![Episode::default(); sim.vehicles().len()];
+    let mut open_every_index = vec![0u64; sim.vehicles().len()];
     let mut links = Vec::new();
     // Each tick's true vehicle positions, by tick (index 0 before the first step): a heartbeat's slot is compared with
     // truth at its report's tick (review m-1).
@@ -164,6 +172,8 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
             .map(|v| vehicles::pose(v, &b.roads, &b.terrain).0.horiz())
             .collect();
         let mut holders: Vec<Vec<(NodeId, TrackId)>> = vec![Vec::new(); truth.len()];
+        // Every custodian's slot index, per true vehicle.
+        let mut indices: Vec<Vec<u8>> = vec![Vec::new(); truth.len()];
         for d in sim.drones() {
             let Some(brain) = d.brain.custody() else {
                 continue;
@@ -171,16 +181,23 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
             let Duty::Custody { slot, .. } = brain.duty() else {
                 continue;
             };
-            if slot.index != 0 {
-                continue;
-            }
             let Some(track) = brain.perception().track(slot.track) else {
                 continue;
             };
             if let Some((k, gap)) = nearest_vehicle(&truth, track.est.pos())
                 && gap <= DUPLICATE_MATCH_M
             {
-                holders[k].push((d.id, slot.track));
+                indices[k].push(slot.index);
+                if slot.index == 0 {
+                    holders[k].push((d.id, slot.track));
+                }
+            }
+        }
+        for (k, on) in indices.iter().enumerate() {
+            if (0..on.len()).any(|i| on[..i].contains(&on[i])) {
+                open_every_index[k] += 1;
+            } else if open_every_index[k] > 0 {
+                q.every_index.push(std::mem::take(&mut open_every_index[k]));
             }
         }
         for (k, h) in holders.iter().enumerate() {
@@ -265,8 +282,9 @@ fn measure(bundle: &Arc<ScenarioBundle>, seed: u64) -> Quality {
         }
     }
     q.episodes.extend(open.into_iter().filter(|e| e.ticks > 0));
+    (q.every_index).extend(open_every_index.into_iter().filter(|&ticks| ticks > 0));
     assert_eq!(q.ticks, sim.duration_ticks(), "seed {seed} ran to the end");
-    q
+    (q, sim.evaluation().identity.duplicate_custody)
 }
 
 fn rounds(counts: &BTreeMap<usize, u64>) -> String {
@@ -297,7 +315,7 @@ fn custody_quality_on_valley_watch_is_reported() {
     let (mut link_ticks, mut wrong_links, mut silent_links, mut neighbour_links, mut close) =
         (0, 0, 0, 0, 0);
     for seed in 1..=3 {
-        let q = measure(&bundle, seed);
+        let (q, evaluator) = measure(&bundle, seed);
         link_ticks += q.link_ticks;
         wrong_links += q.wrong_links;
         silent_links += q.silent_links;
@@ -324,6 +342,37 @@ fn custody_quality_on_valley_watch_is_reported() {
             longest as f64 * DT
         );
         println!("      over-30 s vehicle-ticks by class: {}", classes(&long));
+        // The same over every slot index, which is the evaluator's count: made again here, and held to it.
+        let long_every: Vec<u64> = (q.every_index.iter().copied())
+            .filter(|&ticks| ticks > LONG_EPISODE_TICKS)
+            .collect();
+        let longest_every = q.every_index.iter().copied().max().unwrap_or(0);
+        println!(
+            "      over every slot index, as the evaluator counts it: {} episodes, {} vehicle-ticks; {} over 30 s \
+             covering {} vehicle-ticks; longest {longest_every} ticks ({:.1} s)",
+            q.every_index.len(),
+            q.every_index.iter().sum::<u64>(),
+            long_every.len(),
+            long_every.iter().sum::<u64>(),
+            longest_every as f64 * DT
+        );
+        assert_eq!(
+            (
+                evaluator.episodes,
+                evaluator.vehicle_ticks,
+                evaluator.over_30s,
+                evaluator.over_30s_vehicle_ticks,
+                (evaluator.longest_s / DT).round() as u64
+            ),
+            (
+                q.every_index.len() as u64,
+                q.every_index.iter().sum::<u64>(),
+                long_every.len() as u64,
+                long_every.iter().sum::<u64>(),
+                longest_every
+            ),
+            "seed {seed}: the evaluator's duplicate custody is this count over every slot index"
+        );
         println!(
             "  (b) alternatives per allocation round (count: rounds): custody {}; handover {}; \
              search {}, {} of them with a Hold option",

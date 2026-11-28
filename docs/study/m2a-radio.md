@@ -1,5 +1,9 @@
 # M2a Radio — study note
 
+2026-11-25: this note's figures are as read when it was written. The files it links have been made
+again since, on later code, and the table at its end, [Since this note](#since-this-note), lists
+what moved.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one covers M2a's engine part, branch `m2a-engine` at `3b55ea7`; code links point at that
@@ -997,3 +1001,21 @@ Because a track selection is the operator track it was made on, and the operator
   metric," FUSION 2017 (GOSPA, its cutoff c; §11.8).
 - K. Bernardin, R. Stiefelhagen, "Evaluating multiple object tracking performance: the CLEAR MOT
   metrics," *EURASIP Journal on Image and Video Processing*, 2008 (the correspondence threshold; §11.8).
+
+---
+
+## Since this note
+
+Since v0.3.2 a drone reads a teammate's claim by position, so every run is another run, and the
+files this note cites were made again on that code
+([design note](../specs/2026-11-24-identity-under-scarcity.md)).
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Cut Off, inside the cut, custody with the cut less ideal: −0.0244 (SE 0.0081), 12 of 20 seeds lower and 8 keeping more; 0.726 against 0.751; −0.0052 over the whole run | §7's table; §9, question 13 | −0.0161 (SE 0.0041), 18 of 20 seeds lower and 2 higher; 0.745 against 0.762; −0.0038 over the whole run. Question 13's "about 3 SE", its 4.7× and its share outside the window were worked from the old figures | [`arms.json`](../perf/m2a/arms.json), `cut_off_20_seeds` | `27efb11`. From `6533a12` to `11197a7` the file read −0.0227 (SE 0.0079), 12 of 20 |
+| Cut Off, seed 1: custody 0.917 before the cut, 0.774 at its lowest in it, 0.983 in the first 10 s after the heal | §7's table | 0.914, 0.748 and 0.990 | The same file, `cut_off_seed_1.around_the_cut` | `11197a7` |
+| Valley Watch (radio), seed 1: 129,406 receptions lost | §7's table | 155,684. Mesh contact is 0.99954 and the most hops 2, as they were | The same file, `valley_watch_radio_seed_1.mast_up.channel` | `27efb11`; 165,913 from `6533a12` to `11197a7` |
+| On Valley Watch (radio) custody is 0.8797 with the mast and without it | §11.6 | 0.8807 with it and without it, 5 vehicle-ticks of 144,000 apart (126,819 up, 126,814 off). Mesh contact is 0.99954 either way, as it was | The same file, `valley_watch_radio_seed_1` and `mast.reading` | `27efb11`; 0.8792 from `6533a12` to `11197a7` |
+| On Cut Off the heartbeat's p95 is 1.4 s with the mast up against 1.9 s off | §9, question 11 | 1.3 s up against 1.9 s off | The same file, `cut_off_seed_1`: `picture_age.heartbeat.p95_s` of the cut's two arms | `27efb11`; 1.5 s up from `6533a12` to `11197a7` |
+| Keep-station on Valley Watch, seeds 1–20: transfers 3,921 → 1,193, flips 268 → 36, chains 44 → 7, rapid 2,370 → 675, custody 0.8284 → 0.8330 | §2.4's table; §7's table; §9, question 10 | The pair is the rule's own before and after, and [`keep-station.json`](../perf/m2a/keep-station.json) still holds it. The same 20 seeds on the code as it is now: 1,155 transfers, 39 flips, 8 chains, 678 rapid, custody 0.8357 | [`custody.json`](../perf/m2b/custody.json): the seeds' `churn`, summed, and `mean` | `60c71d3`, in `keep-station.json` still |
+| Cut Off seed 1: D1·#13 enters the picture as T006 at tick 760 and is dropped at 3,299; T014 enters at 3,966 and takes T006's identity at 4,204 | §11.10, question 22 | The case was that run's. Cut Off seed 1 loses no track now (`4a0041f`): its alert count reads no lost track and no downgraded drop, and the alert logs' lost track is seed 10's T013, dropped at 3,297 | [`c-alerts.json`](../perf/m1-5/c-alerts.json), Cut Off seed 1's `fromLost` and `downgraded`; `tools/fixtures/alert-logs.mjs` | `85e2c2e`, in `web/src/ui/fixtures/alert-logs.json`, whose lost track was seed 1's T006 to tick 3,299 |

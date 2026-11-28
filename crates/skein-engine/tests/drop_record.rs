@@ -1,5 +1,5 @@
 //! A drop's last measurement and its likely duplicate on a committed scenario (M1.5 notes §3.1; M1.5c Task 1): Valley
-//! Watch seed 8 drops T007 at tick 1666 (T+02:46), last measured beside T005. Each drop's `last_measured` must be the
+//! Watch seed 29 drops T005 at tick 1615 (T+02:41), last measured beside T004. Each drop's `last_measured` must be the
 //! station ledger's record as of the tick before, rebuilt here from the operator picture by the ledger's own rule, and its
 //! `neighbor` the nearest other operator track within `LINK_MATCH_M` at that measurement, rebuilt from the trail layer,
 //! with the drop-tick fallback for a track younger than the measurement. If a behavior change moves this drop, pick a seed
@@ -90,9 +90,17 @@ fn nearest(
     best
 }
 
+// Every run moved when claims came to be read by position (v0.3.2), and the drop this stood on with it: Valley Watch
+// seed 8's T007, at tick 1666 beside T005. Found again by its premise once the identity gate had been read
+// (docs/specs/2026-11-24-identity-under-scarcity.md): a seed that still drops a track beside another. Drops are rarer
+// now. Of Valley Watch's seeds 1 to 40, six drop a track at all and three of those beside another: seed 10 (T006 at
+// tick 429), seed 17 (T003 at 1880) and seed 29, which the alert logs' fixture reads too
+// (tools/fixtures/alert-logs.mjs).
 #[test]
-fn valley_watch_seed_8_drops_t007_where_it_was_last_measured_beside_t005() {
-    let mut s = Sim::new(Arc::new(valley_watch()), 8);
+fn valley_watch_drops_a_track_where_it_was_last_measured_beside_another() {
+    /// The tick of the drop: T005's, last measured at 1317 beside T004, 45.3 m off.
+    const DROP: u64 = 1615;
+    let mut s = Sim::new(Arc::new(valley_watch()), 29);
     let mut rows = Vec::new();
     // The ledger's rule, per number: where its track stood at the end of the latest step in which its measurement tick
     // advanced, with that measurement tick; a merge keeps the more recent of the two (`PictureLedger::update`).
@@ -100,7 +108,7 @@ fn valley_watch_seed_8_drops_t007_where_it_was_last_measured_beside_t005() {
     // The picture at the end of the previous tick: a dropped track's coasted estimate.
     let mut before: BTreeMap<u32, (Vec2, u64)> = BTreeMap::new();
     let mut drops = Vec::new();
-    while s.tick() < 1666 {
+    while s.tick() < DROP {
         s.step();
         let t = s.tick();
         let now = picture(&s, &mut rows);
@@ -154,22 +162,16 @@ fn valley_watch_seed_8_drops_t007_where_it_was_last_measured_beside_t005() {
         records.retain(|number, _| now.contains_key(number));
         before = now;
     }
-    // The drop the release note names: T007, last measured at T+02:16.9 at (2540.4, 4199.5), beside T005 at 56.7 m.
-    let &(_, number, last, neighbor) = drops
+    // The premise, which the loop's checks stand on: the run's last tick drops a track, long after its last measurement,
+    // and that measurement was beside another track. Which track, where and how far are the run's, and not pinned.
+    let &(at, number, last, neighbor) = drops
         .last()
-        .expect("Valley Watch seed 8 drops a track by tick 1666");
-    assert_eq!(
-        (drops.last().map(|d| d.0), number, last.tick),
-        (Some(1666), 7, 1369),
-        "{drops:?}"
-    );
+        .expect("Valley Watch seed 29 drops a track by tick 1615");
+    assert_eq!(at, DROP, "{drops:?}");
+    assert!(last.tick < at, "{drops:?}");
+    let n = neighbor.expect("the dropped track was last measured beside another track");
     assert!(
-        (last.e - 2540.4).abs() < 0.05 && (last.n - 4199.5).abs() < 0.05,
-        "{last:?}"
-    );
-    let n = neighbor.expect("T007 was last measured beside another track");
-    assert!(
-        n.number == 5 && (n.distance_m - 56.68).abs() < 0.01,
-        "{n:?}"
+        n.number != number && n.distance_m > 0.0 && n.distance_m <= LINK_MATCH_M,
+        "T{number:03} beside {n:?}"
     );
 }

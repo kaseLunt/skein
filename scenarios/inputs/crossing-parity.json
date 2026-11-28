@@ -1,8 +1,8 @@
 [
   { "tick": 700, "input": { "SetPatrolArea": { "center": { "e": 1500.0, "n": 1500.0 }, "radius": 1000.0 } } },
-  { "tick": 1000, "input": { "SetTrackPriority": { "track": { "origin": 2, "seq": 5 }, "high": true } } },
+  { "tick": 1000, "input": { "SetTrackPriority": { "track": { "origin": 1, "seq": 2 }, "high": true } } },
   { "tick": 2000, "input": { "AddWatchArea": { "name": "North arm", "priority": 2.0, "polygon": [
     { "e": 1300.0, "n": 2000.0 }, { "e": 1700.0, "n": 2000.0 }, { "e": 1700.0, "n": 2700.0 }, { "e": 1300.0, "n": 2700.0 }
   ] } } },
-  { "tick": 3500, "input": { "SetTrackPriority": { "track": { "origin": 2, "seq": 5 }, "high": false } } }
+  { "tick": 3500, "input": { "SetTrackPriority": { "track": { "origin": 1, "seq": 2 }, "high": false } } }
 ]

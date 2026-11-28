@@ -15,30 +15,30 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 24.9,
-      "reconnect_s": 12.9,
+      "reconnect_s": 18.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 14.7,
-      "all_heard_s": 14.7,
+      "all_reconnected_s": 20.1,
+      "all_heard_s": 19.8,
       "credited": [
         3
       ],
       "climbs": [
         {
           "drone": 3,
-          "climbed_s": 29.0,
+          "climbed_s": 32.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 38.1,
+          "named_s": 44.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 12.1,
-      "order_after_heal_s": 2.3,
-      "custody": 0.9185925925925926,
+      "order_landed_s": 22.1,
+      "order_after_heal_s": 6.3,
+      "custody": 0.9417407407407407,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -52,21 +52,21 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 38.8,
-      "reconnect_s": 17.1,
+      "reconnect_s": 15.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.2,
-      "all_heard_s": 18.0,
+      "all_reconnected_s": 17.1,
+      "all_heard_s": 15.9,
       "credited": [
-        2
+        3
       ],
       "climbs": [
         {
-          "drone": 2,
-          "climbed_s": 45.0,
+          "drone": 3,
+          "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1,
+          "named_s": 54.1,
           "down_s": null,
           "one_way": false
         }
@@ -75,7 +75,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9518518518518518,
+      "custody": 0.9552222222222223,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -121,7 +121,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9421851851851851,
+      "custody": 0.9414074074074074,
       "exercised": {
         "climbs": 2,
         "descents": 0,
@@ -204,7 +204,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9566666666666667,
+      "custody": 0.9577407407407407,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -217,31 +217,31 @@
       "seed": 6,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 22.7,
-      "reconnect_s": 15.0,
+      "episode_start_s": 30.6,
+      "reconnect_s": 15.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 16.3,
-      "all_heard_s": 15.9,
+      "all_reconnected_s": 16.4,
+      "all_heard_s": 16.1,
       "credited": [
-        4
+        3
       ],
       "climbs": [
         {
-          "drone": 4,
-          "climbed_s": 29.0,
+          "drone": 3,
+          "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 38.1,
+          "named_s": 46.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 12.1,
-      "order_after_heal_s": 2.4,
-      "custody": 0.9588148148148147,
+      "order_landed_s": 5.7,
+      "order_after_heal_s": null,
+      "custody": 0.9632962962962962,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -254,19 +254,19 @@
       "seed": 7,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 44.0,
-      "reconnect_s": 12.5,
+      "episode_start_s": 38.0,
+      "reconnect_s": 17.6,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 13.8,
-      "all_heard_s": 12.7,
+      "all_reconnected_s": 19.0,
+      "all_heard_s": 18.5,
       "credited": [
-        3
+        5
       ],
       "climbs": [
         {
-          "drone": 3,
-          "climbed_s": 49.0,
+          "drone": 5,
+          "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
           "named_s": 56.1,
@@ -278,7 +278,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.969074074074074,
+      "custody": 0.964,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -291,22 +291,22 @@
       "seed": 8,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 24.7,
-      "reconnect_s": 17.8,
+      "episode_start_s": 26.5,
+      "reconnect_s": 23.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.3,
-      "all_heard_s": 18.1,
+      "all_reconnected_s": 25.4,
+      "all_heard_s": 24.1,
       "credited": [
-        2
+        6
       ],
       "climbs": [
         {
-          "drone": 2,
-          "climbed_s": 29.0,
+          "drone": 6,
+          "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1,
+          "named_s": 50.1,
           "down_s": null,
           "one_way": false
         }
@@ -314,8 +314,8 @@
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
-      "order_after_heal_s": 7.6,
-      "custody": 0.962074074074074,
+      "order_after_heal_s": 0.6,
+      "custody": 0.9583703703703703,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -352,7 +352,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9355925925925925,
+      "custody": 0.9354444444444444,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -383,15 +383,24 @@
           "named_s": 46.1,
           "down_s": null,
           "one_way": false
+        },
+        {
+          "drone": 5,
+          "climbed_s": 35.5,
+          "before_dbm": -102.0,
+          "after_dbm": -102.0,
+          "named_s": 48.1,
+          "down_s": null,
+          "one_way": false
         }
       ],
-      "climbed": 1,
+      "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9179629629629629,
+      "custody": 0.9380000000000001,
       "exercised": {
-        "climbs": 1,
+        "climbs": 2,
         "descents": 0,
         "one_way_climbs": 0,
         "relay_slot_ticks": 0,
@@ -426,7 +435,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9541111111111111,
+      "custody": 0.9527777777777778,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -463,7 +472,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9267777777777777,
+      "custody": 0.9260740740740742,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -500,7 +509,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.939962962962963,
+      "custody": 0.9427407407407408,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -513,22 +522,22 @@
       "seed": 14,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 42.8,
-      "reconnect_s": 18.8,
+      "episode_start_s": 38.9,
+      "reconnect_s": 21.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 21.0,
-      "all_heard_s": 19.7,
+      "all_reconnected_s": 22.8,
+      "all_heard_s": 22.8,
       "credited": [
-        5
+        2
       ],
       "climbs": [
         {
-          "drone": 5,
-          "climbed_s": 47.0,
+          "drone": 2,
+          "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 62.1,
+          "named_s": 60.1,
           "down_s": null,
           "one_way": false
         }
@@ -537,7 +546,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.8939259259259259,
+      "custody": 0.9587407407407408,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -550,31 +559,31 @@
       "seed": 15,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 30.8,
-      "reconnect_s": 17.1,
+      "episode_start_s": 46.7,
+      "reconnect_s": 13.3,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.8,
-      "all_heard_s": 18.8,
+      "all_reconnected_s": 15.2,
+      "all_heard_s": 15.2,
       "credited": [
-        2
+        1
       ],
       "climbs": [
         {
-          "drone": 2,
-          "climbed_s": 39.0,
+          "drone": 1,
+          "climbed_s": 51.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1,
+          "named_s": 60.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 22.1,
+      "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9646296296296297,
+      "custody": 0.9712592592592593,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -587,68 +596,22 @@
       "seed": 16,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 36.7,
-      "reconnect_s": 17.0,
+      "episode_start_s": 38.7,
+      "reconnect_s": 22.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.3,
-      "all_heard_s": 17.9,
+      "all_reconnected_s": 24.3,
+      "all_heard_s": 23.8,
       "credited": [
-        4
+        5
       ],
       "climbs": [
         {
-          "drone": 4,
-          "climbed_s": 41.0,
-          "before_dbm": -102.0,
-          "after_dbm": -102.0,
-          "named_s": 54.1,
-          "down_s": null,
-          "one_way": false
-        },
-        {
-          "drone": 1,
-          "climbed_s": 41.1,
+          "drone": 5,
+          "climbed_s": 43.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
           "named_s": 62.1,
-          "down_s": null,
-          "one_way": false
-        }
-      ],
-      "climbed": 2,
-      "order_s": 28.0,
-      "order_landed_s": 0.1,
-      "order_after_heal_s": null,
-      "custody": 0.954037037037037,
-      "exercised": {
-        "climbs": 2,
-        "descents": 0,
-        "one_way_climbs": 0,
-        "relay_slot_ticks": 72,
-        "relay_lapses": 0
-      }
-    },
-    {
-      "seed": 17,
-      "anchor_s": 0.5,
-      "blips": 0,
-      "episode_start_s": 44.8,
-      "reconnect_s": 21.1,
-      "later_cuts": 0,
-      "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 22.8,
-      "all_heard_s": 22.8,
-      "credited": [
-        2
-      ],
-      "climbs": [
-        {
-          "drone": 2,
-          "climbed_s": 51.0,
-          "before_dbm": -102.0,
-          "after_dbm": -102.0,
-          "named_s": 66.1,
           "down_s": null,
           "one_way": false
         }
@@ -657,7 +620,44 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9414814814814815,
+      "custody": 0.954037037037037,
+      "exercised": {
+        "climbs": 1,
+        "descents": 0,
+        "one_way_climbs": 0,
+        "relay_slot_ticks": 0,
+        "relay_lapses": 0
+      }
+    },
+    {
+      "seed": 17,
+      "anchor_s": 0.5,
+      "blips": 0,
+      "episode_start_s": 42.8,
+      "reconnect_s": 19.0,
+      "later_cuts": 0,
+      "longest_later_cut_s": 0.0,
+      "all_reconnected_s": 20.2,
+      "all_heard_s": 19.9,
+      "credited": [
+        3
+      ],
+      "climbs": [
+        {
+          "drone": 3,
+          "climbed_s": 47.0,
+          "before_dbm": -102.0,
+          "after_dbm": -102.0,
+          "named_s": 62.1,
+          "down_s": null,
+          "one_way": false
+        }
+      ],
+      "climbed": 1,
+      "order_s": 28.0,
+      "order_landed_s": 0.1,
+      "order_after_heal_s": null,
+      "custody": 0.9482962962962963,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -670,33 +670,42 @@
       "seed": 18,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 32.9,
-      "reconnect_s": 16.9,
+      "episode_start_s": 30.0,
+      "reconnect_s": 25.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.1,
-      "all_heard_s": 17.8,
+      "all_reconnected_s": 27.0,
+      "all_heard_s": 26.8,
       "credited": [
-        3
+        2
       ],
       "climbs": [
         {
-          "drone": 3,
-          "climbed_s": 37.0,
+          "drone": 2,
+          "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1,
+          "named_s": 56.1,
+          "down_s": null,
+          "one_way": false
+        },
+        {
+          "drone": 4,
+          "climbed_s": 55.0,
+          "before_dbm": -102.0,
+          "after_dbm": -102.0,
+          "named_s": 82.1,
           "down_s": null,
           "one_way": false
         }
       ],
-      "climbed": 1,
+      "climbed": 2,
       "order_s": 28.0,
-      "order_landed_s": 8.0,
+      "order_landed_s": 32.1,
       "order_after_heal_s": null,
-      "custody": 0.9504074074074075,
+      "custody": 0.9507407407407408,
       "exercised": {
-        "climbs": 1,
+        "climbs": 2,
         "descents": 0,
         "one_way_climbs": 0,
         "relay_slot_ticks": 0,
@@ -740,7 +749,7 @@
       "order_s": 28.0,
       "order_landed_s": 7.6,
       "order_after_heal_s": 0.0,
-      "custody": 0.9421481481481481,
+      "custody": 0.9388148148148149,
       "exercised": {
         "climbs": 2,
         "descents": 0,
@@ -754,7 +763,7 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 26.5,
-      "reconnect_s": 22.1,
+      "reconnect_s": 21.4,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
       "all_reconnected_s": 23.0,
@@ -776,8 +785,8 @@
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
-      "order_after_heal_s": 1.5,
-      "custody": 0.9323333333333332,
+      "order_after_heal_s": 2.2,
+      "custody": 0.9335555555555555,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -828,30 +837,30 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 20.9,
-      "reconnect_s": 20.6,
+      "reconnect_s": 18.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 22.1,
-      "all_heard_s": 21.1,
+      "all_reconnected_s": 20.1,
+      "all_heard_s": 19.8,
       "credited": [
-        6
+        3
       ],
       "climbs": [
         {
-          "drone": 6,
-          "climbed_s": 27.0,
+          "drone": 3,
+          "climbed_s": 25.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1,
+          "named_s": 40.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 17.5,
-      "order_after_heal_s": 4.0,
-      "custody": 0.9597407407407408,
+      "order_landed_s": 12.1,
+      "order_after_heal_s": 0.3,
+      "custody": 0.9627037037037036,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -888,7 +897,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9325925925925925,
+      "custody": 0.9323703703703704,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -925,7 +934,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.970925925925926,
+      "custody": 0.9736666666666668,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -939,30 +948,30 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 22.8,
-      "reconnect_s": 17.2,
+      "reconnect_s": 22.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.1,
-      "all_heard_s": 18.1,
+      "all_reconnected_s": 25.2,
+      "all_heard_s": 23.7,
       "credited": [
-        1
+        5
       ],
       "climbs": [
         {
-          "drone": 1,
-          "climbed_s": 27.0,
+          "drone": 5,
+          "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1,
+          "named_s": 46.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 12.1,
-      "order_after_heal_s": 0.1,
-      "custody": 0.9600370370370369,
+      "order_landed_s": 22.1,
+      "order_after_heal_s": 4.5,
+      "custody": 0.9596296296296295,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -999,7 +1008,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.2,
-      "custody": 0.9378148148148148,
+      "custody": 0.9353333333333333,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1012,31 +1021,31 @@
       "seed": 27,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 26.8,
-      "reconnect_s": 19.2,
+      "episode_start_s": 30.6,
+      "reconnect_s": 22.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 20.1,
-      "all_heard_s": 20.1,
+      "all_reconnected_s": 24.4,
+      "all_heard_s": 23.4,
       "credited": [
-        1
+        6
       ],
       "climbs": [
         {
-          "drone": 1,
-          "climbed_s": 31.0,
+          "drone": 6,
+          "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1,
+          "named_s": 54.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 22.1,
-      "order_after_heal_s": 4.1,
-      "custody": 0.9575185185185185,
+      "order_landed_s": 5.7,
+      "order_after_heal_s": null,
+      "custody": 0.9553703703703705,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1073,7 +1082,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9277037037037036,
+      "custody": 0.9342222222222222,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1110,7 +1119,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9255555555555555,
+      "custody": 0.9263703703703703,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1147,7 +1156,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.5,
-      "custody": 0.9097407407407406,
+      "custody": 0.9104814814814816,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1161,30 +1170,30 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 28.0,
-      "reconnect_s": 17.6,
+      "reconnect_s": 13.6,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 19.5,
-      "all_heard_s": 19.5,
+      "all_reconnected_s": 15.0,
+      "all_heard_s": 14.5,
       "credited": [
         5
       ],
       "climbs": [
         {
           "drone": 5,
-          "climbed_s": 33.0,
+          "climbed_s": 33.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 46.1,
+          "named_s": 42.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 22.1,
-      "order_after_heal_s": 4.5,
-      "custody": 0.9206296296296296,
+      "order_landed_s": 17.6,
+      "order_after_heal_s": 4.0,
+      "custody": 0.9187037037037037,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1221,7 +1230,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9663333333333334,
+      "custody": 0.967111111111111,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1258,7 +1267,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9494444444444444,
+      "custody": 0.9508518518518518,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1295,7 +1304,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9492962962962963,
+      "custody": 0.9528888888888889,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1308,12 +1317,12 @@
       "seed": 35,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 28.0,
-      "reconnect_s": 21.9,
+      "episode_start_s": 26.8,
+      "reconnect_s": 23.1,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 23.0,
-      "all_heard_s": 22.8,
+      "all_reconnected_s": 24.2,
+      "all_heard_s": 24.0,
       "credited": [
         2
       ],
@@ -1332,7 +1341,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 0.2,
-      "custody": 0.9501851851851852,
+      "custody": 0.9488148148148148,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1344,43 +1353,34 @@
     {
       "seed": 36,
       "anchor_s": 0.5,
-      "blips": 0,
-      "episode_start_s": 38.7,
-      "reconnect_s": 24.9,
+      "blips": 1,
+      "episode_start_s": 50.7,
+      "reconnect_s": 23.3,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 26.3,
-      "all_heard_s": 25.8,
+      "all_reconnected_s": 24.2,
+      "all_heard_s": 24.2,
       "credited": [
-        5
+        1
       ],
       "climbs": [
         {
-          "drone": 5,
-          "climbed_s": 45.5,
+          "drone": 1,
+          "climbed_s": 55.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1,
-          "down_s": null,
-          "one_way": false
-        },
-        {
-          "drone": 4,
-          "climbed_s": 63.0,
-          "before_dbm": -102.0,
-          "after_dbm": -102.0,
-          "named_s": 72.1,
+          "named_s": 74.1,
           "down_s": null,
           "one_way": false
         }
       ],
-      "climbed": 2,
+      "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 0.1,
+      "order_landed_s": 5.8,
       "order_after_heal_s": null,
-      "custody": 0.9436296296296295,
+      "custody": 0.9433333333333334,
       "exercised": {
-        "climbs": 2,
+        "climbs": 1,
         "descents": 0,
         "one_way_climbs": 0,
         "relay_slot_ticks": 0,
@@ -1452,7 +1452,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.953074074074074,
+      "custody": 0.9538518518518518,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1489,7 +1489,7 @@
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.6,
-      "custody": 0.9461481481481481,
+      "custody": 0.9475925925925925,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1526,7 +1526,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 4.4,
-      "custody": 0.9195185185185185,
+      "custody": 0.9168888888888889,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1543,8 +1543,8 @@
       "reconnect_s": 22.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 23.5,
-      "all_heard_s": 23.5,
+      "all_reconnected_s": 22.9,
+      "all_heard_s": 22.9,
       "credited": [
         1
       ],
@@ -1563,7 +1563,7 @@
       "order_s": 28.0,
       "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.9438888888888889,
+      "custody": 0.9425925925925925,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1614,18 +1614,18 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 28.8,
-      "reconnect_s": 19.2,
+      "reconnect_s": 19.1,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 20.1,
-      "all_heard_s": 20.1,
+      "all_reconnected_s": 20.2,
+      "all_heard_s": 20.0,
       "credited": [
-        1
+        2
       ],
       "climbs": [
         {
-          "drone": 1,
-          "climbed_s": 33.0,
+          "drone": 2,
+          "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
           "named_s": 48.1,
@@ -1635,9 +1635,9 @@
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 7.9,
+      "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9347037037037037,
+      "custody": 0.9369999999999999,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1674,7 +1674,7 @@
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": null,
-      "custody": 0.9466296296296296,
+      "custody": 0.9465925925925927,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1691,7 +1691,7 @@
       "reconnect_s": 16.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.3,
+      "all_reconnected_s": 18.9,
       "all_heard_s": 17.3,
       "credited": [
         6
@@ -1711,7 +1711,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9472592592592592,
+      "custody": 0.9454074074074074,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1748,7 +1748,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9522592592592591,
+      "custody": 0.9525555555555556,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1762,11 +1762,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 28.7,
-      "reconnect_s": 30.9,
+      "reconnect_s": 28.9,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 33.3,
-      "all_heard_s": 32.0,
+      "all_reconnected_s": 30.3,
+      "all_heard_s": 29.8,
       "credited": [
         5
       ],
@@ -1776,16 +1776,16 @@
           "climbed_s": 36.5,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 60.1,
+          "named_s": 58.1,
           "down_s": null,
           "one_way": false
         },
         {
-          "drone": 1,
-          "climbed_s": 53.0,
+          "drone": 3,
+          "climbed_s": 57.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 82.1,
+          "named_s": 74.1,
           "down_s": null,
           "one_way": false
         }
@@ -1794,7 +1794,7 @@
       "order_s": 28.0,
       "order_landed_s": 32.1,
       "order_after_heal_s": null,
-      "custody": 0.9232592592592592,
+      "custody": 0.931962962962963,
       "exercised": {
         "climbs": 2,
         "descents": 0,
@@ -1831,7 +1831,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9500000000000001,
+      "custody": 0.9486666666666667,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1844,31 +1844,31 @@
       "seed": 49,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 26.6,
-      "reconnect_s": 21.4,
+      "episode_start_s": 28.6,
+      "reconnect_s": 23.4,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 22.3,
-      "all_heard_s": 22.3,
+      "all_reconnected_s": 25.0,
+      "all_heard_s": 25.0,
       "credited": [
         1
       ],
       "climbs": [
         {
           "drone": 1,
-          "climbed_s": 31.0,
+          "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 48.1,
+          "named_s": 52.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 22.1,
-      "order_after_heal_s": 2.1,
-      "custody": 0.9533333333333333,
+      "order_landed_s": 28.0,
+      "order_after_heal_s": null,
+      "custody": 0.9527777777777778,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1905,7 +1905,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9248518518518519,
+      "custody": 0.9263703703703703,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1942,7 +1942,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9467037037037037,
+      "custody": 0.9474814814814815,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1979,7 +1979,7 @@
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": 0.0,
-      "custody": 0.9678148148148148,
+      "custody": 0.9662962962962963,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -1993,11 +1993,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 24.6,
-      "reconnect_s": 17.4,
+      "reconnect_s": 15.4,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.3,
-      "all_heard_s": 18.3,
+      "all_reconnected_s": 16.3,
+      "all_heard_s": 16.3,
       "credited": [
         1
       ],
@@ -2007,16 +2007,16 @@
           "climbed_s": 29.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 42.1,
+          "named_s": 40.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 18.0,
-      "order_after_heal_s": 4.0,
-      "custody": 0.9514814814814816,
+      "order_landed_s": 12.1,
+      "order_after_heal_s": 0.1,
+      "custody": 0.9532592592592594,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2053,7 +2053,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9476666666666667,
+      "custody": 0.9493333333333333,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2066,22 +2066,22 @@
       "seed": 55,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 36.6,
-      "reconnect_s": 15.3,
+      "episode_start_s": 46.5,
+      "reconnect_s": 23.4,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 16.4,
-      "all_heard_s": 16.2,
+      "all_reconnected_s": 24.5,
+      "all_heard_s": 24.3,
       "credited": [
         2
       ],
       "climbs": [
         {
           "drone": 2,
-          "climbed_s": 43.0,
+          "climbed_s": 51.8,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1,
+          "named_s": 70.1,
           "down_s": null,
           "one_way": false
         }
@@ -2090,7 +2090,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9555925925925927,
+      "custody": 0.9532592592592594,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2127,7 +2127,7 @@
       "order_s": 28.0,
       "order_landed_s": 17.6,
       "order_after_heal_s": 4.0,
-      "custody": 0.926148148148148,
+      "custody": 0.9364814814814815,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2164,7 +2164,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9342592592592593,
+      "custody": 0.9429629629629629,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2201,7 +2201,7 @@
       "order_s": 28.0,
       "order_landed_s": 5.9,
       "order_after_heal_s": null,
-      "custody": 0.9380000000000001,
+      "custody": 0.942037037037037,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2214,31 +2214,31 @@
       "seed": 59,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 38.5,
-      "reconnect_s": 17.1,
+      "episode_start_s": 30.0,
+      "reconnect_s": 19.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.5,
-      "all_heard_s": 18.0,
+      "all_reconnected_s": 21.5,
+      "all_heard_s": 21.5,
       "credited": [
-        5
+        3
       ],
       "climbs": [
         {
-          "drone": 5,
-          "climbed_s": 45.0,
+          "drone": 3,
+          "climbed_s": 35.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 56.1,
+          "named_s": 50.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 0.1,
+      "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.9507037037037037,
+      "custody": 0.9525555555555556,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2275,7 +2275,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9605185185185184,
+      "custody": 0.9628518518518518,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2312,7 +2312,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9546666666666667,
+      "custody": 0.953037037037037,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2349,7 +2349,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9227037037037037,
+      "custody": 0.9228518518518519,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2363,30 +2363,30 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 27.9,
-      "reconnect_s": 22.0,
+      "reconnect_s": 17.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 23.1,
-      "all_heard_s": 22.9,
+      "all_reconnected_s": 19.1,
+      "all_heard_s": 18.7,
       "credited": [
-        2
+        4
       ],
       "climbs": [
         {
-          "drone": 2,
-          "climbed_s": 33.0,
+          "drone": 4,
+          "climbed_s": 33.6,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 50.1,
+          "named_s": 46.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 5.5,
-      "order_after_heal_s": 0.0,
-      "custody": 0.9411481481481482,
+      "order_landed_s": 22.1,
+      "order_after_heal_s": 4.4,
+      "custody": 0.9466296296296296,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2400,21 +2400,21 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 38.6,
-      "reconnect_s": 25.4,
+      "reconnect_s": 21.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 27.1,
-      "all_heard_s": 27.1,
+      "all_reconnected_s": 22.4,
+      "all_heard_s": 21.9,
       "credited": [
-        1
+        5
       ],
       "climbs": [
         {
-          "drone": 1,
-          "climbed_s": 44.9,
+          "drone": 5,
+          "climbed_s": 47.7,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 64.1,
+          "named_s": 60.1,
           "down_s": null,
           "one_way": false
         }
@@ -2423,7 +2423,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9440740740740742,
+      "custody": 0.9492222222222222,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2460,7 +2460,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9242592592592592,
+      "custody": 0.9258888888888889,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2497,7 +2497,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 0.6,
-      "custody": 0.9371851851851852,
+      "custody": 0.939962962962963,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2534,7 +2534,7 @@
       "order_s": 28.0,
       "order_landed_s": 17.6,
       "order_after_heal_s": 4.0,
-      "custody": 0.9341111111111111,
+      "custody": 0.937037037037037,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2571,7 +2571,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.943925925925926,
+      "custody": 0.9436296296296297,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2585,32 +2585,41 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 26.8,
-      "reconnect_s": 17.2,
+      "reconnect_s": 23.2,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 18.1,
-      "all_heard_s": 18.1,
+      "all_reconnected_s": 24.1,
+      "all_heard_s": 24.1,
       "credited": [
         1
       ],
       "climbs": [
         {
           "drone": 1,
-          "climbed_s": 31.0,
+          "climbed_s": 31.6,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1,
+          "named_s": 50.1,
+          "down_s": null,
+          "one_way": false
+        },
+        {
+          "drone": 6,
+          "climbed_s": 31.6,
+          "before_dbm": -102.0,
+          "after_dbm": -102.0,
+          "named_s": 52.1,
           "down_s": null,
           "one_way": false
         }
       ],
-      "climbed": 1,
+      "climbed": 2,
       "order_s": 28.0,
       "order_landed_s": 7.7,
       "order_after_heal_s": 0.0,
-      "custody": 0.9436296296296297,
+      "custody": 0.9448518518518519,
       "exercised": {
-        "climbs": 1,
+        "climbs": 2,
         "descents": 0,
         "one_way_climbs": 0,
         "relay_slot_ticks": 0,
@@ -2654,7 +2663,7 @@
       "order_s": 28.0,
       "order_landed_s": 5.8,
       "order_after_heal_s": null,
-      "custody": 0.9318518518518518,
+      "custody": 0.9329259259259258,
       "exercised": {
         "climbs": 2,
         "descents": 0,
@@ -2691,7 +2700,7 @@
       "order_s": 28.0,
       "order_landed_s": 7.5,
       "order_after_heal_s": null,
-      "custody": 0.928074074074074,
+      "custody": 0.9281851851851851,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2728,7 +2737,7 @@
       "order_s": 28.0,
       "order_landed_s": 5.7,
       "order_after_heal_s": null,
-      "custody": 0.9326666666666666,
+      "custody": 0.9342592592592592,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2741,22 +2750,22 @@
       "seed": 73,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 76.0,
-      "reconnect_s": 17.7,
+      "episode_start_s": 62.0,
+      "reconnect_s": 19.5,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 20.0,
-      "all_heard_s": 19.6,
+      "all_reconnected_s": 21.7,
+      "all_heard_s": 20.0,
       "credited": [
-        4
+        6
       ],
       "climbs": [
         {
-          "drone": 4,
-          "climbed_s": 81.0,
+          "drone": 6,
+          "climbed_s": 71.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 94.1,
+          "named_s": 82.1,
           "down_s": null,
           "one_way": false
         }
@@ -2765,7 +2774,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9234444444444444,
+      "custody": 0.9211111111111112,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2783,7 +2792,7 @@
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
       "all_reconnected_s": 22.3,
-      "all_heard_s": 22.3,
+      "all_heard_s": 21.3,
       "credited": [
         6
       ],
@@ -2802,7 +2811,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9246666666666666,
+      "custody": 0.9364814814814815,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2839,7 +2848,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9538148148148148,
+      "custody": 0.9534444444444444,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2852,31 +2861,31 @@
       "seed": 76,
       "anchor_s": 0.5,
       "blips": 0,
-      "episode_start_s": 30.0,
-      "reconnect_s": 23.6,
+      "episode_start_s": 28.5,
+      "reconnect_s": 23.5,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 25.7,
-      "all_heard_s": 25.7,
+      "all_reconnected_s": 24.4,
+      "all_heard_s": 24.4,
       "credited": [
-        5
+        1
       ],
       "climbs": [
         {
-          "drone": 5,
-          "climbed_s": 35.0,
+          "drone": 1,
+          "climbed_s": 33.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 54.1,
+          "named_s": 52.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 32.1,
+      "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.9534074074074074,
+      "custody": 0.9465555555555557,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2913,7 +2922,7 @@
       "order_s": 28.0,
       "order_landed_s": 17.5,
       "order_after_heal_s": null,
-      "custody": 0.920111111111111,
+      "custody": 0.960962962962963,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -2950,7 +2959,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.1,
-      "custody": 0.9145925925925926,
+      "custody": 0.9207777777777778,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3010,11 +3019,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 44.7,
-      "reconnect_s": 21.2,
+      "reconnect_s": 21.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
       "all_reconnected_s": 22.3,
-      "all_heard_s": 22.1,
+      "all_heard_s": 22.2,
       "credited": [
         2
       ],
@@ -3033,7 +3042,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9475925925925925,
+      "custody": 0.9502222222222222,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3070,7 +3079,7 @@
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 0.5,
-      "custody": 0.9293333333333335,
+      "custody": 0.9317037037037036,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3107,7 +3116,7 @@
       "order_s": 28.0,
       "order_landed_s": 12.1,
       "order_after_heal_s": 1.6,
-      "custody": 0.9372222222222222,
+      "custody": 0.9402962962962963,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3144,7 +3153,7 @@
       "order_s": 28.0,
       "order_landed_s": 18.0,
       "order_after_heal_s": 4.0,
-      "custody": 0.9358888888888889,
+      "custody": 0.9365185185185184,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3181,7 +3190,7 @@
       "order_s": 28.0,
       "order_landed_s": 17.8,
       "order_after_heal_s": 4.0,
-      "custody": 0.9363703703703704,
+      "custody": 0.9402592592592592,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3195,11 +3204,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 40.9,
-      "reconnect_s": 24.8,
+      "reconnect_s": 22.8,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 26.6,
-      "all_heard_s": 26.6,
+      "all_reconnected_s": 24.1,
+      "all_heard_s": 23.7,
       "credited": [
         4
       ],
@@ -3209,27 +3218,18 @@
           "climbed_s": 45.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 66.1,
-          "down_s": null,
-          "one_way": false
-        },
-        {
-          "drone": 5,
-          "climbed_s": 65.5,
-          "before_dbm": -102.0,
-          "after_dbm": -102.0,
-          "named_s": 80.1,
+          "named_s": 64.1,
           "down_s": null,
           "one_way": false
         }
       ],
-      "climbed": 2,
+      "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9309629629629629,
+      "custody": 0.9311851851851851,
       "exercised": {
-        "climbs": 2,
+        "climbs": 1,
         "descents": 0,
         "one_way_climbs": 0,
         "relay_slot_ticks": 0,
@@ -3264,7 +3264,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.951037037037037,
+      "custody": 0.949925925925926,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3282,7 +3282,7 @@
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
       "all_reconnected_s": 18.1,
-      "all_heard_s": 17.9,
+      "all_heard_s": 17.7,
       "credited": [
         6
       ],
@@ -3301,7 +3301,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.9371111111111111,
+      "custody": 0.9349259259259259,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3338,7 +3338,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9545925925925927,
+      "custody": 0.9553703703703703,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3375,7 +3375,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9235925925925926,
+      "custody": 0.9261851851851852,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3389,11 +3389,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 28.0,
-      "reconnect_s": 22.5,
+      "reconnect_s": 21.5,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
       "all_reconnected_s": 23.0,
-      "all_heard_s": 22.5,
+      "all_heard_s": 22.0,
       "credited": [
         6
       ],
@@ -3411,8 +3411,8 @@
       "climbed": 1,
       "order_s": 28.0,
       "order_landed_s": 22.1,
-      "order_after_heal_s": 0.0,
-      "custody": 0.9484444444444445,
+      "order_after_heal_s": 0.6,
+      "custody": 0.949,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3449,7 +3449,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9417777777777777,
+      "custody": 0.9422222222222222,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3495,7 +3495,7 @@
       "order_s": 28.0,
       "order_landed_s": 32.1,
       "order_after_heal_s": 6.6,
-      "custody": 0.9427037037037037,
+      "custody": 0.9427777777777778,
       "exercised": {
         "climbs": 2,
         "descents": 0,
@@ -3509,35 +3509,35 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 30.5,
-      "reconnect_s": 13.1,
+      "reconnect_s": 19.2,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 15.5,
-      "all_heard_s": 14.0,
+      "all_reconnected_s": 21.3,
+      "all_heard_s": 20.4,
       "credited": [
-        5
+        4
       ],
       "climbs": [
         {
-          "drone": 5,
-          "climbed_s": 35.0,
+          "drone": 4,
+          "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 44.1,
+          "named_s": 50.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 5.7,
+      "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9463333333333334,
+      "custody": 0.9634074074074074,
       "exercised": {
         "climbs": 1,
         "descents": 0,
         "one_way_climbs": 0,
-        "relay_slot_ticks": 46,
+        "relay_slot_ticks": 0,
         "relay_lapses": 0
       }
     },
@@ -3546,11 +3546,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 26.0,
-      "reconnect_s": 14.0,
+      "reconnect_s": 16.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 15.8,
-      "all_heard_s": 15.8,
+      "all_reconnected_s": 16.9,
+      "all_heard_s": 16.9,
       "credited": [
         1
       ],
@@ -3560,16 +3560,16 @@
           "climbed_s": 31.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 40.1,
+          "named_s": 42.1,
           "down_s": null,
           "one_way": false
         }
       ],
       "climbed": 1,
       "order_s": 28.0,
-      "order_landed_s": 12.1,
-      "order_after_heal_s": 0.1,
-      "custody": 0.9400740740740741,
+      "order_landed_s": 18.0,
+      "order_after_heal_s": 4.0,
+      "custody": 0.9515185185185185,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3606,7 +3606,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9417407407407407,
+      "custody": 0.9404074074074075,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3643,7 +3643,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9505925925925927,
+      "custody": 0.9527407407407407,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3680,7 +3680,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": 3.6,
-      "custody": 0.9321851851851851,
+      "custody": 0.9423333333333334,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3694,11 +3694,11 @@
       "anchor_s": 0.5,
       "blips": 0,
       "episode_start_s": 32.0,
-      "reconnect_s": 20.0,
+      "reconnect_s": 18.0,
       "later_cuts": 0,
       "longest_later_cut_s": 0.0,
-      "all_reconnected_s": 20.9,
-      "all_heard_s": 20.9,
+      "all_reconnected_s": 19.5,
+      "all_heard_s": 19.5,
       "credited": [
         1
       ],
@@ -3708,7 +3708,7 @@
           "climbed_s": 37.0,
           "before_dbm": -102.0,
           "after_dbm": -102.0,
-          "named_s": 52.1,
+          "named_s": 50.1,
           "down_s": null,
           "one_way": false
         }
@@ -3717,7 +3717,7 @@
       "order_s": 28.0,
       "order_landed_s": 5.5,
       "order_after_heal_s": null,
-      "custody": 0.943888888888889,
+      "custody": 0.9433703703703703,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3754,7 +3754,7 @@
       "order_s": 28.0,
       "order_landed_s": 22.1,
       "order_after_heal_s": null,
-      "custody": 0.9506296296296296,
+      "custody": 0.9548888888888888,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3791,7 +3791,7 @@
       "order_s": 28.0,
       "order_landed_s": 0.1,
       "order_after_heal_s": null,
-      "custody": 0.9351481481481482,
+      "custody": 0.9435925925925925,
       "exercised": {
         "climbs": 1,
         "descents": 0,
@@ -3804,23 +3804,23 @@
   "no_episode": 0,
   "censored": 0,
   "later_cut_seeds": 0,
-  "blips": 1,
-  "median_s": 18.7,
-  "p90_s": 23.1,
+  "blips": 2,
+  "median_s": 19.1,
+  "p90_s": 23.3,
   "bounds": {
     "median_s": 20.0,
     "p90_s": 26.0
   },
-  "baseline": true,
-  "orders_in_episode": 34,
-  "order_after_heal_median_s": 3.6,
-  "order_after_heal_max_s": 7.6,
-  "custody_mean": 0.942125925925926,
+  "baseline": false,
+  "orders_in_episode": 31,
+  "order_after_heal_median_s": 4.0,
+  "order_after_heal_max_s": 6.6,
+  "custody_mean": 0.9451300000000006,
   "exercised": {
     "climbs": 110,
     "descents": 0,
     "one_way_climbs": 0,
-    "relay_slot_ticks": 118,
+    "relay_slot_ticks": 0,
     "relay_lapses": 0
   },
   "passed": true
