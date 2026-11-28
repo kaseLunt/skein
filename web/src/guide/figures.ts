@@ -39,7 +39,7 @@ export interface RunFigure {
 
 /** The run's own figures, step by step. */
 export const RUN_FIGURES: readonly (readonly RunFigure[])[] = [
-  // Step 1: Valley Watch seed 1. 11/12 from tick 3315 to 3865; the twelfth vehicle is in the count from 3866.
+  // Step 1: Valley Watch seed 7. 11/12 from tick 4298 to 4569; the twelfth vehicle is in the count from 4570, to 5050.
   [
     { caption: 1, says: '11/12 held', read: { at: 'custody' }, shows: '11/12 held' },
     { caption: 1, says: '1 untracked', read: { at: 'breakdown' }, shows: '1 untracked' },

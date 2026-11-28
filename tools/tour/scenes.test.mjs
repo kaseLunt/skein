@@ -52,7 +52,7 @@ test('a compass point in words: the nearest of eight, clockwise from north, each
 
 test('the committed record is the search’s own: its rule, five steps in the tour’s order, each on a seed of 1 to 20', () => {
   assert.equal(record.generator, 'node tools/tour/scenes.mjs');
-  assert.deepEqual([record.tick_hz, record.seeds, record.search_ticks], [10, 20, 4200]);
+  assert.deepEqual([record.tick_hz, record.seeds, record.search_ticks], [10, 20, 4800]);
   assert.deepEqual(record.steps.map((s) => s.step), [1, 2, 3, 4, 5]);
   assert.deepEqual(record.steps.map((s) => s.scenario), ['scenarios/valley-watch.json', 'scenarios/valley-watch.json', 'scenarios/valley-watch-contested.json', 'scenarios/cut-off.json', 'scenarios/stranded.json']);
   for (const s of record.steps) {

@@ -85,7 +85,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 describe('the tour’s steps against the committed scenarios (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   test('five steps, one per moment, in the design’s order', () => {
     expect(STEPS.map((s) => s.title)).toEqual(['Held at a glance', 'Hand off before losing sight', 'Jammed', 'Cut off, still working', 'Cut off by terrain, back by itself']);
-    expect(STEPS.map((s) => `${s.scenario} ${s.seed}`)).toEqual(['/valley-watch.json 1', '/valley-watch.json 5', '/valley-watch-contested.json 1', '/cut-off.json 1', '/stranded.json 1']);
+    expect(STEPS.map((s) => `${s.scenario} ${s.seed}`)).toEqual(['/valley-watch.json 7', '/valley-watch.json 5', '/valley-watch-contested.json 1', '/cut-off.json 1', '/stranded.json 1']);
     // Each is the scene the search found by the step's premise (`tools/tour/scenes.mjs`): its scenario and its seed.
     const found = scenes();
     expect([found.generator, found.tick_hz]).toEqual(['node tools/tour/scenes.mjs', 10]);
@@ -240,9 +240,12 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     const drone = (id: number) => ({ kind: 'drone', id });
 
     // Step 1. The count one short from before the step opens to the tick the last vehicle's track is confirmed, where the
-    // caption that says so starts; and whole from there past that caption's last tick.
+    // caption that says so starts; and whole from there to the end of the step, the last caption read at the step's speed:
+    // no count the captions do not teach is on screen while the step is read.
     expect(s1.vehicles).toBe(scenarioOf(glance).vehicles.count);
     expect([glance.start * 10 >= s1.short_from_tick, tickOf(glance.captions[2]), lastTick(glance, 2) <= s1.whole_through_tick]).toEqual([true, s1.found_tick, true]);
+    const read = tickOf(glance.captions[3]) + Math.ceil(readingSeconds(glance.captions[3].text) * glance.speed * 10);
+    expect([glance.captions.length, glance.captions.every((x) => x.speed === undefined), read <= s1.whole_through_tick]).toEqual([4, true, true]);
     expect([glance.captions[1].text.includes(`${s1.vehicles - 1}/${s1.vehicles} held`), glance.captions[2].text.startsWith(`${s1.vehicles}/${s1.vehicles} held: a drone has just found the twelfth vehicle`)]).toEqual([true, true]);
 
     // Step 2. The step opens with the old custodian alone on the row and the count standing, and its first caption ends
@@ -407,8 +410,8 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
     expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
     // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
-    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([196, 98, 35, 5]);
-    // Five minutes with a second to spare: the sum is under five and a half, where the minutes said would turn to six.
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 98, 35, 5]);
+    // Five minutes with a second and a half to spare: the sum is under five and a half, where the minutes said would turn to six.
     expect(tourSeconds()).toBeLessThan(330);
     // Wherever the length is written, it is this one.
     const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TOUR_MINUTES];

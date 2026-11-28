@@ -10,13 +10,14 @@
 //
 // The rule for every step: the step's own scenario; seeds 1 to 20 in order (seed 1 first, the seed every other scene
 // link uses); in a seed, the earliest tick that meets the premise; the first seed that has one. Only a run's first
-// seven minutes are searched (SEARCH_TICKS): the page simulates to a step's start before it shows it, and a later
-// scene would keep a visitor waiting longer than the tour's latest one does now.
+// eight minutes are searched (SEARCH_TICKS): the page simulates to a step's start before it shows it, 8.5 s on the
+// desktop for a fifty-drone scene seven minutes in, and a later scene would keep a visitor waiting ten seconds or more.
 //
 // The premises, each written out where it is tested below:
 //   1 Held at a glance (Valley Watch): the station's count stands one short of the scenario's vehicles, every track
 //     held and one vehicle untracked, long enough to read two captions; then the last vehicle's track is confirmed and
-//     the count stands at all of them held long enough to read a third.
+//     the count stands at all of them held to the end of the step, the reading of the caption that says so and of the
+//     last one after it. So no count the captions do not teach is on screen while the step is read.
 //   2 Hand off before losing sight (Valley Watch): a drone that has held a vehicle's one slot for 20 s or more is
 //     outbid, predicting the loss of its line of sight, by a drone that won the slot from it within the two seconds
 //     before; it hands over within ten seconds; the station's row names both on the tick it is outbid and the newcomer
@@ -31,8 +32,8 @@
 //     drone climbs after it and the station hears that drone, then all six; the station's count of the order becomes
 //     whole; and then the count of vehicles stands at all of them held for half a minute.
 //
-// Build the Node package first (`bash tools/parity/parity.sh` does). 76 s on the desktop: step 2's search, four seeds
-// with no such handover before the fifth, is 50 s of it.
+// Build the Node package first (`bash tools/parity/parity.sh` does). About two and a half minutes on the desktop: step
+// 1's search, six seeds with no such scene before the seventh, and step 2's, four before the fifth, are most of it.
 //   node tools/tour/scenes.mjs           search, and rewrite docs/perf/tour/scenes.json
 //   node tools/tour/scenes.mjs --check   search, and fail if the committed file differs
 //   node tools/tour/scenes.mjs --step N  search for step N alone and print what is found; writes nothing
@@ -61,14 +62,17 @@ const HANDOVER = 4;
 
 const HZ = 10;
 const SEEDS = 20;
-/** A run's first seven minutes: the tour's latest moment is Cut Off's heal, at T+07:00. */
-const SEARCH_TICKS = 4200;
+/** A run's first eight minutes: a step that started later would take ten seconds or more to load. */
+const SEARCH_TICKS = 4800;
 
 /** How long each premise must stand, s: at least what the captions written for it take to read (`steps.test.ts` holds each caption inside the stretch found). */
 const P = {
-  /** Step 1: the count one short, before the last vehicle is found; then whole, after. */
+  /**
+   * Step 1: the count one short, before the last vehicle is found, for its first two captions (10 s and 13 s at 1×); then
+   * whole, after, to the end of the step: the caption that says so and the last one, read at 1× (5.3 s and 11.7 s).
+   */
   short_s: 24,
-  whole_s: 6,
+  whole_s: 18,
   /** Step 2: the old custodian's hold before it is outbid; the newcomer's win before that tick, at most; the handover, at most. */
   held_s: 20,
   won_within_s: 2,
@@ -144,7 +148,8 @@ function firstSeed(find) {
  * Step 1. On every tick of `short_s` seconds the count stands at N − 1 held of N − 1 tracks, N the scenario's vehicles:
  * every track held, one vehicle untracked. On the next tick a track is confirmed (`TrackConfirmed`), the count is N held
  * of N tracks and the evaluator counts N vehicles in custody, so the track is the last vehicle's and no duplicate; and
- * the count stands at N of N on every tick of `whole_s` seconds from there.
+ * the count stands at N of N on every tick of `whole_s` seconds from there, the rest of the step. Seed 1 has the first
+ * part at tick 3,866 and not the second: a duplicate track is confirmed 6.5 s on, and the count reads 13 of 12.
  */
 function heldAtAGlance(seed) {
   const { sim, scenario } = open('scenarios/valley-watch.json', seed);
@@ -152,7 +157,8 @@ function heldAtAGlance(seed) {
   const counts = [];
   const confirmed = new Map();
   const evaluator = [];
-  while (Number(sim.tick()) < SEARCH_TICKS + P.whole_s * HZ) {
+  // Read for a minute past the search's end, so a stretch that begins at its edge is followed to where it ends.
+  while (Number(sim.tick()) < SEARCH_TICKS + 60 * HZ) {
     sim.step();
     const r = read(sim);
     counts[r.tick] = `${r.held}/${r.tracks}`;
