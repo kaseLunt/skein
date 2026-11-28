@@ -99,7 +99,7 @@ flowchart LR
   labels, an alert queue that follows ISA-18.2, an MGRS grid, and a snapshot every ten seconds so
   any seek is exact.
 
-The design is in [docs/specs](docs/specs/). Each part has a study note that explains the idea, the
+The architecture walkthrough is in [docs/architecture-walkthrough.md](docs/architecture-walkthrough.md), and the detailed design is in [docs/specs](docs/specs/). Each part has a study note that explains the idea, the
 equations, the tuning and the limits: [sensing and tracking](docs/study/m1a-sense-and-track.md),
 [search and custody](docs/study/m1b-search-and-custody.md), [the radio](docs/study/m2a-radio.md),
 [jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md) and
@@ -249,9 +249,7 @@ cd web && npm test && npm run build && npm run smoke
 
 ## How it was built
 
-Skein was built by one engineer directing AI coding agents: agents wrote the plans, the code and
-the reviews, and a human made the decisions. The method, the numbers and what went wrong are in
-[docs/how-it-was-built.md](docs/how-it-was-built.md).
+Skein was architected and verified by one systems engineer directing AI coding agents under compiler-enforced invariants and independent cleanroom evaluation. The method, the numbers and what went wrong are in [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## Credits and license
 
