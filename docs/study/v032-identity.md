@@ -657,7 +657,8 @@ How that was done is part of what was built, and each commit's message says what
   `--check` now refuses to run, since on this code it would overwrite a reading of another behaviour (`c84ae23`).
 - **Records stay as written.** A study note of an earlier milestone is the record of what was read then. Five of
   them gained a dated line under the title and a table at the end, "Since this note", of what each figure reads now,
-  its file and the commit that last held the note's figure (`e1ca54e` to `4e8784d`).
+  its file and the commit that last held the note's figure (`e1ca54e` to `4e8784d`). The M1, M1b and v0.3 notes
+  gained theirs after this note was first written. The M1a note has none.
 
 **Tests, found again by premise.** A test that pins a moment of a run says, when it fails after a change of
 behaviour, only that the moment is gone. Each such test was restated by what it is for, and the moment found again.
