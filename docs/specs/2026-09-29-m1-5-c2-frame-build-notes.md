@@ -581,6 +581,18 @@ are committed as `docs/perf/m1-5/d-five-seconds.json` (`191bbac`), and the captu
 five-second shots read the same three answers off the screen and list the areas named. The smoke
 suite's swarm gate holds the "where" answer: at both ticks, at the 1600 × 900 fit, every area with
 three or more drones inside has its label on screen, reading the Areas list's count (OD42 1, OD43 1).
+*As built (2026-11-28, v0.3.2):* the gate holds what rule 4 promises and no more. At both ticks every such
+area has its label on screen reading the list's count, or the solver's record of that frame
+(`window.__skeinLabelPlaces`, a reading for the tests that replays the solver's rules against what stood
+when the label's turn came) shows the label written with that count and every place it could have stood
+in refused, the far places with their leaders among them, each as the rule allows: in a neighbour, just
+inside where its box does not fit, over a symbol, or by a label or a leader placed at a higher rank. An
+area with a free place in the record is missing, as before. Since a claim is read by position the default
+run has one such area: at T+05:10 Junction watch, P1 with three drones inside, is unnamed. Its outline is
+70 px across at that fit and its label is wider, so none of the 24 places just inside it is one; of the
+32 others, 8 stand in a neighbour, 21 over a symbol (three held tracks', T010, T013 and T015, the ground
+station's, and a searching drone's, D2), and 3 are held by custody drones' labels (D37's, and D14's
+leader), which outrank an area's. The gate held on the run before by that run's geometry.
 Three fresh visitors took the test; each answered five of six, each missing a different "where", so
 criterion 2 is recorded as not met (the M1.5d release note). The committed key holds the answers
 alone; the capture's `d-five-seconds.json` also writes the areas named and each fit's reading (`named`,

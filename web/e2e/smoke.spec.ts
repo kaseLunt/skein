@@ -20,6 +20,7 @@ import { type StripForms, type StripWidths, stripLayout } from '../src/ui/stripL
 import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
 import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
+import type { LabelRead } from '../src/ui/LabelLayer';
 import { PRIORITY } from '../src/ui/labels';
 import { TRACK_AGE_TITLE } from '../src/ui/lists';
 import { FRAME } from '../src/ui/layout';
@@ -5258,7 +5259,7 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
-test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, or has no place for it by design §9 rule 4, as the solver's record of the frame shows; every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
@@ -5296,6 +5297,12 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
           .map((el) => ({ shown: el.querySelector('.l1')?.firstChild?.textContent ?? '', heard: el.textContent ?? '' })),
       { start: KEY.area, span: KEY_SPAN },
     );
+    // The solver's own record of the same frame for every area's label, in the stage's order (`window.__skeinLabelPlaces`, a
+    // reading for the tests): each place the label could have stood in and what refused it.
+    const records = await page.evaluate((start) => {
+      const read = (window as unknown as { __skeinLabelPlaces(key: number): LabelRead | null }).__skeinLabelPlaces;
+      return window.__skeinAreas.anchors.map((_, k) => read(start + k));
+    }, KEY.area);
     // Every area's count as the Areas list shows it (`44 inside`), as `d-five-seconds.json` reads it.
     await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
     const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
@@ -5306,12 +5313,43 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
     const swarm = counts.filter((r) => (inside.get(r.name) ?? 0) >= 3).map((r) => r.name);
     expect(swarm.length, `areas with three or more drones inside at tick ${tick}`).toBeGreaterThan(0);
     // Where the swarm works: named, with its count (`Highway corridor · P2 · 44`).
-    missing[tick] = swarm.filter((name) =>
+    const unnamed = swarm.filter((name) =>
       labels.every((l) => {
         const parts = l.shown.split(' · ');
         return parts.length !== 3 || parts[0] !== name || !/^P[12]$/.test(parts[1]) || parts[2] !== String(inside.get(name));
       }),
     );
+    // Or left unnamed as design §9 rule 4 allows, and no otherwise (the lead's ruling, 2026-11-28): the frame holds the
+    // area's label, written with the list's count, and the solver's record shows no place for it. Every place it could
+    // have stood in is refused, the far places with their leaders among them, each for a reason the rule gives: no place of
+    // its own (in a neighbour; just inside, where its box does not fit; off the stage or under its chrome; over a symbol,
+    // which no label under an alert's rank may cover), or a label, or a label's leader, placed before it at a higher rank.
+    // An area the solver could have named and did not has a free place in the record, and is missing. On the default run
+    // since v0.3.2 that is Junction watch at T+05:10: three drones inside an outline 70 px across, narrower than its label.
+    const outranked = (r: LabelRead) =>
+      r.places.every(
+        (p) =>
+          p.refused !== null &&
+          (['in a neighbour', 'not wholly inside its outline', 'point off the stage', 'off the stage', 'chrome', 'symbol'].includes(p.refused) || ((p.refused === 'label' || p.refused === 'leader') && p.rank !== null && p.rank > r.priority)),
+      );
+    const noPlace = unnamed.filter((name) => {
+      const r = records.find((x) => x !== null && new RegExp(`^${name} · P[12] · ${inside.get(name)}$`).test(x.text));
+      return r !== undefined && r !== null && !r.shown && r.places.some((p) => p.far) && r.places.some((p) => !p.far) && outranked(r);
+    });
+    missing[tick] = unnamed.filter((name) => !noPlace.includes(name));
+    // The swarm is named somewhere on every frame read: the allowance never empties the map of its areas.
+    expect(swarm.length - unnamed.length, `areas with three or more drones inside named on the map at tick ${tick}`).toBeGreaterThan(0);
+    for (const name of noPlace) {
+      const r = records.find((x) => x !== null && x.text.startsWith(`${name} · `))!;
+      const held = new Map<string, number>();
+      for (const q of r.places) {
+        const what = `${q.refused}${q.leader ? ' (its leader)' : ''}${q.blocker === '' ? '' : `: ${q.blocker.replace(/\s+/g, ' ')}${q.rank === null ? '' : `, rank ${q.rank}`}`}`;
+        held.set(what, (held.get(what) ?? 0) + 1);
+      }
+      const description = `tick ${tick}: "${r.text}" (rank ${r.priority}) has no place among ${r.places.length}: ${[...held].map(([what, n]) => `${n} × ${what}`).join('; ')}`;
+      test.info().annotations.push({ type: 'an area left unnamed by rule 4', description });
+      console.log(description);
+    }
     // Every label: its name, priority (or pending) and figure, the figure the list's count for that area, heard in words.
     wrong[tick] = labels.flatMap(({ shown, heard }) => {
       const m = /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown);
