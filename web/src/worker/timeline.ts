@@ -89,6 +89,8 @@ export class Timeline {
   private readonly snapshots = new Map<number, RetainedSnapshot>();
   /** Actual retained snapshot buffers, bytes; unpacked restore scratch is not kept. */
   private bytes = 0;
+  /** Optional pre-simulated tour checkpoint held apart until a seek reaches or passes it. */
+  private seeded: { tick: number; snapshot: RetainedSnapshot; events: SimEvent[] } | null = null;
   private settle: { target: number; waiters: number[] } | null = null;
   /** Whether the look-ahead must start again from the horizon before it goes on. */
   private restartAhead = true;
@@ -143,6 +145,16 @@ export class Timeline {
   /** The ticks that have a snapshot, in no particular order. */
   snapshotTicks(): IterableIterator<number> {
     return this.snapshots.keys();
+  }
+
+  /**
+   * Attach a pre-simulated checkpoint at `tick` (with every event logged up to `tick`). Held apart
+   * from `snapshots` and `events.ahead` until a seek reaches or passes `tick`, so tick-0 start state
+   * and an initial look-ahead pass cannot clobber it.
+   */
+  seedCheckpoint(tick: number, snapshot: RetainedSnapshot, events: SimEvent[]): void {
+    if (tick <= 0 || tick > this.duration) return;
+    this.seeded = { tick, snapshot, events };
   }
 
   /** Where the timeline stands and what its snapshots hold; the worker adds its WebAssembly memory. */
@@ -217,6 +229,18 @@ export class Timeline {
    */
   seek(target: number, requestId: number): void {
     const to = clampTick(target, this.duration);
+    if (this.seeded && this.seeded.tick <= to) {
+      const { tick: st, snapshot, events } = this.seeded;
+      this.seeded = null;
+      if (!this.snapshots.has(st)) {
+        this.snapshots.set(st, snapshot);
+        this.bytes += snapshot.bytes.byteLength;
+      }
+      if (st > this.events.horizon) {
+        this.events.promoteSeeded(events, st);
+        this.restartAhead = true;
+      }
+    }
     const base = planSeek(this.snapshots.keys(), to);
     const at = this.tick;
     const restore = at < base || at > to;
@@ -370,6 +394,7 @@ export class Timeline {
     }
     // The future after `current` changes: the logged one on a branch, the look-ahead's always.
     for (const t of [...this.snapshots.keys()]) if (t > current) this.drop(t);
+    if (this.seeded && this.seeded.tick > current) this.seeded = null;
     this.events.clearAhead();
     this.restartAhead = true;
     const tick = Number('input' in entry ? this.sim.applyInput(json) : this.sim.inject(json));

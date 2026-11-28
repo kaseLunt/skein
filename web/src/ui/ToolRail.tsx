@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useGuide } from '../guide/state';
 import { runEnded, useStore } from '../state/store';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, GuideIcon, KeysIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
+import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, ExerciseIcon, GuideIcon, KeysIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
 import { cardInSlot, useCompact } from './layout';
 import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
@@ -118,7 +118,9 @@ export function ToolRail() {
       <button type="button" className="rail-button" data-panel="layers" aria-label="Layers" title="Layers (L)" aria-pressed={listPanel === 'layers' && !cardTakesSlot} onClick={() => togglePanel('layers')}>
         <LayersIcon size={20} />
       </button>
-      <button type="button" className="rail-button" data-panel="exercise" aria-label="Exercise control" title="Exercise control · white cell (X)" aria-pressed={listPanel === 'exercise' && !cardTakesSlot} onClick={() => togglePanel('exercise')}>X</button>
+      <button type="button" className="rail-button" data-panel="exercise" aria-label="Exercise control" title="Exercise control · white cell (X)" aria-pressed={listPanel === 'exercise' && !cardTakesSlot} onClick={() => togglePanel('exercise')}>
+        <ExerciseIcon size={20} />
+      </button>
       <button type="button" className="rail-button rail-guide" data-guide aria-label="Guide" title="Guide: the tour and About (G)" aria-pressed={guideOpen} onClick={() => useGuide.getState().toggle()}>
         <GuideIcon size={20} />
       </button>

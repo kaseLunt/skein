@@ -102,10 +102,18 @@ export class WorkerTransport implements SimTransport {
     }
   }
 
-  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[]): Promise<SessionInfo> {
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[], checkpointUrl?: string): Promise<SessionInfo> {
     return this.request((requestId) => {
       if (onStage) this.stageListeners.set(requestId, onStage);
-      return { type: 'start', scenarioUrl, seed, requestId, options: this.options, ...(inputs ? {inputs} : {}) };
+      return {
+        type: 'start',
+        scenarioUrl,
+        seed,
+        requestId,
+        options: this.options,
+        ...(inputs ? { inputs } : {}),
+        ...(checkpointUrl ? { checkpointUrl } : {}),
+      };
     });
   }
 

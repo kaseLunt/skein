@@ -154,3 +154,11 @@ export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);
 export const OrdersIcon = stroked(<><rect x="3" y="2.5" width="10" height="11" rx="1" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" /></>);
 /** Layers, the legend (design §4.11; F31): three sheets stacked. */
 export const LayersIcon = stroked(<><path d="M8 2.5 14 5.5 8 8.5 2 5.5z" /><path d="m2 8.5 6 3 6-3M2 11.5l6 3 6-3" /></>);
+/** Exercise control (white cell): an emitter mast and two upward radio arcs (no closed severity contour). */
+export const ExerciseIcon = stroked(
+  <>
+    <circle cx="8" cy="7" r="1.5" fill="currentColor" />
+    <path d="M8 8.5v5M5.5 13.5h5" />
+    <path d="M5.2 4.8a4 4 0 0 1 5.6 0M3.4 3a6.5 6.5 0 0 1 9.2 0" />
+  </>,
+);

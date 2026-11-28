@@ -60,6 +60,9 @@ export function custodyRuleText(c: CustodyView): string {
   return extra === null ? `${gate} and is associated with that vehicle` : `${gate}, ${extra}, and is associated with that vehicle`;
 }
 
+/** First 30 s at 10 Hz: while the fleet lifts off and disperses with no tracks yet, 0/N held is not an alarm. */
+export const LAUNCH_GRACE_TICKS = 300;
+
 /** How the custody figure is inked: plain at or above the declared vehicles, amber below them, grey as the evaluator's. */
 export type CustodyTone = 'held' | 'short' | 'truth';
 
@@ -85,6 +88,7 @@ export function custodyFigure(f: {
   unheld: number;
   declared: number;
   custody: CustodyView;
+  launching?: boolean;
 }): CustodyFigure {
   const declared = `${f.declared} declared in the exercise (scenario data, not sensed)`;
   if (f.lens === 'truth') {
@@ -95,13 +99,15 @@ export function custodyFigure(f: {
     };
   }
   const duplicates = f.held > f.declared;
+  const launchHold = Boolean(f.launching) && f.held === 0 && f.unheld === 0 && f.declared > 0;
   const action = f.lens === 'view' ? 'show the operator picture and select' : 'select';
   const click = f.unheld > 0 ? ` · click to ${action} the next unheld track` : '';
   return {
     text: duplicates ? `${f.held}/${f.declared} · duplicates` : `${f.held}/${f.declared} held`,
-    tone: f.held < f.declared ? 'short' : 'held',
+    tone: f.held < f.declared && !launchHold ? 'short' : 'held',
     title:
       `Operator tracks a drone holds in custody: ${f.held}, ${f.unheld} unheld · vehicles: ${declared}` +
+      (launchHold ? ' · fleet launching, no tracks confirmed yet' : '') +
       (duplicates ? ' · more tracks than vehicles: duplicate tracks' : '') +
       click,
   };

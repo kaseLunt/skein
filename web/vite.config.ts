@@ -62,11 +62,40 @@ const sitePreview: Plugin = {
   },
 };
 
+const tourCheckpoints: Plugin = {
+  name: 'tour-checkpoints',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (!req.url || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+      const rawPath = req.url.split('?')[0];
+      const base = server.config.base || '/';
+      const rel = rawPath.startsWith(base) ? rawPath.slice(base.length) : rawPath.replace(/^\//, '');
+      const m = /^tour\/(step-[1-5]\.bin)$/.exec(rel);
+      if (!m) return next();
+      const file = fileURLToPath(new URL(`./tour/${m[1]}`, import.meta.url));
+      if (!existsSync(file)) return next();
+      const body = readFileSync(file);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', body.byteLength);
+      res.end(req.method === 'HEAD' ? undefined : body);
+    });
+  },
+  generateBundle() {
+    for (let n = 1; n <= 5; n++) {
+      const file = fileURLToPath(new URL(`./tour/step-${n}.bin`, import.meta.url));
+      if (existsSync(file)) {
+        this.emitFile({ type: 'asset', fileName: `tour/step-${n}.bin`, source: readFileSync(file) });
+      }
+    }
+  },
+};
+
 export default defineConfig({
   // Where the site is served: `/`, or a sub-path such as `/skein/` for a project site (`SKEIN_BASE`). Every file the page
   // loads is under it: the scripts, the worker, the WASM, the fonts, and the scenarios (`scenarioFileUrl`).
   base: basePath(process.env.SKEIN_BASE),
-  plugins: [react(), oneStartChunk, noWholeThree, sitePreview],
+  plugins: [react(), oneStartChunk, noWholeThree, sitePreview, tourCheckpoints],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   // Scenario and tile files are served straight from the repository's scenarios/ directory.
   publicDir: '../scenarios',

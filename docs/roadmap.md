@@ -40,16 +40,8 @@ demo is built around:
 
 ## Known rough edges
 
-- Each tour step reloads the page and simulates its scene again from the start of the run: three to
-  nine seconds a step on the desktop it was built on, and longer on a slower machine. A saved
-  snapshot per step would remove the wait.
 - A lost track's row opens no card. A vehicle found again under a new track number is not linked to
   the lost one, whose row stays in the list.
-- Under View as, tracks carry the drone's own ids (`D2·#28`), and nothing on screen says what the
-  two numbers are.
-- The 3D view shows little relief: the terrain reads as a nearly flat sheet.
-- The exercise panel's Place 1 W and Place 10 W do not say what they place, a source of
-  interference.
 - The station calls a climbed drone the relay when it hears it directly. The drone's own rule
   also asks that it hear a teammate and a station heartbeat that names it, which the station
   does not read. When the two differ the card shows both, and reads as a contradiction: with a
@@ -58,8 +50,6 @@ demo is built around:
 - The Orders panel counts an order as in progress only until it reaches the station. An order
   the station holds that no drone has received yet reads "received by 0 of 6" under a head
   that says 0 in progress.
-- The headline count is orange whenever not every vehicle is held, at launch too, when nothing
-  is wrong. It reads as a warning.
 - A track that drops and is found again takes a new number, and nothing links the two. On
   Stranded's seed 1 the station's track numbers reach 13 for three vehicles in fifteen minutes
   (`skein export-run --scenario scenarios/stranded.json --seed 1 --inputs

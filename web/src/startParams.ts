@@ -1,3 +1,4 @@
+import { tourStep } from './guide/url';
 import { decodeExercise, decodeInput } from './transport/decode';
 import type { RecordedInput } from './transport/types';
 import { probeRequested } from './probe/observe';
@@ -69,4 +70,17 @@ export function replayInputs(search: string = window.location.search): RecordedI
     if ('input' in r && !('exercise' in r)) return {tick: Number(r.tick), input: decodeInput(r.input)};
     throw new Error('Replay entry must contain exactly one input or exercise');
   });
+}
+
+/**
+ * URL of a pre-simulated tour checkpoint when the URL opens a guided tour step (`?tour=1..5`), or
+ * `undefined` for normal/probe visits so non-tour sessions fetch no extra resource.
+ */
+export function tourCheckpointUrl(
+  search: string = window.location.search,
+  base: string = import.meta.env.BASE_URL,
+  origin: string = window.location.origin,
+): string | undefined {
+  const step = tourStep(search);
+  return step === null ? undefined : new URL(`tour/step-${step}.bin`, new URL(base, origin)).href;
 }

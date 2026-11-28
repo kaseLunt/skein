@@ -103,6 +103,8 @@ export interface ScenarioFile {
   patrol: PatrolArea;
   /** Mission areas and their priorities; absent means the whole tile at priority 1. */
   areas?: MissionArea[];
+  /** Radio channel model (`'radio'` enables propagation/jamming; absent or `'ideal'` is lossless). */
+  channel?: 'ideal' | 'radio';
   /**
    * The station's tethered mast (M2 §3.3): its antenna at `height_m` from `up_at_s` on, at 2 m before; absent, no mast. The
    * map shows it once MESH's antenna height reaches it (M2a Task 8).
@@ -478,7 +480,7 @@ export type LoadStage = 'engine' | 'files' | 'simulation';
 /** The single seam between the UI and a simulation (spec §4.3). */
 export interface SimTransport {
   /** Start a session; `onStage` hears each stage of the start as it begins. */
-  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[]): Promise<SessionInfo>;
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void, inputs?: RecordedInput[], checkpointUrl?: string): Promise<SessionInfo>;
   /** Queue an input for the next tick and record it; resolves to that tick. */
   send(input: OperatorInput): Promise<number>;
   inject(exercise: ExerciseInput): Promise<number>;

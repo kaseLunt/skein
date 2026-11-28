@@ -3,7 +3,7 @@ import type { ExerciseInput, LoadStage, OperatorInput, QueryKind, RecordedInput,
 import type { WorkerOptions } from '../transport/workerOptions';
 
 export type ToWorker =
-  | { type: 'start'; scenarioUrl: string; seed: bigint; requestId: number; options: WorkerOptions; inputs?: RecordedInput[] }
+  | { type: 'start'; scenarioUrl: string; seed: bigint; requestId: number; options: WorkerOptions; inputs?: RecordedInput[]; checkpointUrl?: string }
   | { type: 'input'; input: OperatorInput; requestId: number }
   | { type: 'exercise'; exercise: ExerciseInput; requestId: number }
   | { type: 'seek'; tick: number; requestId: number }

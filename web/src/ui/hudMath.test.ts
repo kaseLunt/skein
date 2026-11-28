@@ -77,6 +77,13 @@ describe('the custody figure', () => {
     // The rule's words come from what the engine reports, not from a copy of it.
     const tenSeconds = custodyFigure({ ...base, lens: 'truth', custody: { rule: { MaxAge: { max_age_s: 10 } }, gate_sigma: 3 } });
     expect(tenSeconds.title).toContain('at most 10 s old');
+    // During launch spin-up with no tracks yet, 0/12 stays neutral rather than warning amber.
+    const launch = custodyFigure({ lens: 'picture', held: 0, evaluator: 0, unheld: 0, declared: 12, custody: RULE, launching: true });
+    expect(launch).toMatchObject({ text: '0/12 held', tone: 'held' });
+    expect(launch.title).toContain('fleet launching, no tracks confirmed yet');
+    // Once launch grace ends or an unheld track exists, 0/12 returns to attention amber.
+    expect(custodyFigure({ lens: 'picture', held: 0, evaluator: 0, unheld: 0, declared: 12, custody: RULE, launching: false }).tone).toBe('short');
+    expect(custodyFigure({ lens: 'picture', held: 0, evaluator: 0, unheld: 1, declared: 12, custody: RULE, launching: true }).tone).toBe('short');
   });
 
   test('words the custody rule the engine reports (M10): the gate, the rule and the assignment', () => {

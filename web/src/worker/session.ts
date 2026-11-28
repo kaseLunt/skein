@@ -113,6 +113,21 @@ export class EventLog {
     this.latest = Math.max(this.latest, tick);
   }
 
+  /**
+   * Promote pre-simulated checkpoint events up to `tick` when a seek restores a seeded checkpoint
+   * past the horizon, keeping any look-ahead events strictly after `tick`.
+   */
+  promoteSeeded(events: readonly SimEvent[], tick: number): void {
+    for (const e of events) {
+      if (e.tick > this.latest && e.tick <= tick) {
+        this.items.push(e);
+        this.unsent.push(e);
+      }
+    }
+    this.latest = Math.max(this.latest, tick);
+    if (this.ahead.length > 0) this.ahead = this.ahead.filter((e) => e.tick > this.latest);
+  }
+
   /** Forget the look-ahead's events: an input changed the future it simulated, or it stopped. */
   clearAhead(): void {
     this.ahead = [];

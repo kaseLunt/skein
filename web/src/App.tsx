@@ -3,7 +3,7 @@ import { Guide } from './guide/Guide';
 import { settleTourUrl } from './guide/url';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
-import { replayInputs, scenarioFileUrl, startFlags, startParams } from './startParams';
+import { replayInputs, scenarioFileUrl, startFlags, startParams, tourCheckpointUrl } from './startParams';
 import { setTruth } from './state/radio';
 import { ExerciseQueries } from './ui/ExercisePanel';
 import { applyBranch, useStore } from './state/store';
@@ -71,10 +71,11 @@ export function App() {
       // refused here, before anything is fetched, and shown as any failed load is.
       // The address's input log, read once: the worker schedules it, and its orders open the Orders panel's record.
       const replay = replayInputs();
+      const checkpoint = tourCheckpointUrl(window.location.search);
       transport
         .start(scenarioFileUrl(scenario), seed, (st) => {
           if (active) setStage(st);
-        }, replay)
+        }, replay, checkpoint)
         .then((s) => {
           if (!active) return;
           const expected = new URLSearchParams(window.location.search).get('engine');

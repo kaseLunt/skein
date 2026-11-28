@@ -49,8 +49,27 @@ describe('the exercise panel', () => {
     expect(open).not.toContain('At most');
   });
 
-  test('coordinates are set in the mono face', () => {
-    expect(render(1)).toMatch(/<span class="mono muted small">E 1200 · N 3400 m<\/span>/);
+  test('coordinates are set in the mono face and Place buttons are labelled as interference sources', () => {
+    const html = render(1);
+    expect(html).toMatch(/<span class="mono muted small">E 1200 · N 3400 m<\/span>/);
+    expect(html).toContain('Interference sources (jammers)');
+  });
+
+  test('disables Place buttons with an explanation when the loaded scenario has no radio channel, and enables them when channel is radio', () => {
+    const initial = useRadio.getInitialState();
+    const kept = { ...initial };
+    Object.assign(initial, { placing: null, truth: truthWith(0) });
+    try {
+      const noRadioHtml = renderToStaticMarkup(createElement(ExercisePanel, { session: { tickHz: 10, scenario: { name: 'Valley Watch' } } as unknown as SessionInfo }));
+      expect(noRadioHtml.match(/<button[^>]*disabled=""[^>]*>Place \d+ W<\/button>/g)).toHaveLength(2);
+      expect(noRadioHtml).toContain('data-testid="exercise-no-radio"');
+
+      const radioHtml = renderToStaticMarkup(createElement(ExercisePanel, { session: { tickHz: 10, scenario: { name: 'Valley Watch (radio)', channel: 'radio' } } as unknown as SessionInfo }));
+      expect(radioHtml).not.toContain('disabled');
+      expect(radioHtml).not.toContain('data-testid="exercise-no-radio"');
+    } finally {
+      Object.assign(initial, kept);
+    }
   });
 });
 

@@ -56,6 +56,7 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       uTone: { value: new THREE.Vector3(0, 255, 1) },
       uImageryOrigin: { value: new THREE.Vector2(0, 0) },
       uImageryHalf: { value: 1 },
+      uMode3d: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -80,13 +81,16 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       uniform float uCellM;
       uniform vec3 uWash;
       uniform float uWashAlpha;
+      uniform float uMode3d;
       varying vec3 vNormal;
       varying float vHeight;
       varying vec2 vGround;
       ${CELL_UV_GLSL}
       ${IMAGERY_GLSL}
       void main() {
-        float shade = uImageryOn > 0.5 ? imageryShade(vGround) : clamp(dot(normalize(vNormal), uLight), 0.0, 1.0);
+        vec3 n = uMode3d > 0.5 ? normalize(vec3(vNormal.x * 3.2, vNormal.y, vNormal.z * 3.2)) : normalize(vNormal);
+        vec3 lightDir = uMode3d > 0.5 ? normalize(vec3(-0.72, 0.34, 0.60)) : uLight;
+        float shade = uImageryOn > 0.5 ? imageryShade(vGround) : clamp(dot(n, lightDir), 0.0, 1.0);
         vec3 color = mix(uBase, uLit, shade);
         if (uCoverageOn > 0.5) {
           float fresh = texture2D(uCoverage, cellUv(vGround, uGrid, uCellM)).r;
@@ -94,7 +98,8 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
         }
         float f = vHeight / uInterval;
         float line = 1.0 - smoothstep(0.0, ${glslFloat(LINE_PX.contour)} * fwidth(f), abs(fract(f - 0.5) - 0.5));
-        gl_FragColor = vec4(mix(color, uContour, line * uContourAlpha), 1.0);
+        float cAlpha = uMode3d > 0.5 ? min(1.0, uContourAlpha * 1.55) : uContourAlpha;
+        gl_FragColor = vec4(mix(color, uContour, line * cAlpha), 1.0);
         #include <colorspace_fragment>
       }`,
   });
@@ -120,6 +125,7 @@ export function contextMaterial(normals: THREE.Texture, ring: { e0: number; n0: 
       uRing: { value: new THREE.Vector4(ring.e0, ring.n0, ring.e1, ring.n1) },
       uFade: { value: 0 },
       uFadeM: { value: RING_FADE_M },
+      uMode3d: { value: 0 },
     },
     transparent: true,
     side: THREE.DoubleSide,
@@ -142,11 +148,14 @@ export function contextMaterial(normals: THREE.Texture, ring: { e0: number; n0: 
       uniform vec4 uRing;
       uniform float uFade;
       uniform float uFadeM;
+      uniform float uMode3d;
       varying vec2 vGround;
       void main() {
         // Sample (0, 0) sits half a cell in from the texture's corner.
-        vec3 n = normalize(texture2D(uNormals, (vGround - uOrigin + 0.5 * uCell) / uExtent).xyz * 2.0 - 1.0);
-        vec3 color = mix(uBase, uLit, clamp(dot(n, uLight), 0.0, 1.0)) * uLuminance;
+        vec3 rawN = texture2D(uNormals, (vGround - uOrigin + 0.5 * uCell) / uExtent).xyz * 2.0 - 1.0;
+        vec3 n = uMode3d > 0.5 ? normalize(vec3(rawN.x * 3.2, rawN.y, rawN.z * 3.2)) : normalize(rawN);
+        vec3 lightDir = uMode3d > 0.5 ? normalize(vec3(-0.72, 0.34, 0.60)) : uLight;
+        vec3 color = mix(uBase, uLit, clamp(dot(n, lightDir), 0.0, 1.0)) * uLuminance;
         float edge = min(min(vGround.x - uRing.x, uRing.z - vGround.x), min(vGround.y - uRing.y, uRing.w - vGround.y));
         gl_FragColor = vec4(color, mix(1.0, smoothstep(0.0, uFadeM, edge), uFade));
         #include <colorspace_fragment>

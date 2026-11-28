@@ -633,3 +633,62 @@ describe('the snapshot budget', () => {
     expect(s.t.memory().snapshotBytes).toBeLessThanOrEqual(12 * size);
   });
 });
+
+describe('seeded checkpoints', () => {
+  function bakeCheckpoint(tick: number) {
+    const e = new FakeEngine();
+    while (Number(e.tick()) < tick) e.step();
+    return {
+      snapshot: packSnapshot(e.snapshot()),
+      events: JSON.parse(e.drainEventsJson()) as SimEvent[],
+      digest: e.digest(),
+    };
+  }
+
+  test('seeking to a seeded checkpoint restores it with zero simulation steps and exact events', () => {
+    const target = 2 * I + 50;
+    const baked = bakeCheckpoint(target);
+    const s = session(50 * I);
+    s.t.seedCheckpoint(target, baked.snapshot, baked.events);
+    const stepsBefore = s.sim.steps;
+    s.posted.length = 0;
+    s.seek(target, 7);
+    expect(s.sim.steps - stepsBefore).toBe(0);
+    expect(s.t.tick).toBe(target);
+    expect(s.t.events.horizon).toBe(target);
+    expect(s.sim.digest()).toBe(baked.digest);
+    expect(s.events()).toEqual(baked.events);
+    expect(s.posted).toEqual([{ frame: target, preview: false }, { seeked: [7] }]);
+  });
+
+  test('look-ahead work before the initial seek does not clobber seeded checkpoint events, and resumes from the checkpoint after landing', () => {
+    const target = 3 * I + 30;
+    const baked = bakeCheckpoint(target);
+    const s = session(50 * I, { ahead: true });
+    s.t.seedCheckpoint(target, baked.snapshot, baked.events);
+    // Initial look-ahead runs at tick 0 before the seek arrives.
+    s.workFor(50);
+    expect(s.t.events.horizon).toBe(0);
+    const stepsBefore = s.sim.steps;
+    s.seek(target, 3);
+    expect(s.sim.steps - stepsBefore).toBe(0);
+    expect(s.sim.digest()).toBe(baked.digest);
+    expect(s.events()).toEqual(baked.events);
+    // Next look-ahead pass restarts from the restored checkpoint instead of re-simulating from 0.
+    const aheadBefore = s.ahead!.steps;
+    s.workFor(20);
+    expect(Number(s.ahead!.tick())).toBe(target + (s.ahead!.steps - aheadBefore));
+  });
+
+  test('a live input before seeking discards the seeded checkpoint', () => {
+    const target = 2 * I + 50;
+    const baked = bakeCheckpoint(target);
+    const s = session(50 * I);
+    s.t.seedCheckpoint(target, baked.snapshot, baked.events);
+    const tick = s.t.input(patrol(9));
+    s.seek(target);
+    const straight = direct([{ tick, input: patrol(9) }], target);
+    expect(s.sim.digest()).toBe(straight.digest);
+    expect(s.events()).toEqual(straight.events);
+  });
+});

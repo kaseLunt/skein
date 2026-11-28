@@ -199,7 +199,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* The visible stage: the furniture's box, which lets the pointer through to the map but for its controls. */
 .visible-stage { position: absolute; top: 0; bottom: 0; left: var(--vs-left); right: var(--vs-right); pointer-events: none; }
 .visible-stage button, .visible-stage [role='group'], .visible-stage [role='dialog'] { pointer-events: auto; }
-.panel { min-height: 0; overflow-y: auto; padding: 12px; background: var(--panel); }
+.panel { min-height: 0; overflow-y: auto; scroll-padding-bottom: 64px; padding: 12px; background: var(--panel); }
 /* The inspector (design §3.1): docked at the right, or in the list slot below 1500 px (F3). */
 .inspector { grid-row: 3; z-index: 2; }
 .inspector[data-slot='right'] { grid-column: 4; border-left: var(--line-rule) solid var(--line); }
@@ -418,7 +418,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .card-section { margin-top: 16px; }
 .card-section > .section-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .panel .card-section h3 { margin: 0; }
-.card-actions { position: sticky; bottom: -12px; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px -12px -12px; padding: 12px; border-top: var(--line-rule) solid var(--line); background: var(--panel); }
+.card-actions { position: sticky; bottom: -12px; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px -12px -12px; padding: 12px; border-top: var(--line-rule) solid var(--line); background: var(--panel); box-shadow: 0 -8px 12px -4px var(--panel); }
 .btn { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border-radius: 4px; font-size: 13px; line-height: 18px; cursor: pointer; }
 .btn.quiet { border: var(--line-rule) solid var(--control); background: none; color: var(--control); }
 .btn.quiet:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true']) { background: var(--panel-raised); }
@@ -658,10 +658,11 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .exercise-panel .muted { color: var(--muted); }
 .exercise-panel .small { font-size: 12px; }
 .exercise-panel header, .exercise-actions, .exercise-sources li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exercise-panel .list-head { margin: -12px -12px 4px; padding: 0 12px; }
 .exercise-panel p { margin: 8px 0; }
 .exercise-sources { list-style: none; margin: 8px 0; padding: 0; }
 .exercise-sources li { border-top: var(--line-rule) solid var(--line); padding: 8px 0; }
-.exercise-panel input { width: 100%; color: var(--text); background: var(--panel); border: var(--line-rule) solid var(--muted); }
+.exercise-panel input { width: 100%; margin-top: 4px; padding: 4px 8px; border-radius: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--panel); border: var(--line-rule) solid var(--muted); }
 /* Viewer-authored exercise inputs have a separate neutral timeline lane. */
 .radio-neighbors { margin-top: 8px; font-size: 12px; line-height: 16px; }
 .radio-neighbors summary { color: var(--control); cursor: pointer; }

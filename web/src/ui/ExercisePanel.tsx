@@ -4,6 +4,7 @@ import { groundAt, pickGround } from '../scene/groundPick';
 import { setTruth, useRadio } from '../state/radio';
 import { useStore } from '../state/store';
 import type { ExerciseInput, SessionInfo } from '../transport/types';
+import { CloseIcon } from './icons';
 import { useCompact } from './layout';
 import { togglePanel } from './ToolRail';
 import { usePolledQuery } from './useSelectionQuery';
@@ -72,11 +73,14 @@ export function ExercisePanel({ session }: { session: SessionInfo }) {
     const [share, setShare] = useState('');
     const current = truth && truth.tick <= (useStore.getState().curr?.tick ?? -1) ? truth : null;
     const atCap = (current?.jammers.length ?? 0) >= EXERCISE_SOURCE_CAP;
+    const noRadio = session.scenario !== undefined && session.scenario.channel !== 'radio';
     return <aside className="list-slot exercise-panel" data-chrome data-testid="exercise-panel" data-panel="exercise" aria-label="Exercise control">
-    <header className="list-head"><h2 tabIndex={-1}>Exercise control</h2><button className="btn quiet" onClick={() => togglePanel('exercise')} aria-label="Close exercise control">×</button></header>
+    <header className="list-head"><h2 tabIndex={-1}>Exercise control</h2><button type="button" className="icon-button" onClick={() => togglePanel('exercise')} aria-label="Close exercise control" title="Close (Esc)"><CloseIcon /></button></header>
     <p className="muted small">white cell — not an operator control</p>
-    <div className="exercise-actions">{([1, 10] as const).map((power) => <button key={power} className="btn quiet" disabled={atCap} aria-pressed={placing === power} onClick={() => { useRadio.setState({ placing: power }); useStore.getState().setTool(placing === power ? 'select' : 'place'); }}>Place {power} W</button>)}</div>
-    {atCap && <p className="small muted" data-testid="exercise-cap">{`At most ${EXERCISE_SOURCE_CAP} sources. Lift one to place another.`}</p>}
+    <p className="small">Interference sources (jammers)</p>
+    <div className="exercise-actions">{([1, 10] as const).map((power) => <button key={power} type="button" className="btn quiet" disabled={atCap || noRadio} aria-pressed={placing === power} onClick={() => { useRadio.setState({ placing: power }); useStore.getState().setTool(placing === power ? 'select' : 'place'); }}>Place {power} W</button>)}</div>
+    {noRadio && <p className="small muted" data-testid="exercise-no-radio">Requires a scenario with the radio channel (Contested or Cut Off).</p>}
+    {atCap && !noRadio && <p className="small muted" data-testid="exercise-cap">{`At most ${EXERCISE_SOURCE_CAP} sources. Lift one to place another.`}</p>}
     {placing && <p role="status">Click a site on the map. Esc cancels.</p>}
     <p className="small muted">{lens === 'truth' ? 'Footprints show the affected cells at 250 m AGL.' : 'Sites and footprints appear on the map in Truth only.'}</p>
     <ul className="exercise-sources">{current?.jammers.map((j) => <li key={j.id}>
