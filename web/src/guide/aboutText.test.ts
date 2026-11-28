@@ -173,19 +173,19 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(AGAINST_CENTRAL[3]).toContain('A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.');
   });
 
-  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the lead smaller by more than two standard errors, seed against seed; and the controller’s arms not told apart at any cell a claim rests on', () => {
+  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the team’s custody higher by more than two standard errors, seed against seed, and no lead beyond two in this reading; and the controller’s arms not told apart at any cell a claim rests on', () => {
     const s = study();
     const [, both] = AGAINST_CENTRAL;
     // The measure is the operator's picture's: custody over the run, the readings' primary measure.
     expect(s.sweep.about).toContain("The primary measure, over_the_run, is custody in the operator's picture against the truth");
-    // "Neither came out ahead … no difference between them was measurable": decentralized minus central is within two
+    // "On those seeds neither came out ahead … no difference between them was measured": decentralized minus central is within two
     // standard errors of zero in every setting, as the readings mark it and as their mean and standard error give it.
     for (const c of s.settings) {
       const d = s.contrast(c);
       expect([d.within_two_standard_errors, Math.abs(d.mean) <= 2 * d.standard_error], c.name).toEqual([true, true]);
     }
-    expect(both).toContain('Neither came out ahead: in every setting the two were');
-    expect(both).toContain('and no difference between them was measurable.');
+    expect(both).toContain('On those seeds neither came out ahead: in every setting the two were');
+    expect(both).toContain('and no difference between them was measured.');
     // "Within 0.6 points of custody in the operator's picture": no setting's difference is wider, either way.
     for (const c of s.settings) expect(Math.abs(s.contrast(c).mean) * 100, c.name).toBeLessThanOrEqual(s.widest);
     expect(both).toContain(`within ${s.widest.toFixed(1)} points of custody in the operator’s picture`);
@@ -207,25 +207,37 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const [episodes] = gate.rows;
     expect([gate.cell.arm, gate.passed, episodes.row, episodes.figure.startsWith('duplicate-custody episodes over 30 s'), episodes.holds]).toEqual(['decentralized', true, 1, true, true]);
     expect([episodes.pairs.length > 0, episodes.pairs.every((p) => p.before >= 1), episodes.pairs.every((p) => p.after === 0)]).toEqual([true, true, true]);
-    expect(both).toContain('That traced to a fault in the team, two drones holding one vehicle under different names,');
-    // "And with it repaired the lead is gone": on the ideal channel, each seed's difference in this reading less the same
-    // seed's in the one before is above zero by more than two of its standard errors, which is the rule the design note
-    // set before the run, and what remains is within two standard errors of zero.
+    expect(both).toContain('A fault was then found in the team and repaired, two drones holding one vehicle under different names.');
+    // "The team holds more than it did": on the ideal channel, each seed's decentralized custody in this reading less the
+    // same seed's in the one before is above zero by more than two of its standard errors, which is the rule the design
+    // note set for a rise before the run. "And the station's lead no longer shows": what remains there is within two
+    // standard errors of zero, as it is in every setting above. The sentence does not say that the repair accounts for
+    // the lead: the design note withdrew that on 2026-11-28, and says there why sixty seeds do not settle it.
     const [then, now] = [before.sweep.ideal_baseline.by_seed.custody, s.sweep.ideal_baseline.by_seed.custody];
-    const moved = now.decentralized.map((x, i) => x - now.central[i] - (then.decentralized[i] - then.central[i]));
-    const mean = moved.reduce((a, b) => a + b, 0) / moved.length;
-    const standardError = Math.sqrt(moved.reduce((a, x) => a + (x - mean) ** 2, 0) / (moved.length - 1) / moved.length);
-    expect([moved.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
-    expect(text('docs/specs/2026-11-22-why-decentralized.md')).toMatch(/The\s+lead is shown smaller if that mean is above two of its standard errors/);
-    expect(both).toContain('and with it repaired the lead is gone.');
-    // "No measurable difference": the two questions of what a drone does with no order, each for itself against the
+    const rose = now.decentralized.map((x, i) => x - then.decentralized[i]);
+    const mean = rose.reduce((a, b) => a + b, 0) / rose.length;
+    const standardError = Math.sqrt(rose.reduce((a, x) => a + (x - mean) ** 2, 0) / (rose.length - 1) / rose.length);
+    expect([rose.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
+    const note = text('docs/specs/2026-11-22-why-decentralized.md');
+    expect(note).toMatch(/A rise is\s+shown if the mean is above two of its standard errors/);
+    expect(note).toMatch(/that\s+the\s+comparison\s+had\s+been\s+measuring\s+that\s+fault,\s+is\s+withdrawn/);
+    expect(both).toContain('The team holds more than it did, and the station’s lead no longer shows.');
+    // "No measured difference": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
     const questions = ['each_for_itself_minus_controller_alone', 'central_minus_each_for_itself'];
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no measurable difference.')]).toEqual([true, true]);
+    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no measured difference.')]).toEqual([true, true]);
+    // The paragraph is those five sentences and no more: a sentence added to it would be held to nothing above.
+    expect(both).toBe([
+      `On those seeds neither came out ahead: in every setting the two were within ${s.widest.toFixed(1)} points of custody in the operator’s picture, and no difference between them was measured.`,
+      'An earlier reading had the station slightly ahead in every setting.',
+      'A fault was then found in the team and repaired, two drones holding one vehicle under different names.',
+      'The team holds more than it did, and the station’s lead no longer shows.',
+      'What a drone did when no order reached it made no measured difference.',
+    ].join(' '));
   });
 
   test('against a central controller, the station cut off from every drone: the third family’s last step, its window four minutes, the picture all but empty inside it in every arm, and what the decentralized team’s own drones watch inside it equal to the step with no cut on every seed', () => {
