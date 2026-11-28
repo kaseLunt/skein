@@ -2,10 +2,12 @@
 
 A study note explains one piece of work well enough to explain and defend it: the idea, the key equations and rules,
 the tuning, the measured results, and where each piece breaks. This one covers v0.3.2 on the branch `identity-claims`
-at `4eee2ed`; line numbers in code links are that commit's. The
-[design note](../specs/2026-11-24-identity-under-scarcity.md) holds the design and its four addenda. The four-arm
-study's rerun is in the fourth addendum of [that study's design note](../specs/2026-11-22-why-decentralized.md) and in
-its section "The fourth reading, read". The [release note](../releases/v0.3.2-identity.md) lists what was built.
+at `4eee2ed`. Line numbers in code links are the tree's after the merge with `main` (`ac62861`), which split the
+evaluator, the auction, the resolver and the engine's `sim.rs` into modules and moved their unit tests to `tests.rs`
+files beside them. The [design note](../specs/2026-11-24-identity-under-scarcity.md) holds the design and its four
+addenda. The four-arm study's rerun is in the fourth addendum of
+[that study's design note](../specs/2026-11-22-why-decentralized.md) and in its section "The fourth reading, read".
+The [release note](../releases/v0.3.2-identity.md) lists what was built.
 
 **How to use it.** Read a section, open its code links, run its test, then answer §11's questions aloud before reading
 the answers. Read §6 and §8 with the order of the commits beside you: what was written down before what was run is
@@ -15,12 +17,15 @@ most of what there is to defend.
 names: `before.json`, `after.json`, `gate.json`, `tuning.json`, `radio-probe.json` and `contested-probe.json` are in
 `docs/perf/identity/`; `sweep.json` (the fourth reading) and `sweep-third.json` in `docs/perf/why-decentralized/`;
 `resolve.rs`, `auction.rs`, `central.rs` and `custody.rs` in `crates/skein-autonomy/src/`; `evaluator.rs` in
-`crates/skein-engine/src/`. "The design note" is this slice's, and "the study's design note" is the four-arm study's.
+`crates/skein-engine/src/`, with the identity count's own types in `evaluator/identity.rs`. The unit tests of
+`resolve.rs`, `auction.rs`, `evaluator.rs` and the engine's `sim.rs` are each in the `tests.rs` of the folder of that
+name (`resolve/tests.rs`); `central.rs` and `custody.rs` keep theirs. "The design note" is this slice's, and "the
+study's design note" is the four-arm study's.
 A code such as `1b6545d` is a commit on the branch. One mark flags a figure that no committed file or command
 reproduces: *(review)*, measured by a review on a probe that was not kept, and quoted here from the design note. No
 claim rests on one.
 
-**Terms.** They are the M2 spec's (§13), as [`IdentitySummary`](../../crates/skein-engine/src/evaluator.rs#L936) writes
+**Terms.** They are the M2 spec's (§13), as [`IdentitySummary`](../../crates/skein-engine/src/evaluator/identity.rs#L464) writes
 them out. A *name* is a track's identity, the pair `(origin, seq)` that one node gave it. An estimate *stands for* the
 true vehicle nearest it when that vehicle is at most 50 m away, and for none otherwise. A drone is *on duty* on a
 vehicle when its duty is custody or hand-over of a slot of a track and its own estimate of that track stands for the
@@ -88,7 +93,7 @@ the claim against its own slot of that identity. Two things followed, and M1b's 
 
 Two unit tests state the two halves on the code as it is now:
 `two_claims_on_one_vehicle_under_two_names_contend_for_the_readers_one_slot` and
-`two_claims_on_two_vehicles_under_one_name_do_not_contend` (`auction.rs`). Through the brain's own decisions:
+`two_claims_on_two_vehicles_under_one_name_do_not_contend` (`auction/tests.rs`). Through the brain's own decisions:
 `a_drone_does_not_claim_a_vehicle_a_teammate_holds_under_another_name`,
 `a_custodian_is_outbid_by_a_claim_on_its_vehicle_under_another_name` and
 `a_claim_under_the_drones_own_name_on_another_vehicle_does_not_take_its_slot`
@@ -118,12 +123,12 @@ builds §5.2 as designed, with the departures §4 and §5 list.
 ## 3. The count, and why it came first
 
 **What is counted.** In the evaluator, the only code that sees the truth, on the state at the end of each tick
-([`Evaluator::identity`](../../crates/skein-engine/src/evaluator.rs#L1410),
-[`names`](../../crates/skein-engine/src/evaluator.rs#L1469)):
+([`Evaluator::identity`](../../crates/skein-engine/src/evaluator.rs#L954),
+[`names`](../../crates/skein-engine/src/evaluator.rs#L1013)):
 
 - duplicate-custody episodes, those over 30 s, their vehicle-ticks and the longest: the spec's gate figure;
 - the same episodes with a gap of less than one allocation round bridged
-  ([`Bridged`](../../crates/skein-engine/src/evaluator.rs#L541));
+  ([`Bridged`](../../crates/skein-engine/src/evaluator/identity.rs#L69));
 - custodians beyond a vehicle's slots, and drones on duty beyond them with a drone handing over included;
 - vehicles with no drone on duty, over the run and from each vehicle's first attended tick;
 - names on two vehicles and vehicles under two names, one sample a tick.
@@ -257,17 +262,17 @@ decision record's reason and changes no decision.
 
 **What the evaluator adds for the rule.** Each claim a round read is set against the truth, as the rule read it and
 as its name alone would have read it in the same run
-([`Evaluator::resolutions`](../../crates/skein-engine/src/evaluator.rs#L1531),
-[`ResolutionSummary`](../../crates/skein-engine/src/evaluator.rs#L866)). A claim is *right* when it lands on a track
+([`Evaluator::resolutions`](../../crates/skein-engine/src/evaluator.rs#L1075),
+[`ResolutionSummary`](../../crates/skein-engine/src/evaluator/identity.rs#L394)). A claim is *right* when it lands on a track
 of the reader's that stands for the claimant's vehicle, *wrong* when that track stands for another, and *missed* when
 it lands on none while the reader holds a confirmed track that stands for that vehicle. And a transfer is counted
 apart when the claim it displaced named another track than the taker's own for the slot
-([`displaced_another_name`](../../crates/skein-engine/src/evaluator.rs#L274)): before the rule that take was a plain
+([`displaced_another_name`](../../crates/skein-engine/src/evaluator.rs#L272)): before the rule that take was a plain
 win.
 
 **What else moved with it.** The saved state and the claim's encoding changed, so the snapshot format is 13
-(`SNAPSHOT_FORMAT`, `crates/skein-engine/src/sim.rs`) and every digest moved. Parity has 16 cases, one of which
-resumes inside an open duplicate (`tools/parity/cases.txt`, `crossing-open-duplicate`). The bytes moved too: a drone
+(`SNAPSHOT_FORMAT`, `crates/skein-engine/src/sim/persistence.rs`) and every digest moved. Parity has 16 cases, one of
+which resumes inside an open duplicate (`tools/parity/cases.txt`, `crossing-open-duplicate`). The bytes moved too: a drone
 gossips its own claim and the winning claims it knows once a second, each now 16 bytes longer. Every message a node
 sends, a drone-second, on the ideal channel under the decentralized team: 765 bytes in the third reading of the
 four-arm study and 926 in the fourth (`ideal_baseline.bytes_per_drone_second.decentralized` in `sweep-third.json` and
@@ -341,7 +346,7 @@ again at `85d26e2` and the scenario as committed at `1b6545d`, and each equalled
 and rehearsal row (design note, second addendum).
 
 **What the constants mean on the ground.** These are arithmetic on the formula for a track with 4 m of position error
-and 3 m/s of velocity error an axis, the track of `resolve.rs`'s unit tests. They are not measurements.
+and 3 m/s of velocity error an axis, the track of `resolve.rs`'s unit tests (`resolve/tests.rs`). They are not measurements.
 
 | | A fresh claim | A claim 5 s old, the lease | An order 10 s old |
 |---|---|---|---|
