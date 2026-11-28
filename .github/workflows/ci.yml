@@ -52,6 +52,12 @@ jobs:
         run: |
           node --test tools/tour/scenes.test.mjs
           node tools/tour/scenes.mjs --check
+      # The checkpoint each step opens from (web/tour/step-*.bin), built again on the same Node build and compared byte for
+      # byte: a file left from before a change of behaviour would open a step on a state this engine never reaches, and
+      # the page cannot tell. The web job's unit tests hold the builder's table and the files' headers to the steps. About
+      # twenty seconds on the desktop.
+      - name: The tour's checkpoints are what this code builds (tools/tour/build-checkpoints.mjs)
+        run: node tools/tour/build-checkpoints.mjs --check
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
       - name: Alert log fixtures are current
