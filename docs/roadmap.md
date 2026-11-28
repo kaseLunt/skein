@@ -18,7 +18,7 @@ demo is built around:
 
 | Release | What it adds | State |
 |---|---|---|
-| **v0.1 Public cut** | Everything built so far, with a guided tour of the five moments, an About panel and this documentation | Built; not yet published |
+| **v0.1 Public cut** | Everything built so far, with a guided tour of the five moments, an About panel and this documentation | Built; ready for GitHub Pages deploy (`DEPLOY_PAGES=true`) |
 | **v0.2 Heal** | The station re-sends intent until every drone has it. A stranded team's drones climb to relay over terrain, the mesh heals, and the operator's pending order lands. A 34-seed gate on order delivery and a 100-seed gate on reconnection | Engine built ([release note](releases/m2c-heal.md)); the console's part built ([design note](specs/2026-11-21-heal-console.md)): the chevron, the relay's name, the order's receipt and the tour's last step. The alert queue's rows for a healed team and a receipt badge on the map wait |
 | **v0.3 Why decentralized** | The same scenarios run under a central controller, in four arms that differ in what a drone does when no order reaches it, over 14 settings and 60 paired seeds, with charts of custody against disruption | Built ([release note](releases/v0.3-why-decentralized.md) · [study note](study/v03-why-decentralized.md) · [design note](specs/2026-11-22-why-decentralized.md)). As released, the controller held slightly more than the team in every setting. Run again whole in v0.3.2, the study's fourth reading no longer shows that lead in any of the 14 settings. The team is ahead in none, and all 14 differences still have the controller's sign. Sixty seeds could only just have shown a lead of the old size (0.0035 against 0.0032), so the result rests on the change seed against seed, +0.0030 ± 0.0013 on the ideal channel, and on the team's rise, +0.0025 ± 0.0009, and not on the absence of a lead ([fourth reading](perf/why-decentralized/sweep.json) · [third](perf/why-decentralized/sweep-third.json)). The decentralized team holds more than the controller in no setting, and the arms with a controller are not told apart. The scenes are dense, 50 drones to 12 vehicles, so an auction has little to decide in them |
 | **v0.3.1 Where an auction might matter: a scarce fleet** | The same four arms on fleets of about as many drones as vehicles, with the station lost to every drone for up to ten minutes. Defined in a [design note](specs/2026-11-23-scarce-fleet.md) before it is run | The study's tool, its pilot and a count of what each arm's drones do are built. **The study is not run.** The count and the review before the run found that under scarcity the arms differ first in how they cope with track identities, not in how they allocate: drones double up on one vehicle under two names, or hold two vehicles under one. The note's addendum has the figures. The slice it waited for, v0.3.2, is built. **Next:** the pilot and the count are made again on the changed arms, and a second addendum to the note defines the family again, before any run |
@@ -41,16 +41,8 @@ demo is built around:
 
 ## Known rough edges
 
-- Each tour step reloads the page and simulates its scene again from the start of the run: three to
-  nine seconds a step on the desktop it was built on, and longer on a slower machine. A saved
-  snapshot per step would remove the wait.
 - A lost track's row opens no card. A vehicle found again under a new track number is not linked to
   the lost one, whose row stays in the list.
-- Under View as, tracks carry the drone's own ids (`D2·#28`), and nothing on screen says what the
-  two numbers are.
-- The 3D view shows little relief: the terrain reads as a nearly flat sheet.
-- The exercise panel's Place 1 W and Place 10 W do not say what they place, a source of
-  interference.
 - The station calls a climbed drone the relay when it hears it directly. The drone's own rule
   also asks that it hear a teammate and a station heartbeat that names it, which the station
   does not read. When the two differ the card shows both, and reads as a contradiction: with a
@@ -59,8 +51,6 @@ demo is built around:
 - The Orders panel counts an order as in progress only until it reaches the station. An order
   the station holds that no drone has received yet reads "received by 0 of 6" under a head
   that says 0 in progress.
-- The headline count is orange whenever not every vehicle is held, at launch too, when nothing
-  is wrong. It reads as a warning.
 - A track that drops and is found again takes a new number, and nothing links the two. On
   Stranded's seed 1 the station's track numbers reach 13 for three vehicles in fifteen minutes
   (`skein export-run --scenario scenarios/stranded.json --seed 1 --inputs
@@ -101,5 +91,5 @@ drone loss is part of v0.3.3.
 ## History
 
 The detailed roadmap through M2b, with every decision made along the way, is kept in
-[history/roadmap-through-m2b.md](history/roadmap-through-m2b.md). The plans each milestone was
-built from are in [plans](plans/).
+[history/roadmap-through-m2b.md](history/roadmap-through-m2b.md). Earlier milestone implementation
+plans are preserved on the `archive/build-history` branch.

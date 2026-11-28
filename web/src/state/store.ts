@@ -29,14 +29,14 @@ export type ViewMode = 'map' | '3d';
 export type Basemap = 'relief' | 'imagery';
 
 /**
- * What the operator selected: a drone by id, or an operator track (F38): the station number it was made on (`number`, which
+ * What the operator selected: a drone by id, or an operator track: the station number it was made on (`number`, which
  * `select` pins; absent for a numberless track, a drone's own or one selected under View as) and the identity it holds,
  * followed forward. Every reader shows the track holding that number at the time shown (`showsTrack`).
  */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number; number?: number };
 
 /**
- * What a list row's hover or focus rings (E9): an entity it would select, a vehicle not in the picture by its index in the
+ * What a list row's hover or focus rings: an entity it would select, a vehicle not in the picture by its index in the
  * display frame (Truth's ghost; no selection, so the selection stays two-kind), or an area by its place among the areas the
  * map draws (`stageAreas`), whose outline brightens.
  */
@@ -63,7 +63,7 @@ function follow(selection: Selection | null, events: SimEvent[], from: number | 
 }
 
 /**
- * A selection as `select` keeps it: a track's station number pinned (F38), the one its identity holds at the tick shown, in
+ * A selection as `select` keeps it: a track's station number pinned, the one its identity holds at the tick shown, in
  * the frame, else by the log (a track the picture no longer holds keeps the number it last held), unless the caller gave
  * one. None under View as, whose tracks are the drone's own and name no station number (design §5), nor for an identity
  * that never held one: those go by their identity (`showsTrack`).
@@ -108,7 +108,7 @@ export interface SkeinState {
   error: string | null;
   prev: Frame | null;
   curr: Frame | null;
-  /** The latest trail layer a frame brought (build notes §2.3), kept until another arrives; null until the first. */
+  /** The latest trail layer a frame brought, kept until another arrives; null until the first. */
   trails: TrailLayer | null;
   prevAt: number;
   currAt: number;
@@ -133,7 +133,7 @@ export interface SkeinState {
   /**
    * Show words in the notice line, or clear it (null). Either way the drones a jump named (`named`) go: their labels
    * explain the words they came with, so `JumpNote`'s timeout clears both, any other notice replaces both, and a test that
-   * holds the notices (`holdNotices`, which swallows the clear) holds both (H7).
+   * holds the notices (`holdNotices`, which swallows the clear) holds both.
    */
   showJump(note: string | null): void;
   /** Counts the jump notices shown, so the same words shown again restart their time. */
@@ -148,7 +148,7 @@ export interface SkeinState {
   /** Counts the inputs sent, naming each pending one and its order. Never reset, so an old session's late answer finds nothing. */
   pendingSeq: number;
   /**
-   * Every input sent this session, oldest first, with what became of it: the Orders panel's record (C12). Each takes its
+   * Every input sent this session, oldest first, with what became of it: the Orders panel's record. Each takes its
    * pending entry's id, its tick when the worker schedules it, or the engine's reason as the engine gave it when refused
    * (worded when read, in the lens it is read in); a branch discards those scheduled after it. The map draws pending geometry
    * from `pending`, so the canvas never reads this.
@@ -204,19 +204,19 @@ export interface SkeinState {
   toggleLayer(id: LayerToggle): void;
   /** The basemap (design §4.4, §4.11): Relief, or the Imagery drape (`B`). Drawn: the terrain draws a frame on a switch. */
   basemap: Basemap;
-  /** The loaded drape, once the first switch fetched it (E5); kept for the session's tile. Drawn: its arrival draws. */
+  /** The loaded drape, once the first switch fetched it; kept for the session's tile. Drawn: its arrival draws. */
   imagery: Imagery | null;
   /** The drape's load (quiet): the Layers row's words. `failed` lets the next switch try again. */
   imageryState: 'idle' | 'loading' | 'failed';
-  /** Each basemap's last contours choice (quiet): on in Relief, off in Imagery by default (E6). */
+  /** Each basemap's last contours choice (quiet): on in Relief, off in Imagery by default. */
   contourMemory: Readonly<Record<Basemap, boolean>>;
   /**
-   * Switch the basemap (`B`, the Layers panel's Basemap control). The first switch to Imagery fetches the drape (E5); the map
+   * Switch the basemap (`B`, the Layers panel's Basemap control). The first switch to Imagery fetches the drape; the map
    * shows Relief, with Relief's contours, until it lands, and a failure returns to Relief with a toast that says why. Nothing
    * without a session.
    */
   setBasemap(b: Basemap): void;
-  /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
+  /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout. */
   coordFormat: CoordFormat;
   toggleCoordFormat(): void;
   /** The display-only context ring, loaded after the first frame (design §4.4 TR6); null for a tile with none. */
@@ -247,13 +247,13 @@ export interface SkeinState {
    */
   landed: number | null;
   /**
-   * The latest frame that was not a seek's preview, the frame at `landed`: the alert queue's frame (notes §3.2); M2a's comms
+   * The latest frame that was not a seek's preview, the frame at `landed`: the alert queue's frame; M2a's comms
    * rows read it (S7). Null at the start and in a new session.
    */
   landedFrame: Frame | null;
   /**
    * The acknowledged annunciations, each `ackKey` (`stale:13:4463@4563`) with the tick it names: they survive seeks; a branch
-   * clears those annunciated after it, since a new future can make the same key mean another event (notes §3.2).
+   * clears those annunciated after it, since a new future can make the same key mean another event.
    */
   acks: ReadonlyMap<string, number>;
   /**
@@ -450,7 +450,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       const reason = e instanceof Error ? e.message : String(e);
       set({ pending: get().pending.filter((p) => p.id !== id), orders: get().orders.map((o) => (o.id === id ? { ...o, refused: reason } : o)) });
       // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
-      // operator names it, by the station number the log gave it (F38), or by its own identity under View as (m-1).
+      // operator names it, by the station number the log gave it, or by its own identity under View as (m-1).
       const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
       const name = track ? noticeTrackName(get(), track) : undefined;
       get().showToast(`${inputName(input)} refused: ${refusalText(reason, name)}`);
@@ -511,7 +511,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       if (get().session !== session) return;
       const now = get();
       if ('imagery' in r) {
-        // The contours switch with the map, in the update that lands the drape (E6).
+        // The contours switch with the map, in the update that lands the drape.
         set({ imagery: r.imagery, imageryState: 'idle', ...contoursFor(now, { basemap: now.basemap, imagery: r.imagery }) });
         return;
       }
@@ -739,7 +739,7 @@ function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<
   return s.attentionNote !== null ? { ...toast, attentionNote: null } : toast;
 }
 
-/** The basemap the map shows: Imagery only once its drape is loaded (E6). */
+/** The basemap the map shows: Imagery only once its drape is loaded. */
 export const shownBasemap = (s: Pick<SkeinState, 'basemap' | 'imagery'>): Basemap => (s.basemap === 'imagery' && s.imagery !== null ? 'imagery' : 'relief');
 
 /**
@@ -751,7 +751,7 @@ export function imageryLoading(s: Pick<SkeinState, 'basemap' | 'imageryState'>):
   return s.imageryState === 'loading' && s.basemap === 'imagery';
 }
 
-/** `next`'s contours, for the basemap it shows, the last shown one's choice remembered (E6); unchanged when the map shows the same. */
+/** `next`'s contours, for the basemap it shows, the last shown one's choice remembered; unchanged when the map shows the same. */
 function contoursFor(prev: SkeinState, next: Pick<SkeinState, 'basemap' | 'imagery'>): Pick<SkeinState, 'layers' | 'contourMemory'> {
   const [from, to] = [shownBasemap(prev), shownBasemap(next)];
   if (from === to) return { layers: prev.layers, contourMemory: prev.contourMemory };

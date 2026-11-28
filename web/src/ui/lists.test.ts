@@ -99,7 +99,8 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
   test("View as lists the drone's own tracks by its own names, and who it knows claims them (F37)", () => {
     const m = trackModel(cache([track(12, 28, 0, 2)], [[30, 12, 28, 0]]), 1000, 10, index, 'view', 12, 7, alerts());
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Known to D12', ['D12·#28 claimed by D30']]]);
-    expect(m.note).toBeNull();
+    expect(m.note).toBe("Drone's own track ids (D12·#28 is drone 12's #28)");
+    expect(trackModel(cache([]), 1000, 10, index, 'view', 12, 7, alerts()).note).toBeNull();
   });
 
   test("View as orders the drone's own tracks by origin, then sequence, as numbers: D2 before D12, #3 before #28 (review m-5)", () => {

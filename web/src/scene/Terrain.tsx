@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { shownBasemap, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { view } from './CameraRig';
 import { downsampleFactor, meshPosts } from './coords';
 import { frameCache } from './frameCache';
 import { CONTOUR_ALPHA } from './palette';
@@ -106,6 +107,7 @@ export function Terrain({ session }: { session: SessionInfo }) {
   }, [basemap, imagery, material, invalidate]);
 
   useFrame(() => {
+    material.uniforms.uMode3d.value = view.mode === '3d' ? 1 : 0;
     material.uniforms.uContourAlpha.value = useStore.getState().layers.contours ? CONTOUR_ALPHA : 0;
     sceneStats.contourAlpha = material.uniforms.uContourAlpha.value;
     sceneStats.imageryOn = material.uniforms.uImageryOn.value;

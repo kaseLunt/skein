@@ -9,6 +9,7 @@ import {
   type FigureSample,
   type FleetCounts,
   HEAD_AT,
+  LAUNCH_GRACE_TICKS,
   type MessageHistory,
   type TimeState,
   custodyBreakdown,
@@ -401,6 +402,7 @@ export function Hud() {
 
   // The count the exercise declares: scenario metadata, not something the station senses.
   const declared = session?.scenario.vehicles.count ?? 0;
+  const hasEvents = useStore((s) => s.events.length > 0);
 
   // A figure falling short pulses once (spec §9 rule 8), in the attention colour: red is kept for a
   // track dropped. Compared at every sample, so a fall right after a seek still counts. A new key restarts the pulse if one
@@ -413,7 +415,8 @@ export function Hud() {
   }, [n, lens, f.tick, jumps, declared, startPulse]);
 
   if (!session) return null;
-  const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared, custody: session.custody });
+  const launching = f.tick < LAUNCH_GRACE_TICKS && f.held === 0 && f.unheld === 0 && !hasEvents;
+  const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared, custody: session.custody, launching });
   // Short in the operator's figure (Picture, View as): why, beside the figure, from the same sample.
   const breakdown = custodyBreakdown({ lens, held: f.held, unheld: f.unheld, declared });
   // Nothing to select in Truth (the figure counts vehicles) or with every track held.

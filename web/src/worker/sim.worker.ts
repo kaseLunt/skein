@@ -8,6 +8,7 @@ import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
 import { snapshotBudget } from './session';
 import { LOOP_MS, SLICE_MS, Timeline, type TimelineOut, scheduleRecorded } from './timeline';
+import { decodeCheckpoint } from './tourCheckpoint';
 
 interface WorkerScope {
   postMessage(msg: FromWorker, transfer?: Transferable[]): void;
@@ -204,7 +205,12 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
       throw new Error(`the engine and the web app disagree on the frame layout (${mismatches.join('; ')}); rebuild the WASM package`);
     }
     stage('files');
-    const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
+    const checkpointFetch = msg.checkpointUrl
+      ? fetch(new URL(msg.checkpointUrl, scope.location.href))
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+    const [loaded, checkpointBuf] = await Promise.all([loadScenario(fetch, msg.scenarioUrl, scope.location.href), checkpointFetch]);
     stage('simulation');
     // Nothing may reach the engines once freed, the look-ahead in the loop included.
     freeEngines(sim, ahead);
@@ -236,6 +242,25 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     for (const entry of msg.inputs ?? []) {
       if (!Number.isSafeInteger(entry.tick) || entry.tick <= 0 || entry.tick > duration) throw new Error('Replay input tick is outside this exercise');
       scheduleRecorded(s, entry); timeline.log.push(entry);
+    }
+    if (checkpointBuf) {
+      try {
+        const cp = decodeCheckpoint(checkpointBuf);
+        const scenarioPath = new URL(msg.scenarioUrl, scope.location.href).pathname;
+        const inputsMatch = JSON.stringify(msg.inputs ?? []) === JSON.stringify(cp.inputs ?? []);
+        if (
+          cp.engineVersion === WasmSim.engineVersion() &&
+          cp.seed === String(msg.seed) &&
+          scenarioPath.endsWith(cp.scenario) &&
+          inputsMatch &&
+          cp.tick > 0 &&
+          cp.tick <= duration
+        ) {
+          timeline.seedCheckpoint(cp.tick, cp.snapshot, cp.events);
+        }
+      } catch (e) {
+        console.warn('Ignoring tour checkpoint:', e);
+      }
     }
     failed = false;
     lastTrailTick = -1;

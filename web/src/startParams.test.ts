@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { DEFAULT_SCENARIO, replayInputs, scenarioFileUrl, startFlags, startParams } from './startParams';
+import { DEFAULT_SCENARIO, replayInputs, scenarioFileUrl, startFlags, startParams, tourCheckpointUrl } from './startParams';
 
 describe('the URL a session starts from (U14)', () => {
   test('the scenario and seed: the default scenario and seed 1 without either', () => {
@@ -120,5 +120,13 @@ describe('the URL a session starts from (U14)', () => {
     expect(['?at=360&probe=1', '?scenario=/cut-off.json&seed=1&at=360&lens=truth&comms=1&probe=light'].map((q) => startFlags(q).play)).toEqual([true, true]);
     // No second, or one refused: the session plays at its start, as it always has.
     expect(['', '?seed=1', '?lens=truth&comms=1', '?at=-5', '?at=soon', '?probe=1'].map((q) => startFlags(q).play)).toEqual([true, true, true, true, true, true]);
+  });
+
+  test('a guided tour URL resolves its pre-baked checkpoint under the app base; non-tour URLs ask for none', () => {
+    expect(tourCheckpointUrl('?tour=1', '/', 'https://skein.example')).toBe('https://skein.example/tour/step-1.bin');
+    expect(tourCheckpointUrl('?scenario=/stranded.json&seed=1&at=17&tour=5', '/skein/', 'https://kaselunt.github.io')).toBe('https://kaselunt.github.io/skein/tour/step-5.bin');
+    expect(tourCheckpointUrl('', '/skein/', 'https://kaselunt.github.io')).toBeUndefined();
+    expect(tourCheckpointUrl('?scenario=/valley-watch.json&at=363&probe=1', '/', 'https://skein.example')).toBeUndefined();
+    expect(tourCheckpointUrl('?tour=99', '/', 'https://skein.example')).toBeUndefined();
   });
 });

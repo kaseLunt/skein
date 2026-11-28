@@ -20,11 +20,7 @@ jobs:
       - name: Information boundary
         run: python3 tools/check_boundary.py
 
-  # The release-only tests: the `#[ignore]`d ones, each a few full runs of a committed scenario, too long for the debug
-  # build `rust` tests in. No job ran them, so two failed unseen when a claim came to be read by position (v0.3.2) and
-  # every run became another run: one on a pinned count of Cut Off seed 1's takes, one on Valley Watch seed 1's wins
-  # (commits bf4f952 and 0305220 state each again by its premise). Seven tests today, in two binaries: 115 s of tests on
-  # the desktop's 20 threads (64 s and 51 s), 3 min 43 s with the release build of every test binary before them.
+  # Full-scenario tests marked #[ignore] because they are too slow in debug mode.
   release-only:
     name: release-only tests (ignored in the debug run)
     runs-on: ubuntu-latest
@@ -58,35 +54,22 @@ jobs:
           node tools/tour/scenes.mjs --check
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
-      # The real event logs the alert derivation's tests read (`web/src/ui/fixtures/alert-logs.json`, M1.5c Task 6), current
-      # with the engine: they step the Node WASM build `parity.sh` makes, about 32 s on the desktop.
-      - name: The alert logs' fixtures are current (tools/fixtures/alert-logs.mjs)
+      - name: Alert log fixtures are current
         run: node tools/fixtures/alert-logs.mjs --check
-      - name: The paired arms' readings (tools/metrics/arms-lib.mjs)
+      - name: Paired arm readings unit checks
         run: node --test 'tools/metrics/*.test.mjs'
-      # The identity slice's committed readings (docs/perf/identity/), each held to itself with no run: the count's
-      # "before" and "after" are sound readings of its seven cells; the tuning grid's figures are its counts' and its
-      # choice the rule's; and the two probes beside it, on the radio channel and with the jammers on, are their
-      # counts' and their seeds'. Each is a reading of the commit it names and can be made again by a run on that
-      # commit alone, so no run is made here. The tests above pin the two readings' bytes and hold the gate's result
-      # to what `identity.mjs --gate` prints from them.
-      - name: The identity readings are sound (tools/metrics/identity.mjs, identity-tuning.mjs; no run)
+      # Verifies committed identity-resolution readings and probes offline against their own counts.
+      - name: Identity readings are self-consistent
         run: |
           node tools/metrics/identity.mjs --verify
           node tools/metrics/identity.mjs --verify docs/perf/identity/after.json
           node tools/metrics/identity-tuning.mjs --verify
           node tools/metrics/identity-tuning.mjs --verify-radio
           node tools/metrics/identity-tuning.mjs --verify-contested
-      - name: Ridge Handoff, 100 seeds (spec §13)
+      - name: Ridge Handoff, 100 seeds
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
-  # The five 20-seed gates, each on a runner of its own beside `parity` (M1.5b Task 12; the mast gate from the M2a UI
-  # part, Task 3). After parity's steps on one runner the first two made that job about 30 min (main's run after PR #7:
-  # the digests 12.7 min, the summaries 2.3, custody 8.2, Cut Off 5.5). The CLI runs its seeds on every core the runner
-  # has, so each gate takes a whole runner. Each builds the release CLI itself, from its own cache: parity's binary,
-  # passed as an artifact, would make the gates wait for parity. check-mast runs Far Valleys twice per seed, as written
-  # and `--mast off`: 2.8 s on the desktop's 20 threads, where check-contact takes 14.4 s, so its runner's time is
-  # mostly the release build.
+  # Multi-seed behavioral gates run in parallel because each saturates its runner's CPU cores.
   gates:
     name: gate (${{ matrix.gate }})
     runs-on: ubuntu-latest
@@ -99,87 +82,36 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p skein-cli
-      # Owner decision (M1b plan review, 2026-09-25): the threshold, set from the first baseline.
-      - name: Valley Watch custody over 20 seeds (spec §13)
+      - name: Valley Watch custody over 20 seeds
         if: matrix.gate == 'custody'
         run: ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80
-      - name: Cut Off, 20 seeds (M2a engine gate)
+      - name: Cut Off contact recovery, 20 seeds
         if: matrix.gate == 'contact'
         run: ./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20
-      - name: Far Valleys mast raise, 20 seeds (M2a UI gate)
+      - name: Far Valleys mast raise, 20 seeds
         if: matrix.gate == 'mast'
         run: ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
-      - name: Quiet measured region, 20 seeds (M2b D24)
+      - name: Quiet measured region, 20 seeds
         if: matrix.gate == 'interference-quiet'
         run: ./target/release/skein check-interference --scenario scenarios/valley-watch-radio.json --seeds 20
-      - name: Contested measured region, 20 seeds (M2b D24)
+      - name: Contested measured region, 20 seeds
         if: matrix.gate == 'interference-contested'
         run: ./target/release/skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true
-      # M2c Task 6 (D18; owner-approved, M2c-Q6). The bound, 1 s, was set from the first baseline: its X(34), 0.1 s,
-      # rounded up (docs/perf/m2c/check-intent.json as commit 585243d holds it). It is a constant here and does not
-      # move when that file is made again: the file now holds this gate's run on the code as it stands. 34 seeds took
-      # 43 s on the desktop's 20 threads (the runner's time is the release build plus that, as check-mast's is mostly
-      # the build).
-      - name: Cut Off intent delivery, 34 seeds (M2c, D18)
+      - name: Cut Off intent delivery, 34 seeds
         if: matrix.gate == 'intent'
         run: ./target/release/skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1
-      # M2c Tasks 9b and 10 (D6, D13; lead-approved, 2026-11-20). The bounds, 20 s and 26 s, were set from the first
-      # baseline: its X(60) and X(96) of 100, rounded up, where its median was 18.7 s and its p90 23.1 s
-      # (docs/perf/m2c/check-reconnect.json as commit 325a67b holds it). They are constants here and do not move when
-      # that file is made again: the file now holds this gate's run on the code as it stands. The gate also fails on a
-      # seed with no episode, on more than 4 censored, and on any seed cut off again for 5 s or more after its heal.
-      # 100 seeds took 11 s on the desktop's 20 threads, on a busy machine.
-      - name: Stranded time to reconnect, climb arm, 100 seeds (M2c, D6, D13)
+      - name: Stranded autonomous climb reconnect, 100 seeds
         if: matrix.gate == 'reconnect'
         run: ./target/release/skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26
-      # docs/perf/m2c/arms.json (lead-approved, 2026-11-21): Stranded's custody over 20 seeds is run again in both arms and
-      # the file compared; its other figures are read from the committed readings, which this step does not regenerate.
-      - name: M2c's paired arms are current
+      - name: Heal paired arms are current
         if: matrix.gate == 'reconnect'
         run: node tools/metrics/arms-m2c.mjs --check
-      # The four-arm study (docs/specs/2026-11-22-why-decentralized.md), sampled: two of its steps, the committed Cut Off
-      # and the station cut from every drone, on seeds 1 and 2 in each of the four arms, every run's custody and watch
-      # compared with docs/perf/why-decentralized/sweep.json. Then, with no run, every figure that derives from the
-      # readings' per-seed values is made again and the three charts are drawn again, and each is compared with what is
-      # committed. The study whole is 3,360 runs and hours on a desktop, and its `--check` is not run here.
-      - name: Why decentralized, a sample of the committed readings
+      - name: Decentralized vs central study sample
         if: matrix.gate == 'study-sample'
         run: node tools/metrics/why-decentralized.mjs --sample
 
-  # The browser suites run in five shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
-  # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second. Each runner's setup (checkout,
-  # toolchain, `npm ci`, WASM, build, browser) took 1.4 to 1.7 min on M1.5c's PR, 2.3 with the unit checks.
-  # Measured on M1.5c's PR with four shards: 12.9, 7.9, 13.9 and 7.3 min (run 37265109517), then 12.5, 9.4, 13.7 and
-  # 5.9 min (run 37270956185), each under about 15 min, so the owner's ruling (2026-10-04) kept four web runners.
-  # M1.5d, measured on PR #10 (`docs/perf/m1-5/d-measurements.md`, "CI's shards, measured on PR #10"). M1.5d Task 11 moved
-  # tests between the four-shard matrix's parts, that matrix unchanged: the cursor readout, the context ring's load and
-  # play-click-pause are tagged @heavy, the camera at its limits is not, and the wheel test and the laptop sit in shard 2's
-  # span of `smoke.spec.ts`; the eight-scene area-neighbor test joined @heavy. Projected from the desktop's times at 17.9,
-  # 13.1, 17.9 and 18.0 min, the shards measured, in the PR's fifth run (38069881529), the first with every test passing,
-  # 16 min 43 s, 15 min 50 s, 19 min 4 s and 18 min 27 s; the four runs before it failed smoke tests on timing premises,
-  # fixed in the spec. Each shard runs on a runner VM of its own, and its time follows that VM, up to about 1.5× across
-  # the five runs. Every shard has passed whole above about 15 min at least once, shard 1 in every run, so the owner's
-  # ruling's condition (2026-10-04: a fifth web runner, with the tags rebalanced, only if a real shard exceeds about
-  # 15 min) is met. The owner decided (2026-10-11): M1.5d merges on four shards, since no job time limit is set and a
-  # slow shard is slow, not failing; a small CI-only PR right after the merge adds the fifth web runner, rebalances the
-  # @heavy tests (18 min 27 s alone in run 5) and measures itself on its own PR.
-  # The fifth runner, that PR's split, is chosen from PR #10's two green runs, the fifth and the sixth (38169445651:
-  # 11 min 37 s, 15 min 44 s, 17 min 57 s and 17 min 44 s): each test at the mean of its two times in the list reporter's
-  # log, and each job's fixed steps as measured there (setup 1.6 min, 2.7 with the unit checks; `after` 2.9 min). A fifth
-  # runner alone shortens nothing: with the untagged tests in four shards, @heavy alone stays at 18.1 min; with @heavy in
-  # two, the untagged tests' third shard stays at 18.5. So three of the heaviest untagged tests join @heavy, each heavier
-  # on CI than two tests already tagged (play-click-pause 68 s, the focus audit 67 s): paused and still (160 s), where the
-  # swarm works (152 s) and `]` to a handoff (110 s). @heavy splits in two, test by test in file order, as the untagged
-  # tests split in three. Predicted by those times, the shards' tests take 11.3, 8.3, 13.0, 11.2 and 12.3 min and their
-  # jobs 12.9, 13.9, 14.6, 12.8 and 14.0 min, against 18.5 min for the four-shard matrix by the same times; with each test
-  # at the slower of its two runs, the jobs take 15.0, 14.3, 15.0, 13.0 and 14.4 min. Shard 2, its tests the lightest,
-  # keeps the unit checks and `after`. Measured on that PR's first run (38205462460): 15 min 4 s, 10 min 51 s, 9 min 52 s,
-  # 8 min 58 s and 11 min 59 s, the longest web job 4 min shorter than PR #10's 19 min 4 s; shard 1, the shard whose time
-  # followed its runner by 1.47× across PR #10's runs, the slowest, as its slower-run prediction (15.0 min) said. The
-  # parity job (16 min 28 s) is now the run's longest.
-  # Every check still runs: the unit checks once, and every browser test in exactly one shard, since a test is @heavy or
-  # not (`--grep` and `--grep-invert` part them) and `--shard` parts each side. The list reporter logs each test's time,
-  # for the next rebalance.
+  # Playwright browser tests are split across 5 time-balanced shards (3 standard, 2 @heavy)
+  # with --workers=1 to avoid software-WebGL timeout contention on CI runners.
   web:
     name: web (shard ${{ matrix.shard }} of 5)
     runs-on: ubuntu-latest
@@ -222,12 +154,6 @@ jobs:
         if: matrix.shard == 2
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      # The smoke tests, each runner running its part one test at a time (`--workers=1`: frames drawn in software, side by
-      # side, push a Valley Watch seek past its timeout, and a 4-vCPU runner would default to two workers). Shards 1 to 3
-      # split the tests not tagged @heavy, and shards 4 and 5 the @heavy tests, test by test (`--fully-parallel`: without
-      # it a shard takes whole files, and they are one file). Only the `chromium` project is sharded: the `after` project
-      # depends on it, and a shard holding an `after` test would run the whole of `chromium` first.
       - run: npm run smoke -- --project=chromium ${{ matrix.tests }} --workers=1 --reporter=list
-      # Then the axe and probe specs, after the smoke tests on the same runner, as the `after` project runs them locally.
       - run: npm run smoke -- --project=after --no-deps --workers=1 --reporter=list
         if: matrix.shard == 2

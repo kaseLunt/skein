@@ -225,7 +225,15 @@ export function trackModel(
           { id: 'absent', title: 'Not in the picture', rows: absent },
         ];
   const missing = declared - c.trackCount;
-  const note = lens !== 'view' && missing > 0 ? `At least ${missing} declared vehicle${missing === 1 ? ' has' : 's have'} no track` : null;
+  const sample = known[0]?.ids[0];
+  const note =
+    lens === 'view'
+      ? sample
+        ? `Drone's own track ids (D${sample.origin}·#${sample.seq} is drone ${sample.origin}'s #${sample.seq})`
+        : null
+      : missing > 0
+        ? `At least ${missing} declared vehicle${missing === 1 ? ' has' : 's have'} no track`
+        : null;
   return { count: c.trackCount, groups: groups.filter((g) => g.rows.length > 0).map((g) => ({ ...g, rows: g.rows.sort(byNumber) })), note };
 }
 

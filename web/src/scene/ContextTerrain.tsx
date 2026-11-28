@@ -29,7 +29,9 @@ export function ContextTerrain({ session }: { session: SessionInfo }) {
   useEffect(() => () => [built?.geometry, built?.normals, built?.material].forEach((x) => x?.dispose()), [built]);
   useFrame(() => {
     if (!built) return;
-    built.material.uniforms.uFade.value = view.mode === '3d' ? 1 : 0;
+    const is3d = view.mode === '3d' ? 1 : 0;
+    built.material.uniforms.uFade.value = is3d;
+    built.material.uniforms.uMode3d.value = is3d;
     built.material.visible = useStore.getState().layers.context;
     sceneStats.contextShown = built.material.visible ? 1 : 0;
   });

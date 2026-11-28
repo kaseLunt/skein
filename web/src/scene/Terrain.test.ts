@@ -1,6 +1,9 @@
+import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
+import { LINE_PX } from './lineWidths';
 import { buildTerrainGeometry } from './Terrain';
+import { contextMaterial, terrainMaterial } from './terrainMaterial';
 
 /** A session with only the terrain the mesh is built from. */
 function session(cols: number, rows: number): SessionInfo {
@@ -22,5 +25,20 @@ describe('the tile mesh', () => {
     expect(pos.count).toBe(513 * 513);
     // The last two columns of the first row: 10 m apart, on samples 1,022 and 1,023.
     expect([pos.getX(511), pos.getX(512)]).toEqual([10220, 10230]);
+  });
+
+  test('terrain and context materials default to 2D Map shading (uMode3d = 0) and support enhanced 3D relief shading', () => {
+    const main = terrainMaterial();
+    const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    const ctx = contextMaterial(tex, { e0: 0, n0: 0, e1: 100, n1: 100 }, { origin_e: 0, origin_n: 0, cols: 1, rows: 1, cell_m: 40 });
+    expect(main.uniforms.uMode3d.value).toBe(0);
+    expect(ctx.uniforms.uMode3d.value).toBe(0);
+    expect((main.uniforms.uLight.value as THREE.Vector3).y).toBeCloseTo(0.8 / Math.hypot(-0.5, 0.8, 0.35), 6);
+    expect(main.fragmentShader).toContain('uniform float uMode3d;');
+    expect(main.fragmentShader).toContain(`smoothstep(0.0, ${LINE_PX.contour} * fwidth(f)`);
+    expect(ctx.fragmentShader).toContain('uniform float uMode3d;');
+    main.dispose();
+    ctx.dispose();
+    tex.dispose();
   });
 });
