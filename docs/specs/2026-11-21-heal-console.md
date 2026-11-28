@@ -79,4 +79,5 @@ note requires. A moment that cannot be shown honestly is reported, not faked.
 
 A receipt badge on a watch area on the map, the alert queue's "order done" and "back in contact" rows, designed
 suppression of a silent group's consequential alarms, Comms in View as, and the strip's message rate from what the
-station receives. The October plan (`docs/plans/2026-10-21-m2c-heal-ui.md`) describes them; they wait.
+station receives. The October plan (`2026-10-21-m2c-heal-ui.md`, kept in the plans folder of the
+`archive/build-history` branch since the plans left `main`) describes them; they wait.

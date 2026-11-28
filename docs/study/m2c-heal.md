@@ -3,6 +3,10 @@
 2026-11-25: this note's figures are as read when it was written. The files it links have been made again since, on
 later code, and the table at its end, [Since this note](#since-this-note), lists what moved.
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after the merge with
+`main` (`ac62861`), which moved code and unit tests into module files; the line numbers are no longer those of the
+commit named below.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the idea, the key rules and
 equations, the tuning, the measured results, and where each piece breaks. This one covers the engine part of M2c Heal
 as merged, `main` at `9659fc8`; line numbers in code links are that commit's. The
@@ -144,7 +148,7 @@ the same bursts, so all of them hold the same count and stop together.
   tick that is a multiple of 100. Its copies are never bursts and never back off, and they suppress the drones'
   re-sends for 5 s (`the_stations_copy_suppresses_for_5_s_and_never_counts_as_a_burst`).
 
-**Receipt** ([`StationBrain::receipt`](../../crates/skein-autonomy/src/station.rs#L488)). For a version v the receipt
+**Receipt** ([`StationBrain::receipt`](../../crates/skein-autonomy/src/station.rs#L506)). For a version v the receipt
 is the drones whose last heartbeat reported v or later, out of the whole fleet, with the missing ids. A later version
 confirms every earlier one, a drone never heard is missing, and a holder that falls silent still counts
 (`the_receipt_counts_the_whole_fleet_and_never_falls_when_a_holder_falls_silent`). No decision reads it. It is for
@@ -202,7 +206,7 @@ climb when   fewer than min(allowed, cap) of those teammates report climbed
 ```
 
 - **`value`** is the score of the option the drone is carrying out, which every heartbeat reports
-  ([`value_of`](../../crates/skein-autonomy/src/custody.rs#L811)).
+  ([`value_of`](../../crates/skein-autonomy/src/custody.rs#L1078)).
 - **Searchers before custodians.** The first key is whether the drone holds a custody slot, so a custodian climbs only
   after every searcher in hearing, whatever its value
   (`a_drone_holding_a_slot_climbs_after_every_searcher_whatever_its_value`). The spec's sentence ranks by value alone
@@ -237,7 +241,7 @@ teammate and that a station heartbeat has named within the last 10 s. The drone 
 names only a teammate, the team is heard through someone else, and this drone carries on
 (`a_climbed_drone_the_station_names_is_the_relay_until_10_s_without_being_named`).
 
-**What it does** (`custody.rs`, the round at line 499 and [`motion`](../../crates/skein-autonomy/src/custody.rs#L768)):
+**What it does** (`custody.rs`, the round at line 499 and [`motion`](../../crates/skein-autonomy/src/custody.rs#L1021)):
 
 - **It hovers.** It commands its own position each tick and keeps climbing if it is still on the way up. The model's
   path loss depends only on the two antennas' positions and the terrain (spec §3.2), so between a fixed station and a
@@ -470,7 +474,7 @@ with the run that never stopped. A field left out of the serialization is missin
 digests, so the comparison sees it only if the lost value changes some other saved state within the ticks compared.
 With the relay's `named` tick or the drone's `unheard_since` skipped, every test passed (`0fb2b11`). Every resume test
 now first asserts that the restored state equals the saved one in memory, field for field
-([`assert_resumes`](../../crates/skein-engine/src/sim.rs#L4579)), and the resumes are taken where each field decides:
+([`assert_resumes`](../../crates/skein-engine/src/sim/tests.rs#L3291)), and the resumes are taken where each field decides:
 between two station heartbeats, in the one-way stretch, inside the relay's lapse. The same gap was found again in the
 intent sync's restore test, which pinned two of five fields (`boundary-review.md`, m4; `7a06410`). The lesson: a check
 computed from the same bytes as the thing checked cannot see an omission.

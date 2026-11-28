@@ -4,6 +4,10 @@
 been made again since, on later code, and the table at the note's end,
 [Since this note](#since-this-note), lists what moved in the Valley Watch figures.
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
+the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
+numbers are no longer those of the commit named below.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1b branch at `36840c7`; code links point at that commit's line
@@ -11,7 +15,8 @@ numbers. Every number comes from the committed metrics ([`docs/metrics/`](../met
 check's printed output, the [M1b release note](../releases/m1b.md) or its two attribution records
 ([identity](../releases/m1b-attribution.md), [maneuvering NEES](../releases/m1b-nees-attribution.md)).
 A few figures come from the M1b plan's recorded
-prototype measurements ([`docs/plans/2026-09-24-m1b-search-and-custody.md`](../plans/2026-09-24-m1b-search-and-custody.md)),
+prototype measurements (`2026-09-24-m1b-search-and-custody.md`, kept in the plans folder of the
+`archive/build-history` branch since the plans left `main`),
 and each one is marked as such where it appears; no command in this release reproduces them.
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
@@ -61,9 +66,9 @@ fusion this milestone builds on.
 
 ## 2. One tick, end to end
 
-The tick order is M1a's ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L314)); what changed is
+The tick order is M1a's ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L878)); what changed is
 step 5, where every drone now runs the custody brain
-([`decide`](../../crates/skein-autonomy/src/custody.rs#L578)):
+([`decide`](../../crates/skein-autonomy/src/custody.rs#L1086)):
 
 ```
 5. every drone decides
@@ -82,10 +87,10 @@ step 5, where every drone now runs the custody brain
    j. decision record     activity, slot, reason, alternatives scored (§4), claims, NIS
 ```
 
-Phases are staggered by drone id ([`LocalView::on_phase`](../../crates/skein-model/src/view.rs#L85)),
+Phases are staggered by drone id ([`LocalView::on_phase`](../../crates/skein-model/src/view.rs#L93)),
 so the fleet's periodic work spreads evenly over the ten ticks of a second. The engine counts a
 custody transfer whenever a drone wins a slot another drone held
-([`custody_transfers`](../../crates/skein-engine/src/sim.rs#L79)).
+([`custody_transfers`](../../crates/skein-engine/src/sim.rs#L134)).
 
 ---
 
@@ -95,21 +100,21 @@ custody transfer whenever a drone wins a slot another drone held
 can't go wrong, whatever the network does.
 
 **The map.** The mission's grid is public: 100 m cells over the whole tile, numbered row by row
-([`CellGrid::covering`](../../crates/skein-model/src/mission.rs#L81)). The Valley of Fire tile is
+([`CellGrid::covering`](../../crates/skein-model/src/mission.rs#L102)). The Valley of Fire tile is
 1,023 × 10 m = 10,230 m on a side, so the grid is ⌈10,230 / 100⌉ = 103 cells a side, 103 × 103 =
 10,609 cells. The search cells are those whose centers lie in a mission area, each with the highest
 priority among the areas containing it
-([`search_cells`](../../crates/skein-model/src/mission.rs#L152)). Each drone keeps, for every cell,
+([`search_cells`](../../crates/skein-model/src/mission.rs#L194)). Each drone keeps, for every cell,
 the last tick it or a teammate observed it (`u32`, 0 for never).
 
 **Observing.** Once a second a drone tests the cells whose centers lie within 600 m for
 observability (field of regard plus terrain line of sight, the same `observable` the engine senses
 with), marks the visible ones and gossips exactly those
-([`Coverage::observe`](../../crates/skein-autonomy/src/search.rs#L51)). It tests one checkerboard
+([`Coverage::observe`](../../crates/skein-autonomy/src/search.rs#L104)). It tests one checkerboard
 half per update, `(col + row + update) mod 2`, so a cell under a hovering drone is tested every two
 seconds at half the line-of-sight cost.
 
-**Merging** ([`Coverage::merge`](../../crates/skein-autonomy/src/search.rs#L37)):
+**Merging** ([`Coverage::merge`](../../crates/skein-autonomy/src/search.rs#L69)):
 
 $$
 \text{seen}[c] \leftarrow \max(\text{seen}[c],\ t)
@@ -121,7 +126,7 @@ updates arrived in and however many times each arrived. This is a state-based CR
 replicated data type), and the same property M1a's identity rule has: "the lower identity wins" is
 a merge by *minimum*.
 
-**Choosing a cell** ([`best_cells`](../../crates/skein-autonomy/src/search.rs#L77)). With staleness
+**Choosing a cell** ([`best_cells`](../../crates/skein-autonomy/src/search.rs#L131)). With staleness
 `s` seconds, priority `p` and distance `d`:
 
 $$
@@ -131,10 +136,10 @@ u(s) = \frac{s}{s + 300\,\text{s}}\ \ (u = 1 \text{ if never seen}),\qquad
 $$
 
 The spec's "staleness × priority ÷ travel cost" is unbounded in `s` and undefined for a cell never
-seen; the saturating [`urgency`](../../crates/skein-autonomy/src/search.rs#L106) fixes both and puts
+seen; the saturating [`urgency`](../../crates/skein-autonomy/src/search.rs#L161) fixes both and puts
 a search option on the same scale as a custody bid (priority times factors between 0 and 1), so one
 decision record can rank them together (M1b's records rarely hold both; §4). A drone keeps its goal until someone observes that cell or
-another scores 1.5× higher ([`reselect`](../../crates/skein-autonomy/src/custody.rs#L495)): without
+another scores 1.5× higher ([`reselect`](../../crates/skein-autonomy/src/custody.rs#L973)): without
 that ratio, two cells with nearly equal scores make a drone dither between them.
 
 **Tuning and why.**
@@ -152,7 +157,7 @@ that ratio, two cells with nearly equal scores make a drone dither between them.
 **Where it breaks.** Staleness is not probability: a vehicle that just vanished near a junction is
 searched for like any stale cell. Spec §6.10's upgrade is a road-aware probability map, triggered
 when reacquisition after a lost track is slow. The grid also costs memory: every drone carries all
-10,609 cells as `u32`s ([`Coverage`](../../crates/skein-autonomy/src/search.rs#L16)), and postcard,
+10,609 cells as `u32`s ([`Coverage`](../../crates/skein-autonomy/src/search.rs#L17)), and postcard,
 which encodes snapshots, writes a `u32` as a varint of 1 byte below 128 and 2 bytes below 16,384.
 Every cell holds 0 or a tick of at most 12,000, so at the end of Valley Watch the 50 grids' cells
 take between 530,450 and 1,060,900 bytes of a 1,111,624-byte snapshot (47.7–95.4 %).
@@ -167,10 +172,10 @@ per slot. A slot is named by a track identity, and one identity can name differe
 different nodes (§6), so two drones can agree on a slot's winner and still mean different vehicles.
 
 **Slots.** Each confirmed track has one custody slot, two when its position lies in a mission area of
-priority at least 2 ([`priority`](../../crates/skein-autonomy/src/custody.rs#L182)); outside every
+priority at least 2 ([`priority`](../../crates/skein-autonomy/src/custody.rs#L389)); outside every
 area its priority is 0.5, half an ordinary area's: it is still held, but its bids are halved.
 
-**The bid** ([`bid`](../../crates/skein-autonomy/src/custody.rs#L223)):
+**The bid** ([`bid`](../../crates/skein-autonomy/src/custody.rs#L416)):
 
 $$
 b = p \cdot V \cdot T \cdot (1 + c),\qquad T = \frac{1}{1 + d/500\,\text{m}},\qquad
@@ -181,8 +186,8 @@ where `V` is the predicted visibility of §5 from the best observation point and
 it. A product, not a sum: a drone that cannot see the vehicle at all bids zero however close it is.
 
 **Claims and winners.** A claim is `(holder, slot, bid, tick)`
-([`Claim`](../../crates/skein-model/src/msg.rs#L57)). Each drone keeps the latest claim from every
-drone ([`ClaimTable::merge`](../../crates/skein-autonomy/src/auction.rs#L26)): a claim replaces its
+([`Claim`](../../crates/skein-model/src/msg.rs#L70)). Each drone keeps the latest claim from every
+drone ([`ClaimTable::merge`](../../crates/skein-autonomy/src/auction.rs#L67)): a claim replaces its
 holder's stored one only when its tick is strictly newer. Every holder makes at most one claim per
 tick, so while all copies of a claim are identical this is last-writer-wins per holder, another
 semilattice: drones that have received the same claims store the same table. Copies can differ,
@@ -191,18 +196,18 @@ claims (below), so two copies of one claim with the same tick can name different
 the first to arrive stays. On M1b's ideal channel the holder's own copy always arrives first, a tick
 before any re-gossiped copy, so the outcome is fixed; under M2's delays it is not, and the release
 note carries that forward. The winner of a slot is the highest unexpired bid, ties to the lower
-drone id ([`winners`](../../crates/skein-autonomy/src/auction.rs#L46)). A claim expires when
+drone id ([`winners`](../../crates/skein-autonomy/src/auction.rs#L112)). A claim expires when
 `now − tick > lease` (5 s).
 
 **Bidding.** A drone without a slot considers the slots of confirmed tracks within 3 km, nearest
-first ([`bid_for_slot`](../../crates/skein-autonomy/src/custody.rs#L417)), and claims the best one it
-can win ([`choose`](../../crates/skein-autonomy/src/auction.rs#L111)):
+first ([`bid_for_slot`](../../crates/skein-autonomy/src/custody.rs#L905)), and claims the best one it
+can win ([`choose`](../../crates/skein-autonomy/src/auction.rs#L207)):
 
 $$
 \text{to\_beat}(s) = \begin{cases} 0 & s \text{ unclaimed}\\ b_{\text{winner}}(1 + h) & \text{otherwise}\end{cases},\qquad h = 0.10
 $$
 
-([`to_beat`](../../crates/skein-autonomy/src/auction.rs#L96)). The bid to beat (or the best bid so
+([`to_beat`](../../crates/skein-autonomy/src/auction.rs#L192)). The bid to beat (or the best bid so
 far, if higher) is passed to the observation planner as a floor, so the planner drops a candidate
 point as soon as it can no longer beat it.
 
@@ -211,7 +216,7 @@ its latest round, best first, at most three: not its three best options overall.
 only its own slot, so its record holds its own rebid. Custody rounds also include the round in which
 a searcher wins a slot, and that record holds the slot bids it scored. On Valley Watch (M1), seeds
 1–3, 45,588 of 45,603 custody rounds hold one entry and the other 15 hold two, which only a round
-that wins a slot can ([`custody_quality`](../../crates/skein-engine/tests/custody_quality.rs#L269), reported, not gated). A
+that wins a slot can ([`custody_quality`](../../crates/skein-engine/tests/custody_quality.rs), reported, not gated). A
 search round's record holds three entries, usually three search cells; a slot option is one of them
 in only 213 of 133,282 search rounds, because bidding passes the planner the bid to beat as a floor,
 so a slot the drone cannot win yields no option, and one it can win makes it a custodian. The M1c
@@ -219,7 +224,7 @@ so a slot the drone cannot win yields no option, and one it can win makes it a c
 search cell and the best other slot.
 
 A custodian re-bids its own slot every round with the 5 % continuity bonus
-([`rebid`](../../crates/skein-autonomy/src/custody.rs#L261)). If another drone's claim now wins the
+([`rebid`](../../crates/skein-autonomy/src/custody.rs#L447)). If another drone's claim now wins the
 slot, the custodian keeps it only with a bid beyond that winner's by the same 10 % margin; otherwise
 it is outbid.
 
@@ -230,10 +235,10 @@ slot twice: a slot changes hands fewer times than there are drones, and the auct
 bids are `p · V · T · (1 + c)`: up to 2.1 in Valley Watch's priority-2 area, with no positive lower
 bound. The property test draws bids from [0.01, 1], where the margin alone also bounds it: at most
 ⌊ln 100 / ln 1.1⌋ = 48 changes per slot.) In practice it is much faster: the property test
-([`the_auction_converges_to_a_stable_conflict_free_assignment`](../../crates/skein-autonomy/src/auction.rs#L342))
+([`the_auction_converges_to_a_stable_conflict_free_assignment`](../../crates/skein-autonomy/src/auction/tests.rs#L629))
 checks settling within `drones × slots + 2` rounds, no reassignment afterwards, no slot held twice,
 agreement between drones and maximality (an idle drone could not have won anything), and
-[`the_auction_settles_within_a_few_rounds`](../../crates/skein-autonomy/src/auction.rs#L304) prints:
+[`the_auction_settles_within_a_few_rounds`](../../crates/skein-autonomy/src/auction/tests.rs#L591) prints:
 
 ```text
 auction: 5000 static cases of 1–12 drones × 1–10 slots settled after 2.16 rounds on average, 5 at worst
@@ -252,32 +257,32 @@ margin buys is fewer handovers and a little custody, not better association.
 **Simultaneous claims.** Two drones whose rounds share a phase can claim the same free slot in the
 same round. Next round both see both claims and agree on the winner. The loser hands over only if
 its own sensor updated the track in the last second
-([`watching`](../../crates/skein-autonomy/src/custody.rs#L251)); otherwise it lets go at once
-([`an_outbid_drone_that_never_saw_the_vehicle_lets_go_at_once`](../../crates/skein-autonomy/tests/custody.rs#L178)).
+([`watching`](../../crates/skein-autonomy/src/custody.rs#L437)); otherwise it lets go at once
+([`an_outbid_drone_that_never_saw_the_vehicle_lets_go_at_once`](../../crates/skein-autonomy/tests/custody.rs#L658)).
 
 **A slot that stops existing.** A track's second slot exists only while the track is in a priority-2
 area. When the track leaves, the drone holding or handing over slot 1 releases it at its next round
-and returns to search ([`slot_retired`](../../crates/skein-autonomy/src/custody.rs#L199)), and its
-record says [`Reason::SlotRetired`](../../crates/skein-model/src/view.rs#L150). Slot 0 never
+and returns to search ([`slot_retired`](../../crates/skein-autonomy/src/custody.rs#L398)), and its
+record says [`Reason::SlotRetired`](../../crates/skein-model/src/view.rs#L158). Slot 0 never
 retires, so no make-before-break is needed. The check uses the same slot count as bidding, so the
 two cannot disagree. Test:
-[`a_second_slot_is_retired_when_the_track_leaves_the_high_priority_area`](../../crates/skein-autonomy/tests/custody.rs#L355).
+[`a_second_slot_is_retired_when_the_track_leaves_the_high_priority_area`](../../crates/skein-autonomy/tests/custody.rs#L835).
 This was added during execution (the plan let the second custodian follow the vehicle until the
 track dropped). Over seeds 1–10 it saves 29.5 of 493.8 bytes per drone-second (5.9 %), because the
 drone that held slot 1 stops reporting the track; it leaves identity changes, swaps and custody within noise
 ([attribution record](../releases/m1b-attribution.md)).
 
 **Claims follow renames.** Tracks change identity (§6). The custodian's own slot follows its track
-([`follow_renames`](../../crates/skein-autonomy/src/custody.rs#L104)), and so must every stored claim
-([`ClaimTable::rename`](../../crates/skein-autonomy/src/auction.rs#L82)), or a teammate that renamed
+([`follow_renames`](../../crates/skein-autonomy/src/custody.rs#L271)), and so must every stored claim
+([`ClaimTable::rename`](../../crates/skein-autonomy/src/auction.rs#L165)), or a teammate that renamed
 the same track sees the new identity's slot as unclaimed and wins it for free before the holder's
-next round. Order matters: [`rename_claims`](../../crates/skein-autonomy/src/custody.rs#L121) runs
+next round. Order matters: [`rename_claims`](../../crates/skein-autonomy/src/custody.rs#L286) runs
 after the inbox is merged. A claim naming the old identity can arrive in the very inbox whose report
 causes the rename, and `merge` keeps a claim only when it is strictly newer, so renaming before the
 merge would store the old identity again. Tests:
-[`a_renamed_slots_claim_still_shows_its_holder_to_a_teammate`](../../crates/skein-autonomy/tests/custody.rs#L410)
+[`a_renamed_slots_claim_still_shows_its_holder_to_a_teammate`](../../crates/skein-autonomy/tests/custody.rs#L890)
 and
-[`a_claim_arriving_with_the_renaming_report_still_shows_its_holder`](../../crates/skein-autonomy/tests/custody.rs#L435).
+[`a_claim_arriving_with_the_renaming_report_still_shows_its_holder`](../../crates/skein-autonomy/tests/custody.rs#L941).
 Also added during execution.
 
 **Why not a central optimal assignment?** M1a's Hungarian solver would give the optimal assignment
@@ -313,7 +318,7 @@ $$
 Weighting by detection probability matters: an unweighted fraction ties a point seen at 1,400 m
 (P_d ≈ 0.12) with one seen at 300 m (P_d ≈ 0.91), and custodians would settle at the edge of range.
 
-**Observation points** ([`Planner::best_point`](../../crates/skein-autonomy/src/observe.rs#L142)).
+**Observation points** ([`Planner::best_point`](../../crates/skein-autonomy/src/observe.rs#L143)).
 Candidates: stay where you are, or a point on a ring of 350 m or 700 m around the forecast position at
 mid-horizon, at 8 bearings and 150, 250 or 350 m above ground. Score `V × T`. Candidates are tried in
 order of falling `T`; once `T` alone cannot beat the best score, the search stops (branch and bound).
@@ -325,19 +330,19 @@ The planner decides *where to watch from* and knows nothing about *how the drone
 fixed-wing aircraft keep the planner and replace the flight model with an orbit around the point.
 
 **Make-before-break.** When a drone beyond the ridge outbids the custodian, the custodian becomes
-`Handover` ([`Duty`](../../crates/skein-autonomy/src/custody.rs#L28)) and keeps watching. The
+`Handover` ([`Duty`](../../crates/skein-autonomy/src/custody.rs#L87)) and keeps watching. The
 handover ends when the successor's report fuses into the handed-over track (the perception's
-`fused()` log), or after 30 s ([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L152)).
+`fused()` log), or after 30 s ([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L347)).
 The successor only reports tracks its own sensor refreshed, so a fused report is exactly spec §6.6's
 "confirmed contributing detection". Both custody links show meanwhile. The `Outbid` reason carries
 [`los_loss_s`](../../crates/skein-autonomy/src/observe.rs#L55), the time until the forecast leaves
 the old custodian's line of sight, so the record reads like "outbid by D07, line of sight predicted
 lost in 14 s". Test:
-[`an_outbid_custodian_keeps_watching_until_the_new_one_reports`](../../crates/skein-autonomy/tests/custody.rs#L154).
+[`an_outbid_custodian_keeps_watching_until_the_new_one_reports`](../../crates/skein-autonomy/tests/custody.rs#L553).
 
 **Terrain limit or algorithm miss?** When a crossing fails, there are two possible causes. Either
 the terrain made the vehicle invisible from everywhere the drones may fly, or the drones were in the
-wrong place. The tall-ridge diagnostic ([`feasible`](../../crates/skein-engine/src/handoff.rs#L82))
+wrong place. The tall-ridge diagnostic ([`feasible`](../../crates/skein-engine/src/handoff.rs#L87))
 separates them. For every lost tick it asks whether *any* observation point the planner may choose
 could have seen the vehicle: a ring point around its true position at every bearing and altitude, or
 a drone's own position. It uses the real sensor rather than the planning margin, and reads truth,
@@ -363,7 +368,7 @@ shipped, and the limit is recorded instead: score a point by what the drone sees
 
 ## 6. Who reports, and identity collisions
 
-**Reporting authority** ([`wants_report`](../../crates/skein-autonomy/src/custody.rs#L531)). In M1a
+**Reporting authority** ([`wants_report`](../../crates/skein-autonomy/src/custody.rs#L1004)). In M1a
 every drone that saw a vehicle reported it, so fusion cost grew as reporters × receivers. Now a drone
 reports the track it holds or is handing over, plus any confirmed track nobody holds once the track
 is 0.5 s old: long enough for a custodian's report to arrive first and give the track the
@@ -376,8 +381,8 @@ identity for different vehicles, for example after merges resolved differently a
 report into the local track with the same identity, with no distance check, so it could average two
 vehicles hundreds of metres apart.
 
-**What the gate fixes** ([`ingest_source`](../../crates/skein-autonomy/src/track/tracker.rs#L270),
-[`fuse`](../../crates/skein-autonomy/src/track/tracker.rs#L334)):
+**What the gate fixes** ([`ingest_source`](../../crates/skein-autonomy/src/track/tracker.rs#L284),
+[`fuse`](../../crates/skein-autonomy/src/track/tracker.rs#L348)):
 
 1. An identity match fuses only inside a position gate,
    [`identity_gate`](../../crates/skein-model/src/params.rs#L204) = 18.4207, the 99.99 % point of a
@@ -394,14 +399,14 @@ vehicles hundreds of metres apart.
 4. A *private* identity (never reported or adopted) yields to a report's identity; between *public*
    identities the lower wins (spec §6.3). Merges follow the same idea: the public identity survives
    when exactly one of the two is public, the lower one otherwise
-   ([`merge_duplicates`](../../crates/skein-autonomy/src/track/tracker.rs#L478)).
+   ([`merge_duplicates`](../../crates/skein-autonomy/src/track/tracker.rs#L492)).
 5. Every rename is logged. A custodian's slot follows its track to the new identity
-   ([`follow_renames`](../../crates/skein-autonomy/src/custody.rs#L104)), and so does every stored
+   ([`follow_renames`](../../crates/skein-autonomy/src/custody.rs#L271)), and so does every stored
    claim (§4).
 
 Test: [`one_identity_naming_two_vehicles_never_blends_them`](../../crates/skein-autonomy/tests/fusion.rs#L70).
 A merge whose Covariance Intersection fails now changes nothing
-([`merge_into`](../../crates/skein-autonomy/src/track/tracker.rs#L537)).
+([`merge_into`](../../crates/skein-autonomy/src/track/tracker.rs#L551)).
 
 **What the gate does not fix.** The gate stops a collision from blending two vehicles. It does not
 stop collisions, and nothing in M1b repairs a collided identity, one that names different vehicles
@@ -410,7 +415,7 @@ slot 0 of identity X on vehicle A; a teammate whose X is another vehicle reads t
 on the other vehicle, sees its own track on A unclaimed, and takes it. One vehicle now has two
 custodians, and the auction, which agrees per slot, sees no conflict.
 
-[`custody_quality`](../../crates/skein-engine/tests/custody_quality.rs#L269) measures it on Valley
+[`custody_quality`](../../crates/skein-engine/tests/custody_quality.rs) measures it on Valley
 Watch (M1), seeds 1–3 (reported, not gated). It maps each slot-0 custodian's held track to the
 nearest true vehicle within 50 m, counts the stretches in which two custodians sit on one vehicle,
 and classifies each such vehicle-tick by how the custodians' identities relate. It prints (the
@@ -440,7 +445,7 @@ over at least 20 paired seeds, since one seed cannot resolve a change smaller th
 
 The same collision misdrew custody links: the web app matched a custodian's track to the operator
 picture by identity, so a link could point at another vehicle.
-[`operator_track_for`](../../crates/skein-engine/src/frame.rs#L94) now matches by position: it takes
+[`operator_track_for`](../../crates/skein-engine/src/frame.rs#L285) now matches by position: it takes
 the operator track nearest the custodian's own estimate within 100 m, and identity breaks only exact
 ties, since identities can collide across nodes. Position is not truth, though. `custody_quality`
 counts 0 of 462,857 link-ticks beyond 100 m, but 1,247 (0.26 %) on a neighbouring vehicle: the
@@ -459,8 +464,8 @@ metres away: the committed summaries before the rule changed (`316b174`) showed 
 to 418.6 m on test ridges and 563.0 m on Valley Watch (M0); under the rule below the maxima are
 41.1 m and 75.1 m.
 
-The evaluator adds a rule on top of the gate ([`CustodyRule`](../../crates/skein-engine/src/evaluator.rs#L29)):
-the owner chose [`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L58) = a contributing
+The evaluator adds a rule on top of the gate ([`CustodyRule`](../../crates/skein-engine/src/evaluator.rs#L60)):
+the owner chose [`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L89) = a contributing
 measurement at most 5 s old, the spec's own "fresh" line for the staleness ramp (§7.2), and spec §6.8
 now says so. The summaries also report every candidate rule side by side (Valley Watch, seed 1):
 
@@ -503,8 +508,8 @@ plan's recorded prototype measurements, Ridge Handoff held in at best 283 of 300
 
 ## 9. Measuring it
 
-**Ridge Handoff** ([`ridge_crossing`](../../crates/skein-engine/src/handoff.rs#L97), world:
-[`ridge_handoff_files`](../../crates/skein-engine/src/testworld.rs#L247)). A 150 m ridge splits a
+**Ridge Handoff** ([`ridge_crossing`](../../crates/skein-engine/src/handoff.rs#L122), world:
+[`ridge_handoff_files`](../../crates/skein-engine/src/testworld.rs#L261)). A 150 m ridge splits a
 4 × 2 km tile; one road crosses it; five custody drones. The window runs from 300 m before the crest
 to 400 m past it, while the vehicle is held. Success: at every tick of the window some custodian
 (holding or handing over) can observe the vehicle. That is the spec's criterion, amended in M1b from
@@ -529,7 +534,7 @@ ridge (`skein handoff --ridge-height 350`) and is reported, not gated:
 ] }
 ```
 
-**Crossing** ([`crossing_files`](../../crates/skein-engine/src/testworld.rs#L340),
+**Crossing** ([`crossing_files`](../../crates/skein-engine/src/testworld.rs#L359),
 [test](../../crates/skein-engine/tests/crossing.rs#L11)). Two roads cross; four vehicles; six
 custody drones; identity swaps are counted and reported, not gated:
 
@@ -686,7 +691,7 @@ every round; if the refreshes stop, the claim expires, the slot frees and the re
 expired". It's the same pattern as leader leases in distributed systems. The label checks for a live
 winner first: a drone that outbids a live holder records a win from that holder even if an older
 claim on the slot has expired
-([`outbidding_a_live_holder_is_a_win_from_it_even_after_an_earlier_lease_expired`](../../crates/skein-autonomy/tests/custody.rs#L222)),
+([`outbidding_a_live_holder_is_a_win_from_it_even_after_an_earlier_lease_expired`](../../crates/skein-autonomy/tests/custody.rs#L702)),
 so under M2's stale claims neither the label nor the transfer count goes wrong.
 </details>
 

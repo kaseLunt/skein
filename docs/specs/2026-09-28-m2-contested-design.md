@@ -1201,7 +1201,8 @@ gates, and the list below says where each part now lands. Nothing else in this s
     Layers panel, and the slot maps with M2's reserved silent, deaf, relay and climbed slots).
 
 **M2a Radio.**
-- *Engine, starting now* (plan `docs/plans/2026-09-30-m2a-radio-engine.md`):
+- *Engine, starting now* (plan `2026-09-30-m2a-radio-engine.md`, kept in the plans folder of the
+  `archive/build-history` branch since the plans left `main`):
   - `bench-links` for cost and coverage (the jammer probe moves to M2b, where its results are used);
   - `skein-model::radio`, the link cache, scripted link cuts and the mast;
   - `RadioChannel`: components, delivery trees, packet error, `(from, seq)` and sorted inboxes;

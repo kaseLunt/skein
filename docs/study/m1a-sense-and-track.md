@@ -1,5 +1,9 @@
 # M1a Sense and Track — study note
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
+the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
+numbers are no longer those of the commit named below.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes `main` at `6ce08d9` (M1a merged); code links point at that commit's
@@ -47,7 +51,7 @@ that produced it.
 ## 2. One tick, end to end
 
 The engine runs at 10 Hz (`DT = 0.1 s`, [`lib.rs`](../../crates/skein-engine/src/lib.rs#L21)).
-Each tick ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L289)):
+Each tick ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L878)):
 
 ```
 1. operator inputs       scheduled inputs for this tick (M3 makes these rich)
@@ -80,7 +84,7 @@ Two properties to be able to state:
 - `skein-autonomy` depends only on `skein-model`; truth lives in `skein-engine`.
   [`tools/check_boundary.py`](../../tools/check_boundary.py) walks `cargo metadata` and fails CI if
   autonomy ever depends on the engine.
-- A drone decides from a [`LocalView`](../../crates/skein-model/src/view.rs#L34): its own
+- A drone decides from a [`LocalView`](../../crates/skein-model/src/view.rs#L60): its own
   navigation state, its inbox, its own detections, the public map and the parameters. Nothing
   else is reachable.
 - Detections carry no identity, and each drone's list is sorted by position
@@ -114,7 +118,7 @@ How it's achieved:
 - **No hidden nondeterminism.** No `HashMap`/`HashSet` (Rust randomizes their iteration order per
   process); `BTreeMap` instead. No wall clock, threads or I/O in the simulation.
 - **Counter-based randomness.** Every random number is a pure function
-  [`draw(seed, stream, entity, tick, index)`](../../crates/skein-model/src/rng.rs#L35): a hash, not
+  [`draw(seed, stream, entity, tick, index)`](../../crates/skein-model/src/rng.rs#L40): a hash, not
   a sequence. Adding a draw anywhere never shifts any other draw. Sensing keys each
   (drone, vehicle) pair ([`pair_key`](../../crates/skein-engine/src/sensing.rs#L24)), so adding a
   drone doesn't change what the other drones see.
@@ -127,11 +131,11 @@ How it's achieved:
 
 | | Default | Code |
 |---|---|---|
-| Maximum slant range R | 1,500 m | [`SensorParams`](../../crates/skein-model/src/params.rs#L77) |
+| Maximum slant range R | 1,500 m | [`SensorParams`](../../crates/skein-model/src/params.rs#L104) |
 | Field of regard | at least 10° below horizontal | [`observable`](../../crates/skein-model/src/sensor.rs#L22) |
 | Line of sight | terrain ray test to a point 2 m above the ground | same |
-| Detection probability | Pd(r) = 0.95 · (1 − (r/R)²) per tick | [`pd`](../../crates/skein-model/src/params.rs#L134) |
-| Position noise, per axis | σ(r) = 3 m + 0.01 · r | [`sigma`](../../crates/skein-model/src/params.rs#L143) |
+| Detection probability | Pd(r) = 0.95 · (1 − (r/R)²) per tick | [`pd`](../../crates/skein-model/src/params.rs#L161) |
+| Position noise, per axis | σ(r) = 3 m + 0.01 · r | [`sigma`](../../crates/skein-model/src/params.rs#L170) |
 | False alarms | none in M1 | — |
 
 Worth knowing: σ is 8 m at 500 m and 13 m at 1,000 m. Pd falls smoothly to zero at R, so near the
@@ -234,7 +238,7 @@ Implementation details worth knowing:
   parameter validation caps both gates at 100. Non-finite and negative costs are also forbidden;
   an early NaN cost sent the solver into an infinite loop.
 - **Two passes: confirmed tracks choose first**, then tentative ones
-  ([`ingest_detections`](../../crates/skein-autonomy/src/track/tracker.rs#L252)). The reason: d²
+  ([`ingest_detections`](../../crates/skein-autonomy/src/track/tracker.rs#L387)). The reason: d²
   alone favors uncertain tracks, because a wide S makes everything look close. A newborn track,
   whose covariance is still wide, would steal detections an established track explains. The
   principled fix is the likelihood cost, d² + ln|S|; the two-pass rule is the cheap one.
@@ -258,22 +262,22 @@ Where it breaks (measured):
 
 ([`tracker.rs`](../../crates/skein-autonomy/src/track/tracker.rs))
 
-- **Birth** ([`births`](../../crates/skein-autonomy/src/track/tracker.rs#L323)). Every detection no
+- **Birth** ([`births`](../../crates/skein-autonomy/src/track/tracker.rs#L458)). Every detection no
   track took starts a tentative track with identity (drone id, local sequence number).
-- **Confirmation** ([`lifecycle`](../../crates/skein-autonomy/src/track/tracker.rs#L295)). 2 hits
+- **Confirmation** ([`lifecycle`](../../crates/skein-autonomy/src/track/tracker.rs#L430)). 2 hits
   within the first 3 *sensing opportunities*. An opportunity is a tick on which the drone
   detected the track, or could have: the predicted position was in its field of regard with line
   of sight on the public map. A vehicle hidden behind a ridge isn't penalized for being unseen. A
   track that can't reach 2 of 3 is deleted. M-of-N confirmation exists to suppress false tracks;
   M1 has no false alarms, but later milestones will.
-- **Drop** ([`drop_stale`](../../crates/skein-autonomy/src/track/tracker.rs#L351)). No
+- **Drop** ([`drop_stale`](../../crates/skein-autonomy/src/track/tracker.rs#L484)). No
   contributing measurement for 15 s at a drone, 30 s at the ground station. The operator gets the
   longer memory; the UI fades those tracks from yellow to amber.
 - **Merging duplicates**
-  ([`merge_duplicates`](../../crates/skein-autonomy/src/track/tracker.rs#L358)). Two tracks whose
+  ([`merge_duplicates`](../../crates/skein-autonomy/src/track/tracker.rs#L492)). Two tracks whose
   full 4-state estimates agree within the 95 % chi-square gate for 4 degrees of freedom (9.4877)
   merge by Covariance Intersection, and the lower identity survives. A cheap pre-check
-  ([`same_object`](../../crates/skein-autonomy/src/track/tracker.rs#L382)) skips the matrix work:
+  ([`same_object`](../../crates/skein-autonomy/src/track/tracker.rs#L530)) skips the matrix work:
   the full-state d² is at least the position-only d², which is at least |Δp|² / trace(S_pos). So if
   |Δp|² > gate · trace(S_pos), the pair can't pass.
 
@@ -336,13 +340,13 @@ checks exactly this numerically for correlations from −1 to 1.
 networks, and a mesh has loops. Less conservative variants exist (inverse covariance intersection,
 for example). Skein keeps Covariance Intersection because the M2 mesh is arbitrary and can split apart.
 
-**What gets sent** ([`reports`](../../crates/skein-autonomy/src/track/tracker.rs#L147)). Every
+**What gets sent** ([`reports`](../../crates/skein-autonomy/src/track/tracker.rs#L193)). Every
 0.5 s, phased by drone id so the load spreads across ticks, a drone broadcasts only its confirmed
 tracks that its *own* detections updated since its last round. A drone doesn't re-broadcast what
 it only heard, which limits echoes; Covariance Intersection handles the correlation that remains.
 
 **What happens on receipt**
-([`ingest_reports`](../../crates/skein-autonomy/src/track/tracker.rs#L188)). Malformed reports
+([`ingest_reports`](../../crates/skein-autonomy/src/track/tracker.rs#L236)). Malformed reports
 (non-finite values, a covariance that isn't positive definite) are dropped. Each report is
 predicted forward to the receiver's tick. Then, per source: match by identity first, then by gated
 GNN on position; a leftover report starts a confirmed track under the reporter's identity.
@@ -350,7 +354,7 @@ Identities converge by a fixed rule: when two tracks fuse or merge, the lower
 (origin drone, sequence) identity wins. No negotiation messages are needed. Because min is
 commutative, associative and idempotent, message order and duplicates don't change the outcome.
 
-**The ground station** ([`step_station`](../../crates/skein-autonomy/src/track/tracker.rs#L137))
+**The ground station** ([`step_station`](../../crates/skein-autonomy/src/track/tracker.rs#L180))
 runs the same predict, fuse, drop and merge, with no detections of its own. Its tracks are the
 operator picture. The web app draws each as its 2σ ellipse
 ([`ellipse.ts`](../../web/src/scene/ellipse.ts#L17), a closed-form 2 × 2 eigen-decomposition).
@@ -370,7 +374,7 @@ the statistics that expose an overconfident filter.
 
 **Custody.** Each tick, vehicles are assigned to operator tracks with the same Hungarian solver.
 A pair is allowed when the vehicle's true position is within Mahalanobis distance 3 of the track
-(d² ≤ 9, [`CUSTODY_GATE`](../../crates/skein-engine/src/evaluator.rs#L26)). Custody fraction is
+(d² ≤ 9, [`CUSTODY_GATE`](../../crates/skein-engine/src/evaluator.rs#L56)). Custody fraction is
 held vehicle-ticks over all vehicle-ticks. A *break* is held on one tick and not the next. An
 *identity change* is being held by a different identity than last time; a *swap* is an identity
 change to an identity that last held a different vehicle.

@@ -4,6 +4,10 @@
 since, on later code: an input, the test that reads it, and a gate's reading. The table at its end,
 [Since this note](#since-this-note), lists what moved.
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
+the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
+numbers are no longer those of the commit named below.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` corrected four code
@@ -58,11 +62,11 @@ station's tracks and fleet picture, custody links, true vehicles, and the tick's
 (spec §4.3). The display runs at the monitor's rate, so each rendered frame goes through five
 steps:
 
-1. **One display frame.** [`FrameDriver`](../../web/src/scene/frameCache.ts#L229) runs first in the
-   render loop and calls [`displayFrame`](../../web/src/scene/frameCache.ts#L202), which fills
-   [`frameCache`](../../web/src/scene/frameCache.ts#L83), buffers allocated once, for the lens:
+1. **One display frame.** [`FrameDriver`](../../web/src/scene/frameCache.ts#L340) runs first in the
+   render loop and calls [`displayFrame`](../../web/src/scene/frameCache.ts#L277), which fills
+   [`frameCache`](../../web/src/scene/frameCache.ts#L131), buffers allocated once, for the lens:
    - Picture and Truth interpolate the two latest engine frames
-     ([`updateFrameCache`](../../web/src/scene/frameCache.ts#L103)). Positions interpolate; codes
+     ([`updateFrameCache`](../../web/src/scene/frameCache.ts#L151)). Positions interpolate; codes
      and identities (activity, track identity, holder, the HIGH flag, the slot count) are copied
      from the newer frame, because blending an activity code of 2 and 3 gives 2.5. Outside Truth the
      frame holds no vehicle at all.
@@ -71,16 +75,16 @@ steps:
    The selection's focus is computed last, from the links the frame now holds.
 2. **The camera.** The rig writes a `view` object (mode, metres per pixel, azimuth, camera) that the
    DOM overlays read. It is not React state. A map-to-3D switch interpolates two poses with
-   [`lerpPoseInto`](../../web/src/scene/cameraMath.ts#L104), which writes into a pose allocated
+   [`lerpPoseInto`](../../web/src/scene/cameraMath.ts#L115), which writes into a pose allocated
    once.
 3. **Symbols, links, stalks, tracks.** Each layer reads `frameCache` and rewrites preallocated
    instance buffers. The symbol writer also records where each symbol landed on screen (`marks`),
    which picking and labels use.
 4. **Labels.** The label layer turns the marks into label requests and runs the solver (§4).
 5. **DOM figures.** HUD and panel figures are sampled at
-   [`FIGURE_HZ`](../../web/src/ui/rates.ts#L13) = 2 Hz with
-   [`useSampled`](../../web/src/ui/useSampled.ts#L10). The mission clock is one sample at
-   [`CLOCK_HZ`](../../web/src/ui/rates.ts#L20) = 4 Hz ([`clock.ts`](../../web/src/ui/clock.ts)),
+   [`FIGURE_HZ`](../../web/src/ui/rates.ts#L12) = 2 Hz with
+   [`useSampled`](../../web/src/ui/useSampled.ts#L30). The mission clock is one sample at
+   [`CLOCK_HZ`](../../web/src/ui/rates.ts#L32) = 4 Hz ([`clock.ts`](../../web/src/ui/clock.ts)),
    shown by the HUD, the timeline and a seek's status alike (M1d). `rates.ts` is the one place
    either rate is written. React re-renders a few times a second, not every frame.
 
@@ -89,10 +93,10 @@ pick radius agree on where an entity is.
 
 **The camera switch keeps the scale.** A top-down orthographic map and a 45° perspective camera
 draw the same picture only near the focus. The switch pivots on the ground under the
-focus ([`slideToGround`](../../web/src/scene/cameraMath.ts#L235) slides it along the view ray), and
+focus ([`slideToGround`](../../web/src/scene/cameraMath.ts#L246) slides it along the view ray), and
 starts the perspective camera [`SWITCH_DISTANCE_M`](../../web/src/scene/cameraMath.ts#L30) = 100 km
 away with the field of view that gives the map's metres per pixel at the focus
-([`fovForMpp`](../../web/src/scene/cameraMath.ts#L71)). From that far, relief barely shows
+([`fovForMpp`](../../web/src/scene/cameraMath.ts#L82)). From that far, relief barely shows
 perspective, so the first 3D frame looks like the map. Distance and field of view then close
 together to 45°: a dolly zoom. The way back ends the same way, so the cut to the orthographic
 camera is invisible: a `the tactical map` test projects ground points through both cameras at the
@@ -107,7 +111,7 @@ a sub-pixel dot, and on a map zoomed out to 10 km it is invisible. Spec §9 rule
 pixel size instead: altitude is shown by a stalk and a number, not by size.
 
 **The frames** follow MIL-STD-2525 / APP-6 frame logic, hand-built in
-[`SYMBOLS`](../../web/src/scene/symbolGeometry.ts#L155):
+[`SYMBOLS`](../../web/src/scene/symbolGeometry.ts#L310):
 - **Affiliation is shape.** Friendly air is an arch (18 × 14 px), unknown ground a quatrefoil
   (16 px), friendly installation a rectangle (16 × 14 px). Vehicles have unknown affiliation, so
   tracks use the unknown frame.
@@ -117,7 +121,7 @@ pixel size instead: altitude is shown by a stalk and a number, not by size.
   amber triangle, and a high-priority one a double frame. The Truth ghost is a hollow, dashed, grey
   quatrefoil.
 
-**How they are drawn.** [`buildSymbolAtlas`](../../web/src/scene/symbolAtlas.ts#L18) rasterizes
+**How they are drawn.** [`buildSymbolAtlas`](../../web/src/scene/symbolAtlas.ts#L21) rasterizes
 every symbol once, at startup, into one texture: one 40 px cell each, at 2× resolution. The three
 colour channels hold three masks:
 - red: the frame, drawn in the instance's tint;
@@ -138,9 +142,9 @@ halo is what keeps a blue frame readable over bright rock; the contrast test che
 colour against both its halo and the lit terrain (3:1, WCAG 1.4.11).
 
 **What the frame loop does.** [`SymbolWriter`](../../web/src/scene/symbolWriter.ts#L10), driven by
-[`writeSymbols`](../../web/src/scene/Symbols.tsx#L94), writes each symbol's anchor, atlas cell,
+[`writeSymbols`](../../web/src/scene/Symbols.tsx#L246), writes each symbol's anchor, atlas cell,
 tint, size and dimming into instanced attributes allocated once, and records the symbol's screen
-position for picking and labels. [`EXTENTS`](../../web/src/scene/symbolGeometry.ts#L192) gives each
+position for picking and labels. [`EXTENTS`](../../web/src/scene/symbolGeometry.ts#L360) gives each
 cell's inked box, halo and attention mark included, which is what labels keep clear of. A frame
 allocates nothing on this path.
 
@@ -159,7 +163,7 @@ symbols without overlapping one another or other symbols, stay put as the camera
 way by importance: selected > high priority > alerts > the rest (spec §9 rule 4). Optimal label
 placement is NP-hard in general, so display systems place greedily in priority order.
 
-**The algorithm** ([`solveLabels`](../../web/src/ui/labelSolver.ts#L335)):
+**The algorithm** ([`solveLabels`](../../web/src/ui/labelSolver.ts#L473)):
 1. Store the inked box of every symbol the layer passes in (the drones, tracks, ghosts and ground
    station whose centre is on screen; not the stalk feet) and every piece of stage chrome (compass,
    scale bar, buttons) in a grid of 64 px screen buckets. Each bucket keeps a linked list in one
@@ -167,16 +171,16 @@ placement is NP-hard in general, so display systems place greedily in priority o
    the overlap test reads every box instead.
 2. Order labels by falling priority, ties by index, with a stable insertion sort. There are a few
    hundred at most, so insertion sort is cheap and allocates nothing.
-3. For each label, [`place`](../../web/src/ui/labelSolver.ts#L302) tries the slot it held last
+3. For each label, [`place`](../../web/src/ui/labelSolver.ts#L442) tries the slot it held last
    frame first, then the other seven in order, eight places in all: right, left, above and below at
    6 px from the box it names, then the same four at 24 px. The first slot that stays on screen and
-   [`clears`](../../web/src/ui/labelSolver.ts#L236) every stored box except its own symbol wins. A
+   [`clears`](../../web/src/ui/labelSolver.ts#L299) every stored box except its own symbol wins. A
    far slot also needs its leader's path clear
-   ([`leaderClear`](../../web/src/ui/labelSolver.ts#L282)).
-4. The winner's box is stored grown by [`LABEL_GAP_PX`](../../web/src/ui/labelSolver.ts#L57) = 2 px,
+   ([`leaderClear`](../../web/src/ui/labelSolver.ts#L352)).
+4. The winner's box is stored grown by [`LABEL_GAP_PX`](../../web/src/ui/labelSolver.ts#L70) = 2 px,
    and so is its leader's. The plain overlap test on grown boxes then keeps every later label 2 px
    from every earlier label and leader, at no extra cost per query. Chrome is stored grown too.
-5. A label of [`COVER_PRIORITY`](../../web/src/ui/labelSolver.ts#L46) (6) or more that found nothing
+5. A label of [`COVER_PRIORITY`](../../web/src/ui/labelSolver.ts#L59) (6) or more that found nothing
    tries the same eight again, this time skipping the symbol boxes: it may cover a symbol, never a
    label, a leader or the chrome.
 6. Anything still unplaced hides. Lower priorities are placed later, so they hide first.
@@ -192,7 +196,7 @@ What it does not guarantee:
   just off screen while its halo shows.
 
 **Leaders.** A far slot draws a 2 px leader in the label's own ink (`--text`), with both ends
-aligned so the stroke covers whole pixels ([`alignStroke`](../../web/src/ui/labelSolver.ts#L160)).
+aligned so the stroke covers whole pixels ([`alignStroke`](../../web/src/ui/labelSolver.ts#L225)).
 The first version, a 1.5 px muted line between whole-pixel ends, had no pixel at full ink and read
 as a road. A far slot is refused if its leader would cross a label, a leader or (outside the cover
 pass) a symbol, since a leader over the neighbour that pushed the label out would make the label
@@ -200,7 +204,7 @@ read as that neighbour's.
 
 **Why "previous slot first".** Greedy placement is unstable: a small camera move can reorder which
 slots are free, and labels would flip sides every frame. Trying last frame's slot first is
-hysteresis. [`SlotMemory`](../../web/src/ui/labelSolver.ts#L381) remembers each label's slot by its
+hysteresis. [`SlotMemory`](../../web/src/ui/labelSolver.ts#L638) remembers each label's slot by its
 key rather than its buffer index, so labels keep their place when others come and go.
 
 **The cost.** Each label runs at most eight slot tests per pass, sixteen for an alert over its two
@@ -212,10 +216,10 @@ plus two boxes per placed label. All buffers (`MAX_LABELS = 320`,
 solver running every frame and the full view on screen, the uncapped frame's p95 was 0.60 ms
 (release note).
 
-**What labels say** ([`trackLabel`](../../web/src/ui/labels.ts#L53)): `T12.3` names a track by its
+**What labels say** ([`trackLabel`](../../web/src/ui/labels.ts#L101)): `T12.3` names a track by its
 origin drone and sequence, so the name shows its provenance. A second line appears only for an
 exception (`unheld`, `stale 17 s`, `HIGH`). Detail follows zoom by metres per pixel
-([`tierOf`](../../web/src/ui/labels.ts#L12)):
+([`tierOf`](../../web/src/ui/labels.ts#L14)):
 - far, above 16 m/px: drones become count badges, one per cluster of at least three
   (`4 custody · 2 searching`), and of the drones and tracks only alerts and the selection keep a
   label;
@@ -224,7 +228,7 @@ exception (`unheld`, `stale 17 s`, `HIGH`). Detail follows zoom by metres per pi
   tier.
 
 Figures change at most twice a second, badges included, because the text is recomputed every
-[`FIGURE_MS`](../../web/src/ui/rates.ts#L15) = 500 ms.
+[`FIGURE_MS`](../../web/src/ui/rates.ts#L14) = 500 ms.
 
 **What the checks caught.** The first hidden-alert scan (seed 1, every 100 ticks) found alerts
 hidden at a few ticks, several of them handover drones in the launch crowd around the ground
@@ -260,12 +264,12 @@ becomes the evaluator's count and says so. The drone panel shows the selected dr
 record in every lens, and outside Picture its caption says so.
 
 **How View as Dnn stays honest.** The engine's query
-[`Sim::drone_view`](../../crates/skein-engine/src/query.rs#L116) reads only that drone's perception,
+[`Sim::drone_view`](../../crates/skein-engine/src/query.rs#L181) reads only that drone's perception,
 its decision record's claims and activity, its own copy of the operator's intent and its position
 (its navigation solution); a companion call returns its coverage grid. Its test
 `a_drones_view_is_its_own_knowledge` checks the tracks are exactly the drone's own. In the browser,
 [`loadView`](../../web/src/scene/viewLens.ts#L79) puts that answer into the frame layers' layouts,
-and [`advanceView`](../../web/src/scene/viewLens.ts#L152) predicts each track forward by its own
+and [`advanceView`](../../web/src/scene/viewLens.ts#L164) predicts each track forward by its own
 velocity estimate to every display tick. The query runs at 2 Hz, and prediction fills the frames
 between. `displayFrame` swaps it into the frame cache once per display frame, before any layer
 draws. The symbols, links, stalks, tracks, labels and picking draw whatever the frame holds, with
@@ -285,7 +289,7 @@ Picture do leak the sentinels, which shows the test can fail.
 
 Three subtleties the test pins:
 - **Never predict backward.** After a seek back from 3,100 to 1,000, a query answered at 3,100 holds
-  tracks the drone only has later. [`usableView`](../../web/src/scene/viewLens.ts#L132) draws a
+  tracks the drone only has later. [`usableView`](../../web/src/scene/viewLens.ts#L134) draws a
   query only from the frame of its own tick on, and prediction never runs back in time. The rule is
   written once, [`answersFor`](../../web/src/state/queryRule.ts#L12), and the selected drone's
   query, which also carries its tick, follows it too: after a seek, "Why?", the footprint and the
@@ -298,20 +302,20 @@ Three subtleties the test pins:
 
 **Coverage as luminance.** The drone's coverage grid is a luminance wash in the terrain shader, full
 within 5 s of observation and fading to nothing by 120 s
-([`coverageFreshness`](../../web/src/scene/terrainMaterial.ts#L86)), at a strength of 0.025 so the
+([`coverageFreshness`](../../web/src/scene/terrainMaterial.ts#L171)), at a strength of 0.025 so the
 roads still read over the freshest cell. Luminance, not hue, keeps the staleness ramp the one colour
 ramp.
 
 **Why Picture draws drones where the station believes they are.** Spec §4.3 shows true poses only in
 the Truth lens. The station's fleet picture is its last heartbeat from each drone, which arrives
 once a second; drawn as received, the fleet would jump every second.
-[`write_fleet_picture`](../../crates/skein-engine/src/frame.rs#L157) dead-reckons each entry with
+[`write_fleet_picture`](../../crates/skein-engine/src/frame.rs#L314) dead-reckons each entry with
 the heartbeat's own velocity, which the station has. Its test keeps every entry within 5 m of the
 drone after 35 ticks of Test Ridges.
 
 **Why Truth uses the evaluator's pairing.** The vehicle rows carry the operator track the evaluator
 counts as holding each vehicle under the custody rule
-([`write_vehicles`](../../crates/skein-engine/src/frame.rs#L66)), so the Truth lens and the HUD's
+([`write_vehicles`](../../crates/skein-engine/src/frame.rs#L208)), so the Truth lens and the HUD's
 evaluator figure show the pairing the custody metric counts.
 
 ---
@@ -327,16 +331,16 @@ Valley Watch (M1), seeds 1–3: a custodian's record held one option in 45,588 o
 rounds, and a search round held a slot option in 213 of 133,282.
 
 **The fix: explain after deciding.**
-[`CustodyBrain::explain`](../../crates/skein-autonomy/src/custody.rs#L384) runs after the round's
+[`CustodyBrain::explain`](../../crates/skein-autonomy/src/custody.rs#L533) runs after the round's
 decision and writes only the record:
 - the option chosen: the slot held or handed over, the slot won this round, or the search goal;
 - the best slot on another track, from
-  [`best_other_slot`](../../crates/skein-autonomy/src/custody.rs#L351), scored without the auction's
+  [`best_other_slot`](../../crates/skein-autonomy/src/custody.rs#L500), scored without the auction's
   thresholds, pruned only against the best score found so far, and reusing the bids the round
   already made;
 - the best search cell other than the chosen one.
 
-They are sorted by score, and [`chosen`](../../crates/skein-model/src/view.rs#L208) records which
+They are sorted by score, and [`chosen`](../../crates/skein-model/src/view.rs#L228) records which
 one the drone carries out. After the fix, 118,399 of 133,282 search rounds hold a slot option,
 43,792 of 45,603 custody rounds hold three options, and 1,088 of 1,115 handover rounds hold three.
 The decision is unchanged, and the committed metrics show it: every value except `final_digest` is
@@ -352,18 +356,18 @@ so rather than marking a row.
 
 **The round lag.** Options are written once per allocation round (once a second), while the record's
 slot changes on any tick. Between rounds the chosen row can describe a slot the drone has since
-handed over or seen renamed. [`choiceOf`](../../web/src/ui/reasonText.ts#L146) compares the chosen
+handed over or seen renamed. [`choiceOf`](../../web/src/ui/reasonText.ts#L196) compares the chosen
 row with the drone's current slot and says "Changed since that round" instead of contradicting it.
 
 **Scores as factors.** A bid is priority × visibility × travel × (1 + continuity), and a search
 score is priority × urgency ÷ travel cost × teammate penalty. The panel prints every row's factors
-([`alternativeText`](../../web/src/ui/reasonText.ts#L112)), and their product is the score, which a
+([`alternativeText`](../../web/src/ui/reasonText.ts#L162)), and their product is the score, which a
 test checks. The record carries a search cell's staleness rather than its urgency, so
-[`searchUrgency`](../../web/src/ui/reasonText.ts#L101) derives the urgency from the record's own
+[`searchUrgency`](../../web/src/ui/reasonText.ts#L149) derives the urgency from the record's own
 numbers instead of restating the engine's half-staleness parameter. A stacked bar would present
 multiplicative factors as additive shares.
 
-**The reason sentence** ([`reasonText`](../../web/src/ui/reasonText.ts#L26)) has one wording per
+**The reason sentence** ([`reasonText`](../../web/src/ui/reasonText.ts#L28)) has one wording per
 record variant, and a test covers every variant in the generated fixture:
 - `Outbid by D7: line of sight predicted lost in 14 s; watching until D7 reports` is M1b's
   anticipatory handoff in words. The engine keeps `Outbid` as the reason after the drone lets go,
@@ -375,7 +379,7 @@ record variant, and a test covers every variant in the generated fixture:
 pinned three ways:
 - fixtures generated from Rust values, with a test that fails when the committed files are stale;
 - every fixture decodes to exactly its JSON, and strict decoders
-  ([`decodeDroneInfo`](../../web/src/transport/decode.ts#L230)) throw with the field's path, so a
+  ([`decodeDroneInfo`](../../web/src/transport/decode.ts#L244)) throw with the field's path, so a
   new Rust field fails a test until the mirror carries it;
 - a smoke test through the real WASM build.
 
@@ -394,26 +398,26 @@ on.
 
 **The path.**
 1. The web app sends the input. The worker first asks the engine whether it would take it
-   ([`input`](../../web/src/worker/sim.worker.ts#L160) calls `checkInput`, which runs
-   [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L356)): the content must pass
-   [`OperatorInput::validate`](../../crates/skein-model/src/msg.rs#L111) (a watch area needs, among
+   ([`input`](../../web/src/worker/sim.worker.ts#L308) calls `checkInput`, which runs
+   [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L831)): the content must pass
+   [`OperatorInput::validate`](../../crates/skein-model/src/msg.rs#L226) (a watch area needs, among
    other things, three vertices and a priority in (0, 100]), the tick must be one the run reaches,
    and a high-priority input must name a track the operator picture holds now. A refused input does
    not branch the timeline, and the view shows the engine's reason.
 2. The engine schedules it for the next tick. In that tick's station step,
-   [`StationBrain::decide`](../../crates/skein-autonomy/src/station.rs#L50) applies it to one
-   [`MissionIntent`](../../crates/skein-model/src/mission.rs#L211) (watch areas, high-priority
+   [`StationBrain::decide`](../../crates/skein-autonomy/src/station.rs#L194) applies it to one
+   [`MissionIntent`](../../crates/skein-model/src/mission.rs#L212) (watch areas, high-priority
    tracks, a version).
-3. [`follow_picture`](../../crates/skein-autonomy/src/station.rs#L101) moves high priority through
+3. [`follow_picture`](../../crates/skein-autonomy/src/station.rs#L475) moves high priority through
    the picture's renames and drops it with the track.
 4. If the intent changed, the station raises the version and broadcasts the whole intent as
-   [`Payload::Intent`](../../crates/skein-model/src/msg.rs#L83).
+   [`Payload::Intent`](../../crates/skein-model/src/msg.rs#L132).
 5. A drone keeps it only if it came from `GROUND_STATION` with a higher version than its own
    ([`msg.from == GROUND_STATION`](../../crates/skein-autonomy/src/custody.rs#L178)).
-6. [`track_priority`](../../crates/skein-autonomy/src/custody.rs#L32) gives a track the highest
+6. [`track_priority`](../../crates/skein-autonomy/src/custody.rs#L67) gives a track the highest
    priority of the scenario's and the operator's areas containing it, raised to at least
    `high_priority` (2) for a high track, and two slots from 2 up. Search cells gain the operator's
-   areas ([`MissionIntent::search_cells`](../../crates/skein-model/src/mission.rs#L248)).
+   areas ([`MissionIntent::search_cells`](../../crates/skein-model/src/mission.rs#L252)).
 
 `track_priority` is the one slot rule. The drones apply it with their own intent and track
 estimates; the station applies it with its own to report each track's slot count in the frame, so
@@ -441,7 +445,7 @@ custodian visible: `custodians 1 of 2` in amber. The fix, resolving claims and i
 identities, is M2's.
 
 **Pending.** The view shows an input as pending until the event log records the station applying
-that input ([`stillPending`](../../web/src/ui/intent.ts#L100)): an `OperatorInput` event with the
+that input ([`stillPending`](../../web/src/ui/intent.ts#L101)): an `OperatorInput` event with the
 same content, at or after the tick the input was scheduled for. In M1 that is the scheduled tick
 itself, since the station applies inputs directly; another input's event does not clear it.
 "Applied" means the station acted on it: an input it would drop, such as high priority for a track
@@ -458,17 +462,17 @@ as JavaScript prints a pointer position, can come back one unit in the last plac
 `1008.6588373062195` reads as `1008.6588373062197`
 (`the_engine_reads_centimetre_vertices_exactly`). Two fixes, both in the web app:
 - the draw tool rounds each vertex to the centimetre
-  ([`quantised`](../../web/src/ui/intent.ts#L57)), a value the parse reads exactly, so the event
+  ([`quantised`](../../web/src/ui/intent.ts#L58)), a value the parse reads exactly, so the event
   echoes what was drawn (it also keeps the vertex on the tile,
-  [`drawnVertex`](../../web/src/ui/intent.ts#L67));
-- [`sameInput`](../../web/src/ui/intent.ts#L76) matches vertices within 1e-6 m, so an input from any
+  [`drawnVertex`](../../web/src/ui/intent.ts#L68));
+- [`sameInput`](../../web/src/ui/intent.ts#L77) matches vertices within 1e-6 m, so an input from any
   other source still clears.
 
 Turning on `float_roundtrip` would have fixed the parse, but it changes how every scenario file is
 read, which could move digests and the parity baseline: a change for the owner, not for a fix.
 
 **The end-of-run refusal.** An input sent on the last tick would be scheduled for a tick the run
-never reaches, and pend for ever. [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L356)
+never reaches, and pend for ever. [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L831)
 and every path into the queue refuse it with `SimError::InputAfterEnd`
 (`the run ends at tick 6000; an input for tick 6001 would never be applied`). The view says so
 earlier, in clock time, when `W` or `H` is pressed at the last tick. It does not yet catch an
@@ -489,10 +493,10 @@ engine's refusal only when it is placed (M1d).
   Crossing, and the ablation tests show each kind of input changes the run.
 
 **The event log is not state.** The timeline's events
-([`Sim::display_events`](../../crates/skein-engine/src/sim.rs#L573)) are derived each tick from the
+([`Sim::display_events`](../../crates/skein-engine/src/sim/events.rs#L190)) are derived each tick from the
 picture's changes and the drones' custody wins. No simulation code reads them, so they stay out
 of snapshots and digests, and a restored simulation regenerates the same ones. The worker's
-[`EventLog`](../../web/src/worker/session.ts#L52) keeps each tick once, however often a seek
+[`EventLog`](../../web/src/worker/session.ts#L64) keeps each tick once, however often a seek
 re-simulates it, and truncates on a branch.
 
 ---
@@ -550,7 +554,7 @@ The first audit answered blind from the screenshot and matched (10 held, T12.28)
 the HUD was two short while the map flagged one track. The other vehicle has no operator track, so
 the Picture lens cannot show it. The HUD now says so: `1 unheld · 1 untracked`, where "untracked"
 is a floor, since the station cannot tell a duplicate track from a second vehicle
-([`custodyBreakdown`](../../web/src/ui/hudMath.ts#L131)). The re-audit matched too, but not blind.
+([`custodyBreakdown`](../../web/src/ui/hudMath.ts#L133)). The re-audit matched too, but not blind.
 
 **Performance, measured the same way.** Frame time and interaction response come from a headed
 browser on real hardware; headless Chromium renders in software.
@@ -908,5 +912,5 @@ this note cites was made again or found again on that code
 
 | The note says | Where | The file says now | File | Last held at |
 |---|---|---|---|---|
-| In the Crossing parity case, high priority on track (2, 5) changes no drone's behaviour, and the test asserts it | §7, "Where identity bites"; §11, question 14 | The input names track (1, 2), since `04192a4`: at the rule's tuned constants an order on (2, 5) names no track of the picture and is not applied. The test asserts the other side of the same limit. All six drones hold a confirmed track under (1, 2). The order gives that name a second slot, drone 2 takes one at tick 1,008 and drone 1 holds one too, their estimates of the track never within 400 m of each other: two vehicles under one name. The drones behave differently with the order than without it | `scenarios/inputs/crossing-parity.json`; `crossing_parity_inputs_change_the_digest_and_do_what_they_are_for` in `crates/skein-engine/src/sim.rs` | `d6ce1ee`, the last commit before claims carry position (`1f68ee0`). `6f6e9b2` changed the test and `04192a4` the input |
+| In the Crossing parity case, high priority on track (2, 5) changes no drone's behaviour, and the test asserts it | §7, "Where identity bites"; §11, question 14 | The input names track (1, 2), since `04192a4`: at the rule's tuned constants an order on (2, 5) names no track of the picture and is not applied. The test asserts the other side of the same limit. All six drones hold a confirmed track under (1, 2). The order gives that name a second slot, drone 2 takes one at tick 1,008 and drone 1 holds one too, their estimates of the track never within 400 m of each other: two vehicles under one name. The drones behave differently with the order than without it | `scenarios/inputs/crossing-parity.json`; `crossing_parity_inputs_change_the_digest_and_do_what_they_are_for` in `crates/skein-engine/src/sim/tests.rs` | `d6ce1ee`, the last commit before claims carry position (`1f68ee0`). `6f6e9b2` changed the test and `04192a4` the input |
 | Valley Watch custody, seeds 1–20: mean 0.828374652777778 | §9's table | 0.83568125. It was 0.8329614583333333 after M2a's keep-station | `docs/perf/m2b/custody.json`, `mean`; `docs/perf/m2a/keep-station.json` has the two earlier means as its `before` and `after` | `60c71d3`, in `keep-station.json` still, as its `before` |

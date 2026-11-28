@@ -61,7 +61,7 @@ Three rules shape everything below:
 - **Presentation never moves state.** The transition events (`CustodyShort`, `CustodyMet`,
   `TrackStale`, `TrackFresh`, and a drop's last measurement and neighbor) compare this tick with the
   last one and are recomputed after a restore, so a restored run tells the same story as a straight
-  one (`display_events_regenerate_identically_after_a_restore`, `crates/skein-engine/src/sim.rs`).
+  one (`display_events_regenerate_identically_after_a_restore`, `crates/skein-engine/src/sim/tests.rs`).
 - **One source per rule.** The stale predicate and the custody rule are written once
   (`web/src/scene/trackState.ts`); the map, the labels, the lists, the card and the queue all read
   them, so they change on the same tick. A moved-threshold test and a source scan hold every reader

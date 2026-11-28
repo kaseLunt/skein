@@ -8,6 +8,10 @@ absence of a lead. The fourth reading is in the [design note](../specs/2026-11-2
 [v0.3.2 study note](v032-identity.md). The file this note calls `sweep.json` is now kept as `sweep-third.json`, and
 the table at the end, [Since this note](#since-this-note), lists what moved.
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after the merge with
+`main` (`ac62861`), which moved code and unit tests into module files; the line numbers are no longer those of the
+commit named below.
+
 A study note explains one piece of work well enough to explain and defend it: the idea, the key equations and rules,
 the tuning, the measured results, and where each piece breaks. This one covers v0.3's comparison study on the branch
 `why-decentralized` at `4bef17a`, the commit of its last reading; line numbers in code links are that commit's. The
@@ -93,7 +97,7 @@ station, every 1 s, from its own view alone:
   send    = Assignment { slots: [slot, holder, the station's report of the slot's track], idle: [drones given none] }
 ```
 
-([`assign_within`](../../crates/skein-autonomy/src/central.rs#L96).) The station keeps no state for this, counts on at
+([`assign_within`](../../crates/skein-autonomy/src/central.rs#L104).) The station keeps no state for this, counts on at
 most 512 drones, and sends the assignment as an ordinary broadcast: counted in the bytes, lost where a link is down.
 
 **Key idea:** a controller is a fair baseline only if its assignment is the best there is, and a reproducible one only
@@ -145,8 +149,8 @@ uses none of the auction's mechanics, its 10 % hysteresis and 5 s lease: it solv
 ## 4. Following an order, the hand-over and the lapse
 
 **Which order, and what it changes.** A drone keeps the newest assignment from the station that names it and follows
-it while it is at most 10 s old ([`Order::live`](../../crates/skein-autonomy/src/central.rs#L239)). Following
-changes two steps of its [`round`](../../crates/skein-autonomy/src/custody.rs#L528) and nothing else. *Settle*: the
+it while it is at most 10 s old ([`Order::live`](../../crates/skein-autonomy/src/central.rs#L266)). Following
+changes two steps of its [`round`](../../crates/skein-autonomy/src/custody.rs#L560) and nothing else. *Settle*: the
 order's holders stand in place of the auction's winners, each with a bid of infinity, so the branch for "outbid"
 handles "the station gave my slot to another". *Take*: the slot the order gives, in place of a bid. The observation
 point, the search and the gossip of its claim are the auction's code, so its table is current for a fallback.
@@ -157,7 +161,7 @@ carries the station's `TrackReport` of its track, which the drone given the slot
 
 **The hand-over** (rule 3 of §7). A drone whose slot goes to another keeps watching and reporting until its successor's
 report of that track is fused, or 30 s, if its own sensor updated the track within the last second
-([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L316)); if not, it lets go at once, as it does a slot the
+([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L347)); if not, it lets go at once, as it does a slot the
 order gives to nobody. **The swap that waits.** An exact assignment can send drone A to B's slot and B to A's. Each
 is then handing over to the other, and a drone takes its new slot only once it is free of the old one, so neither can
 report as the other's successor. Most such rings end within a second or two: a member already sees its new vehicle,
@@ -179,13 +183,13 @@ lapses 10 s later: with all 50 cut for 240 s, 96.25 % of drone-time inside the w
 
 ## 5. The measures, and how a difference is read
 
-**Custody** ([`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L82)). On every tick the evaluator, the only
+**Custody** ([`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L89)). On every tick the evaluator, the only
 code that sees truth, pairs vehicles with tracks of the operator's picture, which is the ground station's tracks. A
 pair is allowed when the vehicle's true position p is inside the track's 3σ gate, d² = (p − p̂)ᵀ P⁻¹ (p − p̂) ≤ 9 with
 P the track's position covariance, and the track's newest measurement is at most 5 s old. The pairing is one-to-one:
 the most pairs, then the least total d². Custody is held vehicle-ticks over all vehicle-ticks: "the M1 rule".
 
-**Watched by the team** ([`Evaluator::watch`](../../crates/skein-engine/src/evaluator.rs#L834)). The same rule read
+**Watched by the team** ([`Evaluator::watch`](../../crates/skein-engine/src/evaluator.rs#L910)). The same rule read
 from each drone's own confirmed tracks: the pairing runs once for each drone on that drone's list alone, and a vehicle
 is watched if any drone's pairing holds it, sampled once a second. Its level is never set against the picture's: it
 is custody nobody can use until the link is back, and one of fifty track lists passes a gate more easily than one

@@ -4,6 +4,10 @@
 again since, on later code, and the table at its end, [Since this note](#since-this-note), lists
 what moved.
 
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
+the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
+numbers are no longer those of the commit named below.
+
 A study note explains one milestone's mechanisms well enough to explain and defend them: the
 idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one covers M2a's engine part, branch `m2a-engine` at `3b55ea7`; code links point at that
@@ -89,7 +93,7 @@ keeps. The M1 visitor saw T15.0 change hands five times in 51 s
 ### 2.2 Keep-station
 
 Every bidder gets one more candidate
-([`best_point`](../../crates/skein-autonomy/src/observe.rs#L163)): its own offset from the vehicle,
+([`best_point`](../../crates/skein-autonomy/src/observe.rs#L143)): its own offset from the vehicle,
 carried forward by the forecast's displacement to mid-horizon, at its current height, at travel 1.0.
 A custodian then moves with its vehicle. It flies there at `max_speed`; matching the vehicle's speed
 was never measured, so it is left for a measured refinement (CD-M2a-1), and a custodian can run
@@ -98,7 +102,7 @@ point.
 
 ### 2.3 The churn metrics
 
-Counted per operator track ([`Churn`](../../crates/skein-engine/src/evaluator.rs#L118)), the track a
+Counted per operator track ([`Churn`](../../crates/skein-engine/src/evaluator.rs#L166)), the track a
 custody event names on the timeline, never the winner's own slot identity, which differs between
 nodes.
 - **Transfer:** a win that displaces a holder. **Flip:** a transfer reversed within 30 s. **Chain:**
@@ -107,7 +111,7 @@ nodes.
 - `rapid` alone flags 56 % of M1's transfers, so it is reported beside the others, never read alone.
 - **Renames.** The Codex review found that the count ignored the operator picture's renames: a
   transfer, a rename, then the reverse read as no flip. Each track's record now follows its renames
-  ([`Churn::rename`](../../crates/skein-engine/src/evaluator.rs#L156);
+  ([`Churn::rename`](../../crates/skein-engine/src/evaluator.rs#L212);
   `churn_follows_a_rename_between_a_transfer_and_its_reverse`).
 - **The merge edge case.** When a rename lands on a track that has its own record, the more recent
   record stays. That loses one genuine flip in 268 (Valley Watch seed 8, tick 8744). Keeping the
@@ -162,11 +166,11 @@ L_{max} = 27 + 2 + 2 + 102 - 13 = 120\ \text{dB}
 $$
 
 (27 dBm transmit, 2 dBi at each end). Drone to station is 27 + 2 + 6 + 102 − 13 = 124 dB, and station
-to drone 33 + 6 + 2 + 102 − 13 = 130 dB ([`l_max_db`](../../crates/skein-model/src/radio.rs#L171);
+to drone 33 + 6 + 2 + 102 − 13 = 130 dB ([`l_max_db`](../../crates/skein-model/src/radio.rs#L178);
 `the_link_budget_table`).
 
 **Free space** (ITU-R P.525) over the slant distance
-([`fspl_db`](../../crates/skein-model/src/radio.rs#L187)):
+([`fspl_db`](../../crates/skein-model/src/radio.rs#L194)):
 
 $$
 \text{FSPL} = 20\log_{10} d_{km} + 20\log_{10} f_{MHz} + 32.44
@@ -189,9 +193,9 @@ $$
 J(\nu) = 6.9 + 20\log_{10}\left(\sqrt{(\nu-0.1)^2+1} + \nu - 0.1\right)\ \text{for}\ \nu > -0.78,\ \text{else } 0
 $$
 
-([`fresnel_nu`](../../crates/skein-model/src/radio.rs#L206),
-[`knife_edge_db`](../../crates/skein-model/src/radio.rs#L192),
-[`path_loss_db`](../../crates/skein-model/src/radio.rs#L221)). ν is h in units of the first Fresnel
+([`fresnel_nu`](../../crates/skein-model/src/radio.rs#L213),
+[`knife_edge_db`](../../crates/skein-model/src/radio.rs#L199),
+[`path_loss_db`](../../crates/skein-model/src/radio.rs#L228)). ν is h in units of the first Fresnel
 radius, times √2: r₁ = √(λ d₁ d₂ / (d₁ + d₂)).
 
 **A 30 m ridge at the midpoint of a 5 km drone link.** λ = c / f = 0.1249 m and d₁ = d₂ = 2,500 m:
@@ -218,17 +222,17 @@ b = \frac{d_1 d_2}{2 k a}, \qquad k = 4/3,\ a = 6{,}371\ \text{km}
 $$
 
 At the midpoint of 10 km: 5,000² / (2 × 4/3 × 6.371 × 10⁶) = 1.47 m
-([`earth_bulge_m`](../../crates/skein-model/src/radio.rs#L201)). k = 4/3 is standard refraction
+([`earth_bulge_m`](../../crates/skein-model/src/radio.rs#L208)). k = 4/3 is standard refraction
 bending the ray over an earth a third larger. On this tile the bulge is a metre or two, and the radio
 horizon, 4.12(√h₁ + √h₂) km, is 71 km from a 2 m antenna to a drone at 250 m AGL: terrain decides
 connectivity, not curvature.
 
 ### 3.4 SINR, hysteresis and the packet-error ramp
 
-- **Hysteresis** ([`next_up`](../../crates/skein-engine/src/links.rs#L39)): a down link comes up at
+- **Hysteresis** ([`next_up`](../../crates/skein-engine/src/links.rs#L40)): a down link comes up at
   SINR ≥ 13 dB, and an up link goes down below 11 dB. Each direction keeps its own state; a pair is
   linked when both directions are up.
-- **Packet error** (D5, *proposed*; [`packet_error`](../../crates/skein-model/src/radio.rs#L181)):
+- **Packet error** (D5, *proposed*; [`packet_error`](../../crates/skein-model/src/radio.rs#L188)):
 
 $$
 p(s) = 0.10 \cdot \max\left(0,\ 1 - \frac{s - 13}{6}\right)
@@ -274,11 +278,11 @@ pair) because it marches half-cells with bilinear heights; the knife-edge on tha
 
 ## 5. One tick of the channel
 
-Step 4 of [`Sim::step`](../../crates/skein-engine/src/sim.rs#L579), from the antennas' positions
-after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/skein-engine/src/channel.rs#L184).
+Step 4 of [`Sim::step`](../../crates/skein-engine/src/sim.rs#L878), from the antennas' positions
+after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/skein-engine/src/channel.rs#L370).
 
-1. **Refresh what is due** ([`LinkCache::refresh`](../../crates/skein-engine/src/links.rs#L112)).
-   Pair k is recomputed when `(k + tick) mod S == 0` ([`due`](../../crates/skein-engine/src/links.rs#L34)),
+1. **Refresh what is due** ([`LinkCache::refresh`](../../crates/skein-engine/src/links.rs#L124)).
+   Pair k is recomputed when `(k + tick) mod S == 0` ([`due`](../../crates/skein-engine/src/links.rs#L35)),
    S = 20: a twentieth of the 1,275 pairs a tick, every pair every 2 s, all of them at `Sim::new`. A
    link lags by at most 2 s (`a_moved_node_keeps_its_links_until_its_pair_is_due`).
    - **The cull.** A pair whose free-space loss alone exceeds its stronger direction's L_max by 2 dB
@@ -286,22 +290,22 @@ after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/ske
      free space alone is already past the down threshold.
    - **Lever 3's forced-down case.** At a cull margin below the hysteresis, free space could hold an
      already-up link inside its band, so a culled pair caches a blocked loss instead
-     ([`pair_loss`](../../crates/skein-engine/src/links.rs#L270);
+     ([`pair_loss`](../../crates/skein-engine/src/links.rs#L294);
      `at_a_cull_margin_below_the_hysteresis_a_culled_pair_is_down`). On Valley Watch no pair is
      culled at all.
-2. **Directed states** ([`relink`](../../crates/skein-engine/src/links.rs#L137)): every pair, every
+2. **Directed states** ([`relink`](../../crates/skein-engine/src/links.rs#L141)): every pair, every
    tick, from its cached loss and its last state, with the 13 / 11 dB hysteresis.
 3. **Cuts.** A scripted cut downs every link with exactly one end on its side. It sets a separate
    `cut` flag and never touches the radio's state, so a lifted cut restores the links at once
    (`a_cut_is_reported_apart_from_the_radio_state_it_leaves_alone`).
-4. **Components** ([`label`](../../crates/skein-engine/src/links.rs#L164)): BFS over linked pairs in
+4. **Components** ([`label`](../../crates/skein-engine/src/links.rs#L178)): BFS over linked pairs in
    ascending id, each labeled by its lowest id, so the station's is 0.
-5. **Trees** ([`Tree::build`](../../crates/skein-engine/src/channel.rs#L113)). Messages go in
+5. **Trees** ([`Tree::build`](../../crates/skein-engine/src/channel.rs#L292)). Messages go in
    `(sent_tick, from, seq)` order, so one tree serves each sender's run. BFS gives every reachable
    node its hop count; its parent is the neighbour in the layer before with the highest SINR into
    it, ties to the lower id. Hop counts stay minimal, and floods avoid long marginal hops
    (`each_node_takes_the_best_sinr_parent_in_the_layer_before_it`).
-6. **The shared loss** ([`outcomes`](../../crates/skein-engine/src/channel.rs#L151)). Each node's
+6. **The shared loss** ([`outcomes`](../../crates/skein-engine/src/channel.rs#L331)). Each node's
    hop survives when its own draw u ≥ p(SINR of the hop into it). A node receives when its hop and
    every hop above it survive, so a loss near the sender is lost by its whole subtree, as in a real
    flood (`a_loss_near_the_sender_is_shared_downstream` and its statistical twin). For a node k hops
@@ -324,7 +328,7 @@ heartbeats. A drone is heard while its newest heartbeat is at most 5 s old
 ([`FleetEntry::contact`](../../crates/skein-autonomy/src/station.rs#L46)), and silent after. Silent
 drones are grouped by single linkage: two share a group when `radio::drones_linked` predicts a
 two-way link between their **last reported** positions
-([`regroup`](../../crates/skein-autonomy/src/station.rs#L213)). The station heartbeats at 1 Hz, so a
+([`regroup`](../../crates/skein-autonomy/src/station.rs#L390)). The station heartbeats at 1 Hz, so a
 drone knows how recently it heard the station (D4).
 
 ---
@@ -344,7 +348,7 @@ drone knows how recently it heard the station (D4).
 - **Exactly reciprocal.** `path_loss_db` orders its endpoints first, so loss(a, b) and loss(b, a) are
   the same bits (`the_loss_is_exactly_reciprocal`), and one cached loss serves both directions.
 - **One draw per (message, receiver):** `draw(seed, Stream::Channel, from, sent_tick, (seq << 32) |
-  receiver)` ([`hop_draw`](../../crates/skein-engine/src/channel.rs#L88)). The key names the message
+  receiver)` ([`hop_draw`](../../crates/skein-engine/src/channel.rs#L267)). The key names the message
   and the receiver, not the path or the order of evaluation. So another message's traffic shifts no
   draw, and no other stream moves: the vehicles' trajectories are identical on the ideal and radio
   channels (`vehicle_truth_is_identical_on_the_ideal_and_radio_channels`), and the arms are paired.
@@ -577,7 +581,7 @@ read; Space plays on from it (watch the mast come up). §11 explains what you se
 ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20
 ```
 
-**Break the hysteresis on purpose.** In [`next_up`](../../crates/skein-engine/src/links.rs#L39),
+**Break the hysteresis on purpose.** In [`next_up`](../../crates/skein-engine/src/links.rs#L40),
 compare against `radio.sinr_up_db()` in both branches, so a link goes down as soon as it falls below
 13 dB. Run `cargo test -p skein-engine -- links`: four tests fail, among them
 `a_link_comes_up_at_13_db_and_goes_down_below_11` and
