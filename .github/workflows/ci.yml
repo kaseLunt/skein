@@ -48,6 +48,14 @@ jobs:
           tool: wasm-pack
       - name: Native vs WASM digests
         run: bash tools/parity/parity.sh
+      # The tour's five scenes (docs/perf/tour/scenes.json), which the steps' captions are held to by the web job's unit
+      # tests: first the record against the premises it was found by, with no run; then the search made again on the Node
+      # WASM build `parity.sh` just made, seeds 1 to 20 in order for each step, failing when a scene has moved. About two
+      # minutes on the desktop.
+      - name: The tour's scenes are where the search finds them (tools/tour/scenes.mjs)
+        run: |
+          node --test tools/tour/scenes.test.mjs
+          node tools/tour/scenes.mjs --check
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
       # The real event logs the alert derivation's tests read (`web/src/ui/fixtures/alert-logs.json`, M1.5c Task 6), current
