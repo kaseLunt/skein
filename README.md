@@ -102,8 +102,9 @@ flowchart LR
 The design is in [docs/specs](docs/specs/). Each part has a study note that explains the idea, the
 equations, the tuning and the limits: [sensing and tracking](docs/study/m1a-sense-and-track.md),
 [search and custody](docs/study/m1b-search-and-custody.md), [the radio](docs/study/m2a-radio.md),
-[jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md) and
-[the comparison with a central controller](docs/study/v03-why-decentralized.md).
+[jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md),
+[the comparison with a central controller](docs/study/v03-why-decentralized.md) and
+[names that differ from drone to drone](docs/study/v032-identity.md).
 
 ## Measured, not asserted
 
