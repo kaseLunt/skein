@@ -1,5 +1,9 @@
 # M1 Custody — study note
 
+2026-11-28: this note's figures are as read when it was written. One file it cites,
+`docs/metrics/valley-watch.json`, has been made again since, on later code, and the table at the
+note's end, [Since this note](#since-this-note), lists what moved.
+
 A study note explains a milestone well enough to explain and defend it: the idea, the
 key equations, the tuning, the measured results, and where each piece breaks. This one ties M1
 together. The [M1a](m1a-sense-and-track.md), [M1b](m1b-search-and-custody.md) and
@@ -642,3 +646,18 @@ cd web && npm test && npm run build && npm run smoke
   Transactions on Robotics* 25(4), 2009.
 - web.dev, "RAIL", "Largest Contentful Paint", "Cumulative Layout Shift" and "Time to Interactive":
   the budgets of spec §8.2 and how the probe reads them.
+
+---
+
+## Since this note
+
+`docs/metrics/valley-watch.json` is seed 1 of Valley Watch on the code as it stands. It has been
+made again with each change of behaviour since M1, most lately in v0.3.2, where a drone reads a
+teammate's claim by position ([design note](../specs/2026-11-24-identity-under-scarcity.md)). This
+note cites it in two places, and the table covers those two. The note's other numbers come from the
+M1 release note, from commands and from tests, and were not read again here.
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Valley Watch seed 1 logs 262 custody transfers in 20 minutes | §10, question 14 | 84. The fall is M2a's, from the rule that a custodian keeps station with its vehicle (`e0ab314`: 262 to 84). v0.3.2 left seed 1 at 84 | `docs/metrics/valley-watch.json`, `metrics.custody_transfers` | `62d1693` |
+| About 3.5 messages per drone-second on Valley Watch: 211,346 messages from 50 drones over 1,200 s | §10, question 16 | 4.5 messages per drone-second. The file counts 271,192 messages, 1,200 of them the ground station's own, which has sent a heartbeat since M2a | The same file, `load.drone_mean.messages_per_s`, `metrics.messages_sent` and `metrics.sent_by_node[0]` | `62d1693` |
