@@ -45,7 +45,10 @@ team again at 37.8 s and every drone holds the order at 40.1 s (2026-11-25: sinc
 the station hears the team again at 43.8 s and every drone holds the order at 50.1 s;
 `docs/perf/m2c/check-reconnect.json`, seed 1).
 
-The story runs in about twenty seconds, so the step plays at 1× and holds where there is something to read:
+The story runs in about twenty seconds (2026-11-28: by the reading of 2026-11-25 above the same moments span 25.2 s,
+from the team out at 24.9 s to the order on every drone at 50.1 s, where they spanned 15.2 s;
+`docs/perf/m2c/check-reconnect.json`, seed 1, `episode_start_s`, `order_s` and `order_landed_s`), so the step plays at
+1× and holds where there is something to read:
 - the team falls silent and is shown as last heard; the order's line reads received by 0 of 6;
 - in Truth, one drone is climbing, which the operator's picture cannot know yet;
 - back in the operator's picture: the relay, marked and named, the team heard again, the order received by all 6;
