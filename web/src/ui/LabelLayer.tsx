@@ -27,7 +27,7 @@ import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
-import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_HARD, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
+import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_HARD, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, placesTried, slotCorner, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -183,6 +183,13 @@ export interface LabelState {
   /** Scratch: an area's points along its outline, (x, y px, NaN off the stage; its edge's side inside the outline; the side outside) each. */
   areaAlt: Float64Array;
   /**
+   * For each other anchor an area's label offers (the solver's `altMask` entry), the slots that side of its point holds
+   * before any is refused: read by `labelPlaces` alone, to tell a place the layer refused from one that was never a place.
+   */
+  altSides: Uint8Array;
+  /** The marks the labels were last collected from: read by `labelPlaces` alone, to name a symbol that holds a place. */
+  marks: Marks | null;
+  /**
    * Scratch: a group label's members on the visible stage, in the order it tries them as anchors (`addGroupMembers`), each
    * its mark and its hard obstacle (`LabelBuffers.hard`).
    */
@@ -241,6 +248,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     outlineShown: new Uint8Array(0),
     outlineBox: new Float64Array(0),
     areaAlt: new Float64Array((MAX_LABEL_ALTS >> 1) * 4),
+    altSides: new Uint8Array(MAX_ALTS),
+    marks: null,
     memberMark: new Int32Array(MAX_MARKS),
     memberBox: new Int32Array(MAX_MARKS),
     chrome: new Float32Array(MAX_CHROME * 4),
@@ -439,6 +448,7 @@ export function collectLabels(
   b.obstacles = 0;
   st.dropped = 0;
   st.untracked = 0;
+  st.marks = m;
   const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
   const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
   const cells = cols * rows;
@@ -973,6 +983,7 @@ export function addAreaLabels(
         b.altX[b.alts] = px;
         b.altY[b.alts] = py;
         b.altMask[b.alts] = allowedSlots(st, k, i, px, py, alt[t * 4 + 2 + side], side === 0);
+        st.altSides[b.alts] = alt[t * 4 + 2 + side];
         b.alts++;
       }
     }
@@ -1233,6 +1244,112 @@ export function placeLabels(st: LabelState, width: number, height: number, insid
     if (st.keys[i] === KEY.interference) st.interferenceCell = st.interferenceAnchors[b.anchor[i]];
   }
   st.memory.commit();
+  placedLast.st = st;
+  placedLast.width = width;
+  placedLast.height = height;
+  placedLast.inside = inside;
+}
+
+/** The frame last placed (`placeLabels`), kept for `labelPlaces` alone: the layer's state and the stage it placed in. */
+const placedLast: { st: LabelState | null; width: number; height: number; inside: StageRect | undefined } = { st: null, width: 0, height: 0, inside: undefined };
+
+/** One place a label could have stood in on the frame last placed (`labelPlaces`). */
+export interface PlaceRead {
+  /**
+   * The anchor it stands by: the label's `own` (an area's vertex mean); for an area, point `point` along its outline, the
+   * side of it `inside` the outline or the side `outside`; `other` for any other label's other anchor.
+   */
+  by: 'own' | 'inside' | 'outside' | 'other';
+  /** The point along the outline, in the order the solver tries them (each side's middle, then its quarters); −1 by its own anchor. */
+  point: number;
+  /** The slot about that anchor: right, left, above, below, then the same four far, each with a leader. */
+  slot: number;
+  far: boolean;
+  /**
+   * What refused it, or null where it was free. From the layer: `in a neighbour`, `not wholly inside its outline` (an
+   * inside place whose box crosses the outline: the same side is no place), `point off the stage`. From the solver
+   * (`placesTried`): `off the stage`, `symbol`, `chrome`, `label`, `leader` (another label's), `hard`.
+   */
+  refused: string | null;
+  /** What stood there: a label's first line, or its leader's label's; a symbol's own label's first line, or its mark's name. */
+  blocker: string;
+  /**
+   * The rank the blocker is placed at: the label's for a label or its leader; for a symbol, its own label's where it has
+   * one (a held track's, a custody drone's), null where it has none (a drone left to a badge). Null for anything else.
+   */
+  rank: number | null;
+  /** A far place whose box was free and whose leader's way was not: `refused` and `blocker` say what the leader met. */
+  leader: boolean;
+}
+
+/** A label on the frame last placed, with every place it could have stood in (`labelPlaces`). */
+export interface LabelRead {
+  key: number;
+  /** Its first line as written, the rank it was placed at, and whether it found a place. */
+  text: string;
+  priority: number;
+  shown: boolean;
+  places: PlaceRead[];
+}
+
+/**
+ * A reading for the browser tests (`window.__skeinLabelPlaces`), never used by the app and changing nothing on screen: of
+ * the label with `key` on the frame last placed, every place it could have stood in, in the order the solver tries them
+ * from no remembered place, each with what refused it and that thing's rank (`placesTried`, the solver's rules replayed
+ * against what stood when the label's turn came). Null where the frame holds no such label.
+ *
+ * An area's label (design §9 rule 4, OD42 1): the eight places about its vertex mean; then by each point along its
+ * outline the near place just inside it, then each one's near place just outside; then the far places in the same order,
+ * each with a leader. A point's other sides are no places of its label and are not listed.
+ */
+export function labelPlaces(key: number): LabelRead | null {
+  const { st, width, height, inside } = placedLast;
+  if (st === null) return null;
+  const b = st.b;
+  let i = -1;
+  for (let j = 0; j < b.count; j++) if (st.keys[j] === key) i = j;
+  if (i < 0) return null;
+  const area = isKey(key, 'area') ? key - KEY.area : -1;
+  const offered = b.altCount[i] >> 1;
+  /** The symbol behind obstacle `k`: its own label's first line and rank, else the name of the mark drawn there. */
+  const symbolOf = (k: number): { blocker: string; rank: number | null } => {
+    for (let j = 0; j < b.count; j++) if (b.own[j] === k) return { blocker: st.texts[j]?.line1 ?? '', rank: b.priority[j] };
+    const m = st.marks;
+    const [cx, cy] = [(b.ob[k * 4] + b.ob[k * 4 + 2]) / 2, (b.ob[k * 4 + 1] + b.ob[k * 4 + 3]) / 2];
+    let [best, at] = [Infinity, -1];
+    for (let q = 0; m !== null && q < m.count; q++) {
+      const d = Math.hypot(m.x[q] - cx, m.y[q] - cy);
+      if (m.visible[q] && d < best) [best, at] = [d, q];
+    }
+    if (m === null || at < 0) return { blocker: 'a symbol', rank: null };
+    const kind = m.kind[at];
+    return { blocker: kind === MARK.drone ? `D${m.a[at]}` : kind === MARK.track ? trackName({ origin: m.a[at], seq: m.b[at] }, m.num[at] > 0 ? m.num[at] : null) : kind === MARK.station ? 'GS' : 'a symbol', rank: null };
+  };
+  const places: PlaceRead[] = [];
+  for (const p of placesTried(b, i, width, height, inside)) {
+    const a = (p.place / SLOTS) | 0;
+    const slot = p.place - a * SLOTS;
+    // An area's other anchor holds one side of its point: the other three are no places of its label.
+    if (area >= 0 && a > 0 && (st.altSides[b.altStart[i] + a - 1] & (1 << slot)) === 0) continue;
+    const by = a === 0 ? 'own' : area < 0 ? 'other' : a <= offered ? 'inside' : 'outside';
+    const read: PlaceRead = { by, point: a === 0 ? -1 : area < 0 ? a - 1 : (a - 1) % offered, slot, far: slot >= FAR_SLOT, refused: p.why, blocker: '', rank: null, leader: p.leader };
+    if (p.why === 'not allowed' && area >= 0) {
+      const from = st.outlineStart[area];
+      const [x0, y0, x1, y1] = p.box;
+      if (Number.isNaN(x0) || Number.isNaN(y0)) read.refused = 'point off the stage';
+      else if (by === 'inside' && (st.outlineShown[area] === 0 || !boxInside(st.outline, from, st.outlineStart[area + 1] - from, x0, y0, x1, y1))) read.refused = 'not wholly inside its outline';
+      else read.refused = 'in a neighbour';
+    } else if (p.why === 'label' || p.why === 'leader') {
+      read.blocker = st.texts[p.by]?.line1 ?? '';
+      read.rank = b.priority[p.by];
+    } else if (p.why === 'symbol') {
+      Object.assign(read, symbolOf(p.by));
+    } else if (p.why === 'chrome') {
+      read.blocker = 'the stage chrome';
+    }
+    places.push(read);
+  }
+  return { key, text: st.texts[i]?.line1 ?? '', priority: b.priority[i], shown: b.slot[i] >= 0, places };
 }
 
 /** A pooled DOM label and its leader line, with what they show now: the DOM is written only on change. */

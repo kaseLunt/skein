@@ -29,6 +29,7 @@ import {
   countsHidden,
   gridLabels,
   labelFrameDue,
+  labelPlaces,
   labelSwitches,
   labelTarget,
   labelWidths,
@@ -1979,6 +1980,62 @@ describe('mission area labels (spec §7.5)', () => {
     placeLabels(st, 800, 600);
     i = indexOf(st, KEY.area);
     expect([st.b.anchor[i], st.b.slot[i]]).toEqual([1, 2]);
+  });
+
+  test('labelPlaces reads, for the tests alone, every place an area’s label could have stood in on the frame last placed and what refused each: the eight about its vertex mean, then just inside and just outside each point of its outline, near and then far; a point’s other sides are no places of it (design §9 rule 4)', () => {
+    const st = newLabelState(measure);
+    // The square of the test above, the stage chrome over its middle: the label stands above the south side's middle.
+    st.chrome.set([330, 230, 470, 370]);
+    st.chromeCount = 1;
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreas(st, [area('Junction watch · P1', 500, 500, false, 2, 100)], mapCamera(), 800, 600);
+    placeLabels(st, 800, 600);
+    const read = labelPlaces(KEY.area)!;
+    expect([read.key, read.text.startsWith('Junction watch · P1'), read.shown, read.priority]).toEqual([KEY.area, true, true, PRIORITY.area]);
+    // Twelve points along a square, its four middles and eight quarters: eight places of its own, then a near and a far
+    // place on each side of each point, every point's inside before any outside, every near before any far.
+    expect(read.places.length).toBe(8 + 4 * 12);
+    const points = Array.from({ length: 12 }, (_, t) => t);
+    expect(read.places.slice(8).map((p) => `${p.by} ${p.point} ${p.far ? 'far' : 'near'}`)).toEqual([
+      ...points.map((t) => `inside ${t} near`),
+      ...points.map((t) => `outside ${t} near`),
+      ...points.map((t) => `inside ${t} far`),
+      ...points.map((t) => `outside ${t} far`),
+    ]);
+    // The side of each middle that lies inside the square, then the side outside: above the south side, left of the east
+    // one, below the north one, right of the west one; the far places the same sides, four slots on.
+    expect(read.places.slice(8, 12).map((p) => p.slot)).toEqual([2, 1, 3, 0]);
+    expect(read.places.slice(20, 24).map((p) => p.slot)).toEqual([3, 0, 2, 1]);
+    expect(read.places.slice(32, 36).map((p) => p.slot)).toEqual([6, 5, 7, 4]);
+    // About its vertex mean every place is under the chrome, and the reading names it.
+    expect(read.places.slice(0, 8).map((p) => [p.by, p.point, p.slot, p.refused, p.blocker, p.rank])).toEqual(points.slice(0, 8).map((slot) => ['own', -1, slot, 'chrome', 'the stage chrome', null]));
+    // The first place left free is the one the solver took: just inside the south side's middle, above it.
+    const free = read.places.find((p) => p.refused === null)!;
+    const i = indexOf(st, KEY.area);
+    expect([free.by, free.point, free.slot, free.far, st.b.anchor[i], st.b.slot[i]]).toEqual(['inside', 0, 2, false, 1, 2]);
+    // By a level side's quarter the label's box would cross an upright side: no place inside there, near or far.
+    for (const t of [4, 6, 8, 10]) expect(read.places.filter((p) => p.by === 'inside' && p.point === t).map((p) => p.refused), `point ${t}`).toEqual(['not wholly inside its outline', 'not wholly inside its outline']);
+    // No label with that key on the frame: nothing to read.
+    expect(labelPlaces(KEY.area + 7)).toBeNull();
+
+    // Two squares side by side: the places right of the west one's vertex mean stand in the east one.
+    const two = newLabelState(measure);
+    collectLabels(two, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreas(two, [area('West · P2', 500, 500, false, 1, 40), area('East · P2', 580, 500, false, 1, 40)], mapCamera(), 800, 600);
+    placeLabels(two, 800, 600);
+    expect(labelPlaces(KEY.area)!.places.filter((p) => p.by === 'own' && (p.slot & 3) === 0).map((p) => p.refused)).toEqual(['in a neighbour', 'in a neighbour']);
+
+    // A held track on the square's vertex mean, labelled at a higher rank: its symbol and its label each refuse places,
+    // and the reading names the track and the rank its label was placed at.
+    const held = newLabelState(measure);
+    collectLabels(held, scene([track(1, 1, 400, 300, true)]), 'mid', newFocus(), 0, 800, 600);
+    addAreas(held, [area('Junction watch · P1', 500, 500, false, 2, 100)], mapCamera(), 800, 600);
+    placeLabels(held, 800, 600);
+    const over = labelPlaces(KEY.area)!;
+    const name = labelsOf(held, 'track')[0].text.line1;
+    const by = (why: string) => over.places.filter((p) => p.refused === why).map((p) => [p.blocker, p.rank]);
+    expect([by('symbol').length > 0, by('label').length > 0, over.priority < PRIORITY.held]).toEqual([true, true, true]);
+    expect([...by('symbol'), ...by('label')].every(([blocker, rank]) => blocker === name && rank === PRIORITY.held)).toBe(true);
   });
 
   test('an area whose vertex mean is off the stage is named by its outline where that is on it (OD42 1)', () => {
