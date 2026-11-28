@@ -409,7 +409,9 @@ it, on seeds 21 to 40 at fifty drones, with no rule and no part in the choice:
   claim's age, and this cell reads so nearly like the ideal one that it may hold few old claims. It shows the rule
   is not broken on the radio's path. It does not measure it at 5 s.
 - **Valley Watch with the jammers on** (`scenarios/valley-watch-contested.json`; `skein check-identity --seeds 20
-  --first 21` on `d6ce1ee` and on `1b6545d`, paired by seed; a probe that is not committed):
+  --first 21` on `d6ce1ee` and on `1b6545d`, paired by seed; a probe that is not committed. 2026-11-28: it has
+  been committed since, as `docs/perf/identity/contested-probe.json` with a `--verify-contested` of its own,
+  `eb9bbe1`; the file's "after" half was made on `bf4f952`, whose code is `1b6545d`'s but for tests):
 
   | | Figure | Before | After |
   |---|---|---|---|
@@ -624,6 +626,9 @@ over its standard error.
 | No drone on duty, from first attended, a tick | 0.089 → 0.046 (5.8) | 0.113 → 0.083 (3.7) |
 | The same as a share of those ticks | 0.89 % → 0.46 % | 1.13 % → 0.82 % |
 | Claims wrong or missed: by the rule, by name | 0.404 %, 6.50 % | 0.328 %, 1.95 % |
+
+(2026-11-28: the radio channel's 661 duplicated vehicle-ticks is 660 by the file, `after.json`, which holds 660.45.
+The table stands as it was written.)
 
 - **Scarce fleets.** The repair is as whole at sixteen and twelve drones as at fifty: no episode over 30 s on any
   seed. A fleet of sixteen had 0.76 of a drone a tick on a vehicle whose slots were filled, and has 0.06, and a

@@ -498,6 +498,10 @@ All eight are within two standard errors of zero. Neither a drone's own initiati
 drones is shown to buy anything in these worlds, as the third reading had it. The cells at k = 45 and 50 are wider
 than they were: they could have shown 0.0004 to 0.0008 and now could show 0.0020.
 
+As description, added on 2026-11-28 because this section had left it out: the fourth contrast, central minus
+controller alone, is beyond two standard errors at one cell, k = 45, where it reads −0.00014 ± 0.00007. The third
+reading had it within two at every setting. It is description in every cell, and no conclusion is drawn from one.
+
 ### What this says, and what it does not
 
 - The lead that the first three readings found and did not explain is not there once every arm reads a claim by
