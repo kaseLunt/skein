@@ -19,7 +19,7 @@ import type { SlotPanel } from '../ui/lists';
  * - Step 2 is Valley Watch seed 5, where custody of one vehicle passes from one drone to another ahead of a predicted
  *   loss of sight: D19 has held T017 since T+03:53 (45 s); at tick 2775 D35, which held no claim on it, takes it, and the
  *   station's row names both from 2776; at 2781 D19 is outbid, predicting the loss 18 s ahead, and watches until 2786,
- *   when D35 has reported; the count reads 11/12 throughout. The first seed of 1 to 20 with such a transfer, between a
+ *   when D35 has reported; the count reads 11/12 to tick 2,915. The first seed of 1 to 20 with such a transfer, between a
  *   drone that had held the vehicle for 20 s and one that had not, in a run's first seven minutes. Half a second at 1×,
  *   so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`). The first
  *   caption does not read the row, which names both drones for the half second before the hold.
