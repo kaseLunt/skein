@@ -82,9 +82,8 @@ demo is built around:
 - The gated capture and readability suites of earlier milestones (`CAPTURE=1`, `READABILITY=1`) pin
   moments of runs that no longer happen, since v0.3.2 made every run another run. Fifteen of their
   tests fail on the code as it stands: thirteen on moments or counts that moved, and two on panel
-  rows that changed before v0.3.2. The count is from v0.3.2's browser round and is in no committed
-  file. The suites are not in CI's default run. Each test is to be found again by its premise, as
-  the default suite's were.
+  rows that changed before v0.3.2. No committed file holds that count. The suites are not in CI's
+  default run. Each test is to be found again by its premise, as the default suite's were.
 - A drone on duty on a run-away estimate is shown linked to nothing. The picture links a custodian
   to the operator track within 100 m of where its heartbeat places the track it holds. When the
   drone's own estimate has coasted further than that from the picture's, the drone is linked to no
