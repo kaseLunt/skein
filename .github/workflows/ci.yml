@@ -20,6 +20,20 @@ jobs:
       - name: Information boundary
         run: python3 tools/check_boundary.py
 
+  # The release-only tests: the `#[ignore]`d ones, each a few full runs of a committed scenario, too long for the debug
+  # build `rust` tests in. No job ran them, so two failed unseen when a claim came to be read by position (v0.3.2) and
+  # every run became another run: one on a pinned count of Cut Off seed 1's takes, one on Valley Watch seed 1's wins
+  # (commits bf4f952 and 0305220 state each again by its premise). Seven tests today, in two binaries: 115 s of tests on
+  # the desktop's 20 threads (64 s and 51 s), 3 min 43 s with the release build of every test binary before them.
+  release-only:
+    name: release-only tests (ignored in the debug run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --workspace -- --ignored
+
   parity:
     runs-on: ubuntu-latest
     steps:
