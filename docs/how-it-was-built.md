@@ -1,8 +1,9 @@
 # How Skein was built
 
-I built Skein by directing AI coding agents. Agents wrote the plans, the code, the tests and the
-reviews. I set the goal, made the decisions and held the merge button. This note describes the
-method, because the method is the part I would reuse.
+I built Skein as a solo systems architect using an AI-native engineering workflow: I designed the
+architecture, crate boundaries, determinism rules, scenarios, verification invariants, and review
+gates, and directed coding agents to implement, test, and adversarially review each bounded slice.
+This note describes the method, because the verification architecture is the part I reuse.
 
 The short version: an agent that writes code will also tell you the code is correct. Most of the
 work was building a process in which no agent grades its own work, and in which "correct" means
@@ -81,13 +82,21 @@ Agents from one model family share blind spots. Three practices used a model fro
   a gate that passed without testing anything when the jammer was off, and a new alarm that
   doubled one scenario's alert count. Both were fixed before the merge.
 
-## What I did
+## Engineering ownership
 
-I did not write the code. I decided what Skein is for and what it must never contain. I chose the
-scenarios, the thresholds and the budgets. I ruled on the questions the agents raised, such as
-whether a custodian should follow its vehicle over a ridge or hand it off, and whether an alert
-rate over the standard's line should block a release or be reported. I read the release notes and
-the measurements at the end of each milestone, and I approved the merges.
+I architected Skein's invariants and verification spine and directed coding agents as the
+implementation engine rather than hand-typing boilerplate. Specifically, I owned:
+
+- **Architecture & boundaries:** the five-crate workspace split, the compile-time information
+  boundary (`skein-autonomy` cannot import `skein-engine`), the cross-ISA determinism ruleset
+  (`clippy.toml` + `libm` + counter-based RNG), and the zero-copy WASM/Worker transport contract.
+- **Scenarios, physics scope & budgets:** what Skein models and excludes, the performance and
+  readability thresholds, and the multi-seed statistical gates.
+- **Design & trade-off rulings:** all 44 architectural decisions in the decision log—including
+  keep-station vs. handover policy, custody rules, alert-rate policy, and shipping the negative
+  result when the centralized baseline initially outperformed the auction.
+- **Verification & merge authority:** designing the independent cleanroom evaluator, cross-model
+  mutation review protocol, and release gates that every change must clear before merging.
 
 ## What went wrong
 

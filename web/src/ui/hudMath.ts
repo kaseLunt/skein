@@ -188,7 +188,7 @@ export interface FleetCounts {
 }
 
 /**
- * The fleet bar's counts from the station's knowledge (U11): each drone it has heard, by its last-heard activity. Classed by
+ * The fleet bar's counts from the station's knowledge: each drone it has heard, by its last-heard activity. Classed by
  * `droneState` as the map's symbols and badges are: custody, handing over, searching (patrol included) and idle. A drone
  * the station never heard has no CONTACT row, so it is in no segment.
  */

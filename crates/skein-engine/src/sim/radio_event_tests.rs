@@ -2,6 +2,7 @@
 use super::*;
 use crate::jamming::ExerciseInput;
 use crate::testworld::radio_crossing_bundle;
+use skein_model::msg::SlotId;
 use skein_model::msg::{Dest, Heartbeat, Held, Payload};
 use skein_model::radio_observation::{RadioObservation, RadioReport};
 use skein_model::view::Activity;
@@ -71,7 +72,7 @@ fn heartbeat(
 /// The station's normal public input interface; nothing patches its private serialized fields.
 fn receive(sim: &mut Sim, tick: u64, messages: &[Message]) -> Vec<Event> {
     sim.state.tick = tick;
-    sim.picture_before = sim
+    sim.event_tracker.picture_before = sim
         .state
         .station
         .picture()
@@ -443,7 +444,7 @@ fn source_and_drone_truth_cannot_raise_station_attention_without_reports() {
             &poisoned.bundle.terrain,
         )
         .unwrap();
-    poisoned.ni_dbm.fill(0.0);
+    poisoned.scratch.ni_dbm.fill(0.0);
     for drone in &mut poisoned.state.drones {
         drone.kin.pos = Vec3::new(10.0, 10.0, 100.0);
         drone.record.activity = Activity::Custody;

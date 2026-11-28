@@ -1016,7 +1016,7 @@ impl CustodyBrain {
         !claimed && settled
     }
 
-    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged (R14), and the
+    /// The duty's command; a climbed drone flies it at the top of the band, its activity and duty unchanged, and the
     /// relay holds where it is.
     fn motion(&mut self, view: &LocalView<'_>) -> MotionCommand {
         let here = view.nav.pos.horiz();

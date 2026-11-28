@@ -8,7 +8,11 @@
 /web/captures/
 /web/playwright-report/
 __pycache__/
+.pytest_cache/
 *.pyc
+.serena/
+.superpowers/
+.remember/
 .env
 .env.*
 .claude/settings.local.json
