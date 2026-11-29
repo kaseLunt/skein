@@ -160,7 +160,8 @@ for (const s of all) {
     const f = FAMILIES.find((x) => x.key === family);
     const text = `${JSON.stringify(checkedStep(f, read(f.scenario), step, REBASE), null, 2)}\n`;
     const path = `${TARGET}/steps/${s.key}.json`;
-    writeFileSync(allowed(path), text);
+    // A file already as it should be is left alone: a run of another call of this tool may be reading it.
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== text) writeFileSync(allowed(path), text);
     scenarioOf.set(s.key, path);
     scenarioHash[s.key] = sha256(text);
   }
@@ -181,7 +182,13 @@ const skein = (run) => limit(() => new Promise((done, failed) => {
     running.delete(child);
     try {
       if (error) throw error;
-      const summary = JSON.parse(stdout);
+      let summary;
+      try {
+        summary = JSON.parse(stdout);
+      } catch {
+        // Said without the parser's own words, which quote what was printed.
+        fail(`the run ${runKey(run)} printed no summary that can be read`);
+      }
       if (summary.arm !== ARMS[run.arm].run || summary.seed !== run.seed) fail(`the run ${runKey(run)} is named ${summary.arm}, seed ${summary.seed}`);
       const r = runFigures(summary);
       done({ custody: r.custody, watched: r.watched, digest: r.final_digest, seconds: (performance.now() - from) / 1000 });
@@ -247,7 +254,8 @@ async function failedRun(run, error) {
   failing = true;
   await new Promise((go) => setTimeout(go, 1000));
   appendFileSync(allowed(RECORD), `${failedLine(run)}\n`);
-  console.error(`lead-replication: the run ${runKey(run)} failed: ${String(error.message ?? error).split('\n')[0]}`);
+  // What the command was and what `skein` said of it on stderr, or this tool's own refusal of its summary: no figure.
+  console.error(`lead-replication: the run ${runKey(run)} failed: ${String(error.message ?? error).trim().split('\n').slice(0, 3).join(' | ')}`);
   console.error(`Nothing is written. The addendum: the cause is found and the whole reading is made again on the same seeds. ${RECORD} is marked, and is refused until it is moved away`);
   return process.exit(1);
 }
