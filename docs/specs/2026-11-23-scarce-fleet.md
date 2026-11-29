@@ -456,3 +456,52 @@ three answers and what each arm does through the cut as counted, the spread and 
 claim, the number of seeds, and the hours. After it, a release note, a section in the study note, the README and
 the roadmap say what the reading shows, each claim with its seeds, its size or what could have been shown, its
 three fleets and the other measure beside it.
+
+### Made plain before the pilot
+
+Written on 2026-11-29, after the tool was built, tried on seeds 1 to 4 and reviewed, and before it has run on any
+seed this addendum names. No figure of the pilot's seeds or of the study's exists. Building the tool and reviewing
+it found the text above unclear in the places below. What follows changes no seed, no fleet, no claim's definition,
+no size and no threshold.
+
+- **A claim shown below zero counts against the auction whatever its seeds could have shown.** What the seeds could
+  have shown bears on a "not shown" alone. The same holds of scarcity: after the run, whether sixty seeds could have
+  shown one point is read from the run's own sixty seeds, as for a claim, and what was written before the run is
+  given beside it.
+- **A lead is either arm's.** What is said beside question 1 of the controller's lead is said of the team's in the
+  same words, if question 1 is shown above zero.
+- **"Shown", where questions are read together, is the question's outcome.** Where a doubled drone came from is
+  given beside question 3 or 4 when its outcome is shown, above zero or below, and not when it is "not one answer".
+- **The pilot's central arm.** Its check's difference is written without a sign. When the spread is made again after
+  the reading, the central arm's averages for that check are committed with it and set against the differences
+  written before the run, so that they can be checked then. If no opening is left, no fleet's state is given.
+- **What the spread writes.** For each claim: the standard deviation and the count of exact zeros of the pooled
+  value, of each fleet's own contrast, fifty drones among them, and of each less fifty drones. Only the pooled
+  value's and the pooled value's less fifty drones enter a rule. Of the spread's 640 runs, 240 enter no figure it
+  writes; they are made so that the spread made again commits every arm. Where nineteen or twenty of the twenty
+  values are exactly zero, the standard deviation and the count give the size of the mean, without its sign. That is
+  known.
+- **What the count writes, and what can be worked from it.** The digests at the opening are read at every scarce
+  fleet's cut cell, since only those have partial runs, and a seed is left out of "given without them" if the arms
+  with a controller differ at any scarce fleet. A drone on a vehicle already fully held came by capture, from a
+  search, from another slot, or after a gap in which its track stood for no vehicle; where drones that arrive in
+  one 10 s sample came different ways, it is not told apart. A listed drone of the controller alone had no duty at
+  the sample before and has custody, not a hand-over, at a sample inside the window. A split with fewer than two
+  seeds on a side cannot be said. From the count's file each seed's filled slots inside the window can be worked
+  for every arm, which is the truth's second measure but for the vehicles with two slots, seed by seed. The count
+  gives nothing of the watch, on which the claims rest.
+- **The cut and the window are one tick apart.** At an opening of 1,200 s the cut is in force on ticks 12,000 to
+  17,999, and the window as the series bins it is ticks 12,001 to 18,000.
+- **One more thing has been seen.** The tool's trial writes, under `target/`, every figure of seeds 1 to 4: each
+  arm's custody and watch at the scarce fleets, and the four claims on three seeds, where none is beyond two
+  standard errors. Those files were read by the agents that built and reviewed the tool, and the lead agent saw the
+  trial's count, its spread and its verdicts. They are no seed of the pilot's or the study's, and what is expected
+  above was written before the tool existed.
+- **The binary.** On this machine a binary built again from the same code differs in its bytes, since the linker
+  stamps the time. The binary that makes the pilot, the count and the spread is kept under its SHA-256 and is the
+  file the reading and the spread made again run. The tool asks that the code under `crates` is still that
+  commit's. Nothing cleans `target/` until the spread's values are committed, and a copy of the kept binary and of
+  the record is held outside it.
+- **How long.** By the tool's trial, sixteen runs at a time: the steps before the run take about an hour; the run
+  three to three and a half hours on 240 seeds and five to six on 480; the spread made again half an hour. A run is
+  2,400 s at an opening of 1,200 s and 2,700 s at 1,500 s. The trial's own pilot, on four seeds, left 1,500 s.
