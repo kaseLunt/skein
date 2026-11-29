@@ -49,7 +49,7 @@ it lasts more than 300 ticks. "Custody" with no qualifier is custody in the oper
 > team is ahead in none, and all fourteen differences keep the controller's sign. That the repair accounts for the
 > lead is the likely reading and is not settled: the test of the lead's change could be relied on to show only a
 > change larger than the whole lead, the team's custody had been read on forty of the sixty seeds before the rule for
-> reading was written, and a review's runs on other seeds gave a smaller change. The cell is to be read again on
+> reading was written, and a review's runs on other seeds, which are not committed, gave a smaller change. The cell is to be read again on
 > seeds nothing has read, by a rule written first.
 
 **Why now.** The design note gives three reasons, each written before the rule was built (`614a1d2`).
@@ -431,7 +431,8 @@ seed was 1,039 s and is 7.5 s; with gaps under a round bridged, 1,199.9 s and 13
 **What stands beside the rows, with no rule.**
 
 - **Duplicates do not start less often, and they are short.** The cell has 105.2 duplicate episodes a seed before and
-  105.2 after (105.15 and 105.2: `cells[0].mean.duplicate_episodes`). With gaps under a round bridged it has 82.5
+  105.2 after (105.15 and 105.2: `cells[0].mean.duplicate_episodes`). Of the team's six cells that count falls beyond
+  two standard errors on one, the fifty-drone cell the constants were chosen on, 119.25 to 111.35 (`cells[5]`). With gaps under a round bridged it has 82.5
   before and 88.0 after (`duplicate_bridged_episodes`), a rise of 5.5 with a standard error of 1.5, which is 3.7
   standard errors: by that count they start more often. The same count rose at sixteen drones, 63.55 to 72.8, by 3.1
   of its standard errors, and on the radio channel, 81.8 to 87.65, by 3.2 (cells 2 and 4); at twelve drones and on
@@ -591,7 +592,7 @@ lead is the likely reading and is not settled. This note first said they did, "a
 the study's design note said the comparison "had been measuring that fault". The design note has withdrawn that
 sentence (its correction of 2026-11-28), and this note follows it.
 
-**How far that is.** Five things must be said with the result every time it is given.
+**How far that is.** Five things must be said with the result when it is given in full.
 
 1. *On sixty seeds the controller's lead is no longer seen in any setting, the team is ahead in none, and all
    fourteen differences keep the controller's sign.* The result is not "the auction matches the controller", and it
@@ -605,13 +606,16 @@ sentence (its correction of 2026-11-28), and this note follows it.
    what the reading shows.
 4. *Forty of the sixty seeds were not unread.* On seeds 1 to 40, where the team's custody was known before the rule
    was written, the lead's change is +0.0016 ± 0.0014. On seeds 41 to 60 it is +0.0060 ± 0.0027, and the rise there
-   is 0.0039 ± 0.0019. Most of the change the rule read is on twenty seeds.
+   is 0.0039 ± 0.0019. Most of the change the rule read is on twenty seeds, and they are the twenty that had not been read: the reading
+   beforehand is not what carries it.
 5. *On other seeds a review found less.* The review of this reading ran the rule's cell on both codes on 120 seeds
    that no document names. Those runs are not committed and are no reading of this study. The design note's
    correction of 2026-11-28 reports them, and is the source for this: the rise came again, +0.0021 ± 0.0006; the
    lead on the old code was half the size, −0.0016 ± 0.0007; and its change was +0.0014 ± 0.0008, which by the rule
    is the third outcome, a rise shown and the lead not shown to have moved. The central arm did not fall there, so
-   the arm compared against was not made worse.
+   the arm compared against was not made worse. With the study's sixty, 180 seeds give +0.0019 ± 0.0007, which is
+   2.8 standard errors, on a pool that holds the seeds the lead was found on: it is no test, and the correction
+   says so.
 
 So the cell is to be read again on both codes, and the fourteen settings on the new one, on seeds nothing has read,
 by a rule in an addendum committed before the run.
@@ -649,8 +653,9 @@ table, with each arm's custody and the seeds on each side.
   team's custody is lower than it was (−0.0008 ± 0.0033), its lead is not shown to have moved, and what remains is the
   largest of the fourteen, −0.0056 ± 0.0034, which is 1.7 of its standard errors: sixty seeds cannot tell it from a
   real lead. The review ran sixty further seeds of that setting, uncommitted as its other runs are, and the design
-  note's correction of 2026-11-28 reports them: −0.0052 ± 0.0032 there, and −0.0054 ± 0.0023 on the 120 together,
-  which is beyond two standard errors. By what the team itself watches the two arms do not differ there
+  note's correction of 2026-11-28 reports them: −0.0052 ± 0.0032 there, the same size again and within two standard
+  errors by itself, and −0.0054 ± 0.0023 on the 120 together, which is beyond two on a pool that holds the sixty
+  seeds this setting was picked out on. A lead there is likely and is not shown. By what the team itself watches the two arms do not differ there
   (+0.0002 ± 0.0015, the same correction). "Not told apart in any setting" is true of sixty seeds.
 - What a cell could have shown, at 2.8 of its standard errors, runs from 0.0023 at k = 50 to 0.0165 at k = 45.
 
@@ -862,9 +867,10 @@ their definitions.
 read, or row 5 or row 6 going the wrong way on another world. About the comparison this note first named two
 things: the lead back beyond two standard errors on new seeds, or k = 30's −0.0056 holding up on more seeds, which
 would say a lead remains where thirty drones lose the station. A review then ran other seeds, and by the design
-note's correction of 2026-11-28 the second happened: sixty further seeds gave −0.0052 ± 0.0032 at k = 30, and the
-120 together are beyond two standard errors. At the rule's cell the lead on the old code was half its size there,
-and its change did not pass the rule. Those runs are not committed, so they changed what this note claims and not
+note's correction of 2026-11-28 the second came again in size and not beyond doubt: sixty further seeds gave
+−0.0052 ± 0.0032 at k = 30, within two standard errors by themselves and beyond two with the study's sixty. At the
+rule's cell the lead on the old code was half its size there, and its change did not pass the rule by itself, though
+with the study's sixty it is 2.8 standard errors. Those runs are not committed, so they changed what this note claims and not
 what it has measured: it no longer says the repair accounts for the lead, nor that no setting tells the arms apart
 beyond these sixty seeds. What would settle either is the reading that comes next (§8). About the mechanism under
 jamming: a count that shows the two custodians of a long
@@ -874,7 +880,7 @@ duplicate did hear each other, which would mean the rule is failing and not the 
 half of the long duplicates remain under jamming for a reason that is inferred and not counted. For the comparison,
 that what it says of the lead is a change of 2.3 standard errors in one world on one set of seeds, by a test that
 could not be relied on to show a change the size of the lead, with forty of the seeds read for the team before the
-rule for reading was set, every difference still on the controller's side, and a review's other seeds giving less.
+rule for reading was set, every difference still on the controller's side, and a review's other seeds, which are not committed, giving less.
 Next is the choice of
 10 m: the rule's sentence was read after the grid was seen, and the figure does not tell 10 m from 20 m.
 

@@ -1202,7 +1202,7 @@ gates, and the list below says where each part now lands. Nothing else in this s
 
 **M2a Radio.**
 - *Engine, starting now* (plan `2026-09-30-m2a-radio-engine.md`, kept in the plans folder of the
-  `archive/build-history` branch since the plans left `main`):
+  `archive/build-history` branch since the plans left `main`, a local branch that is not on the remote):
   - `bench-links` for cost and coverage (the jammer probe moves to M2b, where its results are used);
   - `skein-model::radio`, the link cache, scripted link cuts and the mast;
   - `RadioChannel`: components, delivery trees, packet error, `(from, seq)` and sorted inboxes;
