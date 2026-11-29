@@ -1117,9 +1117,9 @@ test('--verify needs no build and no run: it accepts a file as the tool writes o
 
 // The reading itself, once it has been made and committed: until then there is no file, and --verify says so.
 const READING = join(root, OUT);
-/// The file's SHA-256, to be set here in the commit that adds the file (the addendum: the old code's half cannot be
-/// made again without building that commit, so a test holds the file to its SHA-256).
-const READING_SHA256 = null;
+/// The file's SHA-256, set in the commit that added the file, as the one run wrote it on 2026-11-29 (the addendum: the
+/// old code's half cannot be made again without building that commit, so a test holds the file to its SHA-256).
+const READING_SHA256 = '30f93fe90f22ddd6d007c7f7df8222159d0f1bc5e390ffef61146837b132c09a';
 
 test('with no reading yet, --verify says so and fails', { skip: existsSync(READING) && 'the reading is committed' }, () => {
   const ran = spawnSync(process.execPath, [TOOL, '--verify'], { encoding: 'utf8', cwd: root });

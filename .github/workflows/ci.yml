@@ -72,6 +72,9 @@ jobs:
           node tools/metrics/identity-tuning.mjs --verify
           node tools/metrics/identity-tuning.mjs --verify-radio
           node tools/metrics/identity-tuning.mjs --verify-contested
+      # Recomputes every derived figure of the lead's reading on other seeds from its committed per-seed values, offline.
+      - name: The lead's reading on other seeds is self-consistent
+        run: node tools/metrics/lead-replication.mjs --verify
       - name: Ridge Handoff, 100 seeds
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
