@@ -532,7 +532,7 @@ test.describe('a first visit', () => {
     await expect(page.getByTestId('guide-play')).toBeFocused();
     // How many ticks each step's figures were read at: every caption's first and last that a figure names.
     console.log(JSON.stringify({ scene: 'run figures', ticks: read }));
-    expect(read).toEqual([4, 8, 2, 4, 7]);
+    expect(read).toEqual([4, 7, 2, 4, 7]);
 
     // View as D3: the same account, the drone's own, and no line from the station. The visitor collapses the card and
     // shows it again: the lens stays the one they took, and D3 stays selected (the card shown again sets nothing a

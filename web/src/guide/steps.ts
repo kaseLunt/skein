@@ -23,7 +23,8 @@ import type { SlotPanel } from '../ui/lists';
  *   when D35 has reported; the count reads 11/12 to tick 2,915. The first seed of 1 to 20 with such a transfer, between a
  *   drone that had held the vehicle for 20 s and one that had not, in a run's first eight minutes. Half a second at 1×,
  *   so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`). The first
- *   caption does not read the row, which names both drones for the half second before the hold.
+ *   caption does not read the row, which names both drones for the half second before the hold. The step ends on a
+ *   second hold, at tick 2,886, while the count still reads what its captions say: 29 ticks on it reads otherwise.
  * - Step 5 is Stranded seed 1 with its order (docs/specs/2026-11-21-heal-console.md): six drones behind a ridge, 4 km
  *   north of the station, in the tile's top right corner, so the map is framed on them. The team is out from 24.9 s, the
  *   order is made at 28.0 s, D3 climbs at 32.7 s, the station hears it again at 43.8 s and the last of the six at 44.7 s,
@@ -150,9 +151,22 @@ export const STEPS: readonly Step[] = [
       },
       { at: 278.6, text: 'Handed over. D19 is back to searching and the row reads held · D35. T017 was held throughout: the count stayed at 11/12 held.' },
       // D19's card says "Handed over to D35" until T+04:52, when it chooses its next search cell: D35's turn before that.
-      { at: 288.6, select: D35, text: 'D35 is selected now. Its card says it took custody of T017 from D19, and how much of the next 20 s it expects to see it.' },
-      // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after.
-      { at: 299.6, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
+      // The step's last caption, and the run stops on it (`hold`). The count has read 11/12 since before the step opened
+      // and reads it to tick 2,915 and no further: at 2,916 the station's links show T007 with no custodian for one tick
+      // and the strip reads 10/12 held · 1 unheld, three seconds after the caption that says the count stayed. So the
+      // step ends here, at tick 2,886, with no count on screen that its captions do not teach (`tools/tour/scenes.mjs`,
+      // "The count on screen"). It was two captions, the second at T+04:59.6, played through that tick; as one, their
+      // words are fewer, to fit the card (260 characters).
+      // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after. The
+      // pair is the rule's own before and after, read when the rule was built (M2a). On the code as it stands the same
+      // 20 seeds give 1,155 (docs/perf/m2b/custody.json, each seed's churn summed), every run being another run since
+      // v0.3.2: a later change's figure, and not what this rule cut the count to.
+      {
+        at: 288.6,
+        hold: true,
+        select: D35,
+        text: 'D35 is selected. Its card says it took custody of T017 from D19, and how much of the next 20 s it expects to see it. Handovers are rare on purpose: a drone that can follow its vehicle keeps it. In 20 runs of this scene that cut transfers from 3,921 to 1,193.',
+      },
     ],
   },
   {

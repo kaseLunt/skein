@@ -165,11 +165,11 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
       });
     }
     expect(short).toEqual([]);
-    expect(captions).toBe(19);
+    expect(captions).toBe(18);
     // One caption plays faster than its step: step 5's, over the stretch in which the picture of the team's vehicles
     // settles, with nothing to read but its six words. Every other caption plays at its step's speed, and the last one
     // at 1× again.
-    expect(STEPS.map((s) => s.captions.map((c) => c.speed ?? null))).toEqual([[null, null, null, null], [null, null, null, null, null], [null, null, null, null], [null, null, null, null, null], [null, null, null, null, 8, 1]]);
+    expect(STEPS.map((s) => s.captions.map((c) => c.speed ?? null))).toEqual([[null, null, null, null], [null, null, null, null], [null, null, null, null], [null, null, null, null, null], [null, null, null, null, 8, 1]]);
     expect([0, 3, 4, 5].map((i) => speedAt(STEPS[4], i))).toEqual([1, 1, 8, 1]);
     const fast = STEPS[4].captions[4];
     expect([fast.text.trim().split(/\s+/).length, (STEPS[4].captions[5].at - fast.at) / 8 >= readingSeconds(fast.text), (STEPS[4].captions[5].at - fast.at) / 16 >= readingSeconds(fast.text)]).toEqual([6, true, false]);
@@ -181,6 +181,8 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
       const held = STEPS[n].captions[i];
       expect([held.hold, (STEPS[n].captions[i + 1].at - held.at) / STEPS[n].speed < readingSeconds(held.text)], `step ${n + 1}`).toEqual([true, true]);
     }
+    // And one step ends on a hold, step 2: its last caption stops the run, so the step plays no further than that tick.
+    expect(STEPS.map((s) => s.captions.map((c) => c.hold === true))).toEqual([[false, false, false, false], [false, true, false, true], [false, false, false, false], [false, false, false, false, false], [false, true, false, false, false, false]]);
     // Step 5's Truth caption has the time between the climb and the station hearing of it, by the search's record, and
     // is read inside it.
     const [truth, s5] = [STEPS[4].captions[2], scenes().steps[4]];
@@ -259,14 +261,23 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     const asked = scenes().premise;
     expect([handoff.start * 10 >= s2.outbid_tick - asked.count_before_s * 10, lastTick(handoff, 2) <= s2.handed_over_tick + asked.count_after_s * 10]).toEqual([true, true]);
     expect([tickOf(handoff.captions[1]), tickOf(handoff.captions[2]), handoff.captions[1].hold]).toEqual([s2.outbid_tick, s2.handed_over_tick, true]);
-    expect([lastTick(handoff, 2) <= s2.says_handed_over_through_tick, lastTick(handoff, 2) <= s2.count.through_tick, lastTick(handoff, 3) <= s2.says_won_through_tick]).toEqual([true, true, true]);
+    // The newcomer's caption is the step's last and stops the run on its own tick, where its record still says it won.
+    const end = tickOf(handoff.captions[3]);
+    expect([handoff.captions.length, handoff.captions[3].hold, lastTick(handoff, 2) + 1 === end]).toEqual([4, true, true]);
+    expect([lastTick(handoff, 2) <= s2.says_handed_over_through_tick, lastTick(handoff, 2) <= s2.count.through_tick, end <= s2.says_won_through_tick]).toEqual([true, true, true]);
+    // No count the captions do not teach is on screen while the step plays (`tools/tour/scenes.mjs`, "The count on
+    // screen"): the count the third caption names stands from before the step's first tick to the tick it ends on, by
+    // the search's own record and inside the stretch its premise asked for. The step once played 22.7 s further, to
+    // T+05:11, through the tick after the record's last, where the strip reads another count.
+    expect([s2.count.from_tick <= handoff.start * 10, end <= s2.count.through_tick, end <= s2.handed_over_tick + asked.count_after_s * 10]).toEqual([true, true, true]);
+    expect(handoff.captions.filter((x, i) => i > 0 && !x.hold).map((x) => x.text.includes(`${s2.count.held}/`))).toEqual([true]);
     // Its words: who held what since when, the loss predicted that far ahead, where the newcomer lies, and the count.
     const declared = scenarioOf(handoff).vehicles.count;
     expect(handoff.captions[0].text).toContain(`${a}, ringed, has held vehicle ${t} since ${clockAt(s2.held_since_tick)}`);
     expect(handoff.captions[1].text).toContain(`${a} predicts it will lose sight of ${t} in ${Math.floor(s2.los_loss_s)} s, and ${b}, to its ${s2.at_outbid.to_drone_lies}, has outbid it`);
     expect(handoff.captions[1].text).toContain(`${t}’s row names both for a moment, held · ${[s2.from_drone, s2.to_drone].sort((x, y) => x - y).map((d) => `D${d}`).join(' ')}, then ${b} alone`);
     expect(handoff.captions[2].text).toContain(`${a} is back to searching and the row reads held · ${b}. ${t} was held throughout: the count stayed at ${s2.count.held}/${declared} held`);
-    expect(handoff.captions[3].text).toContain(`${b} is selected now. Its card says it took custody of ${t} from ${a}`);
+    expect(handoff.captions[3].text.startsWith(`${b} is selected. Its card says it took custody of ${t} from ${a}, and how much of the next 20 s it expects to see it. Handovers are rare on purpose: a drone that can follow its vehicle keeps it.`)).toBe(true);
     // The README's row for the step gives the same hold and the same warning, in whole seconds.
     const held = (s2.outbid_tick - s2.held_since_tick) / 10;
     expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`A drone that has held a vehicle for ${Math.floor(held)} s predicts it will lose sight of it in ${Math.floor(s2.los_loss_s)} s, and is outbid by one that had no claim on it.`);
@@ -315,7 +326,7 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
       // scenarios/valley-watch.json: twelve vehicles.
       0: { 1: [`out of the ${watch.vehicles.count} in this scenario`] },
       // docs/perf/m2a/keep-station.json: Valley Watch's 20 seeds, before the rule and after.
-      1: { 4: ['over 20 runs of this scene', `from ${count(keep.before.valley_watch_20_seeds.transfers)} to ${count(keep.after.valley_watch_20_seeds.transfers)}`] },
+      1: { 3: ['In 20 runs of this scene', `from ${count(keep.before.valley_watch_20_seeds.transfers)} to ${count(keep.after.valley_watch_20_seeds.transfers)}`] },
       // scenarios/valley-watch-contested.json and docs/perf/m2b/check-interference.json.
       2: { 0: [`At ${clock(jammed.jammers![0].on[0][0])}`], 2: [`within ${Math.max(...raised) / 10} s of switch-on in ${raised.length} test runs`] },
       // scenarios/cut-off.json and docs/perf/m2a/check-contact.json.
@@ -410,8 +421,8 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
     expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
     // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
-    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 98, 10, 5]);
-    // Five minutes: the sum is 303 s, under the five and a half where the minutes said would turn to six, and over the
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([184, 106, 10, 5]);
+    // Five minutes: the sum is 300 s, under the five and a half where the minutes said would turn to six, and over the
     // four and a half where they would turn to four. Each step opens from a checkpoint, so its load is 2 s and not 7.
     expect([tourSeconds() < 330, tourSeconds() >= 270]).toEqual([true, true]);
     // Wherever the length is written, it is this one.
@@ -517,8 +528,10 @@ describe('the caption shown and the view it sets', () => {
     // selected until the caption that selects the newcomer, and the run held on the tick the old one is outbid.
     const found = scenes().steps[1];
     const [from, to] = [found.from_drone, found.to_drone];
-    expect(views(STEPS[1]).map((v) => (v.select?.kind === 'drone' ? v.select.id : null))).toEqual([from, from, from, to, to]);
+    expect(views(STEPS[1]).map((v) => (v.select?.kind === 'drone' ? v.select.id : null))).toEqual([from, from, from, to]);
     expect(STEPS.map((s) => s.captions.map((c) => c.hold === true).indexOf(true))).toEqual([-1, 1, -1, -1, 1]);
+    // The step's last caption selects the newcomer and holds: playback that reaches it stops on its own tick.
+    expect([STEPS[1].captions[3].hold, holdTick(STEPS[1], 2, 3, true, 10)]).toEqual([true, Math.round(STEPS[1].captions[3].at * 10)]);
     expect(holdTick(STEPS[4], 0, 1, true, 10)).toBe(scenes().steps[4].order_tick);
     expect([Math.round(STEPS[1].captions[1].at * 10), Math.round(STEPS[1].captions[2].at * 10)]).toEqual([found.outbid_tick, found.handed_over_tick]);
     expect(holdTick(STEPS[1], 0, 1, true, 10)).toBe(found.outbid_tick);

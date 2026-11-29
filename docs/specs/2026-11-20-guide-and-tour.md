@@ -107,3 +107,25 @@ names a moment to that file, and `node tools/tour/scenes.mjs --check` fails when
 The tour is still five minutes by `tourSeconds`: 195 s of playback, 98 s to read each step's last caption and the
 two the run holds on, and five loads of about 7 s (8.5, 5.8, 8.8, 8.6 and 0.3 s on the desktop the steps were timed
 on), 328 s in all.
+
+### Later the same day: step 2 ends where its count ends, and what a load takes
+
+Two things changed after the addendum above was written. Its words stay as they were.
+
+- **Step 2's count.** The step said "the count stayed at 11/12 held" and then played on for 32.7 s after its
+  handover, under two more captions. At tick 2,916, three seconds after that caption left, the station's links show
+  T007 with no custodian for one tick, and the strip reads 10/12 held · 1 unheld. Step 1's rule, that no count the
+  captions do not teach is on screen while the step plays, had not been applied to step 2. `tools/tour/scenes.mjs`
+  now states it for the steps whose captions say what the count reads, 1, 2 and 5, and says why steps 3 and 4 are
+  not bound by it. On seed 5 the count stands to tick 2,915. Asked to stand for the 33 s the step played, the search
+  finds no scene on any seed of 1 to 20. So the scene is unmoved and the step is shorter: its last two captions are
+  one, on which the run stops at tick 2,886 (T+04:48.6) with D35 selected, 29 ticks before the count moves. The step
+  is four captions, two of them holds. The merged caption says what the two said in fewer words, to fit the card.
+- **What a load takes.** Since the merge with `main` each step opens from a checkpoint of the engine's state at its
+  start (`web/tour/step-*.bin`, `tools/tour/build-checkpoints.mjs`): 2.0, 1.8, 2.0, 2.0 and 1.5 s on the same
+  desktop, the median of three loads each. Step 1's checkpoint was first built for the scene the step had left, seed
+  1 from T+06:03; the page refused it and simulated as before. It is built for seed 7 now, a test holds the
+  builder's table to the steps, and CI builds all five again and compares them byte for byte.
+
+The tour is still five minutes by `tourSeconds`: 184 s of playback, 106 s of reading and five loads of 2 s, 300 s in
+all.
