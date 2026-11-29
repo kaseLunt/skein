@@ -565,8 +565,9 @@ export const SHOWN = { 'above zero': 'shown above zero', 'below zero': 'shown be
 export const shown = (f) => SHOWN[beyondTwo(f)];
 /// The smallest difference a figure's seeds could have shown: 2.8 of its standard errors.
 export const couldShow = (f) => DETECTABLE_SE * f.standard_error;
-/// What n seeds could show of a claim whose per-seed values have this standard deviation.
-export const couldShowAt = (deviation, n) => (DETECTABLE_SE * deviation) / Math.sqrt(n);
+/// What n seeds could show of a claim whose per-seed values have this standard deviation: 2.8 of the standard errors
+/// n such values have, by the arithmetic of `couldShow`, so that the two agree to the last digit on the same seeds.
+export const couldShowAt = (deviation, n) => DETECTABLE_SE * (deviation / Math.sqrt(n));
 
 /// The four claims (the addendum, "The questions, the measure each rests on, and the rule for an answer"), each with
 /// its contrast, the measure it rests on, the kind of cell, and the size named for it before the run.
