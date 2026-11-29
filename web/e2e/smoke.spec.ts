@@ -19,7 +19,7 @@ import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { type StripForms, type StripWidths, stripLayout } from '../src/ui/stripLayout';
 import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
-import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
+import { FAR_GAP_PX, FAR_SLOT, LABEL_GAP_PX, MAX_LABEL_ALTS, NEAR_GAP_PX, SLOTS } from '../src/ui/labelSolver';
 import type { LabelRead } from '../src/ui/LabelLayer';
 import { PRIORITY } from '../src/ui/labels';
 import { TRACK_AGE_TITLE } from '../src/ui/lists';
@@ -188,7 +188,7 @@ interface TestMarks {
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
 interface TestAreas {
-  anchors: { text: string; pending: boolean }[];
+  anchors: { text: string; pending: boolean; along: Float32Array | Float64Array | number[] }[];
   dashed: number;
 }
 
@@ -5259,6 +5259,88 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
+/** A box on the stage, px: x0, y0, x1, y1. */
+type StageBox = readonly [number, number, number, number];
+
+/** Whether (x, y) is inside the outline by the even–odd rule: the test's own reading of an outline, not the label layer's. */
+function insideOutline(xy: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
+    const [xi, yi] = xy[i];
+    const [xj, yj] = xy[j];
+    if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether the segment (ax, ay)–(bx, by) meets the closed box: Liang–Barsky's clip, written here for the test. */
+function segmentMeetsBox(ax: number, ay: number, bx: number, by: number, [x0, y0, x1, y1]: StageBox): boolean {
+  const [dx, dy] = [bx - ax, by - ay];
+  let [t0, t1] = [0, 1];
+  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/**
+ * What is wrong with the solver's record of one area's label (`window.__skeinLabelPlaces`), read against things the record
+ * does not decide: the candidate rule and the frame's geometry (the review of v0.3.2, finding 7). Empty where it stands.
+ *
+ * The places. An area's label is offered the eight slots about its vertex mean, and by each of `points` points along its
+ * outline one near and one far place just inside it and one near and one far just outside (`addAreaLabels`; `SLOTS`,
+ * `FAR_SLOT` and `MAX_LABEL_ALTS` are the solver's own). A record with fewer was made from a smaller set, and "no place
+ * among them" would say less than it seems to.
+ *
+ * The refusals. Each reason the record gives for a place is checked against the frame, by arithmetic written here:
+ * `in a neighbour`, some other area's outline holds the box's centre or one of its corners; `not wholly inside its
+ * outline`, the box's centre lies outside its own outline or a side of the outline comes within `STRICT_PX` of the box;
+ * `symbol`, the box, or its leader's where the leader is what was refused, overlaps a symbol as drawn (`drawn`: every
+ * visible mark's own extents about where it stands, from `window.__skeinMarks`, not the solver's obstacles). And no place is
+ * refused by the layer's mask for no reason at all (`not allowed`).
+ */
+function recordProblems(r: LabelRead, points: number, drawn: readonly StageBox[]): string[] {
+  const problems: string[] = [];
+  const name = r.text.split(' · ')[0];
+  const expected = Math.min(points, MAX_LABEL_ALTS >> 1);
+  // Its places, as a list of what stands where: the own anchor's eight slots, then each side of each point, near and far.
+  const listed = r.places.map((p) => `${p.by} ${p.point} ${p.far ? 'far' : 'near'}${p.by === 'own' ? ` ${p.slot}` : ''}`).sort();
+  const rule = [
+    ...Array.from({ length: SLOTS }, (_, slot) => `own -1 ${slot >= FAR_SLOT ? 'far' : 'near'} ${slot}`),
+    ...['inside', 'outside'].flatMap((by) => Array.from({ length: expected }, (_, t) => [`${by} ${t} near`, `${by} ${t} far`]).flat()),
+  ].sort();
+  if (JSON.stringify(listed) !== JSON.stringify(rule)) problems.push(`${name}: ${r.places.length} places in the record, ${SLOTS + 4 * expected} by the candidate rule (${SLOTS} about its vertex mean and 4 by each of ${expected} points)`);
+  if (r.area < 0 || r.outlines.length <= r.area) return [...problems, `${name}: the record names no area or no outline for it`];
+  const own = r.outlines[r.area];
+  const overlaps = (a: StageBox, b: StageBox, slack: number) => a[0] < b[2] + slack && a[2] > b[0] - slack && a[1] < b[3] + slack && a[3] > b[1] - slack;
+  for (const p of r.places) {
+    const where = `${name}: the place ${p.by} ${p.point} slot ${p.slot}`;
+    const [x0, y0, x1, y1] = p.box;
+    const corners: [number, number][] = [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+    if (p.refused === 'not allowed') problems.push(`${where} is refused by its mask for no reason the rule gives`);
+    else if (p.refused === 'in a neighbour') {
+      const holds = r.outlines.some((o, k) => k !== r.area && o.shown && corners.some(([x, y]) => insideOutline(o.xy, x, y)));
+      if (!holds) problems.push(`${where} is said to stand in a neighbour, and no other area's outline holds its centre or a corner`);
+    } else if (p.refused === 'not wholly inside its outline') {
+      const grown: StageBox = [x0 - STRICT_PX, y0 - STRICT_PX, x1 + STRICT_PX, y1 + STRICT_PX];
+      const crossed = own.xy.some(([ax, ay], q) => segmentMeetsBox(ax, ay, ...own.xy[(q + 1) % own.xy.length], grown));
+      if (own.shown && insideOutline(own.xy, corners[0][0], corners[0][1]) && !crossed) problems.push(`${where} is said not to lie wholly inside its outline, and it does`);
+    } else if (p.refused === 'symbol') {
+      const tried = p.leader ? p.lead : p.box;
+      // Half a pixel of slack: the solver holds a symbol's box as float32.
+      if (tried === null || !drawn.some((d) => overlaps(tried, d, 0.5))) problems.push(`${where} is said to be over a symbol (${p.blocker.replace(/\s+/g, ' ')}), and no symbol as drawn overlaps ${p.leader ? 'its leader' : 'it'}`);
+    }
+  }
+  return problems;
+}
+
 test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, or has no place for it by design §9 rule 4, as the solver's record of the frame shows; every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
@@ -5283,6 +5365,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const missing: Record<string, string[]> = {};
   const wrong: Record<string, string[]> = {};
+  const unfounded: Record<string, string[]> = {};
   // T+05:10 first, so the sampling below starts from T+01:00 where this leaves the run.
   for (const tick of [3100, 600]) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
@@ -5303,6 +5386,23 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
       const read = (window as unknown as { __skeinLabelPlaces(key: number): LabelRead | null }).__skeinLabelPlaces;
       return window.__skeinAreas.anchors.map((_, k) => read(start + k));
     }, KEY.area);
+    // The record is the solver's word, and the allowance below rests on it, so the word is held to what the record does
+    // not decide (`recordProblems`): every area's record, named or not, has the places the candidate rule gives it, from
+    // the points along its outline as the stage publishes them, and each reason it gives for a refusal is one the frame's
+    // own geometry bears out, the symbols read where they are drawn. Nothing is selected, so no symbol wears a ring.
+    const offered = await page.evaluate(() => window.__skeinAreas.anchors.map((a) => a.along.length / 4));
+    const drawn = await page.evaluate((extents) => {
+      const m = window.__skeinMarks;
+      const boxes: [number, number, number, number][] = [];
+      for (let i = 0; i < m.count; i++) {
+        if (!m.visible[i]) continue;
+        const e = m.cell[i] * 4;
+        boxes.push([m.x[i] + extents[e], m.y[i] + extents[e + 1], m.x[i] + extents[e + 2], m.y[i] + extents[e + 3]]);
+      }
+      return boxes;
+    }, Array.from(EXTENTS));
+    expect([await page.evaluate(() => window.__skeinStore.getState().selection), records.every((r) => r !== null), offered.every((n) => Number.isInteger(n) && n > 0)], `tick ${tick}`).toEqual([null, true, true]);
+    unfounded[tick] = records.flatMap((r, k) => (r === null ? [] : recordProblems(r, offered[k], drawn)));
     // Every area's count as the Areas list shows it (`44 inside`), as `d-five-seconds.json` reads it.
     await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
     const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
@@ -5334,7 +5434,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
       );
     const noPlace = unnamed.filter((name) => {
       const r = records.find((x) => x !== null && new RegExp(`^${name} · P[12] · ${inside.get(name)}$`).test(x.text));
-      return r !== undefined && r !== null && !r.shown && r.places.some((p) => p.far) && r.places.some((p) => !p.far) && outranked(r);
+      return r !== undefined && r !== null && !r.shown && r.places.length > 0 && outranked(r);
     });
     missing[tick] = unnamed.filter((name) => !noPlace.includes(name));
     // The swarm is named somewhere on every frame read: the allowance never empties the map of its areas.
@@ -5363,7 +5463,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
     console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; the list ${counts.map((r) => `${r.name} ${r.aside}`).join(', ')}; named ${labels.map((l) => l.shown).join(', ')}`);
     await framesSettled(page);
   }
-  expect({ missing, wrong }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] } });
+  expect({ missing, wrong, unfounded }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] }, unfounded: { 600: [], 3100: [] } });
   // One figure, one clock (Task 12d fix I1): with the Areas list open, every area label and its row read the same figure and
   // the same status on every painted frame, sampled on each animation frame: playing at 4× from T+01:00, after a paused seek,
   // after a switch to View as with a drone selected, and after a watch area is sent while paused (its `· pending ·` label and

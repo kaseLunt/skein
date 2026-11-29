@@ -547,6 +547,8 @@ export interface PlaceTried {
   by: number;
   /** A far place whose own box was free and whose leader's way was not: `why` and `by` say what the leader met. */
   leader: boolean;
+  /** The leader's box (x0, y0, x1, y1), px, for a far place whose own box was free: what the leader was tried against. Null for any other place. */
+  lead: [number, number, number, number] | null;
 }
 
 /**
@@ -610,7 +612,7 @@ export function placesTried(b: LabelBuffers, i: number, width: number, height: n
     if (alts > 0) anchorAt(b, i, a);
     corner(b, i, s, at);
     const [x0, y0, x1, y1] = [at[0], at[1], at[0] + b.w[i], at[1] + b.h[i]];
-    const tried: PlaceTried = { place: p, box: [x0, y0, x1, y1], why: null, by: -1, leader: false };
+    const tried: PlaceTried = { place: p, box: [x0, y0, x1, y1], why: null, by: -1, leader: false, lead: null };
     if (((a > 0 ? b.altMask[b.altStart[i] + a - 1] : b.ownMask[i]) & (1 << s)) === 0) tried.why = 'not allowed';
     // Written, as `isFree` is, so that a NaN coordinate fails too.
     else if (!(x0 >= stage[0] && y0 >= stage[1] && x1 <= stage[2] && y1 <= stage[3])) tried.why = 'off the stage';
@@ -619,6 +621,7 @@ export function placesTried(b: LabelBuffers, i: number, width: number, height: n
       if (met === null && s >= FAR_SLOT) {
         leaderFrom(b, i, x0, y0, seg);
         leaderBox(seg, lead);
+        tried.lead = [lead[0], lead[1], lead[2], lead[3]];
         met = meets(lead[0], lead[1], lead[2], lead[3]);
         tried.leader = met !== null;
       }

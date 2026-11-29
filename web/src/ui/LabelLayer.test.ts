@@ -2017,6 +2017,29 @@ describe('mission area labels (spec §7.5)', () => {
     for (const t of [4, 6, 8, 10]) expect(read.places.filter((p) => p.by === 'inside' && p.point === t).map((p) => p.refused), `point ${t}`).toEqual(['not wholly inside its outline', 'not wholly inside its outline']);
     // No label with that key on the frame: nothing to read.
     expect(labelPlaces(KEY.area + 7)).toBeNull();
+    // The reading carries what a test needs to check a refusal for itself: the label's area, every outline on the frame,
+    // each place's box and the point it stands by, and a far place's leader box where its own box was free.
+    expect([read.area, read.outlines.length, read.outlines[0].shown, read.outlines[0].xy.length]).toEqual([0, 1, true, 4]);
+    expect(read.places.every((p) => p.box.length === 4 && p.at.length === 2 && Math.abs(p.box[2] - p.box[0] - st.b.w[i]) < 1e-6)).toBe(true);
+    expect(read.places.slice(0, 8).every((p) => p.at[0] === st.b.ax[i] && p.at[1] === st.b.ay[i])).toBe(true);
+    expect([free.at[0], free.box[3] <= free.at[1], free.lead]).toEqual([st.b.altX[st.b.altStart[i]], true, null]);
+    expect(read.places.filter((p) => p.far && p.refused === null).map((p) => p.lead !== null)).toEqual(read.places.filter((p) => p.far && p.refused === null).map(() => true));
+    expect(read.places.filter((p) => !p.far).every((p) => p.lead === null)).toBe(true);
+
+    // A mask that refuses a place for no reason the layer's rules give is not read as one. The same square with every
+    // outside place's mask zeroed by hand: each such place reads `not allowed`, never `in a neighbour`, since the square
+    // has no neighbour. Before the reading asked the outlines, it named them all `in a neighbour` by elimination.
+    const zeroed = newLabelState(measure);
+    zeroed.chrome.set([330, 230, 470, 370]);
+    zeroed.chromeCount = 1;
+    collectLabels(zeroed, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreas(zeroed, [area('Junction watch · P1', 500, 500, false, 2, 100)], mapCamera(), 800, 600);
+    const z = indexOf(zeroed, KEY.area);
+    const half = zeroed.b.altCount[z] >> 1;
+    for (let k = 0; k < half; k++) zeroed.b.altMask[zeroed.b.altStart[z] + half + k] = 0;
+    placeLabels(zeroed, 800, 600);
+    const outside = labelPlaces(KEY.area)!.places.filter((p) => p.by === 'outside').map((p) => p.refused);
+    expect([half, outside.length, [...new Set(outside)]]).toEqual([12, 24, ['not allowed']]);
 
     // Two squares side by side: the places right of the west one's vertex mean stand in the east one.
     const two = newLabelState(measure);

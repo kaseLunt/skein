@@ -1266,11 +1266,19 @@ export interface PlaceRead {
   slot: number;
   far: boolean;
   /**
-   * What refused it, or null where it was free. From the layer: `in a neighbour`, `not wholly inside its outline` (an
-   * inside place whose box crosses the outline: the same side is no place), `point off the stage`. From the solver
-   * (`placesTried`): `off the stage`, `symbol`, `chrome`, `label`, `leader` (another label's), `hard`.
+   * What refused it, or null where it was free. From the layer, each read again off the outlines on the frame and
+   * never by elimination: `in a neighbour` (`inNeighbour`), `not wholly inside its outline` (an inside place whose box
+   * crosses the outline: the same side is no place), `point off the stage`; and `not allowed` where the layer's mask
+   * refused the place and none of those three is so, which no rule of design §9 gives. From the solver (`placesTried`):
+   * `off the stage`, `symbol`, `chrome`, `label`, `leader` (another label's), `hard`.
    */
   refused: string | null;
+  /** The label's box in this place (x0, y0, x1, y1), stage px: NaN by a point that is not on the stage. */
+  box: [number, number, number, number];
+  /** The point the place stands by, stage px: the label's own anchor, or the point along its outline. */
+  at: [number, number];
+  /** For a far place whose own box was free, its leader's box: what `refused` was read against where `leader` is true. Null for any other place. */
+  lead: [number, number, number, number] | null;
   /** What stood there: a label's first line, or its leader's label's; a symbol's own label's first line, or its mark's name. */
   blocker: string;
   /**
@@ -1290,6 +1298,14 @@ export interface LabelRead {
   priority: number;
   shown: boolean;
   places: PlaceRead[];
+  /** For an area's label, its area's place in the stage's list; −1 for any other label. */
+  area: number;
+  /**
+   * For an area's label, every area's outline on the frame, in the stage's order: its corners (x, y), stage px, and
+   * whether all of them stood in front of the camera. What a test needs to read `in a neighbour` and `not wholly inside
+   * its outline` for itself. Empty for any other label.
+   */
+  outlines: { shown: boolean; xy: [number, number][] }[];
 }
 
 /**
@@ -1332,13 +1348,18 @@ export function labelPlaces(key: number): LabelRead | null {
     // An area's other anchor holds one side of its point: the other three are no places of its label.
     if (area >= 0 && a > 0 && (st.altSides[b.altStart[i] + a - 1] & (1 << slot)) === 0) continue;
     const by = a === 0 ? 'own' : area < 0 ? 'other' : a <= offered ? 'inside' : 'outside';
-    const read: PlaceRead = { by, point: a === 0 ? -1 : area < 0 ? a - 1 : (a - 1) % offered, slot, far: slot >= FAR_SLOT, refused: p.why, blocker: '', rank: null, leader: p.leader };
+    // The point it stands by: the label's own anchor, which the solver's reading left as it was given, or its other anchor's.
+    const at: [number, number] = a === 0 ? [b.ax[i], b.ay[i]] : [b.altX[b.altStart[i] + a - 1], b.altY[b.altStart[i] + a - 1]];
+    const read: PlaceRead = { by, point: a === 0 ? -1 : area < 0 ? a - 1 : (a - 1) % offered, slot, far: slot >= FAR_SLOT, refused: p.why, blocker: '', rank: null, leader: p.leader, box: p.box, at, lead: p.lead };
     if (p.why === 'not allowed' && area >= 0) {
+      // Why the layer's mask refused it, read again off the outlines by the layer's own rules, in the layer's order
+      // (`allowedSlots`). A place the mask refused for none of them keeps the mask's word, `not allowed`: a refusal with
+      // no reason, which a test must not take for one.
       const from = st.outlineStart[area];
       const [x0, y0, x1, y1] = p.box;
       if (Number.isNaN(x0) || Number.isNaN(y0)) read.refused = 'point off the stage';
       else if (by === 'inside' && (st.outlineShown[area] === 0 || !boxInside(st.outline, from, st.outlineStart[area + 1] - from, x0, y0, x1, y1))) read.refused = 'not wholly inside its outline';
-      else read.refused = 'in a neighbour';
+      else if (inNeighbour(st, area, x0, y0, x1, y1, at[0], at[1])) read.refused = 'in a neighbour';
     } else if (p.why === 'label' || p.why === 'leader') {
       read.blocker = st.texts[p.by]?.line1 ?? '';
       read.rank = b.priority[p.by];
@@ -1349,7 +1370,13 @@ export function labelPlaces(key: number): LabelRead | null {
     }
     places.push(read);
   }
-  return { key, text: st.texts[i]?.line1 ?? '', priority: b.priority[i], shown: b.slot[i] >= 0, places };
+  const outlines: LabelRead['outlines'] = [];
+  for (let k = 0; area >= 0 && k < st.areas.length; k++) {
+    const xy: [number, number][] = [];
+    for (let q = st.outlineStart[k]; q < st.outlineStart[k + 1]; q++) xy.push([st.outline[q * 3], st.outline[q * 3 + 1]]);
+    outlines.push({ shown: st.outlineShown[k] === 1, xy });
+  }
+  return { key, text: st.texts[i]?.line1 ?? '', priority: b.priority[i], shown: b.slot[i] >= 0, places, area, outlines };
 }
 
 /** A pooled DOM label and its leader line, with what they show now: the DOM is written only on change. */
