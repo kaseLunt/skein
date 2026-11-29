@@ -13,13 +13,15 @@
 // No custody or watch figure is computed at sixteen or twelve drones, and nothing of the central arm there.
 // Nothing is timed, so the file is the same on every machine. It is a reading of one commit's behaviour, which it
 // names: once the auction changes, the runs cannot be made again from the new code.
-//   node tools/metrics/identity.mjs                  rewrite docs/perf/identity/before.json (the code committed)
+//   node tools/metrics/identity.mjs                  rewrite docs/perf/identity/before.json (the code committed);
+//                                                    refused once the code is no longer the commit's the file names
 //   node tools/metrics/identity.mjs --check          make it again and fail if the committed file differs; only while
 //                                                    the code is the commit's the file names
 //   node tools/metrics/identity.mjs --verify [FILE]  no run: the reading's means are its rows', its cells are the ones
 //                                                    named above, and its SHA-256, which tools/metrics/identity.test.mjs
 //                                                    pins for the committed "before"
-//   node tools/metrics/identity.mjs --after FILE     the same reading of the code as it then stands, as an "after"
+//   node tools/metrics/identity.mjs --after FILE     the same reading of the code as it then stands, as an "after";
+//                                                    refused when FILE holds a reading of other code
 //   node tools/metrics/identity.mjs --gate AFTER.json [--before FILE]
 //                                                    the note's eight rows over the two gate cells: per row each seed's
 //                                                    pair, the means, the standard error and whether it holds; exits 1
@@ -27,11 +29,11 @@
 //                                                    reading's transfers, those from a claim under another name
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { CELLS, SEEDS, besideRow7, cellCommand, fail, gate, problems } from './identity-lib.mjs';
+import { CELLS, SEEDS, besideRow7, cellCommand, fail, gate, problems, writtenOn } from './identity-lib.mjs';
 
 const here = process.cwd();
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
@@ -130,6 +132,9 @@ const about = (reading) =>
 
 /// The reading of the code as it stands, which must be committed: the file names the commit.
 async function reading(which) {
+  // Past this line a build and a run begin. The tool's own tests ask for its refusals alone and set `IDENTITY_NO_RUN`:
+  // with it nothing is built or run, whatever a refusal let through.
+  if (process.env.IDENTITY_NO_RUN) fail('a run would begin here, and IDENTITY_NO_RUN is set');
   const dirty = git('status', '--porcelain', '--', ...CODE);
   if (dirty) fail(`the code has changes that are not committed, so no commit names it:\n${dirty}`);
   execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });
@@ -178,7 +183,26 @@ const write = (path, value) => {
   console.log(`wrote ${path}`);
 };
 
+/// A committed reading is of the commit it names. Once the code has changed since that commit, a run would write
+/// another code's reading over it: refused before anything is built or run, as `--check` refuses to make one again.
+const refuseOver = (path) => {
+  if (!existsSync(given(path))) return;
+  let commit = null;
+  try {
+    commit = read(given(path)).code_commit ?? null;
+  } catch {
+    // Not a reading this tool wrote.
+  }
+  if (typeof commit !== 'string') fail(`${path} holds something that names no commit: it is not written over`);
+  try {
+    git('diff', '--quiet', commit, '--', ...CODE);
+  } catch {
+    fail(writtenOn(path, commit));
+  }
+};
+
 if (mode === undefined && rest.length === 0) {
+  refuseOver(BEFORE);
   write(BEFORE, await reading('before'));
 } else if (mode === '--check' && rest.length === 0) {
   const committed = read(BEFORE);
@@ -204,6 +228,7 @@ if (mode === undefined && rest.length === 0) {
   }
   console.log(`${path}: its means are its rows', its cells are the count's seven; sha256 ${createHash('sha256').update(bytes).digest('hex')}`);
 } else if (mode === '--after' && rest.length === 1) {
+  refuseOver(rest[0]);
   write(given(rest[0]), await reading('after'));
 } else if (mode === '--gate' && (rest.length === 1 || (rest.length === 3 && rest[1] === '--before'))) {
   const [before, after] = [read(rest.length === 3 ? given(rest[2]) : BEFORE), read(given(rest[0]))];

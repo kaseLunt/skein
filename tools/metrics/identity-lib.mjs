@@ -7,6 +7,14 @@ export const fail = (why) => {
   throw new Error(`identity: ${why}`);
 };
 
+/// Why a tool does not write over a committed reading: the file is a reading of the commit it names, and once the code
+/// has changed since, a run would put another code's reading in its place, which nothing in the file could then tell
+/// from the first.
+export const writtenOn = (path, commit) =>
+  `${path} is a reading of ${commit}, and the code has changed since: a run would write another code's reading over it. ` +
+  'It is held to itself with no run (the --verify modes and the tests). To read the code as it stands, write to another ' +
+  'file, or remove this one first and say in the design note why';
+
 export const IDEAL = 'scenarios/valley-watch.json';
 export const RADIO = 'scenarios/valley-watch-radio.json';
 export const SEEDS = 20;
