@@ -11,11 +11,12 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDENDUM, BASELINE_KEY, CLAIM_SETTINGS, CODES, CODE_PATHS, ENDED_WITH_ITS_CONSOLE, FIGURES, GUARD, OLD_COMMIT, OLD_PATHS, OUT,
-  OUTCOMES, PLAN, REPLICATION_ARMS, STATION_LOST_TO_30, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, checkPlan,
-  classify, clock, couldShow, cutShort, estimate, failedLine, figure, fourFigures, guardRuns, held, heldMismatches, mayWrite, parseArgs, planRuns,
+  ADDENDUM, BASELINES_CLAIM, BASELINE_KEY, CARGO_ELSEWHERE, CLAIM_SETTINGS, CODES, CODE_PATHS, ENDED_WITH_ITS_CONSOLE, FIGURES,
+  GUARD, ITS_OWN_CLAIM, OLD_COMMIT, OLD_PATHS, OUT, OUTCOMES, PLAN, REPLICATION_ARMS, STATION_LOST_TO_30, STOPPED_FROM_OUTSIDE,
+  STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, checkPlan, classify, clock, couldShow, cutShort, estimate, failedLine,
+  figure, fourFigures, guardRuns, held, heldMismatches, isDigest, isShare, mayWrite, parseArgs, planRuns,
   readCache, readingLines, replicationFigures, replicationMismatches, runKey, seedsOf, settings, shown, shownAhead,
-  studyFiles, timingKey, withoutReuse,
+  spoiledLine, studyFiles, timingKey, unsound, withoutReuse,
 } from './lead-replication-lib.mjs';
 import { ARMS, BASELINE, DETECTABLE_SE, FAMILIES, SEEDS, compactJson, stepScenario } from './why-decentralized-lib.mjs';
 
@@ -163,7 +164,16 @@ test('the files the study runs are its three scenarios and the one tile they rea
     'scenarios/valley-watch-contested.json',
   ]);
   for (const path of studyFiles(read)) assert.ok(existsSync(join(root, path)), path);
-  assert.deepEqual(CODE_PATHS, ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']);
+  // What must be as committed, at the start and again when the runs are made: the code and the scenarios, and with
+  // them the tool and its libs, the committed readings each binary is held to, and cargo's own configuration.
+  assert.deepEqual(CODE_PATHS, ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/metrics', 'docs/perf/why-decentralized', '.cargo']);
+  // Every file a run reads, the two readings the guard holds to, and the tool itself are under them. The reading's
+  // own file is too: it is written after the last such check.
+  const under = (path) => CODE_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+  for (const path of [...studyFiles(read), STUDY.old, STUDY.new, OUT, 'tools/metrics/lead-replication.mjs', 'tools/metrics/lead-replication-lib.mjs', 'tools/metrics/why-decentralized-lib.mjs', 'tools/metrics/arms-lib.mjs', '.cargo/config.toml']) {
+    assert.ok(under(path), path);
+  }
+  assert.deepEqual(CARGO_ELSEWHERE, ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR']);
 });
 
 test('the guard is the baseline on both codes at seeds 12, 41 and 55, and every setting on the new code at seed 33', () => {
@@ -479,16 +489,29 @@ test('the file is made whole from the runs: about, the cell and its outcome, fou
   for (const arm of REPLICATION_ARMS) {
     for (const value of ['custody', 'watched', 'digest']) assert.deepEqual(file.settings[0].by_seed[arm][value], file.cell.by_seed.new[arm][value].slice(0, 240));
   }
-  // Two carry a claim. The baseline's is what remains in the cell, on all 480 seeds; the other's is its own figure.
-  assert.deepEqual(file.settings.filter((s) => s.claim_rests_on_this).map((s) => s.key), CLAIM_SETTINGS);
-  assert.ok(file.settings.every((s) => (s.the_claim !== null) === s.claim_rests_on_this));
+  // On the settings' seeds a claim rests on one entry: the station lost to 30 of the 50 drones. The baseline's entry
+  // there is description, and does not say a claim rests on it. Its claim is the cell's, what remains on all 480
+  // seeds: the entry says so in words and points to it. The other twelve have no claim.
+  assert.deepEqual(file.settings.filter((s) => s.claim_rests_on_this).map((s) => s.key), [STATION_LOST_TO_30]);
+  assert.deepEqual(file.settings.filter((s) => s.the_claim !== null).map((s) => s.key), CLAIM_SETTINGS);
   const [first, lost] = [file.settings[0], file.settings.find((s) => s.key === STATION_LOST_TO_30)];
+  assert.deepEqual([first.key, first.claim_rests_on_this, first.seeds], [BASELINE_KEY, false, [3001, 3240]]);
+  assert.equal(first.the_claim.whose, 'The cell\'s claim, and not this entry\'s: what remains in the cell on all of the cell\'s seeds, read by the settings\' rule (cell.custody.what_remains). This entry, on the settings\' seeds, is description.');
+  assert.deepEqual([lost.claim_rests_on_this, lost.the_claim.whose], [true, 'This setting\'s own claim, on the settings\' seeds.']);
+  assert.deepEqual([first.the_claim.whose, lost.the_claim.whose], [BASELINES_CLAIM, ITS_OWN_CLAIM]);
+  // As the addendum has it, made plain before the run.
+  for (const said of [
+    '**The baseline among the fourteen.** Its entry on seeds 3001 to 3240, beside the other thirteen, is description. Its claim is the cell\'s, on 480 seeds, and that is the figure the documents quote.',
+    'As the baseline\'s reading among the settings it is read by the settings\' rule under every outcome, on the cell\'s 480 seeds',
+  ]) assert.ok(addendum.includes(said), said);
+  assert.ok(file.about.what.includes('The baseline\'s entry among the settings is the cell\'s first seeds on the new code and is description; its the_claim gives the cell\'s claim, and says whose it is.'));
   assert.deepEqual([first.the_claim.seeds, first.the_claim.read_from], [[3001, 3480], 'cell.custody.what_remains']);
   assert.deepEqual(first.the_claim.decentralized_minus_central, { ...file.cell.custody.what_remains, shown_ahead: shownAhead(file.cell.custody.what_remains) });
   assert.notDeepEqual(first.the_claim.decentralized_minus_central, first.custody.decentralized_minus_central);
   assert.deepEqual([lost.the_claim.seeds, lost.the_claim.decentralized_minus_central], [[3001, 3240], lost.custody.decentralized_minus_central]);
   // Beside each, what the team itself watches there, on the claim's own seeds: 480 at the baseline, 240 at the other.
-  assert.deepEqual(Object.keys(first.the_claim), ['seeds', 'read_from', 'decentralized_minus_central', 'watched_by_the_team']);
+  assert.deepEqual(Object.keys(first.the_claim), ['whose', 'seeds', 'read_from', 'decentralized_minus_central', 'watched_by_the_team']);
+  assert.deepEqual(Object.keys(lost.the_claim), Object.keys(first.the_claim));
   assert.deepEqual(first.the_claim.watched_by_the_team.decentralized_minus_central, { ...file.cell.watched_by_the_team.what_remains, shown_ahead: shownAhead(file.cell.watched_by_the_team.what_remains) });
   assert.deepEqual(lost.the_claim.watched_by_the_team.decentralized_minus_central, lost.watched_by_the_team.decentralized_minus_central);
   assert.deepEqual([first.the_claim.watched_by_the_team.decentralized_minus_central.n, lost.the_claim.watched_by_the_team.decentralized_minus_central.n], [480, 240]);
@@ -550,10 +573,17 @@ test('the reading is printed from the file: the four figures, the outcome in the
   assert.ok(lines[3].startsWith('  the lead\'s change (decentralized less central on the new code, less the same on the old): '));
   assert.ok(lines.some((line) => line.startsWith('Outcome 2: The repair accounts for part of the lead. (A lead before is shown; its change is shown above zero; what remains is a lead beyond two standard errors; the rise is shown above zero.)')), lines.join('\n'));
   assert.equal(lines.filter((line) => /^ {2}\S.*: [+−]0\.\d{5} ± 0\.\d{5} .*shown ahead; could have shown/.test(line)).length, 14 + 2);
-  // The two claims, each on its own seeds, with what the team watches there on the line after.
+  // The settings are headed by which of them carries a claim on their seeds, and the baseline's entry is not one.
+  assert.ok(lines.includes(
+    'The fourteen settings on the new code, seeds 3001–3240: decentralized less central, custody over the run. On these seeds one carries a claim, ' +
+    'the station lost to 30 of the 50 drones; the rest are description, the baseline\'s entry among them, whose claim is the cell\'s.',
+  ));
+  // The two claims, each on its own seeds, with what the team watches there on the line after. The baseline's is said
+  // to be the cell's.
   const claims = lines.indexOf('The two claims, each with what the team itself watches there beside it, as description:');
   assert.equal(claims, lines.length - 5);
-  assert.ok(lines[claims + 1].startsWith('  Valley Watch on the ideal channel, seeds 3001–3480: ') && lines[claims + 3].startsWith('  How many lose the station at 30 drones, seeds 3001–3240: '));
+  assert.ok(lines[claims + 1].startsWith('  Valley Watch on the ideal channel, seeds 3001–3480, the cell\'s: what remains, read by the settings\' rule: '), lines[claims + 1]);
+  assert.ok(lines[claims + 3].startsWith('  How many lose the station at 30 drones, seeds 3001–3240: '), lines[claims + 3]);
   for (const i of [2, 4]) assert.match(lines[claims + i], /^ {4}watched by the team: [+−]0\.\d{5} ± 0\.\d{5} \(\d+\.\d{2} standard errors\), .*shown ahead; could have shown 0\.\d{5}$/);
   // No setting is given without what it could have shown beside it.
   assert.ok(addendum.includes('No sentence says of a setting that neither arm is ahead without that figure beside it.'));
@@ -637,6 +667,13 @@ test('a file with one derived figure, a "could have shown", the outcome or a cla
   // Which arm a setting shows ahead, and which settings carry a claim.
   assert.deepEqual(tampered((f) => { f.settings[4].custody.decentralized_minus_central.shown_ahead = 'the team'; }), [`settings[4].custody.decentralized_minus_central.shown_ahead${WHY}`]);
   assert.deepEqual(tampered((f) => { f.settings[4].claim_rests_on_this = true; }), [`settings[4].claim_rests_on_this${WHY}`]);
+  // The baseline's entry among the settings is description: a file that has a claim rest on it is found, and so is
+  // one that takes the claim from the station lost to 30, or changes whose claim an entry says it gives.
+  assert.deepEqual(tampered((f) => { f.settings[0].claim_rests_on_this = true; }), [`settings[0].claim_rests_on_this${WHY}`]);
+  assert.deepEqual(tampered((f) => { f.settings[11].claim_rests_on_this = false; }), [`settings[11].claim_rests_on_this${WHY}`]);
+  assert.deepEqual(tampered((f) => { f.settings[0].the_claim.whose = f.settings[11].the_claim.whose; }), [`settings[0].the_claim.whose${WHY}`]);
+  assert.deepEqual(tampered((f) => { delete f.settings[0].the_claim.whose; }), [`settings[0].the_claim${WHY}`]);
+  assert.deepEqual(tampered((f) => { f.settings[0].the_claim.read_from = 'this setting\'s custody'; }), [`settings[0].the_claim.read_from${WHY}`]);
   assert.deepEqual(tampered((f) => { f.settings[11].the_claim = null; }), [`settings[11].the_claim${WHY}`]);
   assert.deepEqual(tampered((f) => { f.settings[0].the_claim.seeds = [3001, 3240]; }), [`settings[0].the_claim.seeds[1]${WHY}`]);
   // What was seen, and what is described.
@@ -750,23 +787,41 @@ test('a record is refused, and never reused, when other binaries made it, a run 
   assert.throws(() => readCache(`${record(some)}${cacheLine({ ...some[0], seed: 3001 }, fake('old', BASELINE_KEY, 'decentralized', 3001))}\n`, header, known), /line 5: not a run of the plan/);
   assert.throws(() => readCache(`${record(some).slice(0, -30)}\n${line(some[0])}\n`, header, known), /line 4: not a run/);
   assert.throws(() => readCache(`${record(some)}${JSON.stringify({ ...JSON.parse(line(some[0])), custody: '0.5' })}\n`, header, known), /line 5: not a run of the plan/);
+  // A line whose custody or watch is no share, or whose digest is none, is no run that can be taken.
+  for (const bad of [{ custody: null }, { custody: 1.5 }, { custody: -0.1 }, { watched: null }, { watched: 2 }, { digest: 'abc' }, { digest: 'G'.repeat(64) }, { digest: null }]) {
+    assert.throws(() => readCache(`${record(some)}${JSON.stringify({ ...JSON.parse(line(some[0])), ...bad })}\n`, header, known), /line 5: not a run of the plan/, JSON.stringify(bad));
+  }
+  // What the runs read was found changed once they were made: any of them may have read it, so the record is refused
+  // from then on, whatever is put back afterwards.
+  const spoiled = `${record(some)}${spoiledLine('the scenario of cut_off-60, target/lead-replication/steps/cut_off-60.json, changed while the runs were made')}\n`;
+  assert.deepEqual(JSON.parse(spoiledLine('x')), { spoiled: 'x' });
+  assert.throws(() => readCache(spoiled, header, known), /what the runs read changed while this record was made \(the scenario of cut_off-60, .*changed while the runs were made\)\. Any of its runs may have read what changed: it is refused, and not reused\. Move the record away, and every run is made again/);
+  assert.throws(() => readCache(`${spoiled}${line(trialRuns[4])}\n`, header, known), /what the runs read changed while this record was made/);
   // One run with two values is no deterministic simulation's.
   const twice = `${record(some)}${cacheLine(some[1], { ...fake(some[1].code, some[1].setting, some[1].arm, some[1].seed), custody: 0.5 })}\n`;
   assert.throws(() => readCache(twice, header, known), /two values for the one run old ideal_baseline decentralized 2/);
 });
 
 test('a run ended from outside is an interruption, and a run that fails by itself is a failure', () => {
-  // What `execFile` gives for a run ended by a signal, for one the tool killed as it stopped, and for one Windows
-  // ended with its console (Ctrl-C, Ctrl-Break, the window closed): status 0xC000013A.
+  // What `execFile` gives for a run ended by one of the five signals that stop a run from outside (the tool's own
+  // kill as it stops is SIGTERM), and for one Windows ended with its console (Ctrl-C, Ctrl-Break, the window closed):
+  // status 0xC000013A.
   assert.equal(ENDED_WITH_ITS_CONSOLE, 3221225786);
-  for (const error of [{ signal: 'SIGINT', code: null }, { signal: 'SIGTERM', code: null }, { signal: 'SIGKILL', code: null }, { killed: true, signal: null, code: null }, { code: 3221225786, signal: null, killed: false }]) {
-    assert.equal(cutShort(error), true, JSON.stringify(error));
+  assert.deepEqual(STOPPED_FROM_OUTSIDE, ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK', 'SIGKILL']);
+  for (const signal of STOPPED_FROM_OUTSIDE) assert.equal(cutShort({ signal, code: null, killed: false }), true, signal);
+  for (const error of [{ killed: true, signal: 'SIGTERM', code: null }, { code: 3221225786, signal: null, killed: false }]) assert.equal(cutShort(error), true, JSON.stringify(error));
+  // A run ended by any other signal ended by a fault of its own: a failure, to be marked, and never gone on from.
+  for (const signal of ['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGILL', 'SIGFPE', 'SIGPIPE', 'SIGQUIT', 'SIGTRAP', 'SIGSYS', 'SIGXCPU', 'SIGUSR1', 'SIGALRM', '']) {
+    assert.equal(cutShort({ signal, code: null, killed: false }), false, signal);
   }
-  // A run that exits with an error of its own, one that cannot be started, one that printed too much, and this
-  // tool's own refusal of a summary: failures, and the addendum's rule is theirs.
-  for (const error of [{ code: 1, signal: null, killed: false }, { code: 101, signal: null, killed: false }, { code: 'ENOENT' }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, new Error('lead-replication: the run printed no summary that can be read'), null, undefined]) {
+  // A run that exits with an error of its own, one that cannot be started, one that printed too much, one said to be
+  // killed with no signal named, and this tool's own refusal of a summary: failures, and the addendum's rule is theirs.
+  for (const error of [{ code: 1, signal: null, killed: false }, { code: 101, signal: null, killed: false }, { code: 'ENOENT' }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, { killed: true, signal: null, code: null }, new Error('lead-replication: the run printed no summary that can be read'), null, undefined]) {
     assert.equal(cutShort(error), false, String(error?.code ?? error));
   }
+  // As the addendum has it, made plain before the run.
+  assert.ok(addendum.includes('A run stopped from outside, by the machine or by whoever makes the reading, is made again and the reading goes on'));
+  assert.ok(addendum.includes('A run that fails of itself stops the reading with nothing written.'));
   // In the tool: the keys' interruption, a request to end, the console's closing and Ctrl-Break all end it as an
   // interruption, which marks nothing; and a run is asked whether it was cut short before the record is marked.
   const source = readFileSync(TOOL, 'utf8');
@@ -823,42 +878,119 @@ const NO_RUN = 'lead-replication: a run would begin here, and LEAD_REPLICATION_N
 
 test('in the tool the refusals come first, then the tests\' stop, and only then a build or a run', () => {
   const source = readFileSync(TOOL, 'utf8');
+  const STOP = "if (process.env.LEAD_REPLICATION_NO_RUN) fail('a run would begin here, and LEAD_REPLICATION_NO_RUN is set');";
   const marks = [
     "if (args.mode === 'reading' && existsSync(OUT)) {",
+    'for (const name of CARGO_ELSEWHERE) {',
     "git('status', '--porcelain', '--', ...CODE_PATHS)",
     "git('diff', '--name-only', OLD_COMMIT, 'HEAD', '--', ...studyFiles(read))",
-    "if (process.env.LEAD_REPLICATION_NO_RUN) fail('a run would begin here, and LEAD_REPLICATION_NO_RUN is set');",
-    "execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });",
-    "execFileSync('cargo', ['build', '--release', '--locked', '-p', 'skein-cli', '--target-dir', 'target'], { stdio: 'inherit', cwd: OLD_DIR });",
+    '\nasCommitted(fail);\n',
+    STOP,
+    "const BUILD = ['build', '--release', '--locked', '-p', 'skein-cli', '--target-dir', 'target'];",
+    "execFileSync('cargo', BUILD, { stdio: 'inherit' });",
+    "execFileSync('cargo', BUILD, { stdio: 'inherit', cwd: OLD_DIR });",
     'execFile(BIN[run.code].exe',
     'await Promise.all(guardRuns(all)',
     'planRuns(plan, all)',
+    'await Promise.all(runs.filter(',
+    '\nstoodStill();\n',
+    'const file = replicationFigures({',
     'writeFileSync(allowed(OUT)',
     'for (const line of readingLines(file)) console.log(line);',
   ].map((mark) => [mark, source.indexOf(mark)]);
   for (const [mark, at] of marks) assert.ok(at >= 0 && source.indexOf(mark, at + 1) < 0, `once: ${mark}`);
   assert.deepEqual(marks.map(([, at]) => at), marks.map(([, at]) => at).sort((a, b) => a - b));
   // Before the stop nothing is built, run or written: the only commands are git's, and they read.
-  const before = source.slice(0, marks[3][1]);
+  const before = source.slice(0, source.indexOf(STOP));
   assert.ok(!before.includes("'cargo'") && !before.includes('execFile(') && !/\b(writeFileSync|appendFileSync|copyFileSync|rmSync|mkdirSync)\(/.test(before));
   assert.deepEqual(before.match(/execFileSync\('(\w+)'/g), ["execFileSync('git'", "execFileSync('git'"]);
   assert.deepEqual(before.match(/\bgit\('(\w[\w-]*)'/g), ["git('status'", "git('diff'"]);
-  // The stop stands once, and the two builds are the only ones.
+  // The stop stands once, and the two builds are the only ones: one command for both codes, with the commit's own
+  // lock and a named target directory, so that cargo's configuration sends neither elsewhere.
   assert.equal(source.match(/LEAD_REPLICATION_NO_RUN\)/g).length, 1);
   assert.equal(source.match(/execFileSync\('cargo'/g).length, 2);
+  assert.equal(source.match(/execFileSync\('cargo', BUILD, /g).length, 2);
   assert.ok(!source.includes('spawn'));
 });
 
-/// The tool, asked for its refusals alone: with `LEAD_REPLICATION_NO_RUN` set it builds and runs nothing.
-const tool = (args, at = TOOL, cwd = root) => spawnSync(process.execPath, [at, ...args], { encoding: 'utf8', cwd, env: { ...process.env, LEAD_REPLICATION_NO_RUN: '1' } });
+test('when the runs are made, what they read is held again to what they began on, before anything is derived, written or printed', () => {
+  const source = readFileSync(TOOL, 'utf8');
+  // The two refusals of the start are one function, asked twice: at the start as any refusal, and at the end so that
+  // a difference marks the record.
+  const committed = source.slice(source.indexOf('function asCommitted(refuse) {'), source.indexOf('\nasCommitted(fail);\n'));
+  assert.ok(committed.includes("git('status', '--porcelain', '--', ...CODE_PATHS)") && committed.includes("git('diff', '--name-only', OLD_COMMIT, 'HEAD', '--', ...studyFiles(read))"));
+  assert.deepEqual([committed.match(/\brefuse\(/g).length, committed.match(/\bfail\(/g)], [3, null]);
+  assert.deepEqual(source.match(/\basCommitted\((\w+)\);/g), ['asCommitted(fail);', 'asCommitted(spoiled);']);
+  // The check itself: both binaries and each setting's scenario by the hashes taken at the start, the two refusals
+  // again, and the commit against the one recorded for the new code.
+  const check = source.slice(source.indexOf('function stoodStill() {'), source.indexOf('\nstoodStill();\n'));
+  for (const held of [
+    'if (!existsSync(BIN[code].path) || sha256(readFileSync(BIN[code].path)) !== BIN[code].sha256) spoiled(',
+    'if (!existsSync(path) || sha256(readFileSync(path)) !== scenarioHash[s.key]) spoiled(',
+    'for (const s of all) {',
+    'asCommitted(spoiled);',
+    "const head = git('rev-parse', '--verify', 'HEAD').trim();",
+    'if (head !== commits.new) spoiled(',
+  ]) assert.ok(check.includes(held), held);
+  // Every difference there goes by `spoiled`, which marks the record and then fails: nothing is written, and the
+  // record is refused from then on, whatever is put back.
+  assert.equal(check.match(/\bfail\(/g), null);
+  const mark = source.slice(source.indexOf('function spoiled(why) {'), source.indexOf('/// Every run opened its scenario'));
+  assert.ok(mark.indexOf('appendFileSync(allowed(RECORD), `${spoiledLine(') > 0 && mark.indexOf('return fail(') > mark.indexOf('appendFileSync('));
+  assert.equal(source.match(/spoiledLine\(/g).length, 1);
+  // It is asked once, of the reading and of a trial alike: after the last run, and before the file is made, checked
+  // against itself, written or read out.
+  assert.equal(source.match(/\bstoodStill\(\);/g).length, 1);
+  const [runs, asked, made, wrote, trial, read] = [
+    'await Promise.all(runs.filter(', '\nstoodStill();\n', 'const file = replicationFigures({', 'writeFileSync(allowed(OUT)', 'writeFileSync(allowed(TRIAL_OUT)', 'for (const line of readingLines(file)) console.log(line);',
+  ].map((at) => source.indexOf(at));
+  assert.ok(runs > 0 && runs < asked && asked < made && made < trial && trial < wrote && wrote < read, [runs, asked, made, trial, wrote, read].join(' '));
+  assert.ok(!source.slice(asked, made).includes('plan ===') && !source.slice(source.indexOf('function stoodStill() {'), asked).includes('plan ==='));
+  // A run's summary is taken only with a custody and a watch that are shares and a digest that is one.
+  const [figures, sound, taken] = ['const r = runFigures(summary);', 'if (unsound(value).length > 0) fail(`the run ${runKey(run)} gave no ${unsound(value).join(\', \')} that can be taken`);', 'done({ ...value, seconds:'].map((at) => source.indexOf(at));
+  assert.ok(figures > 0 && figures < sound && sound < taken, [figures, sound, taken].join(' '));
+});
 
-test('the run that counts refuses when its file exists, and no flag makes it again', (t) => {
-  // A copy of the tool outside any checkout, with the file there: nothing can be built or run in it, stop or no stop.
+test('a run\'s custody and watch are shares and its digest is one, or it is no run to take', () => {
+  const good = { custody: 0.8792916666666667, watched: 0.8883333333333333, digest: 'a'.repeat(64) };
+  assert.deepEqual(unsound(good), []);
+  assert.deepEqual(unsound({ ...good, custody: 0, watched: 1 }), []);
+  for (const share of [0, 1, 0.5, 1e-9]) assert.equal(isShare(share), true, String(share));
+  for (const none of [null, undefined, NaN, Infinity, -Infinity, -1e-9, 1 + 1e-9, 2, '0.5', true, [0.5], {}]) assert.equal(isShare(none), false, String(none));
+  assert.equal(isDigest('0123456789abcdef'.repeat(4)), true);
+  for (const none of ['', 'a'.repeat(63), 'a'.repeat(65), 'A'.repeat(64), 'g'.repeat(64), ` ${'a'.repeat(63)}`, null, undefined, 64, ['a'.repeat(64)]]) assert.equal(isDigest(none), false, String(none));
+  // Which value cannot be taken is said by its name, and the value itself never.
+  assert.deepEqual(unsound({ ...good, custody: null }), ['custody']);
+  assert.deepEqual(unsound({ ...good, watched: 1.5 }), ['watched']);
+  assert.deepEqual(unsound({ ...good, digest: 'none' }), ['digest']);
+  assert.deepEqual(unsound({ custody: NaN, watched: undefined }), ['custody', 'watched', 'digest']);
+  assert.deepEqual(unsound(null), ['custody', 'watched', 'digest']);
+  // The same rule wherever a run is taken from: a summary, the record, a file.
+  const file = written();
+  file.cell.by_seed.new.central.watched[7] = Infinity;
+  assert.deepEqual(mismatches(JSON.parse(JSON.stringify(file))), ['cell.by_seed.new.central.watched: not 480 runs\' watched, a seed each']);
+});
+
+/// The tool's surroundings for a test: its stop set, and none of cargo's settings that it refuses unless a test asks.
+const surroundings = (more = {}) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !CARGO_ELSEWHERE.includes(name.toUpperCase()))),
+  LEAD_REPLICATION_NO_RUN: '1',
+  ...more,
+});
+/// The tool, asked for its refusals alone: with `LEAD_REPLICATION_NO_RUN` set it builds and runs nothing.
+const tool = (args, at = TOOL, cwd = root, more = {}) => spawnSync(process.execPath, [at, ...args], { encoding: 'utf8', cwd, env: surroundings(more) });
+/// A copy of the tool outside any checkout: nothing can be built or run in it, stop or no stop.
+const copyOfTheTool = (t) => {
   const copy = mkdtempSync(join(tmpdir(), 'lead-replication-'));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   mkdirSync(join(copy, 'tools/metrics'), { recursive: true });
   for (const file of ['lead-replication.mjs', 'lead-replication-lib.mjs', 'why-decentralized-lib.mjs', 'arms-lib.mjs']) copyFileSync(join(root, 'tools/metrics', file), join(copy, 'tools/metrics', file));
-  const at = join(copy, 'tools/metrics/lead-replication.mjs');
+  return [copy, join(copy, 'tools/metrics/lead-replication.mjs')];
+};
+
+test('the run that counts refuses when its file exists, and no flag makes it again', (t) => {
+  // A copy of the tool outside any checkout, with the file there: nothing can be built or run in it, stop or no stop.
+  const [copy, at] = copyOfTheTool(t);
   mkdirSync(join(copy, dirname(OUT)), { recursive: true });
   writeFileSync(join(copy, OUT), '{}\n');
   const ran = tool([], at, copy);
@@ -878,6 +1010,64 @@ test('the run that counts refuses when its file exists, and no flag makes it aga
   assert.notEqual(fresh.status, 0);
   assert.ok(!fresh.stderr.includes('exists: the reading is made once'), fresh.stderr);
   assert.ok(!existsSync(join(copy, OUT)) && !existsSync(join(copy, 'target')));
+});
+
+test('a setting of cargo\'s that would send a build elsewhere is refused before anything is built, in every mode that builds', (t) => {
+  const [copy, at] = copyOfTheTool(t);
+  for (const name of CARGO_ELSEWHERE) {
+    // The run that counts, in the copy outside any checkout; and the guard and a trial in this one.
+    for (const [args, where, cwd] of [[[], at, copy], [['--guard'], TOOL, root], [['--trial'], TOOL, root]]) {
+      const ran = tool(args, where, cwd, { [name]: 'elsewhere' });
+      assert.notEqual(ran.status, 0, `${name} ${args}`);
+      assert.ok(ran.stderr.includes(`lead-replication: ${name} is set: both codes are built where the tool looks for them. Unset it`), ran.stderr);
+      assert.ok(!ran.stderr.includes(NO_RUN) && !ran.stderr.includes('Compiling') && !ran.stderr.includes('Finished'), ran.stderr);
+      assert.equal(ran.stdout, '');
+    }
+    // Set to nothing at all it is still set.
+    assert.ok(tool(['--guard'], TOOL, root, { [name]: '' }).stderr.includes(`${name} is set`));
+  }
+  // --verify builds nothing, and is not refused for it.
+  const verify = spawnSync(process.execPath, [TOOL, '--verify', join(copy, 'none.json')], { encoding: 'utf8', cwd: root, env: surroundings({ CARGO_TARGET_DIR: 'elsewhere' }) });
+  assert.ok(/lead-replication: no .*none\.json/.test(verify.stderr) && !verify.stderr.includes('is set'), verify.stderr);
+  assert.ok(!existsSync(join(copy, 'target')) && !existsSync(join(copy, 'elsewhere')) && !existsSync(join(root, 'elsewhere')));
+});
+
+test('the refusal of uncommitted changes covers the tool, the committed readings and cargo\'s configuration', (t) => {
+  // A copy of the tool in a repository of its own with no commit: nothing in it can be built, and it has no old commit.
+  const [copy, at] = copyOfTheTool(t);
+  assert.equal(spawnSync('git', ['init', '-q'], { encoding: 'utf8', cwd: copy }).status, 0);
+  const ask = () => tool(['--guard'], at, copy);
+  const UNCOMMITTED = 'lead-replication: uncommitted changes under crates, scenarios, Cargo.toml, Cargo.lock, rust-toolchain.toml, tools/metrics, docs/perf/why-decentralized, .cargo: the code as it stands is a commit\'s';
+  const NEXT = `lead-replication: this checkout does not have the commit ${OLD_COMMIT}`;
+  // The tool's own files are uncommitted there: refused, and they are named.
+  let ran = ask();
+  assert.ok(ran.status !== 0 && ran.stderr.includes(UNCOMMITTED) && ran.stderr.includes('?? tools/') && !ran.stderr.includes(NEXT), ran.stderr);
+  // With those set aside (git is told to ignore them) nothing is uncommitted, and the next refusal is what stops it.
+  mkdirSync(join(copy, '.git/info'), { recursive: true });
+  writeFileSync(join(copy, '.git/info/exclude'), '/tools/\n');
+  ran = ask();
+  assert.ok(ran.status !== 0 && ran.stderr.includes(NEXT) && !ran.stderr.includes('uncommitted changes'), ran.stderr);
+  // A configuration of cargo's that nobody committed: the review's own case.
+  mkdirSync(join(copy, '.cargo'));
+  writeFileSync(join(copy, '.cargo/config.toml'), '[build]\ntarget-dir = "elsewhere"\n');
+  ran = ask();
+  assert.ok(ran.status !== 0 && ran.stderr.includes(UNCOMMITTED) && ran.stderr.includes('?? .cargo/') && !ran.stderr.includes(NEXT), ran.stderr);
+  rmSync(join(copy, '.cargo'), { recursive: true });
+  // A committed reading the guard holds a binary to, changed or put there by hand.
+  mkdirSync(join(copy, dirname(STUDY.new)), { recursive: true });
+  writeFileSync(join(copy, STUDY.new), '{}\n');
+  ran = ask();
+  assert.ok(ran.status !== 0 && ran.stderr.includes(UNCOMMITTED) && ran.stderr.includes('?? docs/') && !ran.stderr.includes(NEXT), ran.stderr);
+  rmSync(join(copy, 'docs'), { recursive: true });
+  // And as before, the code and the scenarios.
+  mkdirSync(join(copy, 'crates/skein-cli'), { recursive: true });
+  writeFileSync(join(copy, 'crates/skein-cli/build.rs'), 'fn main() {}\n');
+  ran = ask();
+  assert.ok(ran.status !== 0 && ran.stderr.includes(UNCOMMITTED) && ran.stderr.includes('?? crates/'), ran.stderr);
+  rmSync(join(copy, 'crates'), { recursive: true });
+  assert.ok(ask().stderr.includes(NEXT));
+  // Nothing was built or run in any of it, and not because of the tests' stop: no call got that far.
+  assert.ok(!existsSync(join(copy, 'target')));
 });
 
 test('the tests\' own stop holds where no refusal does: --guard and --trial under LEAD_REPLICATION_NO_RUN build and run nothing', () => {

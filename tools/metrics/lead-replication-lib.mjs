@@ -16,12 +16,17 @@ export const ADDENDUM = `${NOTE}, "Fifth addendum: the cell and the fourteen set
 export const OLD_COMMIT = '4bef17a';
 /// What the old code is built from, of that commit.
 export const OLD_PATHS = ['crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
-/// What must be as committed before anything is built: the code as it stands is a commit's.
-export const CODE_PATHS = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
 export const CODES = ['old', 'new'];
 /// The two arms the lead is between. The two that differ in what a drone does with no order are not run.
 export const REPLICATION_ARMS = ['decentralized', 'central'];
 export const DIR = 'docs/perf/why-decentralized';
+/// What must be as committed before anything is built, and again when the runs are made: the code as it stands is a
+/// commit's, and with it the scenarios, the tool and the libs it reads, the committed readings each binary is held
+/// to, and cargo's own configuration. (The reading's file is under `DIR`: it is written after the last such check.)
+export const CODE_PATHS = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/metrics', DIR, '.cargo'];
+/// Cargo's settings that would send a build elsewhere than where the tool then looks for the binary. Either one set is
+/// refused before anything is built.
+export const CARGO_ELSEWHERE = ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR'];
 /// The one file the run that counts writes.
 export const OUT = `${DIR}/replication.json`;
 /// The committed readings each code is held to: the third for the old code, the fourth for the new.
@@ -102,9 +107,13 @@ const pointName = (p) => {
   const f = FAMILIES.find((x) => x.key === p.family);
   return `${f.family} at ${p.step} ${f.unit}`;
 };
-/// The setting the review looked at beyond the cell, and the second of the two that carry a claim.
+/// The setting the review looked at beyond the cell. Of the fourteen entries on the settings' seeds it is the one a
+/// claim rests on.
 export const STATION_LOST_TO_30 = pointKey({ family: 'how_many_lose_the_station', step: 30 });
-/// The two settings a claim rests on (the addendum, "The fourteen settings"). The other twelve are description.
+/// The two settings a claim is given at (the addendum, "The fourteen settings" and "Made plain before the run"). The
+/// station lost to 30 of the 50 drones carries its own, on the settings' seeds. The baseline's is the cell's, what
+/// remains on all of the cell's seeds: its entry among the fourteen, on the settings' seeds, is description, and says
+/// where its claim is. The other twelve are description.
 export const CLAIM_SETTINGS = [BASELINE_KEY, STATION_LOST_TO_30];
 
 /// The fourteen settings: the study's baseline and the distinct points of its three families, as the study's lib
@@ -307,6 +316,13 @@ export function classify(figures) {
   };
 }
 
+/// Whose a claim given at a setting is, in the file's own words: the baseline's is the cell's, and its entry among the
+/// settings is description; the station lost to 30 of the 50 drones has its own.
+export const BASELINES_CLAIM =
+  'The cell\'s claim, and not this entry\'s: what remains in the cell on all of the cell\'s seeds, read by the ' +
+  'settings\' rule (cell.custody.what_remains). This entry, on the settings\' seeds, is description.';
+export const ITS_OWN_CLAIM = 'This setting\'s own claim, on the settings\' seeds.';
+
 /// One run's values by arm and seed, as the file keeps them, for `code` at the setting `key` on `seeds`.
 /// `run(code, key, arm, seed)` is the run's `{ custody, watched, digest }`.
 function bySeed(run, code, key, seeds) {
@@ -357,12 +373,14 @@ export function replicationFigures({ plan, all, run, study, made }) {
   const entries = all.map((s) => ({ s, ...settingOf(s.key, plan.settings) }));
   const claim = (s, own) => {
     if (!CLAIM_SETTINGS.includes(s.key)) return null;
-    // The baseline's claim is what remains in the cell, on all of the cell's seeds; the other's is on its own. Beside
-    // each, what the team itself watches there on the same seeds.
-    const [seeds, from, of] = s.key === BASELINE_KEY
-      ? [plan.cell, 'cell.custody.what_remains', (value) => cell.of(value).new]
-      : [plan.settings, 'this setting\'s custody', own.of];
+    // The baseline's claim is the cell's, what remains on all of the cell's seeds, and its entry here is description;
+    // the other's is its own entry's, on the settings' seeds. Beside each, what the team itself watches there on the
+    // claim's seeds.
+    const [whose, seeds, from, of] = s.key === BASELINE_KEY
+      ? [BASELINES_CLAIM, plan.cell, 'cell.custody.what_remains', (value) => cell.of(value).new]
+      : [ITS_OWN_CLAIM, plan.settings, 'this setting\'s custody', own.of];
     return {
+      whose,
       seeds,
       read_from: from,
       decentralized_minus_central: verdict(difference(of('custody'))),
@@ -395,10 +413,12 @@ export function replicationFigures({ plan, all, run, study, made }) {
         'the team watches: description, and no outcome or claim rests on it. settings are the study\'s baseline and the ' +
         'thirteen distinct points of its three families, on the new code: at each, decentralized less central, with ' +
         'shown_ahead, the controller where the mean is below minus two standard errors, the team where it is above two, ' +
-        'and otherwise neither. Two settings carry a claim, in the_claim: the station lost to 30 of the 50 drones, on its ' +
-        'own seeds; and the baseline, whose entry is the cell\'s first seeds on the new code and whose claim is what ' +
-        'remains in the cell on all of the cell\'s seeds. Beside each claim is what the team watches there, on the ' +
-        'claim\'s seeds. The other twelve are description, and so is any count of ' +
+        'and otherwise neither. Two cells carry a claim. One is among the settings, and claim_rests_on_this marks it: ' +
+        'the station lost to 30 of the 50 drones, on the settings\' seeds. The other is the cell\'s: what remains on all ' +
+        'of the cell\'s seeds, read by the settings\' rule. The baseline\'s entry among the settings is the cell\'s first ' +
+        'seeds on the new code and is description; its the_claim gives the cell\'s claim, and says whose it is. Beside ' +
+        'each claim is what the team watches there, on the claim\'s seeds. The other twelve are description, and so is ' +
+        'any count of ' +
         'settings. seen is what the review read before the rule existed, made again and kept apart: it enters no test ' +
         'and is pooled into no figure. described gives the figures over the study\'s seeds and this file\'s together: ' +
         'description. guard.held is every value the two binaries were held to before any run, with the digest of the ' +
@@ -439,7 +459,8 @@ export function replicationFigures({ plan, all, run, study, made }) {
       scenario: s.scenario,
       points: s.points,
       seeds: plan.settings,
-      claim_rests_on_this: CLAIM_SETTINGS.includes(s.key),
+      // On the settings' seeds a claim rests on one entry alone. The baseline's entry is description.
+      claim_rests_on_this: s.key === STATION_LOST_TO_30,
       the_claim: claim(s, { of }),
       by_seed: by,
       custody: { decentralized_minus_central: verdict(difference(of('custody'))) },
@@ -481,6 +502,15 @@ export function replicationFigures({ plan, all, run, study, made }) {
   };
 }
 
+/// A share: a finite number from 0 to 1. Custody and the watch are shares.
+export const isShare = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1;
+/// A run's final state digest: 64 hex characters.
+export const isDigest = (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
+/// What a run's three values must be, wherever they are taken: from a run's summary, from the record, from a file.
+const SOUND = [['custody', isShare], ['watched', isShare], ['digest', isDigest]];
+/// Which of a run's three values cannot be taken, by name and never by value: none, for a run that can be.
+export const unsound = (r) => SOUND.filter(([name, sound]) => !sound(r?.[name])).map(([name]) => name);
+
 /// A file as a run with no interruption writes it: its count of runs reused at 0, and nothing else touched. That count
 /// is the one thing in a file that going on from a record changes. (Its date, and the commit of the code as it stands,
 /// are those of the call that writes it.)
@@ -494,7 +524,7 @@ function fileRuns(file, plan, all) {
     for (const arm of REPLICATION_ARMS) {
       const block = by?.[arm];
       const n = seeds[1] - seeds[0] + 1;
-      for (const [value, sound] of [['custody', (x) => typeof x === 'number' && x >= 0 && x <= 1], ['watched', (x) => typeof x === 'number' && x >= 0 && x <= 1], ['digest', (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)]]) {
+      for (const [value, sound] of SOUND) {
         const list = block?.[value];
         if (!Array.isArray(list) || list.length !== n || !list.every(sound)) fail(`${where}.${arm}.${value}: not ${n} runs' ${value}, a seed each`);
       }
@@ -583,11 +613,12 @@ export function readingLines(file) {
     `Outcome ${o.number}: ${o.words}${/[.]$/.test(o.words) ? '' : '.'} (A lead before is ${o.a_lead_before_is}; its change is ${o.its_change_is}; what remains is ${o.what_remains_is}; the rise is ${o.the_rise_is}.)`,
     'What the team itself watches, as description:',
     ...names.map((name) => line(SAID[name], file.cell.watched_by_the_team[name])),
-    `The fourteen settings on the new code, ${range(file.settings[0].seeds)}: decentralized less central, custody over the run. Two carry a claim; the rest are description.`,
+    `The fourteen settings on the new code, ${range(file.settings[0].seeds)}: decentralized less central, custody over the run. On these seeds one carries a claim, ` +
+    'the station lost to 30 of the 50 drones; the rest are description, the baseline\'s entry among them, whose claim is the cell\'s.',
     ...file.settings.map((s) => `  ${s.name}: ${ahead(s.custody.decentralized_minus_central)}`),
     'The two claims, each with what the team itself watches there beside it, as description:',
-    ...file.settings.filter((s) => s.claim_rests_on_this).flatMap((s) => [
-      `  ${s.name}, ${range(s.the_claim.seeds)}: ${ahead(s.the_claim.decentralized_minus_central)}`,
+    ...file.settings.filter((s) => s.the_claim !== null).flatMap((s) => [
+      `  ${s.name}, ${range(s.the_claim.seeds)}${s.claim_rests_on_this ? '' : ', the cell\'s: what remains, read by the settings\' rule'}: ${ahead(s.the_claim.decentralized_minus_central)}`,
       `    watched by the team: ${ahead(s.the_claim.watched_by_the_team.decentralized_minus_central)}`,
     ]),
   ];
@@ -600,12 +631,15 @@ export const cacheHeader = (plan, binaries, scenarios) => ({ record: 'lead-repli
 export const cacheLine = (run, value) => JSON.stringify({ code: run.code, setting: run.setting, arm: run.arm, seed: run.seed, custody: value.custody, watched: value.watched, digest: value.digest });
 /// The line a failed run leaves in the record.
 export const failedLine = (run) => JSON.stringify({ failed: { code: run.code, setting: run.setting, arm: run.arm, seed: run.seed } });
+/// The line left in the record when what its runs read was found changed once they were made: `why` says what.
+export const spoiledLine = (why) => JSON.stringify({ spoiled: String(why) });
 
 /// The record of an interrupted run, read: `text` is the file, `header` what this run's record begins with, and
 /// `known` the keys of the plan's runs. Returns the runs it holds by key, and the text to keep: a last line cut short
 /// by the interruption is dropped (`torn`). Refused, and never reused: a record made by other binaries, or on other
 /// scenarios, or of another plan; a record in which a run failed (the addendum: the whole reading is made again); a
-/// line that is no run of the plan; and one run with two values.
+/// record whose runs read something that changed while they were made; a line that is no run of the plan, or whose
+/// custody, watch or digest cannot be taken; and one run with two values.
 export function readCache(text, header, known) {
   // A record with nothing in it holds no run, and is begun again by whoever reads it (`keep` is empty).
   if (text.trim() === '') return { runs: new Map(), keep: '', torn: false };
@@ -635,9 +669,15 @@ export function readCache(text, header, known) {
         'the cause is found and the whole reading is made again on the same seeds." Find the cause, move the record away, and every run is made again',
       );
     }
+    if (r.spoiled) {
+      fail(
+        `what the runs read changed while this record was made (${r.spoiled}). Any of its runs may have read what changed: ` +
+        'it is refused, and not reused. Move the record away, and every run is made again',
+      );
+    }
     const key = runKey(r);
     const value = { custody: r.custody, watched: r.watched, digest: r.digest };
-    if (!known.has(key) || typeof value.custody !== 'number' || typeof value.watched !== 'number' || typeof value.digest !== 'string') fail(`the record of runs, line ${i + 2}: not a run of the plan`);
+    if (!known.has(key) || unsound(value).length > 0) fail(`the record of runs, line ${i + 2}: not a run of the plan`);
     if (runs.has(key) && JSON.stringify(runs.get(key)) !== JSON.stringify(value)) fail(`the record of runs holds two values for the one run ${key}`);
     runs.set(key, value);
   });
@@ -646,11 +686,15 @@ export function readCache(text, header, known) {
 
 /// The status Windows gives a process ended by Ctrl-C, by Ctrl-Break or by the closing of its console.
 export const ENDED_WITH_ITS_CONSOLE = 0xc000013a;
-/// Whether a run that gave no figures was ended from outside, and did not fail by itself: it ended by a signal, or was
-/// killed by the tool as it stopped, or has the status above. `error` is what `execFile` gives. Such a run is an
-/// interruption: nothing is marked, and the same command goes on from the record. A run that exits by itself with an
-/// error, or cannot be started, or prints what is no summary, is a run that failed.
-export const cutShort = (error) => Boolean(error) && (typeof error.signal === 'string' || error.killed === true || error.code === ENDED_WITH_ITS_CONSOLE);
+/// The signals that stop a run from outside: the keys' interruption, a request to end, the console's closing, Windows'
+/// Ctrl-Break, and a kill. No other signal is one of them: a run that ends by a fault of its own (SIGSEGV, SIGABRT and
+/// the like) has failed.
+export const STOPPED_FROM_OUTSIDE = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK', 'SIGKILL'];
+/// Whether a run that gave no figures was stopped from outside, and did not fail of itself: it ended by one of the
+/// signals above, or has the status above. `error` is what `execFile` gives. Such a run is an interruption: nothing
+/// is marked, and the same command goes on from the record. A run that ends by any other signal, exits by itself with
+/// an error, cannot be started, or prints what is no summary, is a run that failed.
+export const cutShort = (error) => Boolean(error) && (STOPPED_FROM_OUTSIDE.includes(error.signal) || error.code === ENDED_WITH_ITS_CONSOLE);
 
 /// What a run's seconds are counted under: its code, setting and arm.
 export const timingKey = (r) => `${r.code} ${r.setting} ${r.arm}`;

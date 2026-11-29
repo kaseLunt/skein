@@ -10,10 +10,12 @@
 // make it. It refuses when its file exists, and no flag makes it again.
 //   node tools/metrics/lead-replication.mjs                 the run that counts: hours. In order: refuse if
 //                                                           docs/perf/why-decentralized/replication.json exists; refuse
-//                                                           uncommitted code or scenarios; stop if a file the study
-//                                                           runs differs from 4bef17a's; build both codes; the guard;
-//                                                           every run; derive, classify, write the file; and only then
-//                                                           print the reading
+//                                                           a setting of cargo's that sends a build elsewhere; refuse
+//                                                           uncommitted code, scenarios, tool or readings; stop if a
+//                                                           file the study runs differs from 4bef17a's; build both
+//                                                           codes; the guard; every run; hold what the runs read to
+//                                                           what they began on; derive, classify, write the file; and
+//                                                           only then print the reading
 //   node tools/metrics/lead-replication.mjs --trial         the same in miniature on seeds 1 to 12, written under
 //                                                           target/lead-replication/ and never under docs/. It checks
 //                                                           every value it makes against the committed study, and
@@ -29,6 +31,10 @@
 //   On any difference it says which value, stops, and nothing is written.
 // - While it runs it prints counts and time alone, to stderr. No custody, watch or difference is printed until the
 //   file is written.
+// - Every run opens its scenario and the tile from this worktree as it starts, over hours. So when the runs are made,
+//   and before anything is derived, written or printed, what they read is held again to what they began on: both
+//   binaries and each setting's scenario by hash, the two refusals of uncommitted code and of a changed study file,
+//   and the commit. On any difference nothing is written, no figure is printed, and the record is marked and refused.
 // - Each finished run is appended to a record under target/lead-replication/, and a run already there is not made
 //   again: an interrupted run goes on where it stopped. A record made by other binaries is refused. A run that fails
 //   is another matter: it is marked in the record, and the record is refused from then on (the addendum: the cause is
@@ -41,9 +47,10 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CODES, CODE_PATHS, OLD_COMMIT, OLD_PATHS, OUT, PLAN, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, clock,
-  cutShort, estimate, fail, failedLine, guardRuns, heldMismatches, mayWrite, parseArgs, planRuns, readCache, readingLines,
-  replicationFigures, replicationMismatches, runKey, settings, studyFiles, timingKey, withoutReuse,
+  CARGO_ELSEWHERE, CODES, CODE_PATHS, OLD_COMMIT, OLD_PATHS, OUT, PLAN, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader,
+  cacheLine, clock, cutShort, estimate, fail, failedLine, guardRuns, heldMismatches, mayWrite, parseArgs, planRuns, readCache,
+  readingLines, replicationFigures, replicationMismatches, runKey, settings, spoiledLine, studyFiles, timingKey, unsound,
+  withoutReuse,
 } from './lead-replication-lib.mjs';
 import { ARMS, BASELINE, FAMILIES, checkedStep, compactJson, limiter, runArgs, runFigures } from './why-decentralized-lib.mjs';
 
@@ -76,18 +83,29 @@ if (args.mode === 'verify') {
 if (args.mode === 'reading' && existsSync(OUT)) {
   fail(`${OUT} exists: the reading is made once, and nothing makes it again. --verify checks the file; --trial runs the tool on seeds of the study`);
 }
-const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
-// 2. The code as it stands is a commit's.
-const uncommitted = git('status', '--porcelain', '--', ...CODE_PATHS);
-if (uncommitted !== '') fail(`uncommitted changes under ${CODE_PATHS.join(', ')}: the code as it stands is a commit's\n${uncommitted}`);
-// 3. Both codes run the scenario files as they stand, so none the study runs may differ from the old commit's.
-try {
-  execFileSync('git', ['cat-file', '-e', `${OLD_COMMIT}^{commit}`], { stdio: 'ignore' });
-} catch {
-  fail(`this checkout does not have the commit ${OLD_COMMIT}: the old code cannot be built from it`);
+// Cargo is not to be sent elsewhere: both builds name their target directory, and a setting that would move it is
+// refused and not overridden.
+for (const name of CARGO_ELSEWHERE) {
+  if (process.env[name] !== undefined) fail(`${name} is set: both codes are built where the tool looks for them. Unset it`);
 }
-const moved = git('diff', '--name-only', OLD_COMMIT, 'HEAD', '--', ...studyFiles(read));
-if (moved !== '') fail(`a file the study runs differs between ${OLD_COMMIT} and this commit:\n${moved}`);
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
+/// Steps 2 and 3, asked before anything is built and asked again when the runs are made. `refuse` is how a
+/// difference is refused: at the start, as any refusal; at the end, with the record marked.
+function asCommitted(refuse) {
+  // 2. The code as it stands is a commit's, and so are the tool, the committed readings it holds each binary to, and
+  // cargo's configuration.
+  const uncommitted = git('status', '--porcelain', '--', ...CODE_PATHS);
+  if (uncommitted !== '') refuse(`uncommitted changes under ${CODE_PATHS.join(', ')}: the code as it stands is a commit's\n${uncommitted}`);
+  // 3. Both codes run the scenario files as they stand, so none the study runs may differ from the old commit's.
+  try {
+    execFileSync('git', ['cat-file', '-e', `${OLD_COMMIT}^{commit}`], { stdio: 'ignore' });
+  } catch {
+    refuse(`this checkout does not have the commit ${OLD_COMMIT}: the old code cannot be built from it`);
+  }
+  const moved = git('diff', '--name-only', OLD_COMMIT, 'HEAD', '--', ...studyFiles(read));
+  if (moved !== '') refuse(`a file the study runs differs between ${OLD_COMMIT} and this commit:\n${moved}`);
+}
+asCommitted(fail);
 
 // Past this line a build and a run begin. The tool's own tests ask for its refusals alone and set
 // `LEAD_REPLICATION_NO_RUN`: with it nothing is built or run, whatever a refusal above let through.
@@ -139,9 +157,12 @@ function kept(built) {
   return { path, exe: resolve(path), sha256: hash };
 }
 const commits = { old: git('rev-parse', '--verify', `${OLD_COMMIT}^{commit}`).trim(), new: git('rev-parse', '--verify', 'HEAD').trim() };
-execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });
+// One command for both codes, each from its own folder: the commit's own lock, and a target directory that is named,
+// so that no configuration of cargo's sends the build anywhere but where the binary is then looked for.
+const BUILD = ['build', '--release', '--locked', '-p', 'skein-cli', '--target-dir', 'target'];
+execFileSync('cargo', BUILD, { stdio: 'inherit' });
 console.error(`lead-replication: the old code, ${writeOldCode()} files of ${OLD_COMMIT}, is under ${OLD_DIR}`);
-execFileSync('cargo', ['build', '--release', '--locked', '-p', 'skein-cli', '--target-dir', 'target'], { stdio: 'inherit', cwd: OLD_DIR });
+execFileSync('cargo', BUILD, { stdio: 'inherit', cwd: OLD_DIR });
 const BIN = { old: kept(`${OLD_DIR}/target/release/skein${EXE}`), new: kept(`target/release/skein${EXE}`) };
 if (BIN.old.sha256 === BIN.new.sha256) fail('the two codes built one binary');
 console.log(`the old code, ${commits.old}: ${BIN.old.path}`);
@@ -178,7 +199,8 @@ process.on('exit', () => {
   for (const child of running) child.kill();
 });
 /// One run: its custody, its watch and its digest, and the seconds it took once it had a worker. A summary that names
-/// another arm or seed than was asked for is refused.
+/// another arm or seed than was asked for is refused, and so is one whose custody or watch is no share, or whose digest
+/// is none: a run that failed, said by the value's name and never by the value.
 const skein = (run) => limit(() => new Promise((done, failed) => {
   const from = performance.now();
   const child = execFile(BIN[run.code].exe, runArgs(scenarioOf.get(run.setting), run.arm, run.seed), { maxBuffer: 1 << 28 }, (error, stdout) => {
@@ -194,7 +216,9 @@ const skein = (run) => limit(() => new Promise((done, failed) => {
       }
       if (summary.arm !== ARMS[run.arm].run || summary.seed !== run.seed) fail(`the run ${runKey(run)} is named ${summary.arm}, seed ${summary.seed}`);
       const r = runFigures(summary);
-      done({ custody: r.custody, watched: r.watched, digest: r.final_digest, seconds: (performance.now() - from) / 1000 });
+      const value = { custody: r.custody, watched: r.watched, digest: r.final_digest };
+      if (unsound(value).length > 0) fail(`the run ${runKey(run)} gave no ${unsound(value).join(', ')} that can be taken`);
+      done({ ...value, seconds: (performance.now() - from) / 1000 });
     } catch (caught) {
       failed(caught);
     }
@@ -282,9 +306,30 @@ await Promise.all(runs.filter((run) => !had.has(runKey(run))).map(async (run) =>
   done += 1;
   progress(done === runs.length);
 }));
-for (const code of CODES) {
-  if (sha256(readFileSync(BIN[code].path)) !== BIN[code].sha256) fail(`${BIN[code].path} changed while the runs were made`);
+
+/// What the runs read is no longer what they began on: the record is marked, and refused from then on, since any of
+/// its runs may have read what changed. Nothing is written and no figure is printed.
+function spoiled(why) {
+  appendFileSync(allowed(RECORD), `${spoiledLine(why.split('\n')[0])}\n`);
+  return fail(`${why}\nThat is not what the runs began on. Nothing is written, and no figure is printed. ${RECORD} is marked, and is refused until it is moved away: every run is made again`);
 }
+/// Every run opened its scenario and the tile from this worktree when it started, over hours. So once the runs are
+/// made, and before anything is derived, written or printed, what they read is held to what they began on: the two
+/// binaries' copies and each setting's scenario by their hashes, the code as a commit's and the study's files as the
+/// old commit's by steps 2 and 3 again, and the commit itself.
+function stoodStill() {
+  for (const code of CODES) {
+    if (!existsSync(BIN[code].path) || sha256(readFileSync(BIN[code].path)) !== BIN[code].sha256) spoiled(`${BIN[code].path} changed while the runs were made`);
+  }
+  for (const s of all) {
+    const path = scenarioOf.get(s.key);
+    if (!existsSync(path) || sha256(readFileSync(path)) !== scenarioHash[s.key]) spoiled(`the scenario of ${s.key}, ${path}, changed while the runs were made`);
+  }
+  asCommitted(spoiled);
+  const head = git('rev-parse', '--verify', 'HEAD').trim();
+  if (head !== commits.new) spoiled(`the commit changed while the runs were made: it was ${commits.new} and is ${head}`);
+}
+stoodStill();
 
 // 7. Derive, classify, check the file against itself, write it, and only then print the reading.
 const now = new Date();
