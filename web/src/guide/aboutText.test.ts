@@ -134,6 +134,16 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
   test('against a central controller, what was run: the ideal baseline and every distinct step of the three families, two steps of the third being runs of the first, each on the same seeds, the station assigning at the drones’ own round, in scenes of one fleet and one count of vehicles', () => {
     const s = study();
     const [run] = AGAINST_CENTRAL;
+    // "The team here has no central controller": no scenario the repository commits has the station assign custody, and
+    // the model's default is the auction, so every scene the app opens runs with none.
+    const committed = readdirSync(join(ROOT, 'scenarios')).filter((f) => f.endsWith('.json'));
+    expect([committed.length > 0, committed.filter((f) => (json(`scenarios/${f}`) as { custody?: { allocation?: string } }).custody?.allocation !== undefined)]).toEqual([true, []]);
+    expect(text('crates/skein-model/src/params.rs')).toContain('allocation: Allocation::Auction,');
+    expect(run.startsWith('The team here has no central controller. ')).toBe(true);
+    // "The same scenes": each of the study's scenes is one the guide opens, in the tour or from its closing card.
+    const offered = new Set([...STEPS.map((x) => x.scenario), ...(readFileSync(join(HERE, 'Guide.tsx'), 'utf8').match(/scenario: '\/[a-z0-9-]+\.json'/g) ?? []).map((m) => m.slice("scenario: '".length, -1))]);
+    expect(s.scenes.map((x) => [x.path, offered.has(x.path.replace(/^scenarios/, ''))])).toEqual(s.scenes.map((x) => [x.path, true]));
+    expect(run).toContain('To see what that is worth, the same scenes were also run with the ground station deciding');
     expect(s.sweep.families.map((f) => f.key)).toEqual(['cut_off', 'valley_watch_contested', 'how_many_lose_the_station']);
     const [cutOff, , howMany] = s.sweep.families;
     // "14 settings": the baseline and every step of the three families, less the two steps of the third that are runs
@@ -171,6 +181,20 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     // "Are not measured": no scene above has another fleet, and the design's last words set the three aside by name.
     expect(text('docs/specs/2026-11-22-why-decentralized.md')).toMatch(/A scarcer fleet, vehicles that arrive during\s+a cut and drones that are lost are other questions\./);
     expect(AGAINST_CENTRAL[3]).toContain('A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.');
+    // "Which leaves an auction little to decide": the release note's own reading of why so little separates the arms, at
+    // this fleet and this many vehicles. It is a reading and no measurement, and the paragraph says no more than it.
+    expect(text('docs/releases/v0.3-why-decentralized.md')).toMatch(new RegExp(`Why so little separates the arms: ${s.fleet} drones to ${s.vehicles} vehicles[\\s\\S]{0,240}so an auction has little left to\\s+decide\\.`));
+    // Each of the two paragraphs is the sentences held above and no more, and the four paragraphs are all there are: a
+    // sentence or a paragraph added would be held to nothing here. The other two are held so in the tests below.
+    expect(run).toBe([
+      'The team here has no central controller.',
+      `To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: ${s.settings.length} settings, from a perfect network to the station cut off from all ${s.fleet} drones, on ${s.seeds} seeds each.`,
+    ].join(' '));
+    expect(AGAINST_CENTRAL[3]).toBe([
+      `These scenes fly ${s.fleet} drones over ${s.vehicles} vehicles, which leaves an auction little to decide.`,
+      'A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
+    ].join(' '));
+    expect(AGAINST_CENTRAL.length).toBe(4);
   });
 
   test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the team’s custody higher by more than two standard errors, seed against seed, and no lead beyond two in this reading; and the controller’s arms not told apart at any cell a claim rests on', () => {
@@ -266,6 +290,11 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([undisturbed.step, undisturbed.window_s]).toEqual([0, null]);
     expect(arms.filter((arm) => JSON.stringify(s.alone.by_seed.watched[arm]) === JSON.stringify(undisturbed.by_seed.watched[arm]))).toEqual(['decentralized']);
     expect(alone).toContain(`The team went on as before: what its own drones were watching was the same as with no break, on every one of the ${s.watch!.seeds_equal} seeds.`);
+    // The paragraph is those two sentences and no more.
+    expect(alone).toBe([
+      'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing.',
+      `The team went on as before: what its own drones were watching was the same as with no break, on every one of the ${s.watch!.seeds_equal} seeds.`,
+    ].join(' '));
   });
 
   test('instructions sent again until every drone has them, the climb to relay in the one scenario that sets it, and the console saying of both what the station has heard, each by premise', () => {
