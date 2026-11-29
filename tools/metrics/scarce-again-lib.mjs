@@ -680,12 +680,12 @@ export function theRestCarryTheClaim(rest, detected) {
 /// Beside question 1, three sentences, each by its rule. `fromTheOpening`, `beforeTheOpening` and `watch` are the
 /// sides of decentralized less central by custody from the opening to the end, by custody before the opening, and by
 /// what the team itself watches over the run; `claim` is the claim's own side.
-/// - The documents say the controller allocates better only if its lead holds from the opening on.
+/// - The documents say the controller allocates better only if its lead holds from the opening on: that is a leave to
+///   say it, which the tool gives or withholds, and no sentence the tool says.
 /// - A lead before the opening is said to be in the search.
 /// - A lead in the picture where the watch's contrast over the run is within two standard errors is said to be in
 ///   what reaches the station.
 export const BESIDE_ONE = {
-  allocates: 'the controller allocates better',
   search: 'a lead before the opening is in the search',
   station: 'a lead in the picture is in what reaches the station',
 };
@@ -694,7 +694,6 @@ export function besideQuestionOne({ claim, fromTheOpening, beforeTheOpening, wat
   return {
     the_documents_may_say_the_controller_allocates_better: fromTheOpening === 'below zero',
     said: [
-      ...(fromTheOpening === 'below zero' ? [BESIDE_ONE.allocates] : []),
       ...(beforeTheOpening === 'below zero' ? [BESIDE_ONE.search] : []),
       ...(claim === 'below zero' && watch === 'no' ? [BESIDE_ONE.station] : []),
     ],
@@ -749,9 +748,12 @@ export function againstTheAuction({ q3, q4 }) {
 /// What counts against scarcity being the reason: question 4's difference from fifty drones not beyond two standard
 /// errors above zero, where sixty seeds could have shown one point. Where they could not, the study cannot tell
 /// whether scarcity is the reason at that size. `side` is the difference's, and `could` whether its seeds could have
-/// shown one point.
+/// shown one point. What counts against a reason does not say the reason is not one: the words keep to the addendum's,
+/// that this counts against it, and that if scarcity is not the reason it takes a task that changes.
 export const SCARCITY = {
-  against: 'question 4 is not larger where the fleet is scarce than at fifty drones, where its seeds could have shown one point: scarcity is not the reason, and it takes a task that changes, which is the next slice',
+  against:
+    'question 4\'s difference from fifty drones is not beyond two of its standard errors above zero, where its seeds could have shown one point: ' +
+    'that counts against scarcity being the reason, and if scarcity is not the reason it takes a task that changes, which is the next slice',
   cannot_tell: 'the study cannot tell whether scarcity is the reason at that size',
 };
 export function againstScarcity({ side, could }) {

@@ -687,7 +687,7 @@ test('beside question 1: the controller allocates better only if its lead holds 
     'A lead before the opening is said to be in the search.',
     'A lead in the picture where the watch\'s contrast over the run is within two standard errors is said to be in what reaches the station.',
   );
-  assert.deepEqual(BESIDE_ONE, { allocates: 'the controller allocates better', search: 'a lead before the opening is in the search', station: 'a lead in the picture is in what reaches the station' });
+  assert.deepEqual(BESIDE_ONE, { search: 'a lead before the opening is in the search', station: 'a lead in the picture is in what reaches the station' });
   let count = 0;
   for (const claim of LETTERS) {
     for (const from of LETTERS) {
@@ -696,7 +696,8 @@ test('beside question 1: the controller allocates better only if its lead holds 
           const got = besideQuestionOne({ claim: SIDE[claim], fromTheOpening: SIDE[from], beforeTheOpening: SIDE[before], watch: SIDE[watch] });
           // Decentralized less central: the controller's side is below zero.
           assert.equal(got.the_documents_may_say_the_controller_allocates_better, from === 'B', `${claim}${from}${before}${watch}`);
-          assert.deepEqual(got.said, [...(from === 'B' ? [BESIDE_ONE.allocates] : []), ...(before === 'B' ? [BESIDE_ONE.search] : []), ...(claim === 'B' && watch === 'N' ? [BESIDE_ONE.station] : [])], `${claim}${from}${before}${watch}`);
+          // "Only if" gives leave to say the controller allocates better, and says nothing; the other two are said.
+          assert.deepEqual(got.said, [...(before === 'B' ? [BESIDE_ONE.search] : []), ...(claim === 'B' && watch === 'N' ? [BESIDE_ONE.station] : [])], `${claim}${from}${before}${watch}`);
           count += 1;
         }
       }
@@ -704,7 +705,7 @@ test('beside question 1: the controller allocates better only if its lead holds 
   }
   assert.equal(count, 81);
   // Three of them, said out: a lead that holds; one that is all in the search; one that is in what reaches the station.
-  assert.deepEqual(besideQuestionOne({ claim: 'below zero', fromTheOpening: 'below zero', beforeTheOpening: 'no', watch: 'below zero' }), { the_documents_may_say_the_controller_allocates_better: true, said: ['the controller allocates better'] });
+  assert.deepEqual(besideQuestionOne({ claim: 'below zero', fromTheOpening: 'below zero', beforeTheOpening: 'no', watch: 'below zero' }), { the_documents_may_say_the_controller_allocates_better: true, said: [] });
   assert.deepEqual(besideQuestionOne({ claim: 'below zero', fromTheOpening: 'no', beforeTheOpening: 'below zero', watch: 'below zero' }), { the_documents_may_say_the_controller_allocates_better: false, said: ['a lead before the opening is in the search'] });
   assert.deepEqual(besideQuestionOne({ claim: 'below zero', fromTheOpening: 'no', beforeTheOpening: 'no', watch: 'no' }).said, ['a lead in the picture is in what reaches the station']);
   assert.throws(() => besideQuestionOne({ claim: 'no', fromTheOpening: 'no', beforeTheOpening: 'no' }), /no side to read beside question 1/);
@@ -788,6 +789,9 @@ test('what counts against scarcity being the reason, over every reading of quest
     'If scarcity is not the reason, it takes a task that changes, which is the next slice, and that is said.',
   );
   assert.ok(SCARCITY.against.includes('it takes a task that changes, which is the next slice') && SCARCITY.cannot_tell === 'the study cannot tell whether scarcity is the reason at that size');
+  // What counts against a reason is said as that, and the reason is not said to be none: "if scarcity is not the reason".
+  assert.ok(SCARCITY.against.includes('that counts against scarcity being the reason, and if scarcity is not the reason it takes a task that changes'));
+  assert.equal(/(^|: )scarcity is not the reason/.test(SCARCITY.against), false);
   const table = {
     'A true': { counts_against_scarcity: false, said: null },
     'A false': { counts_against_scarcity: false, said: null },
@@ -1613,7 +1617,7 @@ test('the reading is made whole from the runs: four claims, each with its three 
   assert.deepEqual(one.beside_it_as_description.without_live_order[12], { decentralized: 1, central: 0.03125 });
   assert.deepEqual(Object.keys(one.read_beside_it), ['the_documents_may_say_the_controller_allocates_better', 'said']);
   // As made up the controller leads from the opening on, before it, and in the watch.
-  assert.deepEqual(one.read_beside_it, { the_documents_may_say_the_controller_allocates_better: true, said: [BESIDE_ONE.allocates, BESIDE_ONE.search] });
+  assert.deepEqual(one.read_beside_it, { the_documents_may_say_the_controller_allocates_better: true, said: [BESIDE_ONE.search] });
 
   // Beside the window's three: custody over the 600 s after the cut, and the truth's count inside the window, of
   // vehicles with a drone on them and of drones on a vehicle already fully held, from the two partial runs' totals.
@@ -1686,7 +1690,7 @@ test('a claim worked by hand, and its outcome where the fleets or the two measur
   // The fleets are one to the letter, so no pair differs, and no sentence may set two apart.
   assert.deepEqual(Object.values(one.between_fleets).map((p) => [p.mean, p.standard_error, p.a_sentence_may_say_the_two_fleets_differ]), Array(3).fill([0, 0, false]));
   // The lead holds from the opening on, and before it.
-  assert.deepEqual(one.read_beside_it.said.slice(0, 2), [BESIDE_ONE.allocates, BESIDE_ONE.search]);
+  assert.deepEqual([one.read_beside_it.the_documents_may_say_the_controller_allocates_better, one.read_beside_it.said[0]], [true, BESIDE_ONE.search]);
 
   // Not one answer across the scarce range: by the watch inside the window the central arm is 1/4 above each for
   // itself at sixteen drones and 1/4 below at twelve, on every seed. The pooled claim is nothing at all, and not shown.
