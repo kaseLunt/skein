@@ -751,19 +751,20 @@ run began.
 ### The run
 
 Once. It began at 22:33 on 2026-11-28 and ended at 03:15 on the 29th: 8,760 runs in one pass, none stopped and made
-again, 4 h 42 min. The times are the run's own log's, which is not committed: the file holds the date, the count of
-runs and that none came from an interrupted run. The guard held first, 40 runs and 80 values, each the committed
+again, 4 h 42 min. The times are from the shell that started the run and the tool's own progress lines, neither of
+which is committed: the file holds the date, the count of runs and that none came from an interrupted run. The guard held first, 40 runs and 80 values, each the committed
 study's. The new code is `a087df1` and the old is `4bef17a`, and the file names each binary by its SHA-256. The file
 was committed as the tool wrote it, in a commit of its own (`7dc4d36`) before the commit that holds this section,
 and a test holds it to its bytes.
 
 Who did what, said plainly. This project is built by agents under one author
 ([how it was built](../how-it-was-built.md)), and every commit here has that one author. The tool was built by one
-agent, which ran it only as a trial. A second agent reviewed the tool before the run. The run was started from the
-session that directs the work, by neither of them, and that is what the addendum's "someone else" comes to here.
+agent, which ran it only as a trial. A second agent reviewed the tool before the run. The run was started by the
+lead agent, the one that directs the others, and by neither of those two. That is what the addendum's "someone
+else" comes to here: another agent, and no other person.
 
-It was read twice. The first reading was written down in that session from the figures the tool printed, before the
-file was opened. The second was made by a fresh agent that was given the rule and the file and not the first
+It was read twice. The first reading was written down by the lead agent from the figures the tool printed, before
+the file was opened. The second was made by a fresh agent that was given the rule and the file and not the first
 reading, from the file's per-seed values and with none of the tool's code. They give the same outcome and the same
 two claims, and no figure differs. That is independence of what each was shown, and not of people, and neither
 reading is a committed file. What anyone can check is the arithmetic.
@@ -775,7 +776,7 @@ left out, the share and the counts of signs) are computed by a test,
 The file holds no seed beside a run, only each block's range and its values in seed order. So sixteen runs of the
 cell were made again on the two binaries, in both arms, at seeds 3001, 3137, 3240, 3241 and 3480 on the new code and
 3001, 3300 and 3480 on the old. Each gives the file's digest, custody and watch at that seed's place. Those runs are
-not committed, and any of them can be made again. On the code as it stands,
+not committed, and any of them can be made again. On the code at `a087df1`,
 `./target/release/skein run --scenario scenarios/valley-watch.json --seed 3137 --team-watch true` prints the
 `final_digest` that is the 137th of `cell.by_seed.new.decentralized.digest`, and with `--allocation central` the
 137th of the central arm's.
@@ -848,8 +849,10 @@ the study's sixty seeds, had 0.0012 for what remains. The figure quoted from her
 
 "Not told apart at any", under Question 1 of the fourth reading, was true of sixty seeds. On these the two arms are
 told apart at one setting, and it is the one the fourth reading's correction had as likely and not shown. Why the
-controller holds more there is not measured here. The code before the repair was not run there, so nothing is said
-of what the repair did to that lead: the first outcome is the baseline's.
+controller holds more there is not measured here. On these seeds the code before the repair was not run there, so
+this reading says nothing of what the repair did to that lead: the first outcome is the baseline's. On the study's
+sixty seeds, where both codes ran there, the lead is not shown to have moved (+0.0023 ± 0.0038, in the table of
+every setting above).
 
 ### The fourteen settings, as description
 

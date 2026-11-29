@@ -714,5 +714,6 @@ what follows from it.)
 repair is shown there, 0.0030 ± 0.0004, and so is its fall, 0.0023 ± 0.0004. What remains, 0.0007 ± 0.0004 on the
 controller's side, is not shown where 0.0010 could have been: on a perfect network the repair accounts for the
 lead, to within what those seeds can show. With the station lost to 30 of the 50 drones the controller is shown
-ahead on 240 of those seeds, by 0.0051 ± 0.0015, so "ahead in no setting now", above, is true of the sixty seeds.
+ahead on 240 of those seeds, by 0.0051 ± 0.0015, while what the team itself watches is not shown to differ there,
+so "ahead in no setting now", above, is true of the sixty seeds.
 [The study's design note](2026-11-22-why-decentralized.md#the-fifth-reading-read) has the reading.)

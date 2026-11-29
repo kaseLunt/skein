@@ -1224,6 +1224,24 @@ test('the reading’s further figures, as the documents give them: the arms’ m
   assert.deepEqual([custody.length, custody.filter((s) => s.mean < 0).length, watched.filter((s) => s.mean > 0).length, watched.filter((s) => Math.abs(s.ratio) > 2).length], [14, 13, 14, 0]);
   const could = custody.map((s) => DETECTABLE_SE * s.se);
   assert.deepEqual([Math.min(...could).toFixed(5), Math.max(...could).toFixed(5)], ['0.00094', '0.00890']);
-  // The runs: 8,160 on seeds no file had named, and 600 on the review's, kept apart.
-  assert.deepEqual([file.about.runs.cell + file.about.runs.settings, file.about.runs.seen, file.about.runs.total], [8160, 600, 8760]);
+  // The runs, counted from the arrays and not from the file's own counts: 8,160 on seeds no file had named (the cell on
+  // both codes, and the thirteen settings beside the baseline, whose runs are the cell's first 240), and 600 on the
+  // review's, kept apart.
+  const runsIn = (bySeed) => Object.values(bySeed).reduce((a, arm) => a + arm.custody.length, 0);
+  const cellRuns = runsIn(old) + runsIn(now);
+  const settingRuns = file.settings.filter((s) => s.key !== 'ideal_baseline').reduce((a, s) => a + runsIn(s.by_seed), 0);
+  const seen = file.seen.cell.by_seed;
+  const seenRuns = runsIn(seen.old) + runsIn(seen.new) + runsIn(file.seen.station_lost_to_30.by_seed);
+  assert.deepEqual([cellRuns, settingRuns, cellRuns + settingRuns, seenRuns, cellRuns + settingRuns + seenRuns], [1920, 6240, 8160, 600, 8760]);
+  assert.deepEqual([file.about.runs.cell, file.about.runs.settings, file.about.runs.seen, file.about.runs.total], [cellRuns, settingRuns, seenRuns, 8760]);
+
+  // The review's seeds, which enter no figure above: the central arm's own change there, and what the team itself
+  // watches with the station lost to 30 over the review's sixty seeds and the study's sixty together, which is the
+  // figure the design note's correction of 2026-11-28 gives.
+  assert.equal(pm(stat(less(seen.new.central.custody, seen.old.central.custody))), '0.00069 ± 0.00058');
+  const study = JSON.parse(readFileSync(join(root, 'docs/perf/why-decentralized/sweep.json'), 'utf8'));
+  const studied = study.families.find((f) => f.key === 'how_many_lose_the_station').points.find((p) => p.step === 30).by_seed.watched;
+  const reviewed = file.seen.station_lost_to_30.by_seed;
+  const together = stat([...less(studied.decentralized, studied.central), ...less(reviewed.decentralized.watched, reviewed.central.watched)]);
+  assert.deepEqual([together.n, `${together.mean.toFixed(4)} ± ${together.se.toFixed(4)}`], [120, '0.0002 ± 0.0015']);
 });
