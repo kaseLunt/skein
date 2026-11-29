@@ -559,7 +559,8 @@ reading had it within two at every setting. It is description in every cell, and
   2026-11-29: it has been, by the fifth addendum below, and [it is the first of that addendum's
   outcomes](#the-fifth-reading-read): the repair accounts for the lead, to within what 480 seeds can show. With the
   station lost to 30 of the 50 drones the controller is shown ahead on 240 seeds, so the lead there that this
-  correction has as likely and not shown is now shown.
+  correction has as likely and not shown is now shown. The reviewer's runs told above, which were not committed,
+  have been made again and are in `replication.json` under `seen`, kept apart from the reading.
 - It does not say the auction is as good as the exact assignment. It says that in these scenes, fifty drones to
   twelve vehicles, a difference is not shown at sizes of 0.0023 to 0.0165 of custody, and at the baseline a lead of
   the old size is at the edge of what the cell shows.
@@ -750,20 +751,34 @@ run began.
 ### The run
 
 Once. It began at 22:33 on 2026-11-28 and ended at 03:15 on the 29th: 8,760 runs in one pass, none stopped and made
-again, 4 h 42 min. The guard held first, 40 runs and 80 values, each the committed study's. The new code is `a087df1`
-and the old is `4bef17a`, and the file names each binary by its SHA-256. Whoever built the tool ran it only as a
-trial, and the run was made by someone else after the tool's review, as the addendum asks. The file was committed as
-the tool wrote it (`7dc4d36`), before anything here was written, and a test holds it to its bytes.
+again, 4 h 42 min. The times are the run's own log's, which is not committed: the file holds the date, the count of
+runs and that none came from an interrupted run. The guard held first, 40 runs and 80 values, each the committed
+study's. The new code is `a087df1` and the old is `4bef17a`, and the file names each binary by its SHA-256. The file
+was committed as the tool wrote it, in a commit of its own (`7dc4d36`) before the commit that holds this section,
+and a test holds it to its bytes.
 
-It was read twice. The first reading was written down from the figures the tool printed, before the file was opened.
-The second was made by a reader who had not seen the first, from the file's per-seed values and with none of the
-tool's code. They give the same outcome and the same two claims, and no figure differs. Neither reading is a
-committed file. What anyone can check is the arithmetic: `node tools/metrics/lead-replication.mjs --verify`
-recomputes every derived figure from the per-seed values, and CI runs it.
+Who did what, said plainly. This project is built by agents under one author
+([how it was built](../how-it-was-built.md)), and every commit here has that one author. The tool was built by one
+agent, which ran it only as a trial. A second agent reviewed the tool before the run. The run was started from the
+session that directs the work, by neither of them, and that is what the addendum's "someone else" comes to here.
+
+It was read twice. The first reading was written down in that session from the figures the tool printed, before the
+file was opened. The second was made by a fresh agent that was given the rule and the file and not the first
+reading, from the file's per-seed values and with none of the tool's code. They give the same outcome and the same
+two claims, and no figure differs. That is independence of what each was shown, and not of people, and neither
+reading is a committed file. What anyone can check is the arithmetic.
+`node tools/metrics/lead-replication.mjs --verify` recomputes every figure the file holds from its per-seed values,
+and CI runs it. The figures below that the file does not hold (the central arm's own change, the halves, the seeds
+left out, the share and the counts of signs) are computed by a test,
+`node --test tools/metrics/lead-replication.test.mjs`.
 
 The file holds no seed beside a run, only each block's range and its values in seed order. So sixteen runs of the
 cell were made again on the two binaries, in both arms, at seeds 3001, 3137, 3240, 3241 and 3480 on the new code and
-3001, 3300 and 3480 on the old. Each gives the file's digest, custody and watch at that seed's place.
+3001, 3300 and 3480 on the old. Each gives the file's digest, custody and watch at that seed's place. Those runs are
+not committed, and any of them can be made again. On the code as it stands,
+`./target/release/skein run --scenario scenarios/valley-watch.json --seed 3137 --team-watch true` prints the
+`final_digest` that is the 137th of `cell.by_seed.new.decentralized.digest`, and with `--allocation central` the
+137th of the central arm's.
 
 ### The cell
 
@@ -798,8 +813,9 @@ the study's sixty seeds, had 0.0012 for what remains. The figure quoted from her
   seed left out, what remains reads between 1.59 and 1.94 standard errors. With the two seeds left out where the
   team is furthest ahead, 3212 and 3195, it reads −0.00076 ± 0.00036, which is 2.10 and would be the second outcome,
   the repair accounting for part of the lead. No seed is dropped. This says how near the line is, and no more.
-- **By the means the change is 78 % of the lead before.** No rule was set for a share and none is claimed. The rest
-  is what remains, which is not shown either way.
+- By the means the change is 78 % of the lead before, and two standard errors either side of that share run from
+  54 % to 101 %. No rule was set for a share and none is claimed. The rest is what remains, which is not shown
+  either way.
 - **The rise is not the change, because the controller's custody rose too.** The team's rose by 0.00322. The central
   arm's rose by 0.00092 ± 0.00032 on the same seeds, which is 2.9 standard errors, and the lead fell by the
   difference. The fourth reading had no arm with a controller shown to have moved in any setting. On these seeds, at
@@ -822,7 +838,8 @@ the study's sixty seeds, had 0.0012 for what remains. The figure quoted from her
 - **The baseline.** What remains in the cell, read by the settings' rule on its 480 seeds, is −0.00065 ± 0.00037.
   Neither arm is shown ahead, where a lead of 0.00103 could have been. By what the team itself watches it is
   +0.00032 ± 0.00041, where 0.00115 could have been shown.
-- **The station lost to 30 of the 50 drones.** On seeds 3001 to 3240 it is −0.00509 ± 0.00154, which is 3.3
+- **The station lost to 30 of the 50 drones**, for 240 s of a 720 s run, with custody taken over the whole run. On
+  seeds 3001 to 3240 it is −0.00509 ± 0.00154, which is 3.3
   standard errors, with the team lower in 150 seeds of 240. **The controller is shown ahead**, by half a point of
   custody in the operator's picture: 0.72582 against the team's 0.72073. A lead of 0.00430 could have been shown. By
   what the team itself watches the two are not told apart there: +0.00135 ± 0.00102, where 0.00284 could have been
@@ -831,7 +848,8 @@ the study's sixty seeds, had 0.0012 for what remains. The figure quoted from her
 
 "Not told apart at any", under Question 1 of the fourth reading, was true of sixty seeds. On these the two arms are
 told apart at one setting, and it is the one the fourth reading's correction had as likely and not shown. Why the
-controller holds more there is not measured here.
+controller holds more there is not measured here. The code before the repair was not run there, so nothing is said
+of what the repair did to that lead: the first outcome is the baseline's.
 
 ### The fourteen settings, as description
 

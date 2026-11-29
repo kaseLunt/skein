@@ -52,8 +52,9 @@ it lasts more than 300 ticks. "Custody" with no qualifier is custody in the oper
 > the rule for reading was written, and a review's runs on other seeds gave a smaller change. So the cell was read
 > again on 480 seeds nothing had read, by a rule committed first. The lead was there before the repair,
 > 0.0030 ± 0.0004 of custody. It fell by 0.0023 ± 0.0004, and what remains, 0.0007 ± 0.0004 on the controller's
-> side, is not shown where 0.0010 would have been: the repair accounts for the lead, to within what those seeds can
-> show. With the station lost to 30 of the 50 drones the controller is shown ahead, by 0.0051 ± 0.0015.
+> side, is not shown where 0.0010 could have been: on a perfect network the repair accounts for the lead, to within
+> what those seeds can show. With the station lost to 30 of the 50 drones the controller is shown ahead on the code
+> as it stands, by 0.0051 ± 0.0015, and what the team itself watches is not shown to differ there.
 
 **Why now.** The design note gives three reasons, each written before the rule was built (`614a1d2`).
 
@@ -684,21 +685,24 @@ table, with each arm's custody and the seeds on each side.
   it.
 - The change is beyond two standard errors in eleven of the fourteen. It is not at Cut Off's 60 s and 120 s, nor at
   k = 30.
-- **k = 30 is the least settled.** With the station lost to 30 of the 50 drones it is the one setting where the
-  team's custody is lower than it was (−0.0008 ± 0.0033), its lead is not shown to have moved, and what remains is the
-  largest of the fourteen, −0.0056 ± 0.0034, which is 1.7 of its standard errors: sixty seeds cannot tell it from a
-  real lead. The review ran sixty further seeds of that setting, uncommitted as its other runs are, and the design
-  note's correction of 2026-11-28 reports them: −0.0052 ± 0.0032 there, the same size again and within two standard
-  errors by itself, and −0.0054 ± 0.0023 on the 120 together, which is beyond two on a pool that holds the sixty
-  seeds this setting was picked out on. A lead there is likely and is not shown. By what the team itself watches the two arms do not differ there
-  (+0.0002 ± 0.0015, the same correction). "Not told apart in any setting" is true of sixty seeds.
+- **k = 30 was the least settled on sixty seeds.** With the station lost to 30 of the 50 drones it is the one setting
+  where the team's custody is lower than it was (−0.0008 ± 0.0033), its lead is not shown to have moved, and what
+  remains is the largest of the fourteen, −0.0056 ± 0.0034, which is 1.7 of its standard errors: sixty seeds cannot
+  tell it from a real lead. The review ran sixty further seeds of that setting (made again since, and in
+  `replication.json` under `seen`), and the design note's correction of 2026-11-28 reports them: −0.0052 ± 0.0032
+  there, the same size again and within two standard errors by itself, and −0.0054 ± 0.0023 on the 120 together,
+  which is beyond two on a pool that holds the sixty seeds this setting was picked out on. On those seeds a lead
+  there was likely and not shown. On 240 seeds nothing had read it is shown, −0.00509 ± 0.00154 (above). By what the
+  team itself watches the two arms do not differ on the 120 (+0.0002 ± 0.0015, the same correction), and are not
+  shown to on the 240. "Not told apart in any setting" is true of sixty seeds.
 - What a cell could have shown, at 2.8 of its standard errors, runs from 0.0023 at k = 50 to 0.0165 at k = 45.
 
 **Arm by arm.** Each arm's custody in the fourth reading less the same seed's in the third.
 
 - The decentralized team rose beyond two standard errors in twelve of the fourteen settings. It did not at Cut Off's
   120 s (+0.0029 ± 0.0017) or at k = 30.
-- No arm with a controller is shown to have moved in any setting. The central arm's change is below zero in thirteen
+- On these sixty seeds no arm with a controller is shown to have moved in any setting (on the 480 read since, the
+  central arm's custody rose at the baseline, by 0.00092 ± 0.00032). The central arm's change is below zero in thirteen
   of the fourteen, from −0.0003 to −0.0062, each within two standard errors. At the baseline the lead fell by 0.0030,
   of which 0.0025 is the team's rise and 0.0005 is the central arm's fall, which is not shown.
 - Where every order arrives the three arms with a controller still end on one state digest in 60 of 60 seeds
@@ -707,8 +711,8 @@ table, with each arm's custody and the seeds on each side.
 **Questions 1 to 3, by their own rules.** The fourth addendum fixed, before the run, how question 1's answer could
 change: only if the team were ahead beyond two standard errors at more than one step of a family.
 
-- *Question 1, does the team hold more than the central arm as disruption grows: no, at no step, and the central arm
-  leads at none.* The answer changes for no family. What changed is what the third reading said beside it. By what
+- *Question 1, does the team hold more than the central arm as disruption grows: on the study's sixty seeds, no, at
+  no step, and the central arm leads at none.* The answer changes for no family. What changed is what the third reading said beside it. By what
   the team itself watches, as description, decentralized minus central is within two standard errors at every
   setting, as it was: −0.0010 to +0.0004, where the third reading had −0.0031 to −0.0015. That range moved, and the
   two ranges alone say more than the move bears. By that measure the change is beyond two standard errors at no
@@ -822,7 +826,7 @@ picture's alt text names, holds the page to what the alt text says is on it, and
 | An operator's order is still matched by name | The spec's §5.3 is not built. On Crossing seed 3, high priority on a name that stands for one vehicle at the station and another at a drone gives the name's second slot on both, over 400 m apart (`crossing_parity_inputs_change_the_digest_and_do_what_they_are_for`) | §5.3: a high-priority reference that carries the station's estimate |
 | The tracker still lets a passing vehicle capture a track | Not in this slice. The rule makes the team recover when that leaves two custodians on one vehicle. It does not stop it | Association through a pass, a slice of its own |
 | The constants' choice is inside the seeds' noise | §5, points 1 to 3. On the rehearsal the chosen point and the proposed one differ in row 7 alone | A larger tuning set. Not planned |
-| The repair accounts for the controller's lead only to within what 480 seeds can show, and the controller is ahead with the station lost to 30 of the 50 drones | On seeds nothing had read (§8, "Read again on other seeds"): the lead before −0.00295 ± 0.00040, its change +0.00230 ± 0.00045, and what remains −0.00065 ± 0.00037, not shown where 0.00103 would have been. With the station lost to 30 of the 50, −0.00509 ± 0.00154 on 240 seeds, and what the team itself watches not told apart | About 1,200 seeds for a remainder of that size, under an addendum of its own. For the half point, arms that separate the exact assignment, hysteresis and the fused picture. Neither is planned |
+| The repair accounts for the controller's lead only to within what 480 seeds can show, and the controller is ahead with the station lost to 30 of the 50 drones | On seeds nothing had read (§8, "Read again on other seeds"): the lead before −0.00295 ± 0.00040, its change +0.00230 ± 0.00045, and what remains −0.00065 ± 0.00037, not shown where 0.00103 could have been. With the station lost to 30 of the 50, −0.00509 ± 0.00154 on 240 seeds, and what the team itself watches not told apart | About 1,200 seeds for a remainder of that size, under an addendum of its own. For the half point, arms that separate the exact assignment, hysteresis and the fused picture. Neither is planned |
 | The scarce-fleet study is not run, and its pilot's seeds have been seen once | Its design note's addendum stops it, and its tool refuses `--pilot` and `--behaviour` on this code, with `--check` and without (§9). At sixteen and twelve drones this slice counts duties and computed no custody or watch on the study's seeds. On the pilot's seeds the team's watch on the changed arms was printed once, on 2026-11-25, and not kept (§3) | A second addendum that defines the family again, which says so and takes its new pilot on other seeds or says why not |
 | What the count of resolutions covers | Every claim a drone's round read, in rounds under a live order too, where the reading decides nothing. Not the order's own resolutions at a drone, and not the station's of a heartbeat. The reading by name beside it is made inside the new run, and is not exactly what the old code read | A count at readers 2 and 3 |
 | The rule's own cost in the tick is not measured apart | The count's is (§3). The M2c tick gate was read again on the merged tree and holds: 1.950 ms on Valley Watch (contested) against 3.0 ms, the best of five on 2026-11-28 (`docs/perf/identity/wasm-tick-merged.json`). The count's readings, 1.978 ms before it and 2.009 ms with it, were made on another day, and the three are within a day's spread of each other | The code before the rule and the code after it timed in one session |
@@ -885,7 +889,9 @@ scarce-fleet study asks. This slice computed no custody there on the study's see
 so. The cell could have shown 0.0035 and the old lead was 0.0032. A reader shown only "−0.0002 ± 0.0012" should not
 conclude the lead is gone. What is a finding is the rise: on the same sixty seeds the team's custody rose by
 +0.0025 ± 0.0009. The difference moved by +0.0030 ± 0.0013, which passed the rule, on the weaker test: it could be
-relied on to show only a change of 0.0037 or more, and the lead was 0.0032 (§8). For questions 2 and 3 the answer is
+relied on to show only a change of 0.0037 or more, and the lead was 0.0032 (§8). On the 480 seeds read since, the
+cell could have shown 0.0010 and reads 0.0007 on the controller's side: still not "no difference", and no longer a
+null the size of the old lead. For questions 2 and 3 the answer is
 the v0.3
 note's: the cells are tight, and the measure cannot see what a cut-off drone does until the cut is over.
 
@@ -920,8 +926,8 @@ half of the long duplicates remain under jamming for a reason that is inferred a
 it was what the note said of the lead on sixty seeds: a change of 2.3 standard errors, by a test that could not be
 relied on to show a change the size of the lead, with forty of the seeds read for the team before the rule for
 reading was set. Read again on 480 seeds the change is 5.1. What is weak now is the remainder: 1.8 standard errors
-on the controller's side, which those seeds cannot tell from none or from a lead a fifth the size of the old one,
-in one world, and two chosen seeds from the outcome in which the repair accounts for part of the lead.
+on the controller's side, which those seeds cannot tell from none, nor from a lead of 0.0014, nearly half the old
+one, in one world, and two chosen seeds from the outcome in which the repair accounts for part of the lead.
 Next is the choice of
 10 m: the rule's sentence was read after the grid was seen, and the figure does not tell 10 m from 20 m.
 

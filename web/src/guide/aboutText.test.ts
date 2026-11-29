@@ -65,6 +65,7 @@ function study(file = 'docs/perf/why-decentralized/sweep.json') {
     `on ${again.cellSeeds} of them`,
     `had led by ${again.points(again.file.cell.custody.the_lead_before).toFixed(2)} points of custody`,
     `the gap was ${again.points(again.file.cell.custody.what_remains).toFixed(2)} points`,
+    `a gap of ${again.couldShow(again.file.cell.custody.what_remains).toFixed(2)} could have shown`,
     `cut off from ${again.cut} of the ${fleet} drones, on ${again.lostSeeds} seeds`,
     `held ${again.points(again.lost.custody.decentralized_minus_central).toFixed(1)} points more`,
     `on every one of the ${watch?.seeds_equal} seeds`,
@@ -83,15 +84,25 @@ type Figure = { mean: number; standard_error: number; n: number; shown: string; 
 type Reading = {
   about: { seeds: { cell: [number, number]; settings: [number, number] } };
   cell: { scenario: string; seeds: [number, number]; custody: { the_rise: Figure; the_lead_before: Figure; the_leads_change: Figure; what_remains: Figure }; outcome: { number: number } };
-  settings: { key: string; scenario: string; seeds: [number, number]; claim_rests_on_this: boolean; points: { family: string; step: number }[]; custody: { decentralized_minus_central: Figure } }[];
+  settings: {
+    key: string;
+    scenario: string;
+    seeds: [number, number];
+    claim_rests_on_this: boolean;
+    points: { family: string; step: number }[];
+    custody: { decentralized_minus_central: Figure };
+    the_claim: { seeds: [number, number]; watched_by_the_team: { decentralized_minus_central: Figure } } | null;
+  }[];
 };
 function reading() {
   const file = json('docs/perf/why-decentralized/replication.json') as Reading;
   const seedsOf = ([first, last]: [number, number]) => last - first + 1;
   const claims = file.settings.filter((s) => s.claim_rests_on_this);
   const [lost] = claims;
+  // In points of custody: a figure's size, and the difference its seeds could have shown.
   const points = (f: Figure) => Math.abs(f.mean) * 100;
-  return { file, claims, lost, cut: lost.points[0].step, cellSeeds: seedsOf(file.cell.seeds), lostSeeds: seedsOf(lost.seeds), points };
+  const couldShow = (f: Figure) => f.smallest_difference_it_could_show * 100;
+  return { file, claims, lost, cut: lost.points[0].step, cellSeeds: seedsOf(file.cell.seeds), lostSeeds: seedsOf(lost.seeds), points, couldShow };
 }
 
 describe('About’s figures against the files they come from (docs/specs/2026-11-20-guide-and-tour.md)', () => {
@@ -268,17 +279,28 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([remains.shown, remains.mean < 0, Math.abs(remains.mean) <= 2 * remains.standard_error, remains.smallest_difference_it_could_show > Math.abs(remains.mean)]).toEqual(['not shown', true, true, true]);
     expect(r.file.cell.outcome.number).toBe(1);
     expect(note).toMatch(/1\. A lead before is shown, its change is shown above zero, and what remains is not a lead beyond two standard\s+errors\./);
-    expect(both).toContain(
-      `On a perfect network, on ${r.cellSeeds} of them, the station had led by ${r.points(lead).toFixed(2)} points of custody in the operator’s picture before the repair, and after it the gap was ${r.points(remains).toFixed(2)} points, which is less than those seeds can tell from none.`,
-    );
+    // "A gap of 0.10 could have shown": the addendum lets the outcome be said only with the remaining lead the cell could
+    // have shown beside it, which is 2.8 of what remains' own standard errors.
+    expect(note).toMatch(/with each size and with the remaining lead the cell could have shown/);
+    expect(remains.smallest_difference_it_could_show).toBeCloseTo(2.8 * remains.standard_error, 12);
+    const perfect = `On a perfect network, on ${r.cellSeeds} of them, the station had led by ${r.points(lead).toFixed(2)} points of custody in the operator’s picture before the repair, and after it the gap was ${r.points(remains).toFixed(2)} points, which is less than those seeds can tell from none; a gap of ${r.couldShow(remains).toFixed(2)} could have shown.`;
+    expect(both).toContain(perfect);
     // "With the station cut off from 30 of the 50 drones, on 240 seeds, the run with the station assigning held 0.5 points
-    // more": the one setting besides the cell that the addendum named for a claim, the third family's step of that many
-    // drones, in the study's scene for it. There the central arm is higher by more than two of the standard errors.
+    // more in the operator's picture, and what the drones themselves were watching was not shown to differ": the one
+    // setting besides the cell that the addendum named for a claim, the third family's step of that many drones, in the
+    // study's scene for it and on the settings' own seeds, none of them the study's. There the central arm is higher by
+    // more than two of the standard errors. The addendum has the claim said with what the team itself watches beside
+    // it: on the same seeds that difference is inside two of its standard errors.
     expect(r.claims.map((c) => c.key)).toEqual([`${s.howMany.key}-${r.cut}`]);
     expect(s.howMany.points.map((p) => p.step)).toContain(r.cut);
+    expect([r.lost.seeds, r.lost.the_claim?.seeds, r.file.about.seeds.settings]).toEqual([[3001, 3240], [3001, 3240], [3001, 3240]]);
     const gap = r.lost.custody.decentralized_minus_central;
     expect([r.lost.scenario, gap.n, gap.shown_ahead, -gap.mean > 2 * gap.standard_error]).toEqual([s.howMany.scenario, r.lostSeeds, 'the controller', true]);
-    expect(both).toContain(`With the station cut off from ${r.cut} of the ${s.fleet} drones, on ${r.lostSeeds} seeds, the run with the station assigning held ${r.points(gap).toFixed(1)} points more.`);
+    const watch = r.lost.the_claim!.watched_by_the_team.decentralized_minus_central;
+    expect([watch.n, watch.shown, Math.abs(watch.mean) <= 2 * watch.standard_error]).toEqual([r.lostSeeds, 'not shown', true]);
+    expect(note).toMatch(/say beside it what the team itself watches reads there/);
+    const lost = `With the station cut off from ${r.cut} of the ${s.fleet} drones, on ${r.lostSeeds} seeds, the run with the station assigning held ${r.points(gap).toFixed(1)} points more in the operator’s picture, and what the drones themselves were watching was not shown to differ.`;
+    expect(both).toContain(lost);
     // "No difference that was shown": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
@@ -286,15 +308,18 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
+    // "On the first sixty seeds": those two questions' arms were not run on the other seeds, so the sentence is the
+    // study's, on the seeds its first paragraph names.
+    expect([s.sweep.ideal_baseline.seeds, s.seeds]).toEqual([[1, 60], 60]);
+    expect([claims.length > 0, both.includes('On the first sixty seeds, what a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
     // The paragraph is those six sentences and no more: a sentence added to it would be held to nothing above.
     expect(both).toBe([
       'An earlier reading had the station slightly ahead in every setting.',
       'A fault was then found in the team and repaired, two drones holding one vehicle under different names.',
       'The two were then measured again on other seeds, chosen before any was run.',
-      `On a perfect network, on ${r.cellSeeds} of them, the station had led by ${r.points(lead).toFixed(2)} points of custody in the operator’s picture before the repair, and after it the gap was ${r.points(remains).toFixed(2)} points, which is less than those seeds can tell from none.`,
-      `With the station cut off from ${r.cut} of the ${s.fleet} drones, on ${r.lostSeeds} seeds, the run with the station assigning held ${r.points(gap).toFixed(1)} points more.`,
-      'What a drone did when no order reached it made no difference that was shown.',
+      perfect,
+      lost,
+      'On the first sixty seeds, what a drone did when no order reached it made no difference that was shown.',
     ].join(' '));
   });
 

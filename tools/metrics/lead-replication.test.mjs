@@ -1134,3 +1134,96 @@ test('the committed reading is what its per-seed values give, and is the file th
   assert.notEqual(READING_SHA256, null, 'set READING_SHA256 in this test file to the SHA-256 of the committed reading');
   assert.equal(createHash('sha256').update(bytes).digest('hex'), READING_SHA256);
 });
+
+// The figures the documents give of the reading that the file does not hold ready-made (the design note's "The fifth
+// reading, read", the README and the v0.3.2 notes). Each is computed here from the per-seed values with none of the
+// tool's own arithmetic, so that a command gives every figure a document quotes.
+test('the reading’s further figures, as the documents give them: the arms’ means, the central arm’s own change, the halves, the seeds left out, the share, what more seeds it would take and the counts of signs', { skip: !existsSync(READING) && 'the reading has not been made' }, () => {
+  const file = JSON.parse(readFileSync(READING, 'utf8'));
+  const stat = (xs) => {
+    const n = xs.length;
+    const mean = xs.reduce((a, b) => a + b, 0) / n;
+    const se = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n);
+    return { n, mean, se, ratio: mean / se };
+  };
+  const less = (a, b) => a.map((x, i) => x - b[i]);
+  const pm = (s) => `${s.mean.toFixed(5)} ± ${s.se.toFixed(5)}`;
+  const leftOut = (xs) => xs.map((_, i) => Math.abs(stat(xs.filter((__, j) => j !== i)).ratio));
+  const { old, new: now } = file.cell.by_seed;
+  const [first] = file.cell.seeds;
+
+  // Mean custody of each arm on each code, and the central arm's own change: why the lead fell by less than the team rose.
+  assert.deepEqual([old.decentralized, old.central, now.decentralized, now.central].map((arm) => stat(arm.custody).mean.toFixed(5)), ['0.83797', '0.84092', '0.84118', '0.84184']);
+  const central = stat(less(now.central.custody, old.central.custody));
+  assert.deepEqual([pm(central), central.ratio.toFixed(1)], ['0.00092 ± 0.00032', '2.9']);
+  assert.equal(pm(stat(less(now.central.watched, old.central.watched))), '-0.00007 ± 0.00035');
+
+  // What remains: two standard errors either side, any one seed left out, and the two seeds left out where the team is
+  // furthest ahead, which would make it the second outcome. No seed is dropped from the reading.
+  const remains = less(now.decentralized.custody, now.central.custody);
+  const whole = stat(remains);
+  assert.deepEqual([(whole.mean - 2 * whole.se).toFixed(5), (whole.mean + 2 * whole.se).toFixed(5)], ['-0.00139', '0.00008']);
+  const each = leftOut(remains);
+  assert.deepEqual([Math.min(...each).toFixed(2), Math.max(...each).toFixed(2)], ['1.59', '1.94']);
+  const furthest = remains.map((x, i) => [x, first + i]).sort((a, b) => b[0] - a[0]).slice(0, 2).map(([, seed]) => seed);
+  const without = stat(remains.filter((_, i) => !furthest.includes(first + i)));
+  assert.deepEqual([furthest, pm(without), without.ratio.toFixed(2)], [[3212, 3195], '-0.00076 ± 0.00036', '-2.10']);
+
+  // "About 1,200 seeds" for a remainder of the size read at 2.8 standard errors, and "about two times in five" that
+  // seeds like these would show it (a normal approximation, the chance of a mean beyond two standard errors).
+  const sd = whole.se * Math.sqrt(whole.n);
+  assert.equal(Math.round(((DETECTABLE_SE * sd) / Math.abs(whole.mean)) ** 2), 1188);
+  const erf = (x) => {
+    const t = 1 / (1 + 0.3275911 * Math.abs(x));
+    const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return x >= 0 ? y : -y;
+  };
+  const below = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
+  const z = Math.abs(whole.ratio);
+  assert.equal((1 - below(2 - z) + below(-2 - z)).toFixed(2), '0.41');
+
+  // The change as a share of the lead before, by the means, and two of its standard errors either side (the delta
+  // method on the per-seed pairs). No rule was set for a share.
+  const lead = less(old.central.custody, old.decentralized.custody);
+  const change = less(remains, less(old.decentralized.custody, old.central.custody));
+  const [l, c] = [stat(lead), stat(change)];
+  const share = c.mean / l.mean;
+  const n = lead.length;
+  const variance = (xs, m) => xs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1);
+  const covariance = lead.reduce((a, x, i) => a + (x - l.mean) * (change[i] - c.mean), 0) / (n - 1);
+  const shareSe = Math.sqrt((variance(change, c.mean) + share ** 2 * variance(lead, l.mean) - 2 * share * covariance) / n) / l.mean;
+  assert.deepEqual([share.toFixed(2), (share - 2 * shareSe).toFixed(2), (share + 2 * shareSe).toFixed(2)], ['0.78', '0.54', '1.01']);
+
+  // The two halves of the cell, as description: the lead before, its change and what remains.
+  const half = (from, to) => {
+    const part = (arm, code) => file.cell.by_seed[code][arm].custody.slice(from, to);
+    const before = less(part('decentralized', 'old'), part('central', 'old'));
+    const after = less(part('decentralized', 'new'), part('central', 'new'));
+    return [pm(stat(before)), pm(stat(less(after, before))), pm(stat(after))];
+  };
+  assert.deepEqual(half(0, 240), ['-0.00249 ± 0.00050', '0.00198 ± 0.00066', '-0.00051 ± 0.00051']);
+  assert.deepEqual(half(240, 480), ['-0.00342 ± 0.00063', '0.00263 ± 0.00061', '-0.00080 ± 0.00052']);
+
+  // The station lost to 30 of the 50 drones, the claim: each arm's mean, any one seed left out, and its halves. And
+  // the halves of the station lost to 45, which carries no claim.
+  const setting = (key) => file.settings.find((s) => s.key === key).by_seed;
+  const lost = setting('how_many_lose_the_station-30');
+  const gap = less(lost.decentralized.custody, lost.central.custody);
+  assert.deepEqual([stat(lost.decentralized.custody).mean.toFixed(5), stat(lost.central.custody).mean.toFixed(5)], ['0.72073', '0.72582']);
+  const eachLost = leftOut(gap);
+  assert.deepEqual([Math.min(...eachLost).toFixed(2), Math.max(...eachLost).toFixed(2)], ['3.16', '3.58']);
+  assert.deepEqual([pm(stat(gap.slice(0, 120))), pm(stat(gap.slice(120)))], ['-0.00293 ± 0.00231', '-0.00725 ± 0.00201']);
+  const wider = less(setting('how_many_lose_the_station-45').decentralized.custody, setting('how_many_lose_the_station-45').central.custody);
+  assert.deepEqual([pm(stat(wider.slice(0, 120))), pm(stat(wider.slice(120)))], ['-0.00929 ± 0.00450', '-0.00559 ± 0.00450']);
+
+  // The counts of signs over the fourteen settings, which are description: custody below zero in thirteen, what the
+  // team itself watches above zero in all fourteen and beyond two standard errors in none. And what the settings
+  // could have shown, from the least to the most.
+  const custody = file.settings.map((s) => stat(less(s.by_seed.decentralized.custody, s.by_seed.central.custody)));
+  const watched = file.settings.map((s) => stat(less(s.by_seed.decentralized.watched, s.by_seed.central.watched)));
+  assert.deepEqual([custody.length, custody.filter((s) => s.mean < 0).length, watched.filter((s) => s.mean > 0).length, watched.filter((s) => Math.abs(s.ratio) > 2).length], [14, 13, 14, 0]);
+  const could = custody.map((s) => DETECTABLE_SE * s.se);
+  assert.deepEqual([Math.min(...could).toFixed(5), Math.max(...could).toFixed(5)], ['0.00094', '0.00890']);
+  // The runs: 8,160 on seeds no file had named, and 600 on the review's, kept apart.
+  assert.deepEqual([file.about.runs.cell + file.about.runs.settings, file.about.runs.seen, file.about.runs.total], [8160, 600, 8760]);
+});

@@ -18,8 +18,9 @@ the cell is to be read again on seeds nothing has read
 
 2026-11-29: it has been read again, on 480 seeds nothing had read and by a rule committed first. A lead before the
 repair is shown there, 0.0030 ± 0.0004. It fell by 0.0023 ± 0.0004, and what remains, 0.0007 ± 0.0004 on the
-controller's side, is not shown where 0.0010 would have been. With the station lost to 30 of the 50 drones the
-controller is shown ahead, by 0.0051 ± 0.0015 on 240 seeds, so "not told apart at any step" in the table at the end
+controller's side, is not shown where 0.0010 could have been. That is on a perfect network, the one setting the
+code before the repair was run at. With the station lost to 30 of the 50 drones the controller is shown ahead on the
+code as it stands, by 0.0051 ± 0.0015 on 240 seeds, while what the team itself watches is not shown to differ, so "not told apart at any step" in the table at the end
 is true of the study's sixty seeds and not of those
 ([the fifth reading](../specs/2026-11-22-why-decentralized.md#the-fifth-reading-read)).
 
