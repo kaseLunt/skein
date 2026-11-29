@@ -396,8 +396,9 @@ export const trueSlots = (areas, e, n) => (areas.some((a) => a.priority >= HIGH_
 
 /// How a drone on a vehicle already fully held came there (the addendum): by capture if at the sample before it held
 /// the same slot on another vehicle; from a search if it had no duty; and where the addendum names neither, another
-/// way. Of the drones on one vehicle, those beyond its slots are the ones that came later by the 10 s samples; where a
-/// drone beyond the slots came in the same sample as one within them, the samples cannot tell them apart.
+/// way. Of the drones on one vehicle, those beyond its slots are the ones that came later by the 10 s samples. Where
+/// drones within the slots and beyond them came in one sample, the samples do not say which is beyond: if they all
+/// came the same way, that is how the one beyond came, whichever it is; if not, it is not told apart.
 export const CAME = ['by_capture', 'from_a_search', 'another_way', 'not_told_apart'];
 export function cameHow(before, now) {
   if (before === undefined) return 'another_way';
@@ -460,8 +461,12 @@ export function exportCount(lines, run, openingS) {
       const slots = trueSlots(header.areas, v.e, v.n);
       if (drones.length <= slots) continue;
       const order = [...drones].sort((a, b) => a.since - b.since);
+      // The drones that came in the sample the last one within the slots came in: if they came in more than one way,
+      // those of them beyond the slots are not told apart.
+      const together = order.filter((d) => d.since === order[slots - 1].since);
+      const oneWay = together.every((d) => d.how === together[0].how);
       for (const d of order.slice(slots)) {
-        const how = d.since > order[slots - 1].since ? d.how : 'not_told_apart';
+        const how = d.since > order[slots - 1].since || oneWay ? d.how : 'not_told_apart';
         came.over_the_run[how] += 1;
         if (inside) came.inside_the_window[how] += 1;
       }
@@ -1034,7 +1039,8 @@ export function countFigures(plan, openingS, run) {
       'handing over included: a tick, from the evaluator\'s running total over the run, and inside the window from the ' +
       'totals of the two partial runs; and at the 10 s samples, how each such drone came there: by capture if at the ' +
       'sample before it held the same slot on another vehicle, from a search if it had no duty, another way where the ' +
-      'addendum names neither, and not told apart where it came in the same sample as a drone within the slots. The count ' +
+      'addendum names neither, and not told apart where it came in the same sample as a drone within the slots that came ' +
+      'another way than it did. The count ' +
       'reads no custody and no watch, and leaves out the truth\'s count of vehicles with no drone on them. Duties and ' +
       'drones on a vehicle already fully held come close to saying how many vehicles go without a drone under each arm.',
     seeds: plan.before,
