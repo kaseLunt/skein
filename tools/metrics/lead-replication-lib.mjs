@@ -482,7 +482,8 @@ export function replicationFigures({ plan, all, run, study, made }) {
 }
 
 /// A file as a run with no interruption writes it: its count of runs reused at 0, and nothing else touched. That count
-/// is the one thing in a file that an interruption changes.
+/// is the one thing in a file that going on from a record changes. (Its date, and the commit of the code as it stands,
+/// are those of the call that writes it.)
 export const withoutReuse = (file) => ({ ...file, about: { ...file.about, runs: { ...file.about.runs, reused: 0 } } });
 
 /// The runs a file holds, by `runKey`, read by the plan's seeds: a list of `{ custody, watched, digest }` by seed is

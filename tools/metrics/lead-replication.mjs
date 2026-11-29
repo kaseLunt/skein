@@ -308,8 +308,8 @@ if (plan === TRIAL) {
   // The reading's file is made once: written only where no file stands.
   writeFileSync(allowed(OUT), text, { flag: 'wx' });
 }
-// An interruption changes one thing in the file, its count of runs reused. With that set aside the file is the one an
-// uninterrupted run writes, byte for byte, and its hash says so.
+// Going on from a record changes one thing in the file, its count of runs reused. With that count at 0 the file is
+// the one a call with no record writes on the same day at the same commit, byte for byte, and its hash says so.
 console.log(
   `wrote ${plan === TRIAL ? TRIAL_OUT : OUT}, sha256 ${sha256(text)}` +
   `${reused > 0 ? `; with its count of runs reused (${reused}) at 0, as a run with no interruption writes it, sha256 ${sha256(compactJson(withoutReuse(file)))}` : ''}`,
