@@ -555,6 +555,11 @@ reading had it within two at every setting. It is description in every cell, and
 
   What follows: the cell is read again on both codes, and the fourteen settings on the new one, on seeds nothing
   has read, by a rule in an addendum committed before the run.
+
+  2026-11-29: it has been, by the fifth addendum below, and [it is the first of that addendum's
+  outcomes](#the-fifth-reading-read): the repair accounts for the lead, to within what 480 seeds can show. With the
+  station lost to 30 of the 50 drones the controller is shown ahead on 240 seeds, so the lead there that this
+  correction has as likely and not shown is now shown.
 - It does not say the auction is as good as the exact assignment. It says that in these scenes, fifty drones to
   twelve vehicles, a difference is not shown at sizes of 0.0023 to 0.0165 of custody, and at the baseline a lead of
   the old size is at the edge of what the cell shows.
@@ -736,3 +741,164 @@ What follows changes no seed, no figure's definition and no outcome's condition.
 
 While it runs, each finished run's values are kept in a record under `target/`, so that a run stopped from outside
 can go on. Nobody opens that record before the reading's file is written and committed.
+
+## The fifth reading, read
+
+Written on 2026-11-29, after the run. The rule is the fifth addendum above, and no word of it has changed since the
+run began.
+
+### The run
+
+Once. It began at 22:33 on 2026-11-28 and ended at 03:15 on the 29th: 8,760 runs in one pass, none stopped and made
+again, 4 h 42 min. The guard held first, 40 runs and 80 values, each the committed study's. The new code is `a087df1`
+and the old is `4bef17a`, and the file names each binary by its SHA-256. Whoever built the tool ran it only as a
+trial, and the run was made by someone else after the tool's review, as the addendum asks. The file was committed as
+the tool wrote it (`7dc4d36`), before anything here was written, and a test holds it to its bytes.
+
+It was read twice. The first reading was written down from the figures the tool printed, before the file was opened.
+The second was made by a reader who had not seen the first, from the file's per-seed values and with none of the
+tool's code. They give the same outcome and the same two claims, and no figure differs. Neither reading is a
+committed file. What anyone can check is the arithmetic: `node tools/metrics/lead-replication.mjs --verify`
+recomputes every derived figure from the per-seed values, and CI runs it.
+
+The file holds no seed beside a run, only each block's range and its values in seed order. So sixteen runs of the
+cell were made again on the two binaries, in both arms, at seeds 3001, 3137, 3240, 3241 and 3480 on the new code and
+3001, 3300 and 3480 on the old. Each gives the file's digest, custody and watch at that seed's place.
+
+### The cell
+
+Valley Watch on the ideal channel, seeds 3001 to 3480, custody in the operator's picture, each seed paired with
+itself ([`replication.json`](../perf/why-decentralized/replication.json), `cell`):
+
+| Figure | Mean ± standard error | In standard errors | By the rule | The cell could have shown |
+|---|---|---|---|---|
+| The rise | +0.00322 ± 0.00035 | 9.3 | shown | 0.00097 |
+| The lead before | −0.00295 ± 0.00040 | 7.3 | shown, and the controller's | 0.00113 |
+| The lead's change | +0.00230 ± 0.00045 | 5.1 | shown above zero | 0.00125 |
+| What remains | −0.00065 ± 0.00037 | 1.8 | not shown | 0.00103 |
+
+Mean custody is 0.83797 for the team and 0.84092 for the controller on the old code, and 0.84118 and 0.84184 on the
+code as it stands.
+
+A lead before is shown, its change is shown above zero, and what remains is not a lead beyond two standard errors.
+That is the first outcome: **the repair accounts for the lead, to within what this cell can show, on seeds the lead
+was not found on.** What remains is not shown above zero, so nothing here says the team is ahead.
+
+"Could have shown" is 2.8 of these seeds' own standard errors. The addendum's arithmetic before the run, worked from
+the study's sixty seeds, had 0.0012 for what remains. The figure quoted from here on is the seeds' own, 0.0010.
+
+### What this says, and what it does not
+
+- **It does not say the lead is gone.** What remains is on the controller's side at 1.78 standard errors, with the
+  team lower in 259 seeds of 480. Two standard errors either side of it run from −0.00139 to +0.00008. The cell
+  could have shown a remaining lead of 0.00103, and the remainder read, 0.00065, is smaller than that. By a normal
+  approximation, seeds like these would show a true remainder of the size read about two times in five. About 1,200
+  seeds would be needed to show it at 2.8 standard errors.
+- **It is the first outcome and not the second by a margin that is not wide.** No one seed moves it: with any one
+  seed left out, what remains reads between 1.59 and 1.94 standard errors. With the two seeds left out where the
+  team is furthest ahead, 3212 and 3195, it reads −0.00076 ± 0.00036, which is 2.10 and would be the second outcome,
+  the repair accounting for part of the lead. No seed is dropped. This says how near the line is, and no more.
+- **By the means the change is 78 % of the lead before.** No rule was set for a share and none is claimed. The rest
+  is what remains, which is not shown either way.
+- **The rise is not the change, because the controller's custody rose too.** The team's rose by 0.00322. The central
+  arm's rose by 0.00092 ± 0.00032 on the same seeds, which is 2.9 standard errors, and the lead fell by the
+  difference. The fourth reading had no arm with a controller shown to have moved in any setting. On these seeds, at
+  this cell, the central arm is.
+- **The lead was there, at the size first read.** The addendum read the cell again because a difference found on a
+  set of seeds is on average larger there than anywhere else, and it expected a lead about half the size the
+  documents first gave. On seeds nothing had read the lead before is −0.00295 ± 0.00040, where the study's sixty
+  gave −0.0032 ± 0.0011. The expectation was wrong in that. The rise and the change read larger than expected too.
+- **The two halves, as description.** On seeds 3001 to 3240 the lead before is −0.00249 ± 0.00050, its change
+  +0.00198 ± 0.00066 and what remains −0.00051 ± 0.00051. On seeds 3241 to 3480 they are −0.00342 ± 0.00063,
+  +0.00263 ± 0.00061 and −0.00080 ± 0.00052. Either half alone gives the first outcome.
+- **What the team itself watches is description**, and the `shown` labels the file puts on it carry no outcome. The
+  rise is +0.00125 ± 0.00037, the lead before −0.00100 ± 0.00043, its change +0.00132 ± 0.00049, and what remains
+  +0.00032 ± 0.00041. By this measure the central arm did not move (−0.00007 ± 0.00035).
+- It does not say the auction is as good as the exact assignment. The limits of the study stand: fifty drones to
+  twelve vehicles, all present from the start.
+
+### The two claims
+
+- **The baseline.** What remains in the cell, read by the settings' rule on its 480 seeds, is −0.00065 ± 0.00037.
+  Neither arm is shown ahead, where a lead of 0.00103 could have been. By what the team itself watches it is
+  +0.00032 ± 0.00041, where 0.00115 could have been shown.
+- **The station lost to 30 of the 50 drones.** On seeds 3001 to 3240 it is −0.00509 ± 0.00154, which is 3.3
+  standard errors, with the team lower in 150 seeds of 240. **The controller is shown ahead**, by half a point of
+  custody in the operator's picture: 0.72582 against the team's 0.72073. A lead of 0.00430 could have been shown. By
+  what the team itself watches the two are not told apart there: +0.00135 ± 0.00102, where 0.00284 could have been
+  shown. No one seed moves the claim, which reads between 3.16 and 3.58 standard errors with any one left out. Its
+  halves differ in size: −0.00293 ± 0.00231 on the first 120 seeds and −0.00725 ± 0.00201 on the last 120.
+
+"Not told apart at any", under Question 1 of the fourth reading, was true of sixty seeds. On these the two arms are
+told apart at one setting, and it is the one the fourth reading's correction had as likely and not shown. Why the
+controller holds more there is not measured here.
+
+### The fourteen settings, as description
+
+Seeds 3001 to 3240, on the code as it stands, decentralized less central. One row carries a claim. The rest are
+description, the baseline's row among them, whose claim is the cell's.
+
+| Setting | Custody in the picture | In standard errors | Could have shown | Watched by the team | Could have shown |
+|---|---|---|---|---|---|
+| Valley Watch on the ideal channel | −0.00051 ± 0.00051 | 0.99 | 0.00144 | +0.00045 ± 0.00057 | 0.00160 |
+| Cut Off at 0 s | −0.00047 ± 0.00086 | 0.55 | 0.00240 | +0.00054 ± 0.00096 | 0.00268 |
+| Cut Off at 60 s | −0.00103 ± 0.00089 | 1.15 | 0.00250 | +0.00085 ± 0.00100 | 0.00280 |
+| Cut Off at 120 s | −0.00144 ± 0.00090 | 1.61 | 0.00251 | +0.00080 ± 0.00101 | 0.00284 |
+| Cut Off at 240 s | −0.00183 ± 0.00102 | 1.79 | 0.00285 | +0.00087 ± 0.00102 | 0.00285 |
+| Cut Off at 360 s | −0.00189 ± 0.00103 | 1.83 | 0.00289 | +0.00088 ± 0.00102 | 0.00284 |
+| Valley Watch (contested) at 0 s | −0.00046 ± 0.00052 | 0.90 | 0.00144 | +0.00033 ± 0.00058 | 0.00161 |
+| Valley Watch (contested) at 150 s | −0.00047 ± 0.00054 | 0.86 | 0.00152 | +0.00043 ± 0.00060 | 0.00167 |
+| Valley Watch (contested) at 300 s | −0.00051 ± 0.00055 | 0.93 | 0.00153 | +0.00042 ± 0.00060 | 0.00168 |
+| Valley Watch (contested) at 600 s | −0.00052 ± 0.00055 | 0.95 | 0.00153 | +0.00047 ± 0.00060 | 0.00167 |
+| Valley Watch (contested) at 900 s | −0.00048 ± 0.00055 | 0.88 | 0.00153 | +0.00051 ± 0.00060 | 0.00167 |
+| **The station lost to 30 of 50 (the claim)** | −0.00509 ± 0.00154 | 3.31 | 0.00430 | +0.00135 ± 0.00102 | 0.00284 |
+| The station lost to 45 of 50 | −0.00744 ± 0.00318 | 2.34 | 0.00890 | +0.00079 ± 0.00095 | 0.00265 |
+| The station lost to all 50 | +0.00058 ± 0.00034 | 1.72 | 0.00094 | +0.00077 ± 0.00099 | 0.00277 |
+
+Cut Off at 0 s is also the station lost to none of the 50, and Cut Off at 240 s the station lost to 15.
+
+- By custody thirteen of the fourteen are below zero. By what the team itself watches all fourteen are above zero,
+  none beyond two standard errors. Both are counts of signs over one world and one set of seeds.
+- **The station lost to 45 of the 50 is beyond two standard errors and carries no claim.** The file labels it
+  `shown_ahead: the controller`, which is the settings' rule applied to it, and the tool prints the same words for
+  it as for the claim. No claim was named there before the run. It is given as its figure, −0.00744 ± 0.00318, where
+  0.00890 could have been shown, and it is counted with nothing. Its halves read −0.00929 ± 0.00450 and
+  −0.00559 ± 0.00450.
+- What the settings could have shown runs from 0.00094 to 0.00890. The addendum expected 0.0012 to 0.0083.
+
+### The review's seeds
+
+The `seen` block holds what the review of the fourth reading had run, made again: the cell on both codes at seeds
+1001 to 1120, and the station lost to 30 of the 50 drones at seeds 1001 to 1060. It enters no figure above. It is
+there so that the corrections of 2026-11-28 rest on a committed file, and they do:
+
+| Figure | The correction | `seen` |
+|---|---|---|
+| The rise | +0.0021 ± 0.0006 | +0.00207 ± 0.00061 |
+| The lead on the old code | −0.0016 ± 0.0007 | −0.00163 ± 0.00074 |
+| Its change | +0.0014 ± 0.0008 | +0.00137 ± 0.00080 |
+| The central arm's own change | +0.0007 ± 0.0006 | +0.00069 ± 0.00058 |
+| The station lost to 30, the review's sixty | −0.0052 ± 0.0032 | −0.00520 ± 0.00316 |
+
+What remains on the review's cell, which the correction did not give, is −0.00025 ± 0.00073. One figure of the
+correction cannot be read from `seen` alone: what the team itself watches with the station lost to 30,
++0.0002 ± 0.0015, is over the review's sixty seeds and the study's sixty together. The review's sixty alone give
++0.00107 ± 0.00195.
+
+### With the study's sixty, as description
+
+The file's `described` block sets the study's sixty seeds beside this reading's. Those are the seeds the lead was
+found on, so each figure is description and no test. On 540 seeds the rise is +0.00314 ± 0.00032, the lead before
+−0.00298 ± 0.00038, its change +0.00238 ± 0.00042 and what remains −0.00060 ± 0.00035. With the station lost to 30
+of the 50, 300 seeds give −0.00518 ± 0.00140. The review's seeds are in none of these.
+
+### What follows
+
+The README, About, the v0.3.2 study note, its release note and the roadmap say this, with each size and with what
+could have been shown beside each figure that is not. The fourth reading's section keeps its words and its
+corrections, and the sixty-seed study, its file and its charts stay as they are.
+
+Nothing more is read under this addendum, and no seed is added to it. Two questions are left by it and are not
+planned here. Whether a lead of 0.0007 remains on a perfect network would take about 1,200 seeds and an addendum of
+its own. And what the controller's half point is made of, with the station lost to 30 of the 50 drones, is not
+separated: the exact assignment, the absence of hysteresis and one fused picture are still one arm.

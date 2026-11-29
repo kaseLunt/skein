@@ -27,11 +27,12 @@ export const SIMULATED: readonly [string, string][] = [
  * what was run, the two set against each other, the station cut off from every drone, and what was not measured. Every
  * figure is read from docs/perf/why-decentralized/sweep.json, whose `about` defines its fields; the fleet and the vehicles
  * are the scenes'. The earlier reading is sweep-third.json beside it, and the fault is the one
- * docs/perf/identity/gate.json counts before and after its repair.
+ * docs/perf/identity/gate.json counts before and after its repair. The lead as it was read again on other seeds, by a
+ * rule committed first, is replication.json beside them (the design note's fifth addendum and "The fifth reading, read").
  */
 export const AGAINST_CENTRAL: readonly string[] = [
   'The team here has no central controller. To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: 14 settings, from a perfect network to the station cut off from all 50 drones, on 60 seeds each.',
-  'On those seeds neither was shown to be ahead: in every setting the two were within 0.6 points of custody in the operator’s picture, and no difference between them was beyond what sixty seeds can show. An earlier reading had the station slightly ahead in every setting. A fault was then found in the team and repaired, two drones holding one vehicle under different names. The team holds more than it did, and the station’s lead no longer shows. What a drone did when no order reached it made no difference that was shown.',
+  'An earlier reading had the station slightly ahead in every setting. A fault was then found in the team and repaired, two drones holding one vehicle under different names. The two were then measured again on other seeds, chosen before any was run. On a perfect network, on 480 of them, the station had led by 0.30 points of custody in the operator’s picture before the repair, and after it the gap was 0.07 points, which is less than those seeds can tell from none. With the station cut off from 30 of the 50 drones, on 240 seeds, the run with the station assigning held 0.5 points more. What a drone did when no order reached it made no difference that was shown.',
   'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing. The team went on as before: what its own drones were watching was the same as with no break, on every one of the 60 seeds.',
   'These scenes fly 50 drones over 12 vehicles, which leaves an auction little to decide. A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
 ];

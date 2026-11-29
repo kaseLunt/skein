@@ -709,3 +709,8 @@ custody had been read on forty of the sixty seeds before the rule was written, o
 sixty seeds, and that the repair accounts for it is the likely reading and is not settled.
 [The study's design note](2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not) has the correction and
 what follows from it.)
+
+(2026-11-29: the cell was read again on 480 seeds nothing had read, by a rule committed first. The lead before the
+repair is shown there and so is its fall, and what remains is not: the repair accounts for the lead, to within what
+those seeds can show. [The study's design note](2026-11-22-why-decentralized.md#the-fifth-reading-read) has the
+reading.)
