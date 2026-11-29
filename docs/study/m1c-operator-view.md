@@ -413,7 +413,8 @@ on.
 4. If the intent changed, the station raises the version and broadcasts the whole intent as
    [`Payload::Intent`](../../crates/skein-model/src/msg.rs#L132).
 5. A drone keeps it only if it came from `GROUND_STATION` with a higher version than its own
-   ([`msg.from == GROUND_STATION`](../../crates/skein-autonomy/src/custody.rs#L178)).
+   (`msg.from == GROUND_STATION`, in `custody.rs` as it then was. An intent is read today in
+   [`hear`](../../crates/skein-autonomy/src/intent.rs#L59), which since M2c takes a newer one from a teammate too).
 6. [`track_priority`](../../crates/skein-autonomy/src/custody.rs#L67) gives a track the highest
    priority of the scenario's and the operator's areas containing it, raised to at least
    `high_priority` (2) for a high track, and two slots from 2 up. Search cells gain the operator's

@@ -16,8 +16,8 @@ have no affiliation.
 
 - **No central controller.** Each drone runs its own tracker and bids in an auction for which
   vehicle to watch, using only what it has sensed and the messages that actually reached it.
-  [Measured against a station that assigns the work](#against-a-central-controller): neither
-  holds measurably more, and the team keeps watching without it.
+  [Measured against a station that assigns the work](#against-a-central-controller): on sixty
+  seeds neither is shown to hold more, and the team keeps watching without it.
 - **The ground station knows only what it hears.** The operator's picture is built from received
   reports. When a drone falls silent, the console shows where and when it was last heard, and says
   so.
@@ -170,7 +170,7 @@ drones, on 60 paired seeds each: 3,360 runs.
   the whole lead, so that the repair accounts for the lead is the likely reading and is not
   settled. It is to be read again on seeds the study did not use, by a rule written first
   ([the note's correction](docs/specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
-- **What a drone does when no order reaches it made no measurable difference.** The three arms with
+- **What a drone does when no order reaches it made no difference that was shown.** The three arms with
   a controller are within 0.0011 of each other at all eight cells the design named for the claim,
   each inside two standard errors, where differences of 0.0002 to 0.0020 would have shown.
 - **The team keeps watching when it loses its station. The operator stops seeing.** With the

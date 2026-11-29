@@ -54,7 +54,7 @@ that produced it.
 
 ## 2. One tick, end to end
 
-The engine runs at 10 Hz (`DT = 0.1 s`, [`lib.rs`](../../crates/skein-engine/src/lib.rs#L21)).
+The engine runs at 10 Hz (`DT = 0.1 s`, [`lib.rs`](../../crates/skein-engine/src/lib.rs#L38)).
 Each tick ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L878)):
 
 ```
@@ -223,7 +223,7 @@ $$
 x = -2 \ln(0.001) = 13.8155
 $$
 
-(`TrackingParams::gate`, [`params.rs`](../../crates/skein-model/src/params.rs#L177)). Pairs above
+(`TrackingParams::gate`, [`params.rs`](../../crates/skein-model/src/params.rs#L189)). Pairs above
 it are forbidden.
 
 **The assignment.** Global nearest neighbour (GNN): among allowed pairs, choose the matching with

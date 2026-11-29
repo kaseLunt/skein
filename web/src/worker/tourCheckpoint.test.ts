@@ -63,6 +63,9 @@ describe('tour checkpoint binary container', () => {
       const cp = decodeCheckpoint(readFileSync(file));
       expect([cp.scenario, cp.seed, cp.tick]).toEqual([STEPS[i].scenario, String(STEPS[i].seed), Math.round(STEPS[i].start * 10)]);
       expect(unpackSnapshot(cp.snapshot).byteLength).toBeGreaterThan(0);
+      // The builder packs with its own copy of this codec (`tools/tour/build-checkpoints.mjs`). The page's codec, unpacking
+      // the committed file and packing it again, gives the file's bytes: a copy that had drifted would not.
+      expect([cp.snapshot.packed, Buffer.from(packSnapshot(unpackSnapshot(cp.snapshot)).bytes).equals(Buffer.from(cp.snapshot.bytes))], file).toEqual([true, true]);
       // The worker takes a checkpoint only when its input log is the page's, compared as text (`sim.worker.ts`): the
       // file's is held here to what the step's own address gives the worker (`stepUrl`, read back by `replayInputs`).
       const asked = replayInputs(stepUrl(i + 1, { pathname: '/', search: '' }).slice(1));

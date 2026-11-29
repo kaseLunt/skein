@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SEEDS } from './identity-lib.mjs';
+import { SEEDS, writtenOn } from './identity-lib.mjs';
 import {
   CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedPairs, contestedProbe,
   contestedProblems, countRows, defaultsOf, differences, figure, idealBeside, keptBefore, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal,
@@ -566,19 +566,31 @@ test('the jammed probe\'s before half is the reading as it was kept: its bytes p
   assert.ok(why.includes('--verify-contested'), why);
 });
 
-// What the other writing modes do on this code, said here so that it is known and not found out by running one: each
-// builds, runs its cell on the code as it stands and rewrites its file as a reading of that code's commit. None holds
-// a half the code cannot make but the jammed probe's "before", which `--contested` carries over from the file. Under
-// the tests' stop each reaches the line where its run would begin, having refused nothing.
-test('--radio, --contested and the grid itself refuse nothing on this code: under the tests\' stop each ends where its run would begin, and nothing is built, run or written', () => {
-  const files = ['tuning.json', 'radio-probe.json', 'contested-probe.json'].map((name) => join(ROOT, 'docs/perf/identity', name));
+// What the writing modes do on this code, said here so that it is known and not found out by running one. Each would
+// build, run its cell on the code as it stands and rewrite its file as a reading of that code's commit. Each file is a
+// reading of the commit it names, and the code has changed since every one of them, so each mode refuses before
+// anything is built: by its own refusal, and not by the tests' stop. `--points` writes no file and refuses nothing:
+// under the stop it ends where its run would begin.
+test('the grid, --radio and --contested refuse to write over a reading of other code, before any run; --points, which writes nothing, ends where its run would begin', () => {
+  const names = ['tuning.json', 'radio-probe.json', 'contested-probe.json'];
+  const files = names.map((name) => join(ROOT, 'docs/perf/identity', name));
   const before = files.map((path) => readFileSync(path));
-  for (const args of [['--radio'], ['--contested'], [], ['--points', '10,4,18.42']]) {
+  const held = before.map((bytes) => JSON.parse(bytes.toString('utf8')));
+  const commits = [held[0].code_commit, held[1].code_commit, held[2].after.code_commit];
+  for (const [i, args] of [[], ['--radio'], ['--contested']].entries()) {
     const ran = tool(...args);
     assert.notEqual(ran.status, 0, args.join(' '));
-    assert.ok(ran.stderr.includes(NO_RUN), ran.stderr);
+    assert.ok(ran.stderr.includes(`identity: ${writtenOn(`docs/perf/identity/${names[i]}`, commits[i])}`), ran.stderr);
+    assert.ok(!ran.stderr.includes(NO_RUN), ran.stderr);
     assert.equal(ran.stdout, '', args.join(' '));
     assert.ok(!/wrote |Compiling|Finished/.test(ran.stderr), ran.stderr);
   }
+  const points = tool('--points', '10,4,18.42');
+  assert.notEqual(points.status, 0);
+  assert.ok(points.stderr.includes(NO_RUN), points.stderr);
+  assert.equal(points.stdout, '');
+  assert.ok(!/wrote |Compiling|Finished/.test(points.stderr), points.stderr);
   assert.deepEqual(files.map((path) => readFileSync(path)), before);
+  const why = writtenOn('FILE', 'abc');
+  assert.ok(why.startsWith('FILE is a reading of abc, and the code has changed since'), why);
 });

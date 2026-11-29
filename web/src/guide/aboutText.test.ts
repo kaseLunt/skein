@@ -202,14 +202,18 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const [, both] = AGAINST_CENTRAL;
     // The measure is the operator's picture's: custody over the run, the readings' primary measure.
     expect(s.sweep.about).toContain("The primary measure, over_the_run, is custody in the operator's picture against the truth");
-    // "On those seeds neither came out ahead … no difference between them was measured": decentralized minus central is within two
-    // standard errors of zero in every setting, as the readings mark it and as their mean and standard error give it.
+    // "On those seeds neither was shown to be ahead … no difference between them was beyond what sixty seeds can show":
+    // decentralized minus central is within two standard errors of zero in every setting, as the readings mark it and as
+    // their mean and standard error give it. It is not "no difference was measured": one was, in every setting, and each
+    // has the station's sign.
+    for (const c of s.settings) expect(s.contrast(c).mean, c.name).toBeLessThan(0);
     for (const c of s.settings) {
       const d = s.contrast(c);
       expect([d.within_two_standard_errors, Math.abs(d.mean) <= 2 * d.standard_error], c.name).toEqual([true, true]);
     }
-    expect(both).toContain('On those seeds neither came out ahead: in every setting the two were');
-    expect(both).toContain('and no difference between them was measured.');
+    expect(both).toContain('On those seeds neither was shown to be ahead: in every setting the two were');
+    expect(both).toContain('and no difference between them was beyond what sixty seeds can show.');
+    expect(s.seeds).toBe(60);
     // "Within 0.6 points of custody in the operator's picture": no setting's difference is wider, either way.
     for (const c of s.settings) expect(Math.abs(s.contrast(c).mean) * 100, c.name).toBeLessThanOrEqual(s.widest);
     expect(both).toContain(`within ${s.widest.toFixed(1)} points of custody in the operator’s picture`);
@@ -246,21 +250,21 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(note).toMatch(/A rise is\s+shown if the mean is above two of its standard errors/);
     expect(note).toMatch(/that\s+the\s+comparison\s+had\s+been\s+measuring\s+that\s+fault,\s+is\s+withdrawn/);
     expect(both).toContain('The team holds more than it did, and the station’s lead no longer shows.');
-    // "No measured difference": the two questions of what a drone does with no order, each for itself against the
+    // "No difference that was shown": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
     const questions = ['each_for_itself_minus_controller_alone', 'central_minus_each_for_itself'];
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no measured difference.')]).toEqual([true, true]);
+    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
     // The paragraph is those five sentences and no more: a sentence added to it would be held to nothing above.
     expect(both).toBe([
-      `On those seeds neither came out ahead: in every setting the two were within ${s.widest.toFixed(1)} points of custody in the operator’s picture, and no difference between them was measured.`,
+      `On those seeds neither was shown to be ahead: in every setting the two were within ${s.widest.toFixed(1)} points of custody in the operator’s picture, and no difference between them was beyond what sixty seeds can show.`,
       'An earlier reading had the station slightly ahead in every setting.',
       'A fault was then found in the team and repaired, two drones holding one vehicle under different names.',
       'The team holds more than it did, and the station’s lead no longer shows.',
-      'What a drone did when no order reached it made no measured difference.',
+      'What a drone did when no order reached it made no difference that was shown.',
     ].join(' '));
   });
 
@@ -356,7 +360,7 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(guide).toContain('Take the tour ({TOUR_MINUTES} min)');
     expect(TOUR_MINUTES).toBeGreaterThanOrEqual(3);
     // A step's card says what Space does, playing and paused, and at a hold why the run stopped.
-    for (const words of ['Space pauses.', 'Paused. Play or Space goes on.', 'Paused here so this can be read. Play or Space goes on.']) expect(guide, words).toContain(words);
+    for (const words of ['Space pauses.', 'Paused. Play or Space goes on.', 'Paused here so this can be read. Play or Space goes on.', 'Paused at the end of this step. Next goes on.']) expect(guide, words).toContain(words);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
     // While a step's scene is simulated to its start, the card says so, and shows no caption.
     expect(guide).toContain('`Preparing this scene: simulating to ${formatClock(Math.round(step.start * hz), hz)}, where it starts. The counts at the top are not the scene’s until then.`');

@@ -591,7 +591,9 @@ often as they did. What changed is how long that lasts: 8,666 duplicated vehicle
 ticks an episode. A result that says duplicates are gone is wrong. They are short.
 
 (2026-11-28, from the review of this slice: "as often as they did" is true of the episodes as counted, 105.2 and
-105.2, and not of the bridged count the same paragraph gives. A rise of 5.5 with a standard error of 1.5 is 3.7
+105.2, and not of the bridged count the same paragraph gives. On one of the team's six cells the episodes as
+counted do fall beyond two standard errors, 119.25 to 111.35, and it is the fifty-drone cell the constants were
+chosen on. A rise of 5.5 with a standard error of 1.5 is 3.7
 standard errors, so with gaps under a round bridged duplicates start more often than they did. The same count rose
 at sixteen drones, 63.55 to 72.8, by 3.1 standard errors, and on the radio channel, 81.8 to 87.65, by 3.2; at twelve
 drones and on the two tuning cells its rise is within two (`before.json` and `after.json`,
@@ -700,7 +702,7 @@ what sixty seeds show, so it is the change that carries the result and not the n
 no setting now, and the team is ahead in none either.
 
 (2026-11-28, from the review of that reading: "both halves hold" is true by the rule and says more than the reading
-bears. The first half, the rise, is shown, and a review's runs on other seeds found it again. The second passed a
+bears. The first half, the rise, is shown, and a review's runs on other seeds, which are not committed, found it again. The second passed a
 test that could be relied on to show only a change of 0.0037 or more, the whole lead being 0.0032; the team's
 custody had been read on forty of the sixty seeds before the rule was written, on which the change is
 +0.0016 ± 0.0014; and on the review's seeds it was smaller and did not pass. So the lead is no longer seen on these

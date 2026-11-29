@@ -420,7 +420,8 @@ which is 2.3 of its standard errors, and the rise, which is 2.9.
 (2026-11-28, from the review: the test of the change was the weaker of the two, and this did not say so. Its standard
 error is 0.0013, so by the measure this note uses for a cell, 2.8 standard errors, it could have shown a change of
 0.0037, and the whole lead was 0.0032. Had the repair removed all of the lead, the test would have shown it about two
-times in three.)
+times in three. And "account for the lead", in the line above, says more than the reading shows: the correction under
+"What this says, and what it does not" narrows it.)
 
 Beside it, as description. With no source on the contested scenario the rise is 0.0025 ± 0.0009, and the lead went
 from −0.0031 to −0.0002 ± 0.0012, a change of +0.0029 ± 0.0014. In Cut Off's world with no cut the rise is
@@ -527,19 +528,25 @@ reading had it within two at every setting. It is description in every cell, and
   cell is that the team's custody rose and that a lead is no longer seen. That the repair accounts for the lead rests
   on the change, +0.0030 ± 0.0013, by the test described under the prediction above, on the seeds the lead had been
   found on, forty of them read for the team before the rule. On seeds 1 to 40 the change is +0.0016 ± 0.0014, and on
-  seeds 41 to 60 it is +0.0060 ± 0.0027.
+  seeds 41 to 60 it is +0.0060 ± 0.0027. So the seeds read beforehand are not what carries the change: the twenty
+  that had not been read give most of it, beyond two standard errors by themselves. It rests on few seeds, and not
+  on the ones that had been seen.
 
   The reviewer ran the cell on both codes on 120 seeds that no document names, 1001 to 1120, with the old code built
   from `4bef17a` and each binary first held to its committed reading on three seeds. Those runs are not committed and
   are no reading of this study. They are told here because they are why this is corrected. The rise came again,
   +0.0021 ± 0.0006. The lead on the old code was half the size, −0.0016 ± 0.0007. Its change was +0.0014 ± 0.0008,
   which by the fourth addendum's rule is the third outcome: a rise shown, and the lead not shown to have moved. The
-  central arm did not fall there (+0.0007 ± 0.0006), so the arm compared against was not made worse. Twelve of
-  those runs were made again by the lead and agree.
+  central arm did not fall there (+0.0007 ± 0.0006), so the arm compared against was not made worse. With the
+  study's sixty, 180 seeds give a change of +0.0019 ± 0.0007, which is 2.8 standard errors. That figure holds the
+  study's sixty, the seeds the lead was found on, and is no test. Twelve of the reviewer's runs were made again when
+  this correction was written, and agree; they are not committed either.
 
   "Not told apart at any", under Question 1 above, is true of sixty seeds. At the setting the tables have as least
   settled, the station lost to 30 of the 50 drones, the reviewer's sixty further seeds gave −0.0052 ± 0.0032, where
-  the study has −0.0056 ± 0.0034, and the 120 together give −0.0054 ± 0.0023, beyond two standard errors. By what
+  the study has −0.0056 ± 0.0034: the same size and sign again, and within two standard errors by themselves. The
+  120 together give −0.0054 ± 0.0023, which is beyond two; that figure too holds the study's sixty, and this
+  setting was looked at because it was the widest of fourteen. So a lead there is likely and is not shown. By what
   the team itself watches the two arms do not differ there (+0.0002 ± 0.0015).
 
   The sentence on what the team itself watches, under Question 1, quotes a range that moved. By that measure the

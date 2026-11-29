@@ -12,7 +12,7 @@ the table at the end, [Since this note](#since-this-note), lists what moved.
 the reading shows is that the team's custody rose and that on the study's sixty seeds a lead is no longer seen. The
 lead's change passed the rule on a test that could be relied on to show only a change larger than the whole lead, the
 team's custody had been read on forty of the sixty seeds before the rule was written, and a review's runs on other
-seeds gave a smaller change. So that the repair accounts for the lead is the likely reading and is not settled, and
+seeds, which are not committed, gave a smaller change. So that the repair accounts for the lead is the likely reading and is not settled, and
 the cell is to be read again on seeds nothing has read
 ([the design note's correction](../specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
 

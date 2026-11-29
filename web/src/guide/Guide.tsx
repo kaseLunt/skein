@@ -300,6 +300,8 @@ function Welcome() {
  * what Space does: it pauses the run, or, paused, plays on; on a hold's own tick the line says why the run stopped,
  * words that show only while it stands there. While the run is paused the card offers Play, which takes the focus as
  * the run pauses with the focus in the card, so Enter plays on and never skips the step; Next takes it back as it plays.
+ * A hold on the step's last caption is the step's end (`ended`): what plays on from there is past what its captions
+ * teach. There the line says so, Next is the filled button and takes the focus, and Play is offered quietly.
  */
 function StepCard({ n, begun }: { n: number; begun: boolean }) {
   const step = STEPS[n - 1];
@@ -311,6 +313,8 @@ function StepCard({ n, begun }: { n: number; begun: boolean }) {
   const paused = useStore((s) => !s.playing && s.seekTo === null && s.landed !== null && !runEnded(s));
   // Stood on a hold's own tick: where the guide stopped the run, and nowhere a visitor paused it.
   const held = useStore((s) => step.captions[index].hold === true && timelineTick(s) === Math.round(step.captions[index].at * (s.session?.tickHz ?? 10)));
+  // A hold on the step's last caption: the step is over, and Next is what goes on.
+  const ended = held && index === step.captions.length - 1;
   useCaptionView(step, index, begun);
   const play = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -318,15 +322,15 @@ function StepCard({ n, begun }: { n: number; begun: boolean }) {
   useEffect(() => {
     if (paused) {
       if (document.activeElement?.closest('[data-guide-card]')) {
-        focusQuietly(play.current);
-        onPlay.current = true;
+        focusQuietly(ended ? next.current : play.current);
+        onPlay.current = !ended;
       }
       return;
     }
     // Play left the card with the focus on it, which fell to the page: Next takes it. A focus the visitor moved stays.
     if (onPlay.current && (document.activeElement === null || document.activeElement === document.body)) focusQuietly(next.current);
     onPlay.current = false;
-  }, [paused]);
+  }, [paused, ended]);
   return (
     <Card mode="step" eyebrow={`Tour · ${n} of ${STEPS.length}`} title={step.title}>
       {/* A live region that stays on the page, so each new caption is read as it comes. */}
@@ -335,7 +339,7 @@ function StepCard({ n, begun }: { n: number; begun: boolean }) {
       </p>
       {begun && paused && held && (
         <p className="guide-held" data-testid="guide-held">
-          Paused here so this can be read. Play or Space goes on.
+          {ended ? (lastStep(n) ? 'Paused at the end of the tour.' : 'Paused at the end of this step. Next goes on.') : 'Paused here so this can be read. Play or Space goes on.'}
         </p>
       )}
       {begun && !(paused && held) && (paused || playing) && (
@@ -345,7 +349,7 @@ function StepCard({ n, begun }: { n: number; begun: boolean }) {
       )}
       <div className="guide-actions">
         {paused && (
-          <button ref={play} type="button" className="btn primary" data-testid="guide-play" onClick={() => useStore.getState().play()}>
+          <button ref={play} type="button" className={ended ? 'btn quiet' : 'btn primary'} data-testid="guide-play" onClick={() => useStore.getState().play()}>
             <PlayIcon />
             Play
           </button>
@@ -353,7 +357,7 @@ function StepCard({ n, begun }: { n: number; begun: boolean }) {
         <button type="button" className="btn quiet" data-testid="guide-back" aria-disabled={n === 1 || undefined} onClick={() => n > 1 && goToStep(n - 1)}>
           Back
         </button>
-        <button ref={next} type="button" className={paused ? 'btn quiet' : 'btn primary'} data-first data-testid="guide-next" onClick={() => (lastStep(n) ? useGuide.getState().setClosing(true) : goToStep(n + 1))}>
+        <button ref={next} type="button" className={paused && !ended ? 'btn quiet' : 'btn primary'} data-first data-testid="guide-next" onClick={() => (lastStep(n) ? useGuide.getState().setClosing(true) : goToStep(n + 1))}>
           {lastStep(n) ? 'Finish' : 'Next'}
         </button>
         <span className="spacer" />

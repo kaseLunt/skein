@@ -22,6 +22,8 @@
 // scenario itself, digest for digest.
 //   node tools/metrics/identity-tuning.mjs                  run the grid and rewrite docs/perf/identity/tuning.json
 //                                                            (the code committed; about half an hour)
+// Each mode that writes a file refuses, before anything is built, once the code is no longer that of the commit the
+// file names: the grid, --radio and --contested. A file is a reading of its commit, and is held to itself with no run.
 //   node tools/metrics/identity-tuning.mjs --verify [FILE]  no run: the file's figures are its counts', its
 //                                                            rehearsal rows their seeds' against the "before", and
 //                                                            its choice the rule's
@@ -68,7 +70,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName } from './identity-lib.mjs';
+import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName, writtenOn } from './identity-lib.mjs';
 import {
   CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedProbe,
   contestedProblems, defaultsOf, differences, keptBefore, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor,
@@ -88,6 +90,17 @@ const usage =
 const [mode, ...rest] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+/// A committed reading is of the commit it names (`commitOf` reads it out of the file). Once the code has changed since
+/// that commit, a run would write another code's reading over it: refused before anything is built or run.
+const refuseOver = (path, commitOf) => {
+  if (!existsSync(path)) return;
+  const commit = commitOf(read(path));
+  try {
+    git('diff', '--quiet', commit, '--', ...CODE);
+  } catch {
+    fail(writtenOn(path, commit));
+  }
+};
 const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 const about =
@@ -273,6 +286,7 @@ async function run() {
 }
 
 if (mode === undefined && rest.length === 0) {
+  refuseOver(TUNED, (tuning) => tuning.code_commit);
   const made = await run();
   const wrong = problems(made, read(BEFORE));
   if (wrong.length) fail(`the tuning made is not sound:\n${wrong.join('\n')}`);
@@ -293,6 +307,7 @@ if (mode === undefined && rest.length === 0) {
   const c = tuning.choice;
   console.log(`${path}: its figures are its counts', its rehearsal its seeds', its choice the rule's: ${KEYS.map((k) => `${k} ${c.chosen[k]}`).join(', ')}${c.proposed_kept ? ' (the proposed point, kept)' : ''}`);
 } else if (mode === '--radio' && rest.length === 0) {
+  refuseOver(RADIO_FILE, (probe) => probe.code_commit);
   const tuning = read(TUNED);
   const { commit, skein } = built();
   const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
@@ -328,6 +343,8 @@ if (mode === undefined && rest.length === 0) {
   // nothing here could tell from a reading of that commit. Refused before anything is built or run.
   const kept = rest.length === 2 && existsSync(CONTESTED_FILE) ? read(CONTESTED_FILE).before : null;
   if (kept !== null && JSON.stringify(before) !== JSON.stringify(kept)) fail(keptBefore(CONTESTED_FILE));
+  // The "after" half is a reading too, of the commit it names.
+  refuseOver(CONTESTED_FILE, (probe) => probe.after.code_commit);
   const { commit, skein } = built();
   const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
   const identity = await skein('check-identity', ...cellCommand(CONTESTED_PROBE).args);

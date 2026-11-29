@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CELLS, GATE, NOT_COUNTABLE, SEEDS, besideRow7, cellCommand, gate, mean, meansOf, problems, standardError, transfersFromAnotherName } from './identity-lib.mjs';
+import { CELLS, GATE, NOT_COUNTABLE, SEEDS, besideRow7, cellCommand, gate, mean, meansOf, problems, standardError, transfersFromAnotherName, writtenOn } from './identity-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BEFORE = join(ROOT, 'docs/perf/identity/before.json');
@@ -479,4 +479,57 @@ test('the committed gate result is what --gate prints from the two committed rea
   assert.deepEqual([said.passed, said.before_code_commit, said.after_code_commit], [true, b.code_commit, a.code_commit]);
   assert.deepEqual(said.rows.map((r) => [r.row, r.holds, r.pairs.length]), Array.from({ length: 8 }, (_, k) => [k + 1, true, 20]));
   assert.deepEqual(said.cell, { scenario: 'scenarios/valley-watch.json', arm: 'decentralized', drones: 50, seeds: [1, 20] });
+});
+
+// What the writing modes do on this code, said here so that it is known and not found out by running one. With no flag
+// the tool would build, run the seven cells and rewrite the "before"; with --after FILE it would write an "after" to
+// FILE. The two committed readings are each of the commit they name, and the code has changed since both: either
+// command onto either file refuses before anything is built, by its own refusal and not by the tests' stop. An --after
+// onto a file that is not there refuses nothing: under the stop it ends where its run would begin.
+const TOOL = join(ROOT, 'tools/metrics/identity.mjs');
+const NO_RUN = 'identity: a run would begin here, and IDENTITY_NO_RUN is set';
+/// The tool's own stop, read in its source before the tool is started: the first line of `reading`, the one place that
+/// builds and the one place that runs `skein`. A tool without it is not started by the test below.
+function stopStands() {
+  const source = readFileSync(TOOL, 'utf8');
+  const [into, stop, build, run] = ['async function reading(which) {', "if (process.env.IDENTITY_NO_RUN) fail('a run would begin here, and IDENTITY_NO_RUN is set');", "execFileSync('cargo', ['build'", 'promisify(execFile)'].map((line) => source.indexOf(line));
+  assert.ok(into > 0 && into < stop && stop < build && build < run, `reading at ${into}, the stop at ${stop}, the build at ${build}, the run at ${run}`);
+  assert.equal(source.indexOf("execFileSync('cargo'"), build);
+  assert.equal(source.split('promisify(execFile)').length, 2);
+}
+const stopped = (...args) => {
+  stopStands();
+  return spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', cwd: ROOT, env: { ...process.env, IDENTITY_NO_RUN: '1' } });
+};
+
+test('with no flag, and with --after onto either committed reading, the tool refuses to write over a reading of other code before any run; --after onto a new file ends where its run would begin', () => {
+  const files = ['docs/perf/identity/before.json', 'docs/perf/identity/after.json'];
+  const bytes = files.map((path) => readFileSync(join(ROOT, path)));
+  const commits = bytes.map((b) => JSON.parse(b.toString('utf8')).code_commit);
+  for (const [args, i] of [[[], 0], [['--after', files[0]], 0], [['--after', files[1]], 1]]) {
+    const ran = stopped(...args);
+    assert.notEqual(ran.status, 0, args.join(' '));
+    assert.ok(ran.stderr.includes(`identity: ${writtenOn(files[i], commits[i])}`), ran.stderr);
+    assert.ok(!ran.stderr.includes(NO_RUN), ran.stderr);
+    assert.equal(ran.stdout, '', args.join(' '));
+    assert.ok(!/wrote |Compiling|Finished/.test(ran.stderr), ran.stderr);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'identity-test-'));
+  try {
+    const fresh = stopped('--after', join(dir, 'after.json'));
+    assert.notEqual(fresh.status, 0);
+    assert.ok(fresh.stderr.includes(NO_RUN), fresh.stderr);
+    assert.equal(fresh.stdout, '');
+    // A file that names no commit is nothing this tool wrote, and it is not written over either.
+    const other = join(dir, 'notes.json');
+    writeFileSync(other, '{"kept":true}');
+    const over = stopped('--after', other);
+    assert.notEqual(over.status, 0);
+    assert.ok(over.stderr.includes('holds something that names no commit: it is not written over'), over.stderr);
+    assert.ok(!over.stderr.includes(NO_RUN), over.stderr);
+    assert.equal(readFileSync(other, 'utf8'), '{"kept":true}');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(files.map((path) => readFileSync(join(ROOT, path))), bytes);
 });

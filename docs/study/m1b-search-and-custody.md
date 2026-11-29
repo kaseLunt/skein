@@ -16,7 +16,7 @@ check's printed output, the [M1b release note](../releases/m1b.md) or its two at
 ([identity](../releases/m1b-attribution.md), [maneuvering NEES](../releases/m1b-nees-attribution.md)).
 A few figures come from the M1b plan's recorded
 prototype measurements (`2026-09-24-m1b-search-and-custody.md`, kept in the plans folder of the
-`archive/build-history` branch since the plans left `main`),
+`archive/build-history` branch since the plans left `main`, a local branch that is not on the remote),
 and each one is marked as such where it appears; no command in this release reproduces them.
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
