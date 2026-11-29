@@ -31,7 +31,7 @@ import { LANES, LANE_GAP_PX, LANE_NAMES, LANE_OF, LANE_PX, THUMB_PX, jumpNotice,
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelScene, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -7825,7 +7825,17 @@ test("the cards: a track is named by its station number in its label, its card a
     [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
   );
   expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
-  await expect.poll(async () => (await labelKeys(page, 'track')).length, poll).toBeGreaterThan(0);
+  // Once, on 2026-11-28, a whole-suite run found no track label here in the 20 s, on a frame that had tracks. Its cause was
+  // not found: the test then passed alone four times, and this opening 38 times more (quiet, with the main thread slowed
+  // 6×, and with every core busy), nine track labels each time at 15.6 m/px, the middle tier. A paused canvas draws no
+  // frame of its own, so a frame that left no label stays so, and a longer wait would not help. So a failure here says what
+  // the page held (`labelScene`): the frame, the scale and the tier the labels were placed for, and the labels shown.
+  await expect
+    .poll(async () => (await labelKeys(page, 'track')).length, poll)
+    .toBeGreaterThan(0)
+    .catch(async (e: Error) => {
+      throw new Error(`no track label at T+05:10; the page held ${JSON.stringify(await labelScene(page))}\n${e.message}`);
+    });
   for (const key of await labelKeys(page, 'track')) await expect(page.locator(`.label:not([hidden])[data-key="${key}"]`)).toHaveText(/^T\d{3,}/);
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
