@@ -24,8 +24,8 @@ export const READ_ON = '11197a7f604900acf48f935d23a6345466ebda73';
 /// What a reading is a reading of, as tools/metrics/identity.mjs has it: a change under any of these is another
 /// behaviour's.
 export const CODE = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
-/// Why `--check` cannot hold `file` to a run when the code is no longer that of the commit it was read on: the
-/// refusal `--pilot --check` and `--behaviour --check` end on, before any run.
+/// Why a run cannot make `file` again, or hold it with `--check`, when the code is no longer that of the commit it was
+/// read on: the refusal `--pilot` and `--behaviour` end on, with `--check` and without, before any run.
 export const notThisCodes = (file, readOn = READ_ON) =>
   `the code is no longer that of ${readOn}, which ${file} was read on: the file is a reading of that commit and cannot ` +
   'be made again from this code. node tools/metrics/scarce-fleet.mjs --derived and node --test ' +

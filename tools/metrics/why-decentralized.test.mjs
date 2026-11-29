@@ -1,6 +1,7 @@
 // Tests for the sweep's pure parts (tools/metrics/why-decentralized-lib.mjs), on Node's built-in runner:
 //   node --test tools/metrics/why-decentralized.test.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -751,4 +752,25 @@ test('the committed readings are what their per-seed values give, and the commit
   for (const [file, text] of chartFiles(sweep)) assert.equal(readFileSync(join(root, 'docs/perf/why-decentralized', file), 'utf8'), text, file);
   // Every step and the baseline on seeds 1 to 60.
   assert.deepEqual([sweep.ideal_baseline.seeds, ...sweep.families.flatMap((f) => f.points.map((p) => p.seeds))], Array.from({ length: 16 }, () => [1, SEEDS]));
+});
+
+// The third reading, kept beside the fourth: the arms as they were at `4bef17a`, before a claim was read by position.
+// The fourth reading's rule pairs each of its seeds with this file's, and no run can make the file again, since the
+// code it is a reading of is gone. Its bytes, as it was read: to change them is to change the "before" of that
+// pairing, and nothing does.
+const THIRD = 'docs/perf/why-decentralized/sweep-third.json';
+const THIRD_SHA256 = '6ed74c8a8bc5f7750fd7762757608f326a4c423d0591a8c65b8a82f6d99afdd7';
+
+test('the third reading is the file the fourth is paired with: sound by its own per-seed values, on the fourth\'s seeds and steps, its bytes pinned', () => {
+  const bytes = readFileSync(join(root, THIRD));
+  const third = JSON.parse(bytes.toString('utf8'));
+  // What it says of itself: the design with three addenda, where the reading beside it has four.
+  assert.ok(third.about.includes('with its three addenda, and the arms are as the third has them'), third.about);
+  assert.deepEqual(derivedMismatches(third), []);
+  // Seed for seed with the fourth: the same baseline, families, steps and seeds, in every arm.
+  const fourth = read('docs/perf/why-decentralized/sweep.json');
+  const shape = (s) => [s.ideal_baseline.scenario, s.ideal_baseline.seeds, Object.keys(s.ideal_baseline.by_seed.custody), s.families.map((f) => [f.key, f.scenario, f.points.map((p) => [p.step, p.seeds])])];
+  assert.deepEqual(shape(third), shape(fourth));
+  assert.notDeepEqual(third.ideal_baseline.by_seed.custody.decentralized, fourth.ideal_baseline.by_seed.custody.decentralized);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), THIRD_SHA256);
 });

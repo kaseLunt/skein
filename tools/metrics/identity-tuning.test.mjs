@@ -4,14 +4,17 @@
 // scenario selects a constant.
 //   node --test 'tools/metrics/*.test.mjs'
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SEEDS } from './identity-lib.mjs';
 import {
   CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedPairs, contestedProbe,
-  contestedProblems, countRows, defaultsOf, differences, figure, idealBeside, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal,
+  contestedProblems, countRows, defaultsOf, differences, figure, idealBeside, keptBefore, pointNamed, pointOf, points, problems, radioProbe, radioProblems, rehearsal,
   samePoint, scenarioFor, wrong,
 } from './identity-tuning-lib.mjs';
 
@@ -505,4 +508,77 @@ test('the committed jammed probe is sound, its before the reading of the commit 
   assert.deepEqual([r1.mean_before_less_after, r1.standard_error].map(to(2)), [6.5, 1.16]);
   // And the claims that are read there: 0.52 % wrong or missed by the rule, 14.5 % by name.
   assert.deepEqual([to(4)(probe.after.figure), to(3)(probe.after.figure_by_name)], [0.0052, 0.145]);
+});
+
+// ---- What a run of this tool could put over a reading no code can make again ----
+//
+// The jammed probe's "before" half is a reading of `CONTESTED_BEFORE`, and that code is gone. `--contested` keeps the
+// half from the committed file. `--contested --before RAW.json` took it from a saved output, on the word of whoever
+// passed it, and would have put any count that resolves no claim in its place: refused now, once the file holds one.
+// The half's bytes as it is written in the file, pinned: to change them is to say in the design note why another
+// reading of that commit stands there.
+const CONTESTED_BEFORE_SHA256 = '3f3d2a2b4b6c72f784c8c92b40503142cdff6da8710f43005286ccb03227ab26';
+const TOOL = join(ROOT, 'tools/metrics/identity-tuning.mjs');
+const NO_RUN = 'identity: a run would begin here, and IDENTITY_TUNING_NO_RUN is set';
+/// The tool's own stop, read in its source before the tool is ever started: the first line of `built`, the one place
+/// that builds, which every run goes through. A tool without it is not started by any test here.
+function stopStands() {
+  const source = readFileSync(TOOL, 'utf8');
+  const [into, stop, build] = ['function built() {', "if (process.env.IDENTITY_TUNING_NO_RUN) fail('a run would begin here, and IDENTITY_TUNING_NO_RUN is set');", "execFileSync('cargo', ['build'"].map((line) => source.indexOf(line));
+  assert.ok(into > 0 && into < stop && stop < build, `built at ${into}, the stop at ${stop}, the build at ${build}`);
+  assert.equal(source.indexOf("execFileSync('cargo'"), build);
+  // Nothing runs `skein` but through `built`: its one use is inside it.
+  assert.equal(source.split('promisify(execFile)').length, 2);
+  assert.ok(source.indexOf('promisify(execFile)') > build && source.indexOf('promisify(execFile)') < source.indexOf('return { commit, skein };'));
+}
+/// The tool, asked for its refusals alone: with `IDENTITY_TUNING_NO_RUN` set it builds and runs nothing, whatever a
+/// refusal lets through, so no test here can make a run, write a file or print a reading.
+const tool = (...args) => {
+  stopStands();
+  return spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', env: { ...process.env, IDENTITY_TUNING_NO_RUN: '1' } });
+};
+
+test('the jammed probe\'s before half is the reading as it was kept: its bytes pinned, and --contested --before refuses to put another in its place, before any run', () => {
+  const file = join(ROOT, 'docs/perf/identity/contested-probe.json');
+  const bytes = readFileSync(file);
+  const probe = JSON.parse(bytes.toString('utf8'));
+  assert.equal(createHash('sha256').update(JSON.stringify(probe.before)).digest('hex'), CONTESTED_BEFORE_SHA256);
+  // Another count that resolves no claim, as a saved output of the cell: sound as a half, and not the one kept.
+  const other = contestedHalf(contestedOutput(FAULT, 'b'), CONTESTED_BEFORE);
+  assert.notDeepEqual(other, probe.before);
+  const dir = mkdtempSync(join(tmpdir(), 'identity-tuning-test-'));
+  try {
+    const raw = join(dir, 'raw.json');
+    writeFileSync(raw, JSON.stringify(contestedOutput(FAULT, 'b')));
+    const ran = tool('--contested', '--before', raw);
+    assert.notEqual(ran.status, 0);
+    assert.ok(ran.stderr.includes(`identity: ${keptBefore('docs/perf/identity/contested-probe.json')}`), ran.stderr);
+    // It is this refusal and not the tests' own stop, nothing was built or written, and the file is as it was.
+    assert.ok(!ran.stderr.includes(NO_RUN), ran.stderr);
+    assert.equal(ran.stdout, '');
+    assert.ok(!/wrote |Compiling|Finished/.test(ran.stderr), ran.stderr);
+    assert.deepEqual(readFileSync(file), bytes);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const why = keptBefore('FILE', 'abc');
+  assert.ok(why.startsWith('FILE holds a "before" already, the reading of abc kept as it was read'), why);
+  assert.ok(why.includes('--verify-contested'), why);
+});
+
+// What the other writing modes do on this code, said here so that it is known and not found out by running one: each
+// builds, runs its cell on the code as it stands and rewrites its file as a reading of that code's commit. None holds
+// a half the code cannot make but the jammed probe's "before", which `--contested` carries over from the file. Under
+// the tests' stop each reaches the line where its run would begin, having refused nothing.
+test('--radio, --contested and the grid itself refuse nothing on this code: under the tests\' stop each ends where its run would begin, and nothing is built, run or written', () => {
+  const files = ['tuning.json', 'radio-probe.json', 'contested-probe.json'].map((name) => join(ROOT, 'docs/perf/identity', name));
+  const before = files.map((path) => readFileSync(path));
+  for (const args of [['--radio'], ['--contested'], [], ['--points', '10,4,18.42']]) {
+    const ran = tool(...args);
+    assert.notEqual(ran.status, 0, args.join(' '));
+    assert.ok(ran.stderr.includes(NO_RUN), ran.stderr);
+    assert.equal(ran.stdout, '', args.join(' '));
+    assert.ok(!/wrote |Compiling|Finished/.test(ran.stderr), ran.stderr);
+  }
+  assert.deepEqual(files.map((path) => readFileSync(path)), before);
 });

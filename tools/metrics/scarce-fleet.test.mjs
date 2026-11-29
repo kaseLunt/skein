@@ -2,6 +2,7 @@
 //   node --test tools/metrics/scarce-fleet.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -851,20 +852,65 @@ test('the commit the pilot and the count of behaviour were read on is named, and
   for (const file of ['pilot.json', 'behaviour.json']) assert.ok(read(`${DIR}/${file}`).about.includes('at the commit that holds this file'), file);
 });
 
-const tool = (...args) => spawnSync(process.execPath, [join(root, 'tools/metrics/scarce-fleet.mjs'), ...args], { encoding: 'utf8' });
+const TOOL = join(root, 'tools/metrics/scarce-fleet.mjs');
+const NO_RUN = 'scarce-fleet: a run would begin here, and SCARCE_FLEET_NO_RUN is set';
+/// The tool's own stop, read in its source before the tool is ever started: it stands after the refusal and before the
+/// build, which is the first thing a run does and the only build. A tool without it is not started by any test here.
+function stopStands() {
+  const source = readFileSync(TOOL, 'utf8');
+  const [refusal, stop, build] = ["if (mode === '--pilot' || mode === '--behaviour') {", "if (process.env.SCARCE_FLEET_NO_RUN) fail('a run would begin here, and SCARCE_FLEET_NO_RUN is set');", "execFileSync('cargo', ['build'"].map((line) => source.indexOf(line));
+  assert.ok(refusal > 0 && refusal < stop && stop < build, `the refusal at ${refusal}, the stop at ${stop}, the build at ${build}`);
+  assert.equal(source.indexOf("execFileSync('cargo'"), build);
+  assert.equal(source.indexOf('promisify(execFile)') > build, true);
+}
+/// The tool, asked for its refusals alone: with `SCARCE_FLEET_NO_RUN` set it builds and runs nothing, whatever a refusal
+/// lets through, so no test here can make a run, write a file or print a reading.
+const tool = (...args) => {
+  stopStands();
+  return spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', env: { ...process.env, SCARCE_FLEET_NO_RUN: '1' } });
+};
 /// Whether this checkout's code is still `READ_ON`'s: false wherever the auction has changed, and where the commit is
 /// not to be had (a shallow clone), which the tool takes as changed code too.
 const codeIsThatCommits = spawnSync('git', ['diff', '--quiet', READ_ON, '--', ...CODE], { cwd: root }).status === 0;
 
-test('--pilot --check and --behaviour --check refuse before any run, each naming its own file and the commit it is a reading of', { skip: codeIsThatCommits && 'the code is the commit\'s the files were read on' }, () => {
+// Without --check the two modes write the file, and until the review of v0.3.2 only --check refused: a run on changed
+// code would have put another behaviour's figures over the reading, and printed the pilot's on the way.
+test('--pilot and --behaviour refuse before any run, with --check and without it, each naming its own file and the commit it is a reading of', { skip: codeIsThatCommits && 'the code is the commit\'s the files were read on' }, () => {
   for (const [mode, file] of [['--pilot', 'pilot.json'], ['--behaviour', 'behaviour.json']]) {
-    const before = readFileSync(committed(file), 'utf8');
-    const ran = tool(mode, '--check');
-    assert.notEqual(ran.status, 0, mode);
-    assert.ok(ran.stderr.includes(`scarce-fleet: ${notThisCodes(`${DIR}/${file}`)}`), ran.stderr);
-    // Nothing was built or run, nothing is called current or out of date, and the file is as it was.
-    assert.equal(ran.stdout, '', mode);
-    assert.ok(!/is current|is out of date|Compiling|Finished/.test(ran.stderr), ran.stderr);
-    assert.equal(readFileSync(committed(file), 'utf8'), before, file);
+    for (const option of [[], ['--check']]) {
+      const before = readFileSync(committed(file));
+      const ran = tool(mode, ...option);
+      const how = [mode, ...option].join(' ');
+      assert.notEqual(ran.status, 0, how);
+      assert.ok(ran.stderr.includes(`scarce-fleet: ${notThisCodes(`${DIR}/${file}`)}`), ran.stderr);
+      // It is this refusal and not the tests' own stop: the mode ended before the line where a run begins.
+      assert.ok(!ran.stderr.includes(NO_RUN), ran.stderr);
+      // Nothing was built or run, nothing is written or called current or out of date, and the file is as it was.
+      assert.equal(ran.stdout, '', how);
+      assert.ok(!/wrote |is current|is out of date|Compiling|Finished/.test(ran.stderr), ran.stderr);
+      assert.deepEqual(readFileSync(committed(file)), before, file);
+    }
+  }
+});
+
+test('the tests\' own stop holds where no refusal does: the study itself, asked for under SCARCE_FLEET_NO_RUN, builds and runs nothing', () => {
+  for (const args of [[], ['--check'], ['--sample']]) {
+    const ran = tool(...args);
+    assert.notEqual(ran.status, 0, args.join(' '));
+    assert.ok(ran.stderr.includes(NO_RUN), ran.stderr);
+    assert.equal(ran.stdout, '', args.join(' '));
+    assert.ok(!/Compiling|Finished|ran the pilot|wrote /.test(ran.stderr), ran.stderr);
+  }
+});
+
+// The pilot and the count of behaviour are readings of `READ_ON` that no run can make again, and they are what the
+// next addendum of the design note starts from. Their bytes, as committed: to change one is to make a new reading, on
+// a commit named in `READ_ON`, and to say so in the note first.
+const PILOT_SHA256 = '5dc78c7a04b15c1f026d169261012af283cf62efb2374d2bf97f43334440930c';
+const BEHAVIOUR_SHA256 = '43ef5d4bf1bbb7fefa04fa5349467bafe45bd5d2b3da46ef8384486d4bd61a2d';
+
+test('the committed pilot and count of behaviour are the readings as they were made: their bytes pinned', () => {
+  for (const [file, sha] of [['pilot.json', PILOT_SHA256], ['behaviour.json', BEHAVIOUR_SHA256]]) {
+    assert.equal(createHash('sha256').update(readFileSync(committed(file))).digest('hex'), sha, file);
   }
 });
