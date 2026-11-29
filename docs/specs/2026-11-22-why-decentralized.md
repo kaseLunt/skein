@@ -587,7 +587,8 @@ readings, and a difference found on a set of seeds is on average larger there th
 addendum's question is asked again where none of this applies, with enough seeds to answer it.
 
 The review also took the one setting the fourth reading had as least settled, the station lost to 30 of the 50
-drones, and found it beyond two standard errors on more seeds. So the fourteen settings are read again as well.
+drones, and found the same gap again on sixty more seeds: within two standard errors by themselves, and beyond two
+with the study's sixty. So the fourteen settings are read again as well.
 
 ### What is run
 
