@@ -50,25 +50,59 @@ function study(file = 'docs/perf/why-decentralized/sweep.json') {
   const seeds = sweep.ideal_baseline.seeds[1] - sweep.ideal_baseline.seeds[0] + 1;
   const scenes = [...new Set(cells.map((c) => c.scenario))].map((path) => ({ path, ...(json(path) as { fleet: { count: number }; vehicles: { count: number }; custody?: unknown; link_cuts?: { nodes: number[] }[] }) }));
   const [fleet, vehicles] = [scenes[0].fleet.count, scenes[0].vehicles.count];
-  // The two set against each other in a setting: decentralized minus central, custody over the run. `widest` is the
-  // largest such difference of any setting, either way, in points of custody and rounded up to one decimal, so that
-  // "within" it is true of every setting.
+  // The two set against each other in a setting: decentralized minus central, custody over the run.
   const contrast = (c: StudyCell) => c.cell.measures.over_the_run.contrasts.decentralized_minus_central;
-  const widest = Math.ceil(Math.max(...settings.map((c) => Math.abs(contrast(c).mean))) * 1000) / 10;
   // The third family's last step: the station alone on its side of the cut. And what the decentralized team's own drones
   // watch inside that cut, set against the same seeds of the family's step with no cut: its seeds where the two are equal.
   const [, , howMany] = sweep.families;
   const alone = howMany.points[howMany.points.length - 1];
   const watch = alone.measures.watched_inside_the_window?.against_undisturbed?.loss.decentralized;
+  const again = reading();
   const sourced = [
     `${settings.length} settings`,
     `the station cut off from all ${fleet} drones`,
     `on ${seeds} seeds each`,
-    `within ${widest.toFixed(1)} points of custody`,
+    `on ${again.cellSeeds} of them`,
+    `had led by ${again.points(again.file.cell.custody.the_lead_before).toFixed(2)} points of custody`,
+    `the gap was ${again.points(again.file.cell.custody.what_remains).toFixed(2)} points`,
+    `a gap of ${again.couldShow(again.file.cell.custody.what_remains).toFixed(2)} could have shown`,
+    `cut off from ${again.cut} of the ${fleet} drones, on ${again.lostSeeds} seeds`,
+    `held ${again.points(again.lost.custody.decentralized_minus_central).toFixed(1)} points more`,
     `on every one of the ${watch?.seeds_equal} seeds`,
     `fly ${fleet} drones over ${vehicles} vehicles`,
   ];
-  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, widest, howMany, alone, watch, sourced };
+  return { sweep, cells, settings, repeats, seeds, scenes, fleet, vehicles, contrast, howMany, alone, watch, sourced };
+}
+
+/**
+ * The lead read again on seeds no file had named (docs/perf/why-decentralized/replication.json, by the design note's
+ * fifth addendum), as far as About reads it: the cell on both codes, and the settings named for a claim on their own
+ * seeds. A figure is a mean of per-seed differences, decentralized less central; `points` gives its size in points of
+ * custody, whichever way it lies.
+ */
+type Figure = { mean: number; standard_error: number; n: number; shown: string; smallest_difference_it_could_show: number; shown_ahead?: string };
+type Reading = {
+  about: { seeds: { cell: [number, number]; settings: [number, number] } };
+  cell: { scenario: string; seeds: [number, number]; custody: { the_rise: Figure; the_lead_before: Figure; the_leads_change: Figure; what_remains: Figure }; outcome: { number: number } };
+  settings: {
+    key: string;
+    scenario: string;
+    seeds: [number, number];
+    claim_rests_on_this: boolean;
+    points: { family: string; step: number }[];
+    custody: { decentralized_minus_central: Figure };
+    the_claim: { seeds: [number, number]; watched_by_the_team: { decentralized_minus_central: Figure } } | null;
+  }[];
+};
+function reading() {
+  const file = json('docs/perf/why-decentralized/replication.json') as Reading;
+  const seedsOf = ([first, last]: [number, number]) => last - first + 1;
+  const claims = file.settings.filter((s) => s.claim_rests_on_this);
+  const [lost] = claims;
+  // In points of custody: a figure's size, and the difference its seeds could have shown.
+  const points = (f: Figure) => Math.abs(f.mean) * 100;
+  const couldShow = (f: Figure) => f.smallest_difference_it_could_show * 100;
+  return { file, claims, lost, cut: lost.points[0].step, cellSeeds: seedsOf(file.cell.seeds), lostSeeds: seedsOf(lost.seeds), points, couldShow };
 }
 
 describe('About’s figures against the files they come from (docs/specs/2026-11-20-guide-and-tour.md)', () => {
@@ -197,26 +231,13 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(AGAINST_CENTRAL.length).toBe(4);
   });
 
-  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the team’s custody higher by more than two standard errors, seed against seed, and no lead beyond two in this reading; and the controller’s arms not told apart at any cell a claim rests on', () => {
+  test('against a central controller, the two set against each other: the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the lead read again on seeds no file had named, shown before the repair, shown smaller after it and what remains inside two standard errors, the first of the outcomes fixed beforehand; the controller shown ahead at the one other setting named for a claim; and the controller’s arms not told apart at any cell a claim rests on', () => {
     const s = study();
+    const r = reading();
     const [, both] = AGAINST_CENTRAL;
     // The measure is the operator's picture's: custody over the run, the readings' primary measure.
     expect(s.sweep.about).toContain("The primary measure, over_the_run, is custody in the operator's picture against the truth");
-    // "On those seeds neither was shown to be ahead … no difference between them was beyond what sixty seeds can show":
-    // decentralized minus central is within two standard errors of zero in every setting, as the readings mark it and as
-    // their mean and standard error give it. It is not "no difference was measured": one was, in every setting, and each
-    // has the station's sign.
-    for (const c of s.settings) expect(s.contrast(c).mean, c.name).toBeLessThan(0);
-    for (const c of s.settings) {
-      const d = s.contrast(c);
-      expect([d.within_two_standard_errors, Math.abs(d.mean) <= 2 * d.standard_error], c.name).toEqual([true, true]);
-    }
-    expect(both).toContain('On those seeds neither was shown to be ahead: in every setting the two were');
-    expect(both).toContain('and no difference between them was beyond what sixty seeds can show.');
     expect(s.seeds).toBe(60);
-    // "Within 0.6 points of custody in the operator's picture": no setting's difference is wider, either way.
-    for (const c of s.settings) expect(Math.abs(s.contrast(c).mean) * 100, c.name).toBeLessThanOrEqual(s.widest);
-    expect(both).toContain(`within ${s.widest.toFixed(1)} points of custody in the operator’s picture`);
     // "An earlier reading had the station slightly ahead in every setting": the reading before this one, of the arms as
     // they were before a claim was read by position, kept beside it. It has the same settings, and in each the central
     // arm is higher by more than two standard errors, and by under a point in all but one.
@@ -236,20 +257,50 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([gate.cell.arm, gate.passed, episodes.row, episodes.figure.startsWith('duplicate-custody episodes over 30 s'), episodes.holds]).toEqual(['decentralized', true, 1, true, true]);
     expect([episodes.pairs.length > 0, episodes.pairs.every((p) => p.before >= 1), episodes.pairs.every((p) => p.after === 0)]).toEqual([true, true, true]);
     expect(both).toContain('A fault was then found in the team and repaired, two drones holding one vehicle under different names.');
-    // "The team holds more than it did": on the ideal channel, each seed's decentralized custody in this reading less the
-    // same seed's in the one before is above zero by more than two of its standard errors, which is the rule the design
-    // note set for a rise before the run. "And the station's lead no longer shows": what remains there is within two
-    // standard errors of zero, as it is in every setting above. The sentence does not say that the repair accounts for
-    // the lead: the design note withdrew that on 2026-11-28, and says there why sixty seeds do not settle it.
-    const [then, now] = [before.sweep.ideal_baseline.by_seed.custody, s.sweep.ideal_baseline.by_seed.custody];
-    const rose = now.decentralized.map((x, i) => x - then.decentralized[i]);
-    const mean = rose.reduce((a, b) => a + b, 0) / rose.length;
-    const standardError = Math.sqrt(rose.reduce((a, x) => a + (x - mean) ** 2, 0) / (rose.length - 1) / rose.length);
-    expect([rose.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
+    // "The two were then measured again on other seeds, chosen before any was run": the reading's seeds are named in the
+    // design note's fifth addendum, written before the tool that made the runs, which says no tool, test, scenario or
+    // note names one of them. They are none of the study's.
     const note = text('docs/specs/2026-11-22-why-decentralized.md');
-    expect(note).toMatch(/A rise is\s+shown if the mean is above two of its standard errors/);
-    expect(note).toMatch(/that\s+the\s+comparison\s+had\s+been\s+measuring\s+that\s+fault,\s+is\s+withdrawn/);
-    expect(both).toContain('The team holds more than it did, and the station’s lead no longer shows.');
+    expect(note).toMatch(/Written on 2026-11-28, before the tool that makes this reading exists/);
+    expect(note).toMatch(/No tool, test, scenario or note names a seed from 3001 to 3480\./);
+    expect([r.file.cell.seeds, r.file.about.seeds.cell, r.file.cell.seeds[0] > s.sweep.ideal_baseline.seeds[1]]).toEqual([[3001, 3480], [3001, 3480], true]);
+    expect(both).toContain('The two were then measured again on other seeds, chosen before any was run.');
+    // "On a perfect network, on 480 of them, the station had led by 0.30 points … before the repair, and after it the gap
+    // was 0.07 points, which is less than those seeds can tell from none": the cell is the study's ideal baseline's scene,
+    // on both codes. The lead before the repair is the station's, beyond two of its standard errors. Its change is above
+    // zero and beyond two. What remains lies the station's way and inside two, and the cell could have shown more than
+    // it reads. That is the first of the five outcomes the addendum fixed before the run. The sentence does not say the
+    // lead is gone, and does not say the team is ahead.
+    const { the_lead_before: lead, the_leads_change: change, what_remains: remains } = r.file.cell.custody;
+    expect(r.file.cell.scenario).toBe(s.sweep.ideal_baseline.scenario);
+    expect([lead.n, change.n, remains.n]).toEqual([r.cellSeeds, r.cellSeeds, r.cellSeeds]);
+    expect([lead.shown, -lead.mean > 2 * lead.standard_error]).toEqual(['below zero', true]);
+    expect([change.shown, change.mean > 2 * change.standard_error]).toEqual(['above zero', true]);
+    expect([remains.shown, remains.mean < 0, Math.abs(remains.mean) <= 2 * remains.standard_error, remains.smallest_difference_it_could_show > Math.abs(remains.mean)]).toEqual(['not shown', true, true, true]);
+    expect(r.file.cell.outcome.number).toBe(1);
+    expect(note).toMatch(/1\. A lead before is shown, its change is shown above zero, and what remains is not a lead beyond two standard\s+errors\./);
+    // "A gap of 0.10 could have shown": the addendum lets the outcome be said only with the remaining lead the cell could
+    // have shown beside it, which is 2.8 of what remains' own standard errors.
+    expect(note).toMatch(/with each size and with the remaining lead the cell could have shown/);
+    expect(remains.smallest_difference_it_could_show).toBeCloseTo(2.8 * remains.standard_error, 12);
+    const perfect = `On a perfect network, on ${r.cellSeeds} of them, the station had led by ${r.points(lead).toFixed(2)} points of custody in the operator’s picture before the repair, and after it the gap was ${r.points(remains).toFixed(2)} points, which is less than those seeds can tell from none; a gap of ${r.couldShow(remains).toFixed(2)} could have shown.`;
+    expect(both).toContain(perfect);
+    // "With the station cut off from 30 of the 50 drones, on 240 seeds, the run with the station assigning held 0.5 points
+    // more in the operator's picture, and what the drones themselves were watching was not shown to differ": the one
+    // setting besides the cell that the addendum named for a claim, the third family's step of that many drones, in the
+    // study's scene for it and on the settings' own seeds, none of them the study's. There the central arm is higher by
+    // more than two of the standard errors. The addendum has the claim said with what the team itself watches beside
+    // it: on the same seeds that difference is inside two of its standard errors.
+    expect(r.claims.map((c) => c.key)).toEqual([`${s.howMany.key}-${r.cut}`]);
+    expect(s.howMany.points.map((p) => p.step)).toContain(r.cut);
+    expect([r.lost.seeds, r.lost.the_claim?.seeds, r.file.about.seeds.settings]).toEqual([[3001, 3240], [3001, 3240], [3001, 3240]]);
+    const gap = r.lost.custody.decentralized_minus_central;
+    expect([r.lost.scenario, gap.n, gap.shown_ahead, -gap.mean > 2 * gap.standard_error]).toEqual([s.howMany.scenario, r.lostSeeds, 'the controller', true]);
+    const watch = r.lost.the_claim!.watched_by_the_team.decentralized_minus_central;
+    expect([watch.n, watch.shown, Math.abs(watch.mean) <= 2 * watch.standard_error]).toEqual([r.lostSeeds, 'not shown', true]);
+    expect(note).toMatch(/say beside it what the team itself watches reads there/);
+    const lost = `With the station cut off from ${r.cut} of the ${s.fleet} drones, on ${r.lostSeeds} seeds, the run with the station assigning held ${r.points(gap).toFixed(1)} points more in the operator’s picture, and what the drones themselves were watching was not shown to differ.`;
+    expect(both).toContain(lost);
     // "No difference that was shown": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
@@ -257,14 +308,18 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
-    // The paragraph is those five sentences and no more: a sentence added to it would be held to nothing above.
+    // "On the first sixty seeds": those two questions' arms were not run on the other seeds, so the sentence is the
+    // study's, on the seeds its first paragraph names.
+    expect([s.sweep.ideal_baseline.seeds, s.seeds]).toEqual([[1, 60], 60]);
+    expect([claims.length > 0, both.includes('On the first sixty seeds, what a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
+    // The paragraph is those six sentences and no more: a sentence added to it would be held to nothing above.
     expect(both).toBe([
-      `On those seeds neither was shown to be ahead: in every setting the two were within ${s.widest.toFixed(1)} points of custody in the operator’s picture, and no difference between them was beyond what sixty seeds can show.`,
       'An earlier reading had the station slightly ahead in every setting.',
       'A fault was then found in the team and repaired, two drones holding one vehicle under different names.',
-      'The team holds more than it did, and the station’s lead no longer shows.',
-      'What a drone did when no order reached it made no difference that was shown.',
+      'The two were then measured again on other seeds, chosen before any was run.',
+      perfect,
+      lost,
+      'On the first sixty seeds, what a drone did when no order reached it made no difference that was shown.',
     ].join(' '));
   });
 

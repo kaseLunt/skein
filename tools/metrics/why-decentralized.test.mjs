@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  ARMS, ARM_NAMES, BAND_SE, CONTRASTS, CONTROLLER_ARMS, DESCRIBED, DETECTABLE_SE, FAMILIES, MEASURES, QUESTIONS, SEEDS,
-  armRuns, axis, baselineReading, chart, chartFiles, claimRestsOn, compactJson, contrastReading, derivedMismatches,
+  ARMS, ARM_NAMES, BAND_SE, BASELINE, CONTRASTS, CONTROLLER_ARMS, DESCRIBED, DETECTABLE_SE, FAMILIES, MEASURES, QUESTIONS, SEEDS,
+  armRuns, axis, baselineReading, chart, chartFiles, checkedStep, claimRestsOn, compactJson, contrastReading, derivedMismatches,
   differences, limiter, lossReading, measure, openingReading, readings, returnChart, runArgs, runFigures, stepFigures,
   stepMoves, stepScenario, stepWindow, sweepFigures, undecided, watchedAtOpening, watchedChart,
 } from './why-decentralized-lib.mjs';
@@ -117,6 +117,22 @@ test('a step is refused off the table, and on a scenario that is not the note\'s
   assert.throws(() => stepScenario(CUT, { ...cut, link_cuts: [] }, 60), /0 link cuts, not one/);
   assert.throws(() => stepScenario(JAM, { ...cut, jammers: [] }, 150), /not one source with one window/);
   assert.throws(() => stepScenario(MANY, { ...cut, fleet: { ...cut.fleet, count: 40 } }, 30), /40 drones, not 50/);
+});
+
+test('a step written for a file elsewhere is checked against the committed scenario: only its window moves', () => {
+  assert.equal(BASELINE, 'scenarios/valley-watch.json');
+  const cut = read(CUT.scenario);
+  // As `stepScenario` makes it, with the two paths re-based.
+  for (const [f, step] of [[CUT, 0], [CUT, 240], [MANY, 30], [MANY, 50]]) assert.deepEqual(checkedStep(f, cut, step, '../../scenarios/'), stepScenario(f, cut, step, '../../scenarios/'));
+  const jam = read(JAM.scenario);
+  assert.deepEqual(checkedStep(JAM, jam, 600, ''), jam);
+  assert.equal(checkedStep(JAM, jam, 150, '../x/').terrain, `../x/${jam.terrain}`);
+  // A step that moves anything else is refused. Were the committed cut of three other drones, the step of 15 would
+  // move the list of drones with the window's end, where the study has it move the end alone.
+  const other = { ...cut, link_cuts: [{ ...cut.link_cuts[0], nodes: [1, 2, 3] }] };
+  assert.throws(() => checkedStep(MANY, other, 15, ''), /How many lose the station at 15: the step moves link_cuts\[0\]\.nodes,link_cuts\[0\]\.to_s/);
+  assert.throws(() => checkedStep(CUT, cut, 90, ''), /no step of 90 s/);
+  assert.deepEqual(cut, read(CUT.scenario));
 });
 
 test('differences names leaves, and a whole value where shapes differ', () => {

@@ -16,6 +16,15 @@ seeds, which are not committed, gave a smaller change. So that the repair accoun
 the cell is to be read again on seeds nothing has read
 ([the design note's correction](../specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
 
+2026-11-29: it has been read again, on 480 seeds nothing had read and by a rule committed first. A lead before the
+repair is shown there, 0.0030 ± 0.0004. It fell by 0.0023 ± 0.0004, and what remains, 0.0007 ± 0.0004 on the
+controller's side, is not shown where 0.0010 could have been. That is on a perfect network, the one setting at
+which the code before the repair was run on those seeds. With the station lost to 30 of the 50 drones the controller
+is shown ahead on the code as it stands, by 0.0051 ± 0.0015 on 240 seeds, so "not told apart at any step" in the
+table at the end is true of the study's sixty seeds and not of those. What the team itself watches is not shown to
+differ there
+([the fifth reading](../specs/2026-11-22-why-decentralized.md#the-fifth-reading-read)).
+
 2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after the merge with
 `main` (`ac62861`), which moved code and unit tests into module files; the line numbers are no longer those of the
 commit named below.
