@@ -817,7 +817,11 @@ order, and the team is cut off again for 5 s or more in 40 of them, 51 times in 
 (`docs/perf/m2c/check-reconnect-default-altitudes.json`; 31 seeds without the order). Not every one
 of those is a release's doing: off 150 m a passing link also heals a cut with no help, and in 3 of
 the 40 seeds no climber came down in the run. With no help the same seeds are cut off again in 98
-(`check-reconnect-default-altitudes-none.json`). A property
+(`check-reconnect-default-altitudes-none.json`). (As read again on 2026-11-25, on the code that reads
+a claim by position, v0.3.2: the two files now give 48 descents, 39 seeds cut off again, 46 times in
+all, a climber down in each of the 39, and 96 seeds cut off again with no help. The figures above,
+and the "40 with it" of the first limit, are the files' as `bce6d1d` and `63bf715` hold them. The 31
+without the order was not read again.) A property
 test is to check it on worlds that include parallel relays and a relay
 beside a climbed drone (§13). It does not exist yet: it is due with the relay tasks, M2e (amended
 2026-11-20, from "A property test checks it").
@@ -1197,7 +1201,8 @@ gates, and the list below says where each part now lands. Nothing else in this s
     Layers panel, and the slot maps with M2's reserved silent, deaf, relay and climbed slots).
 
 **M2a Radio.**
-- *Engine, starting now* (plan `docs/plans/2026-09-30-m2a-radio-engine.md`):
+- *Engine, starting now* (plan `2026-09-30-m2a-radio-engine.md`, kept in the plans folder of the
+  `archive/build-history` branch since the plans left `main`, a local branch that is not on the remote):
   - `bench-links` for cost and coverage (the jammer probe moves to M2b, where its results are used);
   - `skein-model::radio`, the link cache, scripted link cuts and the mast;
   - `RadioChannel`: components, delivery trees, packet error, `(from, seq)` and sorted inboxes;

@@ -32,6 +32,49 @@ export async function labelKeys(page: Page, kind: keyof typeof KEY, priority?: n
   );
 }
 
+/**
+ * What the page held when a wait for a label failed, for the failure's own message: the frame shown and the last one that
+ * landed, the length of its track buffer (a stride of numbers a track), the canvas's frame count, the scale and the tier the labels were placed for, whether the
+ * camera had framed the stage (with none the layer places nothing), the visible stage, and the labels shown, by kind
+ * (`KEY`). A paused canvas draws nothing more, so a frame that left no label stays so: the state is what says why.
+ */
+export async function labelScene(page: Page): Promise<Record<string, unknown>> {
+  return page.evaluate(
+    ({ kinds, span }) => {
+      const w = window as unknown as FrameWin & {
+        __skeinStore: { getState(): { curr: { tick: number; tracks: { length: number } } | null; landed: number | null; lens: string } };
+        __skeinRender: { frames: number };
+        __skeinView: { mpp: number; mode: string; moving: boolean };
+      };
+      const s = w.__skeinStore.getState();
+      const host = document.querySelector<HTMLElement>('[data-tier]');
+      const shown: Record<string, number> = {};
+      for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+        const kind = kinds[Math.floor(Number(el.dataset.key) / span) - 1] ?? 'other';
+        shown[kind] = (shown[kind] ?? 0) + 1;
+      }
+      const v = w.__skeinStage;
+      return {
+        tick: s.curr?.tick ?? null,
+        landed: s.landed,
+        lens: s.lens,
+        trackBuffer: s.curr?.tracks.length ?? null,
+        frames: w.__skeinRender.frames,
+        mpp: w.__skeinView.mpp,
+        mode: w.__skeinView.mode,
+        moving: w.__skeinView.moving,
+        tier: host?.dataset.tier ?? null,
+        hiddenHigh: host?.dataset.hiddenHigh ?? null,
+        stage: [v.left, v.top, v.right, v.bottom],
+        marks: w.__skeinMarks.count,
+        fonts: document.fonts.status,
+        shown,
+      };
+    },
+    { kinds: Object.keys(KEY), span: KEY_SPAN },
+  );
+}
+
 /** Every shown label outside the visible stage or over the stage furniture (design §3.1): none should be. */
 export async function labelsOutside(page: Page): Promise<string[]> {
   return page.evaluate(() => {

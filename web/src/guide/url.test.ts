@@ -19,7 +19,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
   });
 
   test('a step’s URL is its scene as the documented start parameters, then `tour=<n>`; the scenario’s leading slash as every scene link has it', () => {
-    expect(stepUrl(1, root)).toBe('/?scenario=/valley-watch.json&seed=1&at=363&tour=1');
+    expect(stepUrl(1, root)).toBe('/?scenario=/valley-watch.json&seed=7&at=434&tour=1');
     expect(stepUrl(2, root)).toBe('/?scenario=/valley-watch.json&seed=5&at=266&tour=2');
     expect(stepUrl(3, root)).toBe('/?scenario=/valley-watch-contested.json&seed=1&at=288&comms=1&tour=3');
     expect(stepUrl(4, root)).toBe('/?scenario=/cut-off.json&seed=1&at=255&tour=4');
@@ -96,7 +96,7 @@ describe('the guide’s URLs (docs/specs/2026-11-20-guide-and-tour.md)', () => {
 
   test('a step’s URL keeps the page’s device flags and drops another scene’s parameters, a replay’s and the probe’s', () => {
     const page = { pathname: '/', search: '?scenario=/cut-off.json&seed=9&at=10&lens=truth&comms=1&inputs=%5B%5D&engine=abc&probe=1&coverWait=30&tour=4&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13:59:50Z' };
-    expect(stepUrl(1, page)).toBe('/?scenario=/valley-watch.json&seed=1&at=363&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13%3A59%3A50Z&tour=1');
+    expect(stepUrl(1, page)).toBe('/?scenario=/valley-watch.json&seed=7&at=434&lookahead=0&snapshotBudget=16&epoch=2026-09-30T13%3A59%3A50Z&tour=1');
     expect(new URLSearchParams(stepUrl(1, page).slice(1)).get('epoch')).toBe('2026-09-30T13:59:50Z');
   });
 

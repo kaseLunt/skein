@@ -1,5 +1,13 @@
 # M1 Custody — study note
 
+2026-11-28: this note's figures are as read when it was written. One file it cites,
+`docs/metrics/valley-watch.json`, has been made again since, on later code, and the table at the
+note's end, [Since this note](#since-this-note), lists what moved.
+
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
+the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
+numbers are no longer those of the commit named below.
+
 A study note explains a milestone well enough to explain and defend it: the idea, the
 key equations, the tuning, the measured results, and where each piece breaks. This one ties M1
 together. The [M1a](m1a-sense-and-track.md), [M1b](m1b-search-and-custody.md) and
@@ -50,7 +58,7 @@ the code.
 
 ## 2. One tick and one frame, end to end
 
-**One tick** ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L411), spec §5.1) runs eight steps
+**One tick** ([`Sim::step`](../../crates/skein-engine/src/sim.rs#L878), spec §5.1) runs eight steps
 in a fixed order, at 10 Hz of simulated time:
 
 1. **Operator inputs** scheduled for this tick are applied, and each is logged as an event. An input
@@ -65,28 +73,28 @@ in a fixed order, at 10 Hz of simulated time:
 4. **The channel** delivers the messages sent last tick. M1's channel is ideal; M2 replaces it with
    the radio mesh.
 5. **Every drone decides** against the same frozen state
-   ([`CustodyBrain::decide`](../../crates/skein-autonomy/src/custody.rs#L729)): track, fuse,
+   ([`CustodyBrain::decide`](../../crates/skein-autonomy/src/custody.rs#L1086)): track, fuse,
    search, bid, position, and write a decision record.
 6. **All intents apply together:** motion targets are set, and messages are queued. Steps 5 and 6
    are two-phase, so no drone sees another's same-tick decision.
 7. **The ground station** runs the same association and fusion on what it received and produces the
-   operator picture ([`StationBrain::decide`](../../crates/skein-autonomy/src/station.rs#L50)).
+   operator picture ([`StationBrain::decide`](../../crates/skein-autonomy/src/station.rs#L194)).
 8. **The evaluator** compares the picture with truth. Nothing reads it back, and `skein-autonomy`
    cannot name it: the crate does not depend on the engine.
 
 **One frame.** The engine runs in a Web Worker, and the page draws at the display's rate.
-- **The worker's loop.** Every [`LOOP_MS`](../../web/src/worker/timeline.ts#L13) = 17 ms, it steps
+- **The worker's loop.** Every [`LOOP_MS`](../../web/src/worker/timeline.ts#L14) = 17 ms, it steps
   the ticks playback owes and posts a frame
-  ([`postFrame`](../../web/src/worker/sim.worker.ts#L51)): typed arrays of the drones, vehicles,
+  ([`postFrame`](../../web/src/worker/sim.worker.ts#L56)): typed arrays of the drones, vehicles,
   fleet, tracks and links, the events since the last frame, and stats. The stats include
   `FrameStats.at`, when the state was read, on a clock the page shares. What is left of the loop,
-  up to [`LOOKAHEAD_MS`](../../web/src/worker/sim.worker.ts#L25) = 12 ms, goes to the look-ahead
+  up to [`LOOKAHEAD_MS`](../../web/src/worker/sim.worker.ts#L26) = 12 ms, goes to the look-ahead
   (§4).
-- **The store** ([`receiveFrame`](../../web/src/state/store.ts#L252)) keeps the two latest frames.
+- **The store** ([`receiveFrame`](../../web/src/state/store.ts#L237)) keeps the two latest frames.
   A frame with no ticks stepped (a start or a seek) snaps instead of sliding.
-- **The display frame** ([`displayFrame`](../../web/src/scene/frameCache.ts#L202)) interpolates
+- **The display frame** ([`displayFrame`](../../web/src/scene/frameCache.ts#L277)) interpolates
   between those two frames with
-  [`alphaAt`](../../web/src/transport/frame.ts#L193), then symbols, links, labels and the DOM
+  [`alphaAt`](../../web/src/transport/frame.ts#L283), then symbols, links, labels and the DOM
   figures read it, as the [M1c note's §2](m1c-operator-view.md#2-one-display-frame-end-to-end)
   tells.
 
@@ -95,11 +103,11 @@ in a fixed order, at 10 Hz of simulated time:
   landing frame follows (§4). A preview moves the scene but not the selection: a selected track
   does not follow renames through a preview.
 - **Progress frames.** A long settle posts one every
-  [`PROGRESS_MS`](../../web/src/worker/timeline.ts#L21) = 100 ms. After 250 ms, or more than 500
+  [`PROGRESS_MS`](../../web/src/worker/timeline.ts#L22) = 100 ms. After 250 ms, or more than 500
   ticks away, the stage says "Simulating to <target> · at <drawn>".
 - **One gate.** Every frame a seek posts (preview, progress, landing) goes through one gate: at most
   one per `LOOP_MS`. A frame due while the gate is shut is owed, the latest wins, and queries wait
-  for it ([`whenShown`](../../web/src/worker/timeline.ts#L133)), so no answer arrives ahead of the
+  for it ([`whenShown`](../../web/src/worker/timeline.ts#L140)), so no answer arrives ahead of the
   frame showing the state it answers from.
 
 ---
@@ -111,8 +119,8 @@ in a fixed order, at 10 Hz of simulated time:
 | Sensing | Slant range, depression angle, terrain line of sight, Pd(r) = 0.95 · (1 − (r/R)²) and σ(r) = 3 m + 0.01 · r (spec §6.1) | Straight Road, seed 1: custody 0.9745, 6 breaks, 0 identity changes (`docs/metrics/straight-road.json`) | [M1a §4](m1a-sense-and-track.md#4-sensor-model) |
 | Tracking | Constant-velocity Kalman filter ([`update`](../../crates/skein-autonomy/src/track/kf.rs#L96)); χ² gating; global nearest neighbour; M-of-N confirmation | Straight-road NEES 1.969 against an upper bound of 4.169; on its own model, NEES and NIS inside their two-sided bounds (`the_filter_is_consistent_when_the_truth_follows_its_model`) | [M1a §5–7](m1a-sense-and-track.md#5-the-kalman-filter) |
 | Fusion | Covariance Intersection with the trace-minimizing weight ([`covariance_intersection`](../../crates/skein-autonomy/src/track/fusion.rs#L27)) | One operator picture from every drone's reports (`every_drone_reports_and_the_station_fuses_one_picture`) | [M1a §8](m1a-sense-and-track.md#8-decentralized-fusion-covariance-intersection) |
-| Search | A coverage map merged by maximum; urgency × priority ÷ travel × teammate penalty ([`best_cells`](../../crates/skein-autonomy/src/search.rs#L96)) | C4, from the engine's own records: at 00:01 the Junction box's best cell scores 0.9347 at weight 2, and the Northeast basin has no option until 04:00 (§10, Q8) | [M1b §3](m1b-search-and-custody.md#3-search-a-coverage-map-that-merges-by-maximum) |
-| Custody | CBBA with bundle length 1, 5 s leases, 10 % hysteresis ([`choose`](../../crates/skein-autonomy/src/auction.rs#L111)) | Custody 0.828 over 20 seeds; the property test converges | [M1b §4](m1b-search-and-custody.md#4-allocation-an-auction-with-leases-and-hysteresis) |
+| Search | A coverage map merged by maximum; urgency × priority ÷ travel × teammate penalty ([`best_cells`](../../crates/skein-autonomy/src/search.rs#L131)) | C4, from the engine's own records: at 00:01 the Junction box's best cell scores 0.9347 at weight 2, and the Northeast basin has no option until 04:00 (§10, Q8) | [M1b §3](m1b-search-and-custody.md#3-search-a-coverage-map-that-merges-by-maximum) |
+| Custody | CBBA with bundle length 1, 5 s leases, 10 % hysteresis ([`choose`](../../crates/skein-autonomy/src/auction.rs#L207)) | Custody 0.828 over 20 seeds; the property test converges | [M1b §4](m1b-search-and-custody.md#4-allocation-an-auction-with-leases-and-hysteresis) |
 | Handoff | Predicted line of sight along the road ([`forecast`](../../crates/skein-autonomy/src/forecast.rs#L18), [`visibility`](../../crates/skein-autonomy/src/observe.rs#L31)); make-before-break | 100 of 100 seeds; 49 handed over, all in time | [M1b §5](m1b-search-and-custody.md#5-anticipatory-handoff) |
 | The operator view | Screen-space symbols, a label solver, three lenses, "Why?" | 45 reference scenes: 0 overlapping labels, none closer than 2 px | [M1c](m1c-operator-view.md) |
 | Seek and snapshots | Preview then settle; the look-ahead; patches | Scrub: first frame 22 ms, landed 139.39 ms (medians); snapshot 245,061 bytes | §4 and §5 below |
@@ -124,32 +132,32 @@ in a fixed order, at 10 Hz of simulated time:
 
 **The contract.** A session is its scenario, seed, engine version and operator input log (spec
 §4.3). The engine is deterministic, so any tick can be rebuilt. Restore the latest snapshot at or
-before it ([`planSeek`](../../web/src/worker/session.ts#L131)), replay the logged inputs after it,
+before it ([`planSeek`](../../web/src/worker/session.ts#L155)), replay the logged inputs after it,
 and step. The answer is exact, not approximate. Parity and the seek tests hold it to that.
 
 **Three costs, three answers.**
 1. **The re-simulation between snapshots.** Snapshots are taken every
-   [`SNAPSHOT_INTERVAL`](../../web/src/worker/session.ts#L9) = 100 ticks, so a seek re-simulates up
+   [`SNAPSHOT_INTERVAL`](../../web/src/worker/session.ts#L6) = 100 ticks, so a seek re-simulates up
    to 99. On the desktop a scrub landed in 139.39 ms median and 186.09 ms at worst; M1c's took
    153.00 ms median. What changed is what the operator sees meanwhile:
-   - [`Timeline::seek`](../../web/src/worker/timeline.ts#L208) restores the snapshot and posts it
+   - [`Timeline::seek`](../../web/src/worker/timeline.ts#L230) restores the snapshot and posts it
      at once as a preview: 22 ms median to the first frame on screen.
-   - [`Timeline::work`](../../web/src/worker/timeline.ts#L239) then steps toward the target in
+   - [`Timeline::work`](../../web/src/worker/timeline.ts#L273) then steps toward the target in
      8 ms slices, so the worker still reads messages.
    - A later seek takes over one on its way. If the engine already stands between the snapshot and
      the new target, it just keeps stepping.
 2. **The future nobody has simulated yet.** M1c's seek ahead re-simulated from the horizon: 13 s to
    jump 6,480 ticks (4,440 → 10,920, the M1c release note). M1d's
-   [`lookAhead`](../../web/src/worker/timeline.ts#L269) is a second engine in the same worker, on
+   [`lookAhead`](../../web/src/worker/timeline.ts#L303) is a second engine in the same worker, on
    the same scenario and seed. It simulates past the horizon in idle time, up to 12 ms of each
    17 ms loop (70 %), and stores a snapshot at every interval past the horizon. So a seek ahead,
    within the look-ahead's reach and while nothing is thinned, also starts at most 99 ticks short.
    The same jump took 44.29 ms once the look-ahead had reached the end.
 3. **Memory.** Every snapshot is kept until a budget says otherwise
-   ([`snapshotBudget`](../../web/src/worker/session.ts#L147)). The budget is 64 MiB by default. Where
+   ([`snapshotBudget`](../../web/src/worker/session.ts#L171)). The budget is 64 MiB by default. Where
    the browser reports `navigator.deviceMemory` (Chromium, in a secure context), it is 8 MiB per GiB,
    from 8 to 64 MiB, and `?snapshotBudget=<MiB>` sets it by hand. Past the budget,
-   [`thinSnapshots`](../../web/src/worker/session.ts#L160) thins them with distance from the
+   [`thinSnapshots`](../../web/src/worker/session.ts#L184) thins them with distance from the
    playhead:
    - it keeps every snapshot within a window w of the playhead, every second one out to 2w, every
      fourth to 3w, and so on;
@@ -163,11 +171,11 @@ and step. The answer is exact, not approximate. Parity and the seek tests hold i
 - **The look-ahead's reach is not the horizon.** `EventLog.horizon` is the latest tick the timeline
   itself simulated; `reach` includes the look-ahead's. An input at the horizon does not branch the
   timeline, so an input still pending for the next tick stays (M1c's rule).
-- **Its events wait apart** ([`addAhead`](../../web/src/worker/session.ts#L86)). They join the log
+- **Its events wait apart** ([`addAhead`](../../web/src/worker/session.ts#L95)). They join the log
   only when a seek restores one of its snapshots
-  ([`EventLog::promote`](../../web/src/worker/session.ts#L99)), or when the timeline's own run
+  ([`EventLog::promote`](../../web/src/worker/session.ts#L108)), or when the timeline's own run
   passes them. So no tick is logged twice.
-- **Any input changes the future.** [`Timeline::input`](../../web/src/worker/timeline.ts#L337)
+- **Any input changes the future.** [`Timeline::input`](../../web/src/worker/timeline.ts#L376)
   drops every snapshot after the playhead and the look-ahead's events, and restarts the look-ahead
   from the latest snapshot at or before the horizon, with the input in its log. The unit test
   (`an input discards its snapshots and events, and it starts again from the horizon with the
@@ -226,15 +234,15 @@ its grid whole. The property test checks exactly that, on random grids
 Snapshot and restore took 0.7679 ms and 0.5787 ms in Node's WASM (`wasm-tick.mjs`, at `897b3cc`;
 [the record](../perf/m1/measurements.md)).
 
-**Why the digest was left alone.** [`Sim::digest`](../../crates/skein-engine/src/sim.rs#L682)
+**Why the digest was left alone.** [`Sim::digest`](../../crates/skein-engine/src/sim/persistence.rs#L44)
 hashes the canonical state, with every grid whole.
-[`Sim::snapshot`](../../crates/skein-engine/src/sim.rs#L694) takes the grids out of a clone and
+[`Sim::snapshot`](../../crates/skein-engine/src/sim/persistence.rs#L56) takes the grids out of a clone and
 writes them encoded beside it. So the state, and every digest, is unchanged:
 - `summaries.sh --check` passes with every committed `final_digest`;
 - parity's six final digests are the ones M1c printed;
 - Task 1 compared per-tick digests of all six parity cases against a build from before the change.
 
-The layout changed, so [`SNAPSHOT_FORMAT`](../../crates/skein-engine/src/sim.rs#L630) went from 4 to
+The layout changed, so [`SNAPSHOT_FORMAT`](../../crates/skein-engine/src/sim/persistence.rs#L9) went from 4 to
 5. A format-4 snapshot is refused by its format, and a refused load leaves the simulation as it
 was.
 
@@ -287,22 +295,22 @@ results from different machines can be matched to one build.
   Lighthouse: after the first frame, the end of the last long task before 5 s without one.
   Each reports null, "not supported", where the browser does not report the entries (long tasks
   and layout shifts in Safari and Firefox), never a perfect score
-  ([`interactiveIfObserved`](../../web/src/probe/measure.ts#L139),
-  [`layoutShiftIfObserved`](../../web/src/probe/measure.ts#L110)).
+  ([`interactiveIfObserved`](../../web/src/probe/measure.ts#L158),
+  [`layoutShiftIfObserved`](../../web/src/probe/measure.ts#L129)).
 - **Frames.** Under vertical sync the interval between frames cannot fall below the refresh, so the
   frame verdict of a run held to the display is its dropped-frame share: intervals over 1.5 × the
-  interval at rest ([`droppedFrames`](../../web/src/probe/measure.ts#L154)). The main thread's work
+  interval at rest ([`droppedFrames`](../../web/src/probe/measure.ts#L224)). The main thread's work
   per frame is measured beside it, from the start of the canvas's animation-frame callback to the
   end of its render.
 - **Throttling.** A run counts as throttled only if the page was hidden while it measured, or its
   frame interval at rest afterwards exceeded 1.5 × the interval before
-  ([`throttling`](../../web/src/probe/measure.ts#L281)). A slow playback is a result to report, not a
+  ([`throttling`](../../web/src/probe/measure.ts#L460)). A slow playback is a result to report, not a
   run to discard; otherwise a slow laptop's miss would never be recorded.
 - **The look-ahead's cover.** One full run cannot measure both the seeks spec §8.2 asks about and an
   undisturbed cover time: its seeks step playback's engine while the look-ahead waits. So the probe
   reports three figures, each labelled:
   - its **pace**, in ticks per second, over only the intervals where nothing else moved the reach
-    ([`lookAheadPace`](../../web/src/probe/measure.ts#L211));
+    ([`lookAheadPace`](../../web/src/probe/measure.ts#L281));
   - an **ESTIMATED** cover: the ticks left, divided by the pace;
   - the light probe's **MEASURED** cover, with no seek past the reach.
 
@@ -469,9 +477,9 @@ the laptop or the phone (OD5), so those columns say "not measured".
 <details><summary><b>7. A cold visitor clicked a label and nothing happened. What did you change, and what did you not?</b></summary>
 
 Labels still take no pointer events, so a drag that starts on one pans the map. On a click, the stage
-asks [`clickTarget`](../../web/src/ui/LabelLayer.tsx#L678) what to select, in this order:
+asks [`clickTarget`](../../web/src/ui/LabelLayer.tsx#L1747) what to select, in this order:
 - the symbol drawn under the pointer, so an alert's label covering a symbol never blocks it;
-- then what a label under the pointer names ([`labelTarget`](../../web/src/ui/LabelLayer.tsx#L650));
+- then what a label under the pointer names ([`labelTarget`](../../web/src/ui/LabelLayer.tsx#L1718));
 - then anything within the 14 px pick radius.
 
 What stayed: the label layer's per-frame path. The question is asked on a click, not every frame, and
@@ -642,3 +650,18 @@ cd web && npm test && npm run build && npm run smoke
   Transactions on Robotics* 25(4), 2009.
 - web.dev, "RAIL", "Largest Contentful Paint", "Cumulative Layout Shift" and "Time to Interactive":
   the budgets of spec §8.2 and how the probe reads them.
+
+---
+
+## Since this note
+
+`docs/metrics/valley-watch.json` is seed 1 of Valley Watch on the code as it stands. It has been
+made again with each change of behaviour since M1, most lately in v0.3.2, where a drone reads a
+teammate's claim by position ([design note](../specs/2026-11-24-identity-under-scarcity.md)). This
+note cites it in two places, and the table covers those two. The note's other numbers come from the
+M1 release note, from commands and from tests, and were not read again here.
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Valley Watch seed 1 logs 262 custody transfers in 20 minutes | §10, question 14 | 84. The fall is M2a's, from the rule that a custodian keeps station with its vehicle (`e0ab314`: 262 to 84). v0.3.2 left seed 1 at 84 | `docs/metrics/valley-watch.json`, `metrics.custody_transfers` | `62d1693` |
+| About 3.5 messages per drone-second on Valley Watch: 211,346 messages from 50 drones over 1,200 s | §10, question 16 | 4.5 messages per drone-second. The file counts 271,192 messages, 1,200 of them the ground station's own, which has sent a heartbeat since M2a | The same file, `load.drone_mean.messages_per_s`, `metrics.messages_sent` and `metrics.sent_by_node[0]` | `62d1693` |

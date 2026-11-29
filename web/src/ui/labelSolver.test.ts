@@ -18,6 +18,7 @@ import {
   labelBuffers,
   leaderInto,
   placeOf,
+  placesTried,
   solveLabels,
 } from './labelSolver';
 import { PRIORITY } from './labels';
@@ -671,5 +672,103 @@ describe("a label's other anchors (OD42 1: an area's points along its outline)",
     b.prev[i] = memory.recall(5);
     solveLabels(b, 800, 600);
     expect([b.anchor[i], b.slot[i], b.prev[i]]).toEqual([48, FAR_SLOT + 3, 391]);
+  });
+});
+
+describe('placesTried: every place a label could have stood in, and what refused each (a reading for tests, never the solver’s own path)', () => {
+  /** A label of `priority` at (x, y) with a 9 px box, 40 × 18, allowed the slots in `mask`. */
+  const masked = (b: LabelBuffers, x: number, y: number, priority: number, mask: number) => {
+    const i = label(b, x, y, priority);
+    b.ownMask[i] = mask;
+    return i;
+  };
+
+  test('a label hemmed in on every side names what holds each place: a label that outranks it, a symbol, the chrome, a place its layer refused, the stage’s edge, and a far place whose leader is blocked', () => {
+    const b = labelBuffers();
+    // The label asked about, then one that outranks it and may stand only to its own left, where the first would stand to its right.
+    const low = masked(b, 200, 150, 2, EVERY_SLOT & ~(1 << 3));
+    const high = masked(b, 260, 150, 4, 1 << 1);
+    // A symbol where it would stand to its left, near or far; the chrome above it, clear of the far place there but across its leader.
+    const symbol = obstacle(b, 165, 150);
+    const chrome = b.obstacles++;
+    b.ob.set([150, 122, 250, 135], chrome * 4);
+    b.chrome = 1;
+    solveLabels(b, 400, 300, true, { left: 0, top: 0, right: 400, bottom: 190 });
+    expect([b.slot[high], b.slot[low]]).toEqual([1, -1]);
+    const tried = placesTried(b, low, 400, 300, { left: 0, top: 0, right: 400, bottom: 190 });
+    expect(tried.map((p) => [p.place, p.why, p.by, p.leader])).toEqual([
+      [0, 'label', high, false],
+      [1, 'symbol', symbol, false],
+      [2, 'chrome', chrome, false],
+      [3, 'not allowed', -1, false],
+      [4, 'label', high, false],
+      [5, 'symbol', symbol, false],
+      // Far above: its own box stands clear, 99 to 117 px down, and its leader runs down through the chrome.
+      [6, 'chrome', chrome, true],
+      [7, 'off the stage', -1, false],
+    ]);
+    expect(tried[6].box).toEqual([180, 99, 220, 117]);
+    // The one that outranks it was refused nothing where it stands: the place it took is free in its own reading.
+    expect(placesTried(b, high, 400, 300, { left: 0, top: 0, right: 400, bottom: 190 }).filter((p) => p.why === null).map((p) => p.place)).toContain(1);
+    // The reading changes nothing: the same solve again gives the same places.
+    const before = [Array.from(b.slot.subarray(0, 2)), Array.from(b.ax.subarray(0, 2)), Array.from(b.ref.subarray(0, 8))];
+    placesTried(b, low, 400, 300);
+    expect([Array.from(b.slot.subarray(0, 2)), Array.from(b.ax.subarray(0, 2)), Array.from(b.ref.subarray(0, 8))]).toEqual(before);
+  });
+
+  test('a label is refused only by what was placed before it: one of lower rank standing where it would have gone is no reason', () => {
+    const b = labelBuffers();
+    const first = masked(b, 100, 100, 4, 1 << 0);
+    const second = masked(b, 160, 100, 2, EVERY_SLOT);
+    solveLabels(b, 400, 300);
+    // The higher stands right of its symbol, at 115 to 155 px; the lower, 60 px on, right of its own.
+    expect([b.slot[first], b.slot[second]]).toEqual([0, 0]);
+    // Asked of the higher one, the lower's label, placed after it, refuses nothing.
+    expect(placesTried(b, first, 400, 300).filter((p) => p.why === 'label')).toEqual([]);
+    // Asked of the lower one, its left, where the higher label stands, is refused by that label.
+    expect(placesTried(b, second, 400, 300).find((p) => p.place === 1)).toMatchObject({ why: 'label', by: first });
+  });
+
+  test('over scenes made at random, with other anchors, masks, symbols, chrome and a stage smaller than the screen: the first place the reading leaves free is the place the solver took, and a hidden label has none', () => {
+    let seed = 20261128;
+    const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const bounds = { left: 20, top: 10, right: 620, bottom: 380 };
+    let [placed, hidden, far, other] = [0, 0, 0, 0];
+    for (let scene = 0; scene < 60; scene++) {
+      const b = labelBuffers();
+      for (let k = 0; k < 30; k++) obstacle(b, 20 + random() * 600, 10 + random() * 370);
+      for (let c = 0; c < 2; c++) {
+        const [x, y] = [random() * 500, random() * 300];
+        b.ob.set([x, y, x + 80, y + 24], b.obstacles++ * 4);
+      }
+      b.chrome = 2;
+      for (let n = 0; n < 45; n++) {
+        // Under the cover fallback's rank: the reading replays the first pass alone.
+        const i = label(b, 20 + random() * 600, 10 + random() * 370, Math.floor(random() * 11) / 2, 30 + Math.floor(random() * 60), 18);
+        if (n < 30) b.own[i] = n;
+        if (random() < 0.3) b.ownMask[i] = Math.floor(random() * 256);
+        if (random() < 0.3) {
+          const alts = 1 + Math.floor(random() * 4);
+          b.altStart[i] = b.alts;
+          b.altCount[i] = alts;
+          for (let a = 0; a < alts; a++) {
+            b.altX[b.alts] = random() < 0.1 ? NaN : 20 + random() * 600;
+            b.altY[b.alts] = 10 + random() * 370;
+            b.altMask[b.alts++] = Math.floor(random() * 256);
+          }
+        }
+      }
+      solveLabels(b, 640, 400, false, bounds);
+      for (let i = 0; i < b.count; i++) {
+        const free = placesTried(b, i, 640, 400, bounds).filter((p) => p.why === null);
+        expect(free.length === 0 ? -1 : free[0].place, `scene ${scene}, label ${i}`).toBe(placeOf(b, i));
+        if (b.slot[i] < 0) hidden++;
+        else placed++;
+        if (b.slot[i] >= FAR_SLOT) far++;
+        if (b.anchor[i] > 0) other++;
+      }
+    }
+    // The scenes reach every case: labels placed and hidden, far places with leaders, and places by another anchor.
+    expect([placed > 500, hidden > 100, far > 50, other > 10], `${placed} placed, ${hidden} hidden, ${far} far, ${other} by another anchor`).toEqual([true, true, true, true]);
   });
 });

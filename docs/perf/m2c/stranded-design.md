@@ -230,7 +230,7 @@ rests on the tests named, not on this measurement.
 | A climber is listed only after six passing turns in a row (§7.3) | never: no climber's checks pass here | `tests/release.rs`; in flight, the release test below, which lists at its sixth turn, and `a_cut_pair_resumes_identically_while_a_helpers_passing_turns_are_counted` |
 | A release, the descent and its end (§7.3) | never: `descents` 0 | `tests/release.rs`; in flight, `a_released_climber_is_on_its_way_down_until_it_levels_off_at_its_search_height_or_above_it` and `a_cut_pair_resumes_identically_with_a_released_climber_on_its_way_down` |
 
-The tests named "in flight" are engine tests in `crates/skein-engine/src/sim.rs`. Those of a release and of the slot run
+The tests named "in flight" are engine tests in `crates/skein-engine/src/sim/tests.rs`. Those of a release and of the slot run
 Radio Crossing with two drones cut off for 60 s, not Stranded.
 
 The gate does not report how a relay's slot ended, a teammate's bid or its own track dropped, nor a release the station

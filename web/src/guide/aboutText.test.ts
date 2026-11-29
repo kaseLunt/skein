@@ -134,6 +134,16 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
   test('against a central controller, what was run: the ideal baseline and every distinct step of the three families, two steps of the third being runs of the first, each on the same seeds, the station assigning at the drones’ own round, in scenes of one fleet and one count of vehicles', () => {
     const s = study();
     const [run] = AGAINST_CENTRAL;
+    // "The team here has no central controller": no scenario the repository commits has the station assign custody, and
+    // the model's default is the auction, so every scene the app opens runs with none.
+    const committed = readdirSync(join(ROOT, 'scenarios')).filter((f) => f.endsWith('.json'));
+    expect([committed.length > 0, committed.filter((f) => (json(`scenarios/${f}`) as { custody?: { allocation?: string } }).custody?.allocation !== undefined)]).toEqual([true, []]);
+    expect(text('crates/skein-model/src/params.rs')).toContain('allocation: Allocation::Auction,');
+    expect(run.startsWith('The team here has no central controller. ')).toBe(true);
+    // "The same scenes": each of the study's scenes is one the guide opens, in the tour or from its closing card.
+    const offered = new Set([...STEPS.map((x) => x.scenario), ...(readFileSync(join(HERE, 'Guide.tsx'), 'utf8').match(/scenario: '\/[a-z0-9-]+\.json'/g) ?? []).map((m) => m.slice("scenario: '".length, -1))]);
+    expect(s.scenes.map((x) => [x.path, offered.has(x.path.replace(/^scenarios/, ''))])).toEqual(s.scenes.map((x) => [x.path, true]));
+    expect(run).toContain('To see what that is worth, the same scenes were also run with the ground station deciding');
     expect(s.sweep.families.map((f) => f.key)).toEqual(['cut_off', 'valley_watch_contested', 'how_many_lose_the_station']);
     const [cutOff, , howMany] = s.sweep.families;
     // "14 settings": the baseline and every step of the three families, less the two steps of the third that are runs
@@ -171,21 +181,39 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     // "Are not measured": no scene above has another fleet, and the design's last words set the three aside by name.
     expect(text('docs/specs/2026-11-22-why-decentralized.md')).toMatch(/A scarcer fleet, vehicles that arrive during\s+a cut and drones that are lost are other questions\./);
     expect(AGAINST_CENTRAL[3]).toContain('A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.');
+    // "Which leaves an auction little to decide": the release note's own reading of why so little separates the arms, at
+    // this fleet and this many vehicles. It is a reading and no measurement, and the paragraph says no more than it.
+    expect(text('docs/releases/v0.3-why-decentralized.md')).toMatch(new RegExp(`Why so little separates the arms: ${s.fleet} drones to ${s.vehicles} vehicles[\\s\\S]{0,240}so an auction has little left to\\s+decide\\.`));
+    // Each of the two paragraphs is the sentences held above and no more, and the four paragraphs are all there are: a
+    // sentence or a paragraph added would be held to nothing here. The other two are held so in the tests below.
+    expect(run).toBe([
+      'The team here has no central controller.',
+      `To see what that is worth, the same scenes were also run with the ground station deciding once a second which drone watches which vehicle: ${s.settings.length} settings, from a perfect network to the station cut off from all ${s.fleet} drones, on ${s.seeds} seeds each.`,
+    ].join(' '));
+    expect(AGAINST_CENTRAL[3]).toBe([
+      `These scenes fly ${s.fleet} drones over ${s.vehicles} vehicles, which leaves an auction little to decide.`,
+      'A scarcer fleet, vehicles that arrive during a break and drones that are lost are not measured.',
+    ].join(' '));
+    expect(AGAINST_CENTRAL.length).toBe(4);
   });
 
-  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the lead smaller by more than two standard errors, seed against seed; and the controller’s arms not told apart at any cell a claim rests on', () => {
+  test('against a central controller, the two set against each other: neither ahead beyond two standard errors in any setting and every difference inside the span named; the station ahead in every setting of the reading before; the fault counted in every seed before its repair and in none after; the team’s custody higher by more than two standard errors, seed against seed, and no lead beyond two in this reading; and the controller’s arms not told apart at any cell a claim rests on', () => {
     const s = study();
     const [, both] = AGAINST_CENTRAL;
     // The measure is the operator's picture's: custody over the run, the readings' primary measure.
     expect(s.sweep.about).toContain("The primary measure, over_the_run, is custody in the operator's picture against the truth");
-    // "Neither came out ahead … no difference between them was measurable": decentralized minus central is within two
-    // standard errors of zero in every setting, as the readings mark it and as their mean and standard error give it.
+    // "On those seeds neither was shown to be ahead … no difference between them was beyond what sixty seeds can show":
+    // decentralized minus central is within two standard errors of zero in every setting, as the readings mark it and as
+    // their mean and standard error give it. It is not "no difference was measured": one was, in every setting, and each
+    // has the station's sign.
+    for (const c of s.settings) expect(s.contrast(c).mean, c.name).toBeLessThan(0);
     for (const c of s.settings) {
       const d = s.contrast(c);
       expect([d.within_two_standard_errors, Math.abs(d.mean) <= 2 * d.standard_error], c.name).toEqual([true, true]);
     }
-    expect(both).toContain('Neither came out ahead: in every setting the two were');
-    expect(both).toContain('and no difference between them was measurable.');
+    expect(both).toContain('On those seeds neither was shown to be ahead: in every setting the two were');
+    expect(both).toContain('and no difference between them was beyond what sixty seeds can show.');
+    expect(s.seeds).toBe(60);
     // "Within 0.6 points of custody in the operator's picture": no setting's difference is wider, either way.
     for (const c of s.settings) expect(Math.abs(s.contrast(c).mean) * 100, c.name).toBeLessThanOrEqual(s.widest);
     expect(both).toContain(`within ${s.widest.toFixed(1)} points of custody in the operator’s picture`);
@@ -207,25 +235,37 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     const [episodes] = gate.rows;
     expect([gate.cell.arm, gate.passed, episodes.row, episodes.figure.startsWith('duplicate-custody episodes over 30 s'), episodes.holds]).toEqual(['decentralized', true, 1, true, true]);
     expect([episodes.pairs.length > 0, episodes.pairs.every((p) => p.before >= 1), episodes.pairs.every((p) => p.after === 0)]).toEqual([true, true, true]);
-    expect(both).toContain('That traced to a fault in the team, two drones holding one vehicle under different names,');
-    // "And with it repaired the lead is gone": on the ideal channel, each seed's difference in this reading less the same
-    // seed's in the one before is above zero by more than two of its standard errors, which is the rule the design note
-    // set before the run, and what remains is within two standard errors of zero.
+    expect(both).toContain('A fault was then found in the team and repaired, two drones holding one vehicle under different names.');
+    // "The team holds more than it did": on the ideal channel, each seed's decentralized custody in this reading less the
+    // same seed's in the one before is above zero by more than two of its standard errors, which is the rule the design
+    // note set for a rise before the run. "And the station's lead no longer shows": what remains there is within two
+    // standard errors of zero, as it is in every setting above. The sentence does not say that the repair accounts for
+    // the lead: the design note withdrew that on 2026-11-28, and says there why sixty seeds do not settle it.
     const [then, now] = [before.sweep.ideal_baseline.by_seed.custody, s.sweep.ideal_baseline.by_seed.custody];
-    const moved = now.decentralized.map((x, i) => x - now.central[i] - (then.decentralized[i] - then.central[i]));
-    const mean = moved.reduce((a, b) => a + b, 0) / moved.length;
-    const standardError = Math.sqrt(moved.reduce((a, x) => a + (x - mean) ** 2, 0) / (moved.length - 1) / moved.length);
-    expect([moved.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
-    expect(text('docs/specs/2026-11-22-why-decentralized.md')).toMatch(/The\s+lead is shown smaller if that mean is above two of its standard errors/);
-    expect(both).toContain('and with it repaired the lead is gone.');
-    // "No measurable difference": the two questions of what a drone does with no order, each for itself against the
+    const rose = now.decentralized.map((x, i) => x - then.decentralized[i]);
+    const mean = rose.reduce((a, b) => a + b, 0) / rose.length;
+    const standardError = Math.sqrt(rose.reduce((a, x) => a + (x - mean) ** 2, 0) / (rose.length - 1) / rose.length);
+    expect([rose.length, mean > 2 * standardError, s.sweep.ideal_baseline.measures.over_the_run.contrasts.decentralized_minus_central.within_two_standard_errors]).toEqual([s.seeds, true, true]);
+    const note = text('docs/specs/2026-11-22-why-decentralized.md');
+    expect(note).toMatch(/A rise is\s+shown if the mean is above two of its standard errors/);
+    expect(note).toMatch(/that\s+the\s+comparison\s+had\s+been\s+measuring\s+that\s+fault,\s+is\s+withdrawn/);
+    expect(both).toContain('The team holds more than it did, and the station’s lead no longer shows.');
+    // "No difference that was shown": the two questions of what a drone does with no order, each for itself against the
     // controller alone and the auction against each for itself, at every cell the readings mark for a claim: the third
     // family's steps with drones cut. Each is within two standard errors of zero, by its mark and by its figures.
     const questions = ['each_for_itself_minus_controller_alone', 'central_minus_each_for_itself'];
     const claims = s.cells.flatMap((c) => questions.filter((q) => c.cell.measures.over_the_run.contrasts[q].claim_rests_on_this === true).map((q) => ({ at: `${c.name}: ${q}`, d: c.cell.measures.over_the_run.contrasts[q] })));
     expect(claims.map((c) => c.at)).toEqual(s.howMany.points.filter((p) => p.step > 0).flatMap((p) => questions.map((q) => `${s.howMany.key} ${p.step}: ${q}`)));
     for (const c of claims) expect([c.d.within_two_standard_errors, Math.abs(c.d.mean) <= 2 * c.d.standard_error], c.at).toEqual([true, true]);
-    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no measurable difference.')]).toEqual([true, true]);
+    expect([claims.length > 0, both.includes('What a drone did when no order reached it made no difference that was shown.')]).toEqual([true, true]);
+    // The paragraph is those five sentences and no more: a sentence added to it would be held to nothing above.
+    expect(both).toBe([
+      `On those seeds neither was shown to be ahead: in every setting the two were within ${s.widest.toFixed(1)} points of custody in the operator’s picture, and no difference between them was beyond what sixty seeds can show.`,
+      'An earlier reading had the station slightly ahead in every setting.',
+      'A fault was then found in the team and repaired, two drones holding one vehicle under different names.',
+      'The team holds more than it did, and the station’s lead no longer shows.',
+      'What a drone did when no order reached it made no difference that was shown.',
+    ].join(' '));
   });
 
   test('against a central controller, the station cut off from every drone: the third family’s last step, its window four minutes, the picture all but empty inside it in every arm, and what the decentralized team’s own drones watch inside it equal to the step with no cut on every seed', () => {
@@ -254,6 +294,11 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect([undisturbed.step, undisturbed.window_s]).toEqual([0, null]);
     expect(arms.filter((arm) => JSON.stringify(s.alone.by_seed.watched[arm]) === JSON.stringify(undisturbed.by_seed.watched[arm]))).toEqual(['decentralized']);
     expect(alone).toContain(`The team went on as before: what its own drones were watching was the same as with no break, on every one of the ${s.watch!.seeds_equal} seeds.`);
+    // The paragraph is those two sentences and no more.
+    expect(alone).toBe([
+      'With the station cut off from every drone for four minutes, the operator’s picture held almost nothing.',
+      `The team went on as before: what its own drones were watching was the same as with no break, on every one of the ${s.watch!.seeds_equal} seeds.`,
+    ].join(' '));
   });
 
   test('instructions sent again until every drone has them, the climb to relay in the one scenario that sets it, and the console saying of both what the station has heard, each by premise', () => {
@@ -315,7 +360,7 @@ describe('About’s figures against the files they come from (docs/specs/2026-11
     expect(guide).toContain('Take the tour ({TOUR_MINUTES} min)');
     expect(TOUR_MINUTES).toBeGreaterThanOrEqual(3);
     // A step's card says what Space does, playing and paused, and at a hold why the run stopped.
-    for (const words of ['Space pauses.', 'Paused. Play or Space goes on.', 'Paused here so this can be read. Play or Space goes on.']) expect(guide, words).toContain(words);
+    for (const words of ['Space pauses.', 'Paused. Play or Space goes on.', 'Paused here so this can be read. Play or Space goes on.', 'Paused at the end of this step. Next goes on.']) expect(guide, words).toContain(words);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
     // While a step's scene is simulated to its start, the card says so, and shows no caption.
     expect(guide).toContain('`Preparing this scene: simulating to ${formatClock(Math.round(step.start * hz), hz)}, where it starts. The counts at the top are not the scene’s until then.`');

@@ -2,22 +2,35 @@
 // Pre-bakes deterministic binary checkpoints (web/tour/step-1.bin .. step-5.bin) for each guided tour step
 // so opening ?tour=1..5 seeks directly to step.start in milliseconds with bit-exact engine parity.
 //
-// Run from repo root: node tools/tour/build-checkpoints.mjs
+// A checkpoint is the engine's state at a step's start, and the page takes it in place of simulating to there
+// (web/src/worker/sim.worker.ts). The page checks the file's scenario, seed, inputs and engine version against the step
+// it opens, and simulates from the start when one differs. It cannot check the engine's behaviour: the version string
+// does not change with it, so a file baked before a change of behaviour would be taken, and the step would open on a
+// state today's engine never reaches. `--check` is what holds that: it builds every checkpoint again and fails when a
+// committed file differs by a byte. Run it after any change of behaviour, as the scenes' search is (tools/tour/scenes.mjs).
+//
+// Build the Node package first (`bash tools/parity/parity.sh` does). From the repository's root:
+//   node tools/tour/build-checkpoints.mjs           build, and rewrite web/tour/step-*.bin
+//   node tools/tour/build-checkpoints.mjs --check   build, and fail if a committed file differs
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initSync, WasmSim } from '../../web/src/wasm/pkg/skein_wasm.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT_DIR = join(ROOT, 'web', 'tour');
 const HZ = 10;
+// The Node build of the engine, the one the scenes are searched on: the same crate as the page's, so the same state bytes.
+const { WasmSim } = createRequire(import.meta.url)(join(ROOT, 'crates/skein-wasm/pkg-node/skein_wasm.js'));
 
-// Mirrors web/src/guide/steps.ts (verified against docs/perf/tour/scenes.json by web/src/guide/steps.test.ts).
 const STRANDED_INPUTS = JSON.parse(readFileSync(join(ROOT, 'scenarios/inputs/stranded-order.json'), 'utf8'));
 
+// Each step's scene as web/src/guide/steps.ts has it: its scenario, seed, start and inputs. A copy, and held to the
+// steps: web/src/worker/tourCheckpoint.test.ts reads these five lines and fails when one differs from `STEPS`, as it does
+// when a committed file's header differs. So a step that moves is followed here, and the files are built again.
 const TOUR_STEPS = [
-  { step: 1, scenario: '/valley-watch.json', seed: 1n, start: 363, inputs: [] },
+  { step: 1, scenario: '/valley-watch.json', seed: 7n, start: 434, inputs: [] },
   { step: 2, scenario: '/valley-watch.json', seed: 5n, start: 266, inputs: [] },
   { step: 3, scenario: '/valley-watch-contested.json', seed: 1n, start: 288, inputs: [] },
   { step: 4, scenario: '/cut-off.json', seed: 1n, start: 255, inputs: [] },
@@ -134,12 +147,13 @@ function openSim(scenarioRel, seed, inputs) {
   return sim;
 }
 
-const wasmBytes = readFileSync(join(ROOT, 'web', 'src', 'wasm', 'pkg', 'skein_wasm_bg.wasm'));
-initSync({ module: wasmBytes });
 const engineVersion = WasmSim.engineVersion();
-mkdirSync(OUT_DIR, { recursive: true });
+const check = process.argv.includes('--check');
+if (!check) mkdirSync(OUT_DIR, { recursive: true });
 
 let totalBytes = 0;
+/** With `--check`: the steps whose committed file is missing or differs from the one just built. */
+const stale = [];
 for (const s of TOUR_STEPS) {
   const t0 = performance.now();
   const targetTick = Math.round(s.start * HZ);
@@ -185,7 +199,17 @@ for (const s of TOUR_STEPS) {
     packed,
   );
   const outPath = join(OUT_DIR, `step-${s.step}.bin`);
-  writeFileSync(outPath, bin);
+  if (check) {
+    let committed = null;
+    try {
+      committed = readFileSync(outPath);
+    } catch {
+      // Missing: out of date.
+    }
+    if (committed === null || Buffer.compare(committed, bin) !== 0) stale.push(`step-${s.step}.bin`);
+  } else {
+    writeFileSync(outPath, bin);
+  }
   totalBytes += bin.byteLength;
   const elapsedMs = Math.round(performance.now() - t0);
   console.log(
@@ -194,4 +218,8 @@ for (const s of TOUR_STEPS) {
       `events=${events.length} digest=${expectedDigest.slice(0, 12)} (${elapsedMs}ms)`,
   );
 }
-console.log(`Built ${TOUR_STEPS.length} checkpoints (${(totalBytes / 1024).toFixed(1)} KB total) for engine ${engineVersion}.`);
+if (check && stale.length > 0) {
+  console.error(`${OUT_DIR}: ${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'} not what this code builds: a step or the engine's behaviour has changed since. Run node tools/tour/build-checkpoints.mjs and commit the files`);
+  process.exit(1);
+}
+console.log(`${check ? 'Checked' : 'Built'} ${TOUR_STEPS.length} checkpoints (${(totalBytes / 1024).toFixed(1)} KB total) for engine ${engineVersion}${check ? ': the committed files are what this code builds' : ''}.`);

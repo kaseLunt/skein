@@ -347,6 +347,14 @@ this study's sixty baseline seeds.
 - The central arm changed. Its vehicles once found go without a drone less often (0.113 of a vehicle a tick became
   0.083), and it has fewer short duplicates. Its custody was not computed there.
 
+(2026-11-28, from the review of the fourth reading: this list was short. The tuning of the identity rule had read the
+team's custody at the chosen constants on this same cell at seeds 21 to 40, on 2026-11-24
+(`docs/perf/identity/tuning.json`, the rehearsal's row 6), and those twenty values are the fourth reading's on those
+seeds, seed for seed. So when this rule was written the team's custody on the new arms was known on forty of the
+cell's sixty seeds, where its rise is 0.0019 ± 0.0009, and the controller's on none. The team's custody over the run
+on Cut Off's seeds 1 to 20, with its cut and without, had been read as well, when M2a's paired arms were made again
+(`31a1660`). Those are two of the study's settings.)
+
 ### The prediction, and how it is read
 
 The identity note predicted, before its fix was built: the decentralized team's custody rises, and the controller's
@@ -408,6 +416,12 @@ That is the first of the four outcomes: names that had diverged account for the 
 How far that is. The cell could have shown a lead of 0.0035, which is 2.8 of its standard errors, and the lead it had
 was 0.0032. So the null alone does not rule out a lead of the old size. What shows that the lead fell is the change,
 which is 2.3 of its standard errors, and the rise, which is 2.9.
+
+(2026-11-28, from the review: the test of the change was the weaker of the two, and this did not say so. Its standard
+error is 0.0013, so by the measure this note uses for a cell, 2.8 standard errors, it could have shown a change of
+0.0037, and the whole lead was 0.0032. Had the repair removed all of the lead, the test would have shown it about two
+times in three. And "account for the lead", in the line above, says more than the reading shows: the correction under
+"What this says, and what it does not" narrows it.)
 
 Beside it, as description. With no source on the contested scenario the rise is 0.0025 ± 0.0009, and the lead went
 from −0.0031 to −0.0002 ± 0.0012, a change of +0.0029 ± 0.0014. In Cut Off's world with no cut the rise is
@@ -498,12 +512,49 @@ All eight are within two standard errors of zero. Neither a drone's own initiati
 drones is shown to buy anything in these worlds, as the third reading had it. The cells at k = 45 and 50 are wider
 than they were: they could have shown 0.0004 to 0.0008 and now could show 0.0020.
 
+As description, added on 2026-11-28 because this section had left it out: the fourth contrast, central minus
+controller alone, is beyond two standard errors at one cell, k = 45, where it reads −0.00014 ± 0.00007. The third
+reading had it within two at every setting. It is description in every cell, and no conclusion is drawn from one.
+
 ### What this says, and what it does not
 
 - The lead that the first three readings found and did not explain is not there once every arm reads a claim by
   position. The decentralized team had been holding one vehicle under two names with two drones for minutes at a time
   ([the identity note](2026-11-24-identity-under-scarcity.md)), and the central arm, which assigns each slot once,
   had not. The comparison had been measuring that fault.
+
+  2026-11-28, from the review of this reading. The point above says more than the reading shows, and its last
+  sentence, that the comparison had been measuring that fault, is withdrawn. What the reading shows at the rule's
+  cell is that the team's custody rose and that a lead is no longer seen. That the repair accounts for the lead rests
+  on the change, +0.0030 ± 0.0013, by the test described under the prediction above, on the seeds the lead had been
+  found on, forty of them read for the team before the rule. On seeds 1 to 40 the change is +0.0016 ± 0.0014, and on
+  seeds 41 to 60 it is +0.0060 ± 0.0027. So the seeds read beforehand are not what carries the change: the twenty
+  that had not been read give most of it, beyond two standard errors by themselves. It rests on few seeds, and not
+  on the ones that had been seen.
+
+  The reviewer ran the cell on both codes on 120 seeds that no document names, 1001 to 1120, with the old code built
+  from `4bef17a` and each binary first held to its committed reading on three seeds. Those runs are not committed and
+  are no reading of this study. They are told here because they are why this is corrected. The rise came again,
+  +0.0021 ± 0.0006. The lead on the old code was half the size, −0.0016 ± 0.0007. Its change was +0.0014 ± 0.0008,
+  which by the fourth addendum's rule is the third outcome: a rise shown, and the lead not shown to have moved. The
+  central arm did not fall there (+0.0007 ± 0.0006), so the arm compared against was not made worse. With the
+  study's sixty, 180 seeds give a change of +0.0019 ± 0.0007, which is 2.8 standard errors. That figure holds the
+  study's sixty, the seeds the lead was found on, and is no test. Twelve of the reviewer's runs were made again when
+  this correction was written, and agree; they are not committed either.
+
+  "Not told apart at any", under Question 1 above, is true of sixty seeds. At the setting the tables have as least
+  settled, the station lost to 30 of the 50 drones, the reviewer's sixty further seeds gave −0.0052 ± 0.0032, where
+  the study has −0.0056 ± 0.0034: the same size and sign again, and within two standard errors by themselves. The
+  120 together give −0.0054 ± 0.0023, which is beyond two; that figure too holds the study's sixty, and this
+  setting was looked at because it was the widest of fourteen. So a lead there is likely and is not shown. By what
+  the team itself watches the two arms do not differ there (+0.0002 ± 0.0015).
+
+  The sentence on what the team itself watches, under Question 1, quotes a range that moved. By that measure the
+  change is beyond two standard errors at no setting, and at this cell most of it is the central arm lower,
+  −0.0014 ± 0.0011, and the rest the team higher, +0.0006 ± 0.0010.
+
+  What follows: the cell is read again on both codes, and the fourteen settings on the new one, on seeds nothing
+  has read, by a rule in an addendum committed before the run.
 - It does not say the auction is as good as the exact assignment. It says that in these scenes, fifty drones to
   twelve vehicles, a difference is not shown at sizes of 0.0023 to 0.0165 of custody, and at the baseline a lead of
   the old size is at the edge of what the cell shows.

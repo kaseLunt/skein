@@ -3,10 +3,10 @@
   "engine": "0.1.0",
   "tick_hz": 10,
   "seeds": 20,
-  "search_ticks": 4200,
+  "search_ticks": 4800,
   "premise": {
     "short_s": 24,
-    "whole_s": 6,
+    "whole_s": 18,
     "held_s": 20,
     "won_within_s": 2,
     "handover_within_s": 10,
@@ -22,13 +22,13 @@
       "step": 1,
       "title": "Held at a glance",
       "scenario": "scenarios/valley-watch.json",
-      "seed": 1,
-      "seeds_searched": 1,
+      "seed": 7,
+      "seeds_searched": 7,
       "vehicles": 12,
-      "short_from_tick": 3315,
-      "found_tick": 3866,
-      "found_number": 17,
-      "whole_through_tick": 3930
+      "short_from_tick": 4298,
+      "found_tick": 4570,
+      "found_number": 13,
+      "whole_through_tick": 5050
     },
     {
       "step": 2,

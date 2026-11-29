@@ -532,7 +532,7 @@ test.describe('a first visit', () => {
     await expect(page.getByTestId('guide-play')).toBeFocused();
     // How many ticks each step's figures were read at: every caption's first and last that a figure names.
     console.log(JSON.stringify({ scene: 'run figures', ticks: read }));
-    expect(read).toEqual([4, 8, 2, 4, 7]);
+    expect(read).toEqual([4, 7, 2, 4, 7]);
 
     // View as D3: the same account, the drone's own, and no line from the station. The visitor collapses the card and
     // shows it again: the lens stays the one they took, and D3 stays selected (the card shown again sets nothing a
@@ -681,7 +681,7 @@ test('step 2 holds at the handover: the run pauses on the tick the old custodian
   await page.keyboard.press('Enter');
   await playedPast(hold);
   // What stays so for as long as it plays, whichever caption the run has reached: on step 2's own address, Play and the
-  // hold's line gone, the focus back on Next. (The step holds once; the run plays on from here to its end.)
+  // hold's line gone, the focus back on Next. (The run plays on from here to the step's last caption, which holds again and ends the step.)
   expect((await view(page)).playing).toBe(true);
   expect(await address(page)).toBe(stepUrl(2, page0));
   await expect(page.getByTestId('guide-play')).toHaveCount(0);
@@ -737,6 +737,17 @@ test('step 2 holds at the handover: the run pauses on the tick the old custodian
   }, over + 14, { timeout: 60_000 });
   expect(Number(await caption.getAttribute('data-caption'))).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => (window as unknown as { __heldWhilePlaying: number[] }).__heldWhilePlaying)).toEqual([]);
+  // The step's last caption holds too, and there the step is over: 29 ticks on, the count is no longer the one its
+  // captions teach. So the line says the step has ended, Next is the filled button and has the focus, and Play is
+  // offered quietly: Enter goes on to step 3, and does not play on past the step.
+  const last = Math.round(step.captions[step.captions.length - 1].at * 10);
+  await page.getByTestId('guide-back').focus();
+  await standAt(page, last);
+  await expect(caption).toHaveAttribute('data-caption', String(step.captions.length - 1));
+  await expect(held).toHaveText('Paused at the end of this step. Next goes on.');
+  await expect(page.getByTestId('guide-next')).toBeFocused();
+  await expect(page.getByTestId('guide-next')).toHaveClass(/\bprimary\b/);
+  await expect(page.getByTestId('guide-play')).toHaveClass(/\bquiet\b/);
   // Stood on a tick of the handed-over caption, where the guide's selection is the old custodian again, whatever the
   // run played to.
   await standAt(page, over + 24);

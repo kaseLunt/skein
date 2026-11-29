@@ -13,7 +13,7 @@ import { ATLAS_COLS, ATLAS_SCALE, buildSymbolAtlas } from './scene/symbolAtlas';
 import { useRadio } from './state/radio';
 import { useStore } from './state/store';
 import { figureClock } from './ui/figureClock';
-import { labelSwitches } from './ui/LabelLayer';
+import { labelPlaces, labelSwitches } from './ui/LabelLayer';
 import { stageBounds } from './ui/layout';
 import './ui/app.css';
 
@@ -26,6 +26,9 @@ import './ui/app.css';
 (window as unknown as { __skeinMarks: typeof marks }).__skeinMarks = marks;
 (window as unknown as { __skeinAreas: typeof areaLabels }).__skeinAreas = areaLabels;
 (window as unknown as { __skeinLabelSwitches: typeof labelSwitches }).__skeinLabelSwitches = labelSwitches;
+// And, for the tests alone, every place a label could have stood in on the frame last placed and what refused each: the
+// swarm gate reads it for an area the map leaves unnamed (design §9 rule 4).
+(window as unknown as { __skeinLabelPlaces: typeof labelPlaces }).__skeinLabelPlaces = labelPlaces;
 (window as unknown as { __skeinStage: typeof stageBounds }).__skeinStage = stageBounds;
 // And what the camera shows: the canvas's footprint on the map, kept inside the context ring (design §4.4 TR6).
 (window as unknown as { __skeinView: typeof view }).__skeinView = view;

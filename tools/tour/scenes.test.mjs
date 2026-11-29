@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { identitySpans, identityTakes, lostIdentitiesTaken } from './identity-takes-lib.mjs';
 import { POINTS, compass, firstStretch, stretchAround } from './scenes-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -51,7 +52,7 @@ test('a compass point in words: the nearest of eight, clockwise from north, each
 
 test('the committed record is the search’s own: its rule, five steps in the tour’s order, each on a seed of 1 to 20', () => {
   assert.equal(record.generator, 'node tools/tour/scenes.mjs');
-  assert.deepEqual([record.tick_hz, record.seeds, record.search_ticks], [10, 20, 4200]);
+  assert.deepEqual([record.tick_hz, record.seeds, record.search_ticks], [10, 20, 4800]);
   assert.deepEqual(record.steps.map((s) => s.step), [1, 2, 3, 4, 5]);
   assert.deepEqual(record.steps.map((s) => s.scenario), ['scenarios/valley-watch.json', 'scenarios/valley-watch.json', 'scenarios/valley-watch-contested.json', 'scenarios/cut-off.json', 'scenarios/stranded.json']);
   for (const s of record.steps) {
@@ -96,4 +97,69 @@ test('each scene’s ticks meet the premise it was found by, for as long as the 
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(s5.out_tick < s5.order_tick && s5.order_tick < s5.climb_tick && s5.climb_tick < s5.heard_tick && s5.order_whole_tick < s5.held_all_tick);
   assert.equal(s5.heard_drone, s5.climb_drone);
+});
+
+// The identity-take scan (tools/tour/identity-takes.mjs): the smoke suite's selected-track scene, by its premise.
+const id = (origin, seq) => ({ origin, seq });
+const confirmed = (tick, track, number) => ({ tick, kind: { TrackConfirmed: { track, number } } });
+const renamed = (tick, old, to, number, retired = null) => ({ tick, kind: { TrackRenamed: { old, new: to, number, retired } } });
+const dropped = (tick, track, number, neighbor = null) => ({ tick, kind: { TrackDropped: { track, number, last_measured: { e: 0, n: 0, tick }, neighbor } } });
+const PREMISE = { heldTicks: 300, keepsTicks: 600 };
+
+test('the picture’s spans: who held which identity when, and how each left it: dropped, renamed away, merged over, or held at the end', () => {
+  const { spans, confirmed: born } = identitySpans(
+    [
+      confirmed(100, id(8, 1), 6),
+      confirmed(200, id(8, 2), 7),
+      confirmed(300, id(3, 0), 9),
+      // T007's track takes D8·#1, which T006 holds: the two merge, T006 survives.
+      renamed(900, id(8, 2), id(8, 1), 6, 7),
+      // T009's track takes D2·#5, which nobody holds, and keeps its number.
+      renamed(1000, id(3, 0), id(2, 5), 9),
+      // T012 is confirmed and merged into T009's identity: the lower number, 9, survives on D2·#5, so nothing passes.
+      confirmed(1100, id(4, 4), 12),
+      renamed(1200, id(4, 4), id(2, 5), 9, 12),
+      // T005 is confirmed and T009 merges into its identity under T005's number: D5·#0 stays T005's.
+      confirmed(1300, id(5, 0), 5),
+      renamed(1400, id(2, 5), id(5, 0), 5, 9),
+      dropped(1500, id(8, 1), 6),
+    ],
+    2000,
+  );
+  assert.deepEqual(spans.get('8.2'), [{ number: 7, from: 200, until: 900, how: 'renamed' }]);
+  assert.deepEqual(spans.get('8.1'), [{ number: 6, from: 100, until: 1500, how: 'dropped' }]);
+  assert.deepEqual(spans.get('3.0'), [{ number: 9, from: 300, until: 1000, how: 'renamed' }]);
+  assert.deepEqual(spans.get('2.5'), [{ number: 9, from: 1000, until: 1400, how: 'renamed' }]);
+  assert.deepEqual(spans.get('5.0'), [{ number: 5, from: 1300, until: 2000, how: 'held' }]);
+  assert.deepEqual([born.get(7), born.get(12)], [{ tick: 200, as: '8.2' }, { tick: 1100, as: '4.4' }]);
+});
+
+test('a take that meets the premise: a number confirmed after another left an identity, under another, renamed onto it while nobody holds it, and keeping it', () => {
+  // Cut Off seed 4, as the scan reads it: T007 is D8·#2 until it merges into T006 in the cut; T008 is confirmed as D10·#2
+  // and takes D8·#2 at the heal.
+  const seed4 = [confirmed(100, id(8, 1), 6), confirmed(1683, id(8, 2), 7), renamed(3349, id(8, 2), id(8, 1), 6, 7), confirmed(3361, id(10, 2), 8), renamed(4200, id(10, 2), id(8, 2), 8), renamed(5443, id(8, 2), id(8, 1), 6, 8)];
+  assert.deepEqual(identityTakes(seed4, 7200, PREMISE), [
+    { number: 8, identity: '8.2', takes_tick: 4200, leaves_tick: 5443, leaves: 'renamed', confirmed_tick: 3361, confirmed_as: '10.2', before: { number: 7, from: 1683, until: 3349, how: 'renamed' } },
+  ]);
+  // Each part of the premise, left out in turn, leaves no take.
+  const without = (change) => identityTakes(change(seed4.map((e) => structuredClone(e))), 7200, PREMISE).length;
+  // Confirmed before the other number left the identity: no tick with neither in the picture.
+  assert.equal(without((e) => (e[3].tick = 3000, e.sort((a, b) => a.tick - b.tick))), 0);
+  // The other number held it for less than the premise asks.
+  assert.equal(without((e) => (e[1].tick = 3200, e)), 0);
+  // It keeps it for less than a minute.
+  assert.equal(without((e) => (e[5].tick = 4500, e)), 0);
+  // Confirmed under that identity, not renamed onto it: the identity is reused, and no reader can part number from identity.
+  assert.equal(identityTakes([confirmed(100, id(8, 2), 7), dropped(900, id(8, 2), 7), confirmed(1000, id(8, 2), 8)], 7200, PREMISE).length, 0);
+  // Taken over a number that still held it, by a merge: nobody was without it.
+  assert.equal(identityTakes([confirmed(100, id(8, 2), 7), confirmed(1000, id(10, 2), 3), renamed(2000, id(10, 2), id(8, 2), 3, 7)], 7200, PREMISE).length, 0);
+});
+
+test('an identity lost outright and held again later is named with the numbers that held it after: the scene the test first stood on', () => {
+  // Cut Off seed 1 before v0.3.2: T006 lost at the cut as D1·#13, T014 confirmed as D25·#1 and renamed onto D1·#13 at the heal.
+  const first = [confirmed(1500, id(1, 13), 6), dropped(3299, id(1, 13), 6), confirmed(3916, id(25, 1), 14), renamed(4204, id(25, 1), id(1, 13), 14)];
+  assert.deepEqual(lostIdentitiesTaken(first, 7200), { '1.13': [14] });
+  assert.equal(identityTakes(first, 7200, PREMISE).length, 1);
+  // A likely duplicate dropped beside a neighbour is no loss, and a loss nobody takes again names nothing.
+  assert.deepEqual(lostIdentitiesTaken([confirmed(100, id(2, 2), 3), dropped(500, id(2, 2), 3, { number: 4, distance_m: 30 }), confirmed(600, id(2, 2), 5), confirmed(700, id(0, 0), 13), dropped(3297, id(0, 0), 13)], 7200), {});
 });

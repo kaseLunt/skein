@@ -10,18 +10,24 @@
 //
 // The rule for every step: the step's own scenario; seeds 1 to 20 in order (seed 1 first, the seed every other scene
 // link uses); in a seed, the earliest tick that meets the premise; the first seed that has one. Only a run's first
-// seven minutes are searched (SEARCH_TICKS): the page simulates to a step's start before it shows it, and a later
-// scene would keep a visitor waiting longer than the tour's latest one does now.
+// eight minutes are searched (SEARCH_TICKS). The bound was set when the page simulated to a step's start before it
+// showed it, 8.5 s on the desktop for a fifty-drone scene seven minutes in, so that a later scene would have kept a
+// visitor waiting ten seconds or more. Each step now opens from a checkpoint of the engine's state at its start
+// (web/tour/step-*.bin, tools/tour/build-checkpoints.mjs) in about two seconds, wherever in the run it starts. The
+// bound stays: a page that cannot take its checkpoint simulates as before, and a wider search would be another rule,
+// which could move scenes that have not moved.
 //
 // The premises, each written out where it is tested below:
 //   1 Held at a glance (Valley Watch): the station's count stands one short of the scenario's vehicles, every track
 //     held and one vehicle untracked, long enough to read two captions; then the last vehicle's track is confirmed and
-//     the count stands at all of them held long enough to read a third.
+//     the count stands at all of them held to the end of the step, the reading of the caption that says so and of the
+//     last one after it. So no count the captions do not teach is on screen while the step is read.
 //   2 Hand off before losing sight (Valley Watch): a drone that has held a vehicle's one slot for 20 s or more is
 //     outbid, predicting the loss of its line of sight, by a drone that won the slot from it within the two seconds
 //     before; it hands over within ten seconds; the station's row names both on the tick it is outbid and the newcomer
-//     alone from the next; the vehicle is never unheld and the count never changes; and each drone's own record still
-//     says so for as long as its caption is read.
+//     alone from the next; the vehicle is never unheld; each drone's own record still says so for as long as its
+//     caption is read; and the count does not change from before the step opens to the tick it ends on, where the run
+//     stops for its last caption.
 //   3 Jammed (Valley Watch, contested): the scripted source switches on, and the station's first measured cell comes
 //     within the measured-region gate's bound after it.
 //   4 Cut off, still working (Cut Off): the cut's drones are all silent at the station within its contact time, stay
@@ -31,8 +37,24 @@
 //     drone climbs after it and the station hears that drone, then all six; the station's count of the order becomes
 //     whole; and then the count of vehicles stands at all of them held for half a minute.
 //
-// Build the Node package first (`bash tools/parity/parity.sh` does). 76 s on the desktop: step 2's search, four seeds
-// with no such handover before the fifth, is 50 s of it.
+// The count on screen. Where a step's captions say what the count of vehicles held reads, no other count may be on
+// screen while that step plays: a visitor just told "11/12 held" who sees "10/12 held · 1 unheld" is taught nothing by
+// it. The rule binds the steps that say so, each from its first tick to its last.
+//   1 says 11/12 and then 12/12: one short for `short_s` before the last vehicle is found, whole for `whole_s` after.
+//   2 says the count stayed at 11/12: unchanged from `count_before_s` before the outbid tick, which holds the step's
+//     first caption, to `count_after_s` after the handover, which holds the caption that says so. The step ends on that
+//     tick: its last caption stops the run there (`steps.ts`, a hold), since on seed 5 the count stands 12.9 s after
+//     the handover and no longer. At tick 2,916 the station's links show T007 with no custodian for one tick, and the
+//     strip reads 10/12 held · 1 unheld. Until this rule bound it the step played on to T+05:11, 32.7 s after the
+//     handover, and with `count_after_s` at 33 no seed of 1 to 20 has such a scene: so the scene stays and the step is
+//     shorter.
+//   5 says 3/3 at its end: whole for `held_all_s` from its last caption. The dips to 2/3 before it are played fast under
+//     a caption that says the picture is settling.
+// Steps 3 and 4 say what the Mesh readout and the radio's layers read, and their premises bind those. The count of
+// vehicles held moves in them as their scene's own event, and no caption says what it reads.
+//
+// Build the Node package first (`bash tools/parity/parity.sh` does). About two and a half minutes on the desktop: step
+// 1's search, six seeds with no such scene before the seventh, and step 2's, four before the fifth, are most of it.
 //   node tools/tour/scenes.mjs           search, and rewrite docs/perf/tour/scenes.json
 //   node tools/tour/scenes.mjs --check   search, and fail if the committed file differs
 //   node tools/tour/scenes.mjs --step N  search for step N alone and print what is found; writes nothing
@@ -61,19 +83,26 @@ const HANDOVER = 4;
 
 const HZ = 10;
 const SEEDS = 20;
-/** A run's first seven minutes: the tour's latest moment is Cut Off's heal, at T+07:00. */
-const SEARCH_TICKS = 4200;
+/** A run's first eight minutes: a step that started later would take ten seconds or more to open where the page has to simulate to it. */
+const SEARCH_TICKS = 4800;
 
 /** How long each premise must stand, s: at least what the captions written for it take to read (`steps.test.ts` holds each caption inside the stretch found). */
 const P = {
-  /** Step 1: the count one short, before the last vehicle is found; then whole, after. */
+  /**
+   * Step 1: the count one short, before the last vehicle is found, for its first two captions (10 s and 13 s at 1×); then
+   * whole, after, to the end of the step: the caption that says so and the last one, read at 1× (5.3 s and 11.7 s).
+   */
   short_s: 24,
-  whole_s: 6,
+  whole_s: 18,
   /** Step 2: the old custodian's hold before it is outbid; the newcomer's win before that tick, at most; the handover, at most. */
   held_s: 20,
   won_within_s: 2,
   handover_within_s: 10,
-  /** Step 2: the count unchanged from this long before the outbid tick to this long after the handover; and how long each drone's record must still say so after the handover. */
+  /**
+   * Step 2: the count unchanged from this long before the outbid tick (the step's first caption, 12.1 s) to this long
+   * after the handover (the caption that says it stayed, 10 s, to the tick the step ends on); and how long each drone's
+   * record must still say so after the handover.
+   */
   count_before_s: 13,
   count_after_s: 10,
   handed_over_said_s: 10,
@@ -144,7 +173,8 @@ function firstSeed(find) {
  * Step 1. On every tick of `short_s` seconds the count stands at N − 1 held of N − 1 tracks, N the scenario's vehicles:
  * every track held, one vehicle untracked. On the next tick a track is confirmed (`TrackConfirmed`), the count is N held
  * of N tracks and the evaluator counts N vehicles in custody, so the track is the last vehicle's and no duplicate; and
- * the count stands at N of N on every tick of `whole_s` seconds from there.
+ * the count stands at N of N on every tick of `whole_s` seconds from there, the rest of the step. Seed 1 has the first
+ * part at tick 3,866 and not the second: a duplicate track is confirmed 6.5 s on, and the count reads 13 of 12.
  */
 function heldAtAGlance(seed) {
   const { sim, scenario } = open('scenarios/valley-watch.json', seed);
@@ -152,7 +182,8 @@ function heldAtAGlance(seed) {
   const counts = [];
   const confirmed = new Map();
   const evaluator = [];
-  while (Number(sim.tick()) < SEARCH_TICKS + P.whole_s * HZ) {
+  // Read for a minute past the search's end, so a stretch that begins at its edge is followed to where it ends.
+  while (Number(sim.tick()) < SEARCH_TICKS + 60 * HZ) {
     sim.step();
     const r = read(sim);
     counts[r.tick] = `${r.held}/${r.tracks}`;

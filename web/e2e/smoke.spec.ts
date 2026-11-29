@@ -19,7 +19,8 @@ import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { type StripForms, type StripWidths, stripLayout } from '../src/ui/stripLayout';
 import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
-import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
+import { FAR_GAP_PX, FAR_SLOT, LABEL_GAP_PX, MAX_LABEL_ALTS, NEAR_GAP_PX, SLOTS } from '../src/ui/labelSolver';
+import type { LabelRead } from '../src/ui/LabelLayer';
 import { PRIORITY } from '../src/ui/labels';
 import { TRACK_AGE_TITLE } from '../src/ui/lists';
 import { FRAME } from '../src/ui/layout';
@@ -30,7 +31,7 @@ import { LANES, LANE_GAP_PX, LANE_NAMES, LANE_OF, LANE_PX, THUMB_PX, jumpNotice,
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelScene, labelsOutside, mutedText, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -187,7 +188,7 @@ interface TestMarks {
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
 interface TestAreas {
-  anchors: { text: string; pending: boolean }[];
+  anchors: { text: string; pending: boolean; along: Float32Array | Float64Array | number[] }[];
   dashed: number;
 }
 
@@ -359,10 +360,14 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.setViewportSize({ width: 1500, height: 720 });
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // To tick 5,300, not T+05:10's 3,100: the first head at which seed 1's log holds a confirmation with no other mark
+  // within 8 px of it on the strip, which the hover check below stands on (T019's at 5,243, the marks nearest it at 3,939
+  // and 5,766). Since a claim is read by position (v0.3.2) the log to 3,100 has none: T013's at 1,602 has a handoff 116
+  // ticks before it, about 7 px here.
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
-    await s.seek(3100);
+    await s.seek(5300);
   });
   // "N/12 held": the vehicles the scenario declares.
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
@@ -491,24 +496,25 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // A click on a lane's mark jumps to that lane's mark at its tick, the one its hover names, not the tick's first mark in
   // any lane (Task 10 review m-3). Seed 1 has no tick with marks in two lanes since M2a Task 15, which logs each custody
-  // take when the taker's heartbeat reaches the station: the handoff that shared 3,329 with T012's confirmation comes a
-  // tick later, at 3,330. So an order makes the shared tick: a patrol area sent paused at 3,329 is applied at 3,330, its
-  // mark in the Orders lane on the handoff's tick. A seek simulates past it; the click on the handoff, in the Custody lane,
-  // names it first and selects its track.
+  // take when the taker's heartbeat reaches the station. So an order makes the shared tick: a patrol area sent paused at
+  // 6,818 is applied at 6,819, its mark in the Orders lane on the tick of the first handoff past the head with no other
+  // within a pixel of it in the Custody lane (D12's T020 to D2; the four from 5,766 to 5,774 stand on one pixel, and a
+  // click there names the first). A seek simulates past it; the click on the handoff, in the Custody lane, names it first
+  // and selects its track. (The handoff was at 3,330, the order sent at 3,329, before v0.3.2.)
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
-    await s.seek(3329);
+    await s.seek(6818);
   });
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3329, undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 6818, undefined, { timeout: 20_000 });
   const order: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
   await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), order);
-  await page.evaluate(() => window.__skeinStore.getState().seek(3400));
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3400, undefined, { timeout: 20_000 });
+  await page.evaluate(() => window.__skeinStore.getState().seek(6890));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 6890, undefined, { timeout: 20_000 });
   const twoLanes = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
   const lanesAt = (tick: number) => twoLanes.filter((e) => e.tick === tick && markOf(e) !== null).map((e) => LANE_OF[markOf(e)!]);
   const sharedTick = twoLanes.find((e) => markOf(e) !== null && new Set(lanesAt(e.tick)).size > 1)?.tick;
-  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: the order and a handoff share 3,330').toEqual([3330, ['orders', 'custody']]);
+  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: the order and a handoff share 6,819').toEqual([6819, ['orders', 'custody']]);
   const handoff = twoLanes.find((e) => e.tick === sharedTick && markOf(e) === 'handoff')!.kind as { Custody: { drone: number; from: number; number: number; track: { origin: number; seq: number } } };
   const releaseShared = await holdNotices(page);
   await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
@@ -2242,8 +2248,9 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
   // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
   // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
-  // reopened entry's scene first: 27.1–28.2 s in three runs.
-  test.setTimeout(onCi(ciTimeout(28_200)));
+  // reopened entry's scene first: 27.1–28.2 s in three runs. With the rename found from T+01:40, a seek back and two seeks
+  // of seed 1's run as it is since v0.3.2: 35.4, 34.4 and 34.9 s over three runs on one worker, and 36.4 s in a fourth.
+  test.setTimeout(onCi(ciTimeout(36_400)));
   const poll = { timeout: 20_000 };
   // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
   // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
@@ -2346,7 +2353,13 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   await twoFrames();
   expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
   // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
-  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
+  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename. From
+  // T+01:40, where seed 1 merges T005 into T002 at tick 1,065: since a claim is read by position (v0.3.2) it has no rename
+  // of a track the picture holds within 300 ticks of T+05:10 (the next after it is at 3,944, of a track confirmed 13 ticks
+  // before).
+  const renameFrom = 1000;
+  await page.evaluate(async (t) => void (await window.__skeinStore.getState().seek(t)), renameFrom);
+  await page.waitForFunction((t) => window.__skeinStore.getState().landed === t && window.__skeinStore.getState().curr?.tick === t, renameFrom, poll);
   const rename = await page.evaluate(async () => {
     const st = () => window.__skeinStore.getState();
     const from = st().curr!.tick;
@@ -2363,7 +2376,7 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
     const r = found.kind.TrackRenamed as Renamed;
     return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
   });
-  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
+  expect(rename, 'a rename of a held track within 300 ticks of T+01:40').not.toBeNull();
   await selectKey(rename!.old);
   await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
   await zoomIn.focus();
@@ -2375,7 +2388,7 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
   // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), renameFrom);
   await selectKey(rename!.old);
   await expect(panel).toHaveAttribute('data-slot', 'right', poll);
   await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
@@ -2574,11 +2587,11 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
     const c = firsts[i].kind.Custody!;
     return { tick: firsts[i].tick, before: firsts[i - 1].tick, drones: [c.drone, c.from!], track: `track:${c.track.origin}.${c.track.seq}` };
   });
-  // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D7's T004
-  // to D38 at 1013, the marked tick before it 970. An engine change that moves it fails here, by name, rather than leaving a
-  // check with nothing to check. Both moved a tick in M2a Task 15 (1012 and 969 before): the log names a take on the tick
-  // the taker's heartbeat reaches the station, which the station's picture first shows it on.
-  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1013, before: 970, drones: [38, 7], track: 'track:13.6' });
+  // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D5's T011
+  // to D2 at 1129, the marked tick before it 1075, T011's confirmation. An engine change that moves it fails here, by name,
+  // rather than leaving a check with nothing to check. It was D7's T004 to D38 at 1013, the mark before it at 970, until a
+  // claim was read by position (v0.3.2); the three handoffs below and the renumbered track moved with it.
+  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1129, before: 1075, drones: [2, 5], track: 'track:12.0' });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t), handoff!.before);
   await framesSettled(page);
   const pulsed = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
@@ -2589,7 +2602,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ']' }));
   });
   // The notice says where it landed, in the live region (role status), at once.
-  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:41 · D7 → D38 · T004', poll);
+  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:52 · D5 → D2 · T011', poll);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(handoff!.tick);
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', handoff!.track, poll);
@@ -2619,42 +2632,42 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   const settled = await framesDrawn(page);
   await page.waitForTimeout(1500);
   expect((await framesDrawn(page)) - settled, 'frames paused and still after the jump, its labels held').toBe(0);
-  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + 38}"]`)).toBeVisible();
+  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + 2}"]`)).toBeVisible();
   // From the keyboard (WCAG 2.1.1, 4.1.2): the strip's marks are buttons named for their events; an arrow moves to the next,
   // Enter jumps there, and the focus stays on the mark pressed, never dropped to the page. Under reduced motion (design
   // §4.12), where the jump draws no ring: its labels alone show.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const rings = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
   const strip = page.getByRole('toolbar', { name: 'Events' });
-  await strip.getByRole('button', { name: 'Handover T004, D7 to D38, T+01:41', exact: true }).focus();
+  await strip.getByRole('button', { name: 'Handover T011, D5 to D2, T+01:52', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
-  const next = strip.getByRole('button', { name: 'Handover T005, D14 to D26, T+01:44', exact: true });
+  const next = strip.getByRole('button', { name: 'Handover T003, D43 to D26, T+01:55', exact: true });
   await expect(next).toBeFocused();
   await page.keyboard.press('Enter');
-  // The next handoffs, D14 → D26 at 1045 and D12 → D2 at 1069, each a tick later since M2a Task 15 (1044 and 1068
-  // before), keep their clocks, T+01:44 and T+01:46.
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1045);
-  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:38.2', poll);
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 14]);
-  for (const d of [26, 14]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
+  // The next handoffs, D43 → D26 at 1155 and D39 → D38 at 1293, at T+01:55 and T+02:09 (D14 → D26 at 1045 and D12 → D2 at
+  // 1069 before v0.3.2).
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1155);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:2.11', poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 43]);
+  for (const d of [26, 43]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
   expect(await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), 'rings drawn under reduced motion').toBe(rings);
   await expect(next).toBeFocused();
   // The focused mark's tip gave way to the notice, which shows (rule 4, D1).
   const notice = page.getByTestId('jump-notice');
-  await expect(notice).toHaveText('Jumped to T+01:44 · D14 → D26 · T005');
+  await expect(notice).toHaveText('Jumped to T+01:55 · D43 → D26 · T003');
   await expect(notice).toBeVisible();
   // `]` pressed on a focused mark, its tip showing: the notice takes the line all the same, seen and in its live region
   // (review I-2; WCAG 4.1.3).
   await page.keyboard.press('ArrowRight');
-  await expect(strip.getByRole('button', { name: 'Handover T004, D12 to D2, T+01:46', exact: true })).toBeFocused();
-  await expect(page.getByRole('tooltip')).toHaveText(/^T\+01:46 · /);
+  await expect(strip.getByRole('button', { name: 'Handover T002, D39 to D38, T+02:09', exact: true })).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(/^T\+02:09 · /);
   await page.keyboard.press(']');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1069);
-  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1293);
+  await expect(notice).toHaveText('Jumped to T+02:09 · D39 → D38 · T002');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveAttribute('role', 'status');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([2, 12]);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([38, 39]);
   // An event button with nothing to go to does nothing, pressed: the last jump's notice and names stand (review m2).
   await page.evaluate(() => window.__skeinStore.getState().seek(0));
   const previous = page.getByRole('button', { name: 'Previous event' });
@@ -2662,8 +2675,8 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await previous.focus();
   await page.keyboard.press('Enter');
   await expect(previous).toBeFocused();
-  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
-  expect(await page.evaluate(() => window.__skeinStore.getState().named?.drones)).toEqual([2, 12]);
+  await expect(notice).toHaveText('Jumped to T+02:09 · D39 → D38 · T002');
+  expect(await page.evaluate(() => window.__skeinStore.getState().named?.drones)).toEqual([38, 39]);
   await release();
   // The notice cleared, the names go with it.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
@@ -2684,21 +2697,23 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await held();
   // A jump back from a later tick (Task 12e; the third cold visitor saw T030 and T003 where the landed tick holds neither):
   // from the landing's first drawn frame on, every track label names its track by the number the landed tick gives it, the
-  // Tracks list's name for it, never a later moment's. Seed 1's (21, 64) is T015 from its confirmation at T+09:29 until T015
-  // merges into T012 a second later, so at T+09:40 its label reads T012, which another track holds at T+09:29.
+  // Tracks list's name for it, never a later moment's. Seed 1's (12, 0) is T011 from its confirmation at T+01:47 until T011
+  // merges into T003 at tick 6,698, and the next track confirmed takes the identity two ticks later as T020: so at T+11:30,
+  // where the label solver shows it, its label reads T020, a number no track has at T+01:47. (It was (21, 64), T015 at
+  // T+09:29 and T012 from a second later, read from T+09:40, before v0.3.2.)
   await page.keyboard.press('1');
   await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await page.keyboard.press('f');
-  await page.evaluate(() => window.__skeinStore.getState().seek(5800));
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 5800, null, poll);
+  await page.evaluate(() => window.__skeinStore.getState().seek(6900));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 6900, null, poll);
   await framesSettled(page);
-  const renumbered = KEY.track + 21 * TRACK_ORIGIN + 64;
-  await expect(page.locator(`.label:not([hidden])[data-key="${renumbered}"]`), 'premise: (21, 64) is T012 at T+09:40').toHaveText('T012');
-  const confirmedMark = strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true });
+  const renumbered = KEY.track + 12 * TRACK_ORIGIN + 0;
+  await expect(page.locator(`.label:not([hidden])[data-key="${renumbered}"]`), 'premise: (12, 0) is T020 at T+11:30').toHaveText('T020');
+  const confirmedMark = strip.getByRole('button', { name: 'Track confirmed T011, T+01:47', exact: true });
   await confirmedMark.focus();
   /**
-   * The jump back from T+09:40, the scene still, the label layer's figure clock held from the click to the window's end
+   * The jump back from T+11:30, the scene still, the label layer's figure clock held from the click to the window's end
    * (`__skeinFigureClock.ms` at `Infinity`; PR #10's CI fix): no frame in it is a figure tick, on any runner, so only the
    * landing can name a track again, and a name it fails to give stays on every frame read. Every animation frame from the
    * landing's first drawn frame on, for `ms`, gives the track labels shown, by key. `ticks` counts the figure ticks struck from
@@ -2761,14 +2776,14 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   const back = await jumpBack();
   test.info().annotations.push({ type: 'timing', description: `the landing's first frame came ${Math.round(back.gap)} ms after the jump's first frame, the figure clock held` });
   expect(back.ticks, 'premise: the figure clock held from the jump to the end of the frames read, no figure tick').toBe(0);
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(5690);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1075);
   // The Tracks list at the landed tick: each track's name by its identity.
   await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
   await framesSettled(page);
   const listed = Object.fromEntries(
     await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"]').evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.sel!, el.querySelector('.name')!.textContent!])),
   );
-  expect(listed['track:21.64'], 'premise: (21, 64) is T015 at T+09:29').toBe('T015');
+  expect(listed['track:12.0'], 'premise: (12, 0) is T011 at T+01:47').toBe('T011');
   // Each row's age figure says what it measures on its tooltip (Task 12e: `0 s` on every row went unexplained).
   const ages = await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"] .aside').evaluateAll((els) => els.map((el) => el.getAttribute('title')));
   expect(new Set(ages)).toEqual(new Set([TRACK_AGE_TITLE]));
@@ -2780,7 +2795,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   );
   expect(misnamed).toEqual([]);
   expect(back.samples.length, 'frames read from the landing on').toBeGreaterThan(0);
-  expect(back.samples.some((labels) => labels.some(([key]) => key === renumbered)), "T015's label read on them").toBe(true);
+  expect(back.samples.some((labels) => labels.some(([key]) => key === renumbered)), "T011's label read on them").toBe(true);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -3757,15 +3772,21 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   test.setTimeout(onCi(ciTimeout(63_000)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
+  await page.goto('/?scenario=/cut-off.json&seed=10&lookahead=0&epoch=2026-09-30T13:59:50Z');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
-  // Cut Off seed 1's T006, dropped at 3,299, last measured at 2,999, last held by D33 (Task 1 review's case).
-  await page.evaluate(() => window.__skeinStore.getState().seek(3305));
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3305, undefined, poll);
+  // Cut Off seed 10's T013, dropped at 3,297, last measured at 2,997, last held by D26: a track whose custodians the cut
+  // took. Seed 1's T006, dropped at 3,299 (Task 1 review's case), was this test's loss until a claim was read by position
+  // (v0.3.2): seed 1 now drops no track in its whole run. The same loss as the alert derivation's fixture
+  // (`tools/fixtures/alert-logs.mjs`).
+  await page.evaluate(() => window.__skeinStore.getState().seek(3303));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3303, undefined, poll);
   await page.keyboard.press('n');
-  const row = page.locator('[data-testid="alert-row"][data-key="lost:6:3299"]');
+  const row = page.locator('[data-testid="alert-row"][data-key="lost:13:3297"]');
   await expect(row).toBeVisible(poll);
+  // Unacknowledged, a loss is the worst level there is, and the bell shows it (M1.5c Task 7): read here since the
+  // contested scene's test, on seed 1 at T+06:00, has no loss to read it on.
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
   // The row's position in each coordinate format, at both widths: no fact cut, both hemispheres whole (Task 8 review m-3).
   const want = { mgrs: /^11S [A-Z]{2} \d{4} \d{4}$/, latlon: /^\d{1,2}\.\d{4}°N \d{1,3}\.\d{4}°W$/ };
   for (const width of [1600, 1366]) {
@@ -3777,8 +3798,8 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
       }, format);
       await expect.poll(async () => (await lostFacts(row)).words[0] ?? '', poll).toMatch(want[format]);
       const facts = await lostFacts(row);
-      expect([facts.cut, facts.words.slice(1)], `${format} at ${width}`).toEqual([[], ['· T+04:59', '· D33']]);
-      expect(facts.title, `${format} at ${width}: the whole position on the tooltip`).toMatch(format === 'latlon' ? /last measured \d+\.\d{5}° N \d+\.\d{5}° W at T\+04:59 · last held by D33$/ : /last measured 11S /);
+      expect([facts.cut, facts.words.slice(1)], `${format} at ${width}`).toEqual([[], ['· T+04:59', '· D26']]);
+      expect(facts.title, `${format} at ${width}: the whole position on the tooltip`).toMatch(format === 'latlon' ? /last measured \d+\.\d{5}° N \d+\.\d{5}° W at T\+04:59 · last held by D26$/ : /last measured 11S /);
       console.log(`toast: the loss's line 2 in ${format} at ${width} shows ${JSON.stringify(facts.words)}`);
     }
   }
@@ -3801,16 +3822,16 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
       const el = document.activeElement as HTMLElement | null;
       return `${el?.closest<HTMLElement>('[data-key]')?.dataset.key ?? el?.dataset.tick ?? el?.tagName}|${el?.dataset.role ?? ''}`;
     });
-  // From 3,298, the focus on the page, `]` lands on T006's loss at 3,299: its entry in view and marked with the row's pulse,
+  // From 3,296, the focus on the page, `]` lands on T013's loss at 3,297: its entry in view and marked with the row's pulse,
   // the request answered, and the focus still on the page, so Space plays (F36).
-  await page.evaluate(() => window.__skeinStore.getState().seek(3298));
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3298, undefined, poll);
+  await page.evaluate(() => window.__skeinStore.getState().seek(3296));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3296, undefined, poll);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press(']');
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
-  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows']);
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3297, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:13:3297|shows']);
   await expect(row).toBeInViewport(poll);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __marked: string[] }).__marked), poll).toContain('lost:6:3299');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __marked: string[] }).__marked), poll).toContain('lost:13:3297');
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
   expect(await focusedIn(), 'the focus stays where it was').toBe('BODY|');
   await page.keyboard.press(' ');
@@ -3818,11 +3839,11 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // Enter on the loss's mark on the strip: the jump shows the entry again, and the focus stays on the mark, where the arrows
   // go on along the strip (F34; WCAG 2.1.1).
-  const lossMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: 'Track dropped T006, T+05:29', exact: true });
+  const lossMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: 'Track dropped T013, T+05:29', exact: true });
   await lossMark.focus();
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
-  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3297, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:13:3297|shows', 'lost:13:3297|shows']);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
   await expect(lossMark).toBeFocused();
   // Space there plays and pauses, as everywhere outside a text field (the owner's ruling, 2026-10-09): it jumps nowhere, and
@@ -3831,9 +3852,9 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   await expect(lossMark).toBeFocused();
-  expect(await asked(), 'Space on the mark jumps nowhere').toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
+  expect(await asked(), 'Space on the mark jumps nowhere').toEqual(['lost:13:3297|shows', 'lost:13:3297|shows']);
   await page.keyboard.press('ArrowLeft');
-  await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3299);
+  await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3297);
   // A deliberate move into the panel still takes the focus: a click on the lost square, framed by the row's Go to, focuses
   // its entry's time (C7; Task 8).
   await row.locator('[data-role="go"]').click();
@@ -3841,15 +3862,15 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await framesSettled(page);
   const square = await page.evaluate((lostKind) => {
     const m = window.__skeinMarks;
-    for (let i = 0; i < m.count; i++) if (m.kind[i] === lostKind && m.a[i] === 6 && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === lostKind && m.a[i] === 13 && m.visible[i]) return { x: m.x[i], y: m.y[i] };
     return null;
   }, MARK.lost);
-  expect(square, "T006's square on the map").not.toBeNull();
+  expect(square, "T013's square on the map").not.toBeNull();
   const stageBox = (await page.getByTestId('stage').boundingBox())!;
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.mouse.click(stageBox.x + square!.x, stageBox.y + square!.y);
-  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows', 'lost:6:3299|takes']);
-  await expect.poll(focusedIn, poll).toBe('lost:6:3299|time');
+  await expect.poll(asked, poll).toEqual(['lost:13:3297|shows', 'lost:13:3297|shows', 'lost:13:3297|takes']);
+  await expect.poll(focusedIn, poll).toBe('lost:13:3297|time');
   /**
    * Each raise and close of the red toast, timed as the store makes it, against the toast last seen; and each word the
    * assertive region gains (a span added or its words rewritten), never its emptying: what a screen reader would say.
@@ -5238,7 +5259,89 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
-test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
+/** A box on the stage, px: x0, y0, x1, y1. */
+type StageBox = readonly [number, number, number, number];
+
+/** Whether (x, y) is inside the outline by the even–odd rule: the test's own reading of an outline, not the label layer's. */
+function insideOutline(xy: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
+    const [xi, yi] = xy[i];
+    const [xj, yj] = xy[j];
+    if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether the segment (ax, ay)–(bx, by) meets the closed box: Liang–Barsky's clip, written here for the test. */
+function segmentMeetsBox(ax: number, ay: number, bx: number, by: number, [x0, y0, x1, y1]: StageBox): boolean {
+  const [dx, dy] = [bx - ax, by - ay];
+  let [t0, t1] = [0, 1];
+  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/**
+ * What is wrong with the solver's record of one area's label (`window.__skeinLabelPlaces`), read against things the record
+ * does not decide: the candidate rule and the frame's geometry (the review of v0.3.2, finding 7). Empty where it stands.
+ *
+ * The places. An area's label is offered the eight slots about its vertex mean, and by each of `points` points along its
+ * outline one near and one far place just inside it and one near and one far just outside (`addAreaLabels`; `SLOTS`,
+ * `FAR_SLOT` and `MAX_LABEL_ALTS` are the solver's own). A record with fewer was made from a smaller set, and "no place
+ * among them" would say less than it seems to.
+ *
+ * The refusals. Each reason the record gives for a place is checked against the frame, by arithmetic written here:
+ * `in a neighbour`, some other area's outline holds the box's centre or one of its corners; `not wholly inside its
+ * outline`, the box's centre lies outside its own outline or a side of the outline comes within `STRICT_PX` of the box;
+ * `symbol`, the box, or its leader's where the leader is what was refused, overlaps a symbol as drawn (`drawn`: every
+ * visible mark's own extents about where it stands, from `window.__skeinMarks`, not the solver's obstacles). And no place is
+ * refused by the layer's mask for no reason at all (`not allowed`).
+ */
+function recordProblems(r: LabelRead, points: number, drawn: readonly StageBox[]): string[] {
+  const problems: string[] = [];
+  const name = r.text.split(' · ')[0];
+  const expected = Math.min(points, MAX_LABEL_ALTS >> 1);
+  // Its places, as a list of what stands where: the own anchor's eight slots, then each side of each point, near and far.
+  const listed = r.places.map((p) => `${p.by} ${p.point} ${p.far ? 'far' : 'near'}${p.by === 'own' ? ` ${p.slot}` : ''}`).sort();
+  const rule = [
+    ...Array.from({ length: SLOTS }, (_, slot) => `own -1 ${slot >= FAR_SLOT ? 'far' : 'near'} ${slot}`),
+    ...['inside', 'outside'].flatMap((by) => Array.from({ length: expected }, (_, t) => [`${by} ${t} near`, `${by} ${t} far`]).flat()),
+  ].sort();
+  if (JSON.stringify(listed) !== JSON.stringify(rule)) problems.push(`${name}: ${r.places.length} places in the record, ${SLOTS + 4 * expected} by the candidate rule (${SLOTS} about its vertex mean and 4 by each of ${expected} points)`);
+  if (r.area < 0 || r.outlines.length <= r.area) return [...problems, `${name}: the record names no area or no outline for it`];
+  const own = r.outlines[r.area];
+  const overlaps = (a: StageBox, b: StageBox, slack: number) => a[0] < b[2] + slack && a[2] > b[0] - slack && a[1] < b[3] + slack && a[3] > b[1] - slack;
+  for (const p of r.places) {
+    const where = `${name}: the place ${p.by} ${p.point} slot ${p.slot}`;
+    const [x0, y0, x1, y1] = p.box;
+    const corners: [number, number][] = [[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+    if (p.refused === 'not allowed') problems.push(`${where} is refused by its mask for no reason the rule gives`);
+    else if (p.refused === 'in a neighbour') {
+      const holds = r.outlines.some((o, k) => k !== r.area && o.shown && corners.some(([x, y]) => insideOutline(o.xy, x, y)));
+      if (!holds) problems.push(`${where} is said to stand in a neighbour, and no other area's outline holds its centre or a corner`);
+    } else if (p.refused === 'not wholly inside its outline') {
+      const grown: StageBox = [x0 - STRICT_PX, y0 - STRICT_PX, x1 + STRICT_PX, y1 + STRICT_PX];
+      const crossed = own.xy.some(([ax, ay], q) => segmentMeetsBox(ax, ay, ...own.xy[(q + 1) % own.xy.length], grown));
+      if (own.shown && insideOutline(own.xy, corners[0][0], corners[0][1]) && !crossed) problems.push(`${where} is said not to lie wholly inside its outline, and it does`);
+    } else if (p.refused === 'symbol') {
+      const tried = p.leader ? p.lead : p.box;
+      // Half a pixel of slack: the solver holds a symbol's box as float32.
+      if (tried === null || !drawn.some((d) => overlaps(tried, d, 0.5))) problems.push(`${where} is said to be over a symbol (${p.blocker.replace(/\s+/g, ' ')}), and no symbol as drawn overlaps ${p.leader ? 'its leader' : 'it'}`);
+    }
+  }
+  return problems;
+}
+
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, or has no place for it by design §9 rule 4, as the solver's record of the frame shows; every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", { tag: '@heavy' }, async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
@@ -5262,6 +5365,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const missing: Record<string, string[]> = {};
   const wrong: Record<string, string[]> = {};
+  const unfounded: Record<string, string[]> = {};
   // T+05:10 first, so the sampling below starts from T+01:00 where this leaves the run.
   for (const tick of [3100, 600]) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
@@ -5276,6 +5380,29 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
           .map((el) => ({ shown: el.querySelector('.l1')?.firstChild?.textContent ?? '', heard: el.textContent ?? '' })),
       { start: KEY.area, span: KEY_SPAN },
     );
+    // The solver's own record of the same frame for every area's label, in the stage's order (`window.__skeinLabelPlaces`, a
+    // reading for the tests): each place the label could have stood in and what refused it.
+    const records = await page.evaluate((start) => {
+      const read = (window as unknown as { __skeinLabelPlaces(key: number): LabelRead | null }).__skeinLabelPlaces;
+      return window.__skeinAreas.anchors.map((_, k) => read(start + k));
+    }, KEY.area);
+    // The record is the solver's word, and the allowance below rests on it, so the word is held to what the record does
+    // not decide (`recordProblems`): every area's record, named or not, has the places the candidate rule gives it, from
+    // the points along its outline as the stage publishes them, and each reason it gives for a refusal is one the frame's
+    // own geometry bears out, the symbols read where they are drawn. Nothing is selected, so no symbol wears a ring.
+    const offered = await page.evaluate(() => window.__skeinAreas.anchors.map((a) => a.along.length / 4));
+    const drawn = await page.evaluate((extents) => {
+      const m = window.__skeinMarks;
+      const boxes: [number, number, number, number][] = [];
+      for (let i = 0; i < m.count; i++) {
+        if (!m.visible[i]) continue;
+        const e = m.cell[i] * 4;
+        boxes.push([m.x[i] + extents[e], m.y[i] + extents[e + 1], m.x[i] + extents[e + 2], m.y[i] + extents[e + 3]]);
+      }
+      return boxes;
+    }, Array.from(EXTENTS));
+    expect([await page.evaluate(() => window.__skeinStore.getState().selection), records.every((r) => r !== null), offered.every((n) => Number.isInteger(n) && n > 0)], `tick ${tick}`).toEqual([null, true, true]);
+    unfounded[tick] = records.flatMap((r, k) => (r === null ? [] : recordProblems(r, offered[k], drawn)));
     // Every area's count as the Areas list shows it (`44 inside`), as `d-five-seconds.json` reads it.
     await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
     const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
@@ -5286,12 +5413,43 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
     const swarm = counts.filter((r) => (inside.get(r.name) ?? 0) >= 3).map((r) => r.name);
     expect(swarm.length, `areas with three or more drones inside at tick ${tick}`).toBeGreaterThan(0);
     // Where the swarm works: named, with its count (`Highway corridor · P2 · 44`).
-    missing[tick] = swarm.filter((name) =>
+    const unnamed = swarm.filter((name) =>
       labels.every((l) => {
         const parts = l.shown.split(' · ');
         return parts.length !== 3 || parts[0] !== name || !/^P[12]$/.test(parts[1]) || parts[2] !== String(inside.get(name));
       }),
     );
+    // Or left unnamed as design §9 rule 4 allows, and no otherwise (the lead's ruling, 2026-11-28): the frame holds the
+    // area's label, written with the list's count, and the solver's record shows no place for it. Every place it could
+    // have stood in is refused, the far places with their leaders among them, each for a reason the rule gives: no place of
+    // its own (in a neighbour; just inside, where its box does not fit; off the stage or under its chrome; over a symbol,
+    // which no label under an alert's rank may cover), or a label, or a label's leader, placed before it at a higher rank.
+    // An area the solver could have named and did not has a free place in the record, and is missing. On the default run
+    // since v0.3.2 that is Junction watch at T+05:10: three drones inside an outline 70 px across, narrower than its label.
+    const outranked = (r: LabelRead) =>
+      r.places.every(
+        (p) =>
+          p.refused !== null &&
+          (['in a neighbour', 'not wholly inside its outline', 'point off the stage', 'off the stage', 'chrome', 'symbol'].includes(p.refused) || ((p.refused === 'label' || p.refused === 'leader') && p.rank !== null && p.rank > r.priority)),
+      );
+    const noPlace = unnamed.filter((name) => {
+      const r = records.find((x) => x !== null && new RegExp(`^${name} · P[12] · ${inside.get(name)}$`).test(x.text));
+      return r !== undefined && r !== null && !r.shown && r.places.length > 0 && outranked(r);
+    });
+    missing[tick] = unnamed.filter((name) => !noPlace.includes(name));
+    // The swarm is named somewhere on every frame read: the allowance never empties the map of its areas.
+    expect(swarm.length - unnamed.length, `areas with three or more drones inside named on the map at tick ${tick}`).toBeGreaterThan(0);
+    for (const name of noPlace) {
+      const r = records.find((x) => x !== null && x.text.startsWith(`${name} · `))!;
+      const held = new Map<string, number>();
+      for (const q of r.places) {
+        const what = `${q.refused}${q.leader ? ' (its leader)' : ''}${q.blocker === '' ? '' : `: ${q.blocker.replace(/\s+/g, ' ')}${q.rank === null ? '' : `, rank ${q.rank}`}`}`;
+        held.set(what, (held.get(what) ?? 0) + 1);
+      }
+      const description = `tick ${tick}: "${r.text}" (rank ${r.priority}) has no place among ${r.places.length}: ${[...held].map(([what, n]) => `${n} × ${what}`).join('; ')}`;
+      test.info().annotations.push({ type: 'an area left unnamed by rule 4', description });
+      console.log(description);
+    }
     // Every label: its name, priority (or pending) and figure, the figure the list's count for that area, heard in words.
     wrong[tick] = labels.flatMap(({ shown, heard }) => {
       const m = /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown);
@@ -5305,7 +5463,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
     console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; the list ${counts.map((r) => `${r.name} ${r.aside}`).join(', ')}; named ${labels.map((l) => l.shown).join(', ')}`);
     await framesSettled(page);
   }
-  expect({ missing, wrong }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] } });
+  expect({ missing, wrong, unfounded }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] }, unfounded: { 600: [], 3100: [] } });
   // One figure, one clock (Task 12d fix I1): with the Areas list open, every area label and its row read the same figure and
   // the same status on every painted frame, sampled on each animation frame: playing at 4× from T+01:00, after a paused seek,
   // after a switch to View as with a drone selected, and after a watch area is sent while paused (its `· pending ·` label and
@@ -7342,16 +7500,12 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   const panel = page.getByTestId('alerts-panel');
   await expect(panel).toContainText(/out of contact for 1:0\d · 15 drones/, FRAME_WAIT);
   await expect(panel.locator('[data-testid="alert-row"][data-level="attention"][data-state="active"]', { hasText: /out of contact for/ })).toHaveCount(1);
-  // The bell shows the worst unacknowledged level (M1.5c Task 7). At 3600 T006's loss (dropped at 3,299: M1.5c Task 8's
-  // real case, `lost:6:3299`, its square on the map until 3,898) is unacknowledged, so the bell reads `alert`; each loss
-  // acknowledged, the silence alert's level remains: `attention`.
-  await expect(panel.locator('[data-testid="alert-row"][data-key="lost:6:3299"]')).toBeVisible(FRAME_WAIT);
-  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, FRAME_WAIT);
+  // The bell shows the worst unacknowledged level (M1.5c Task 7). Since a claim is read by position (v0.3.2) this scene
+  // has no loss: seed 1 drops no track in its whole run, where T006's loss at 3,299 (M1.5c Task 8's real case) stood
+  // unacknowledged here and the bell read `alert` until it was acknowledged. That reading is the red toast test's now, on
+  // seed 10's loss. Here no row is at the alert level, and the silence alert's is the worst there is: `attention`.
   const losses = panel.locator('[data-testid="alert-row"][data-level="alert"][data-state="active"]');
-  for (let n = await losses.count(); n > 0; n--) {
-    await losses.first().locator('[data-role="ack"]').click();
-    await expect(losses).toHaveCount(n - 1, FRAME_WAIT);
-  }
+  await expect(losses).toHaveCount(0);
   await expect(page.getByTestId('bell')).toHaveClass(/attention/, FRAME_WAIT);
   // The silence alert's row and the queue around it, and the strip with Mesh in attention: contrast.
   await contrastOk(page, '[data-testid="alerts-panel"]');
@@ -7504,8 +7658,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await page.keyboard.press('2');
   await page.keyboard.press('c');
   // M2c Task 12: 313 weak where M2a read 316, after the engine's healed coverage changed the run; the premise (a cut group, 533 cut links by script at T+06:00) holds, read at tick 3,600 by this assertion
-  // (docs/perf/m2c/repins.md).
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 313 weak · 533 cut by script', FRAME_WAIT);
+  // (docs/perf/m2c/repins.md). Since a claim is read by position (v0.3.2) the drones stand elsewhere at T+06:00: 289 weak
+  // and 536 cut by script, the cut group as it was.
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 289 weak · 536 cut by script', FRAME_WAIT);
   const drawn = () =>
     page.evaluate(() => {
       const st = window.__skeinSceneStats;
@@ -7537,7 +7692,7 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: false, broken: false, outline: false });
-  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 313 weak · 533 cut by script');
+  await expect(page.getByTestId('comms-count')).toHaveText('COMMS · 289 weak · 536 cut by script');
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 36 }));
   await expect.poll(drawn, FRAME_WAIT).toEqual({ comms: true, broken: true, outline: false });
   // Paused since the first seek, and still with every new layer on, the station card polling: nothing redraws beyond the
@@ -7670,7 +7825,17 @@ test("the cards: a track is named by its station number in its label, its card a
     [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
   );
   expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
-  await expect.poll(async () => (await labelKeys(page, 'track')).length, poll).toBeGreaterThan(0);
+  // Once, on 2026-11-28, a whole-suite run found no track label here in the 20 s, on a frame that had tracks. Its cause was
+  // not found: the test then passed alone four times, and this opening 38 times more (quiet, with the main thread slowed
+  // 6×, and with every core busy), nine track labels each time at 15.6 m/px, the middle tier. A paused canvas draws no
+  // frame of its own, so a frame that left no label stays so, and a longer wait would not help. So a failure here says what
+  // the page held (`labelScene`): the frame, the scale and the tier the labels were placed for, and the labels shown.
+  await expect
+    .poll(async () => (await labelKeys(page, 'track')).length, poll)
+    .toBeGreaterThan(0)
+    .catch(async (e: Error) => {
+      throw new Error(`no track label at T+05:10; the page held ${JSON.stringify(await labelScene(page))}\n${e.message}`);
+    });
   for (const key of await labelKeys(page, 'track')) await expect(page.locator(`.label:not([hidden])[data-key="${key}"]`)).toHaveText(/^T\d{3,}/);
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
@@ -8717,8 +8882,9 @@ test("the focus never falls to the page when what holds it changes: content that
   test.setTimeout(onCi(ciTimeout(30_300)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
-  // Cut Off seed 1 loses T006 at tick 3,299 (last measured 2,999): the alert path needs a loss.
-  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  // Cut Off seed 10 loses T013 at tick 3,297 (last measured 2,997): the alert path needs a loss. Seed 1 lost T006 at
+  // 3,299 until a claim was read by position (v0.3.2), and now drops no track.
+  await page.goto('/?scenario=/cut-off.json&seed=10&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // Its refusals' notices held (`holdNotices`): each clears itself after 4 s, which a slow runner's steps from the press to
   // the read can outlast; the next refusal's words replace the one kept.
@@ -8798,6 +8964,7 @@ test("the focus never falls to the page when what holds it changes: content that
     await s.seek(1200);
     const t = window.__skeinStore.getState().curr!.tracks;
     s.select({ kind: 'track', origin: t[0], seq: t[1] });
+    (window as unknown as { __ordered: [number, number] }).__ordered = [t[0], t[1]];
   });
   await page.getByTestId('high-priority').focus(poll);
   await page.keyboard.press('Enter');
@@ -8812,15 +8979,24 @@ test("the focus never falls to the page when what holds it changes: content that
   expect(await landing()).toBe('high-priority');
 
   // 3. Orders: the pending order's Go to focused; back to 600, a track held there selected, and H (a page shortcut, so no
-  //    focus moves): an input before the order's tick branches it away; the Orders heading takes the focus.
+  //    focus moves): an input before the order's tick branches it away; the Orders heading takes the focus. The track is
+  //    the first there that is not the pending order's: on seed 10 the picture's first track is the same at both ticks,
+  //    and H on a track whose order pends sends nothing.
   await page.keyboard.press('o');
   await page.getByTestId('order-card').first().getByRole('button', { name: /^Go to/ }).focus(poll);
-  await page.evaluate(async () => {
+  const other = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     await s.seek(600);
     const t = window.__skeinStore.getState().curr!.tracks;
-    s.select({ kind: 'track', origin: t[0], seq: t[1] });
+    const [o, q] = (window as unknown as { __ordered: [number, number] }).__ordered;
+    for (let i = 0; i + 14 <= t.length; i += 14) {
+      if (t[i] === o && t[i + 1] === q) continue;
+      s.select({ kind: 'track', origin: t[i], seq: t[i + 1] });
+      return true;
+    }
+    return false;
   });
+  expect(other, 'premise: a track at T+01:00 other than the pending order’s').toBe(true);
   await page.keyboard.press('h');
   await expect.poll(landing, poll).toMatch(/^h2:Orders/);
   audit.orderBranched = await landing();
@@ -9096,57 +9272,64 @@ test("?at= opens its scene paused at that second: OD26's contested scene, Cut Of
   expect(await page.evaluate(() => window.__skeinStore.getState().curr!.tick)).toBeGreaterThan(3600);
 });
 
-test("after a seek the selected track's card names the selected track: Cut Off seed 1 in Truth, T014 selected at the head (T+09:15) still reads T014 back at T+06:00, before it existed, not in the operator picture at the time shown, while the map shows T006 lost, whose identity (D1·#13) T014 takes at 4,204; T014 as D25·#1 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T014 again at the head; at T+03:20, where D1·#13 is T006, Esc hands the focus to the Tracks rail button, never to T006's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
-  // About 31 s here (31.4 s, one worker, beside the focus tests): Cut Off's load and its seek to T+09:15 with no look-ahead,
-  // four seeks of the run already simulated, F's fly, a zoom and a move off the track, and Esc. 31.4 s × 5.5 × 1.6 = 277 s
-  // (`ciTimeout`), doubled on CI.
-  test.setTimeout(onCi(ciTimeout(31_400)));
+test("after a seek the selected track's card names the selected track: Cut Off seed 4 in Truth, T008 selected at the head (T+09:00) still reads T008 back at T+05:35, before it existed, not in the operator picture at the time shown, where no track holds the identity (D8·#2) T008 takes at the heal, 4,200; T008 as D10·#2 at T+06:50, where F flies to it, its label is the selected one and the off-screen chevron points at it; T008 again at the head; at T+03:20, where D8·#2 is T007, Esc hands the focus to the Tracks rail button, never to T007's row (F38; Task 17's ruling: a track selection is its station number)", async ({ page }) => {
+  // The scene, found again by its premise since a claim is read by position (v0.3.2): a station number that takes, by a
+  // rename, an identity another number held before it. It stood on Cut Off seed 1, where T006 was lost at the cut (3,299)
+  // and T014 took its identity, D1·#13, at the heal; seed 1 now drops no track, and of seeds 1 to 20 only seed 10 loses
+  // one, whose identity no track takes again (`node tools/tour/identity-takes.mjs` states the premise and makes the
+  // scan again). On seed 4, the first seed with such a take, the same thing happens with a merge where the loss was: T007 is
+  // D8·#2 from 1,683 until it merges into T006 at 3,349, in the cut; T008 is confirmed as D10·#2 at 3,361, takes D8·#2 at
+  // the heal, 4,200, and merges into T006 at 5,443. So no lost square stands on the map while T008 is not yet in the
+  // picture, as T006's did: the map check below reads only that no track is T008 or D8·#2 then.
+  // About 31 s here on seed 1 (31.4 s, one worker, beside the focus tests): Cut Off's load and its seek to the head with
+  // no look-ahead, four seeks of the run already simulated, F's fly, a zoom and a move off the track, and Esc. On seed 4,
+  // the head at T+09:00: 33.6, 33.9 and 33.0 s over three runs on one worker, so 33.9 s × 5.5 × 1.6 = 299 s (`ciTimeout`),
+  // doubled on CI.
+  test.setTimeout(onCi(ciTimeout(33_900)));
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?scenario=/cut-off.json&seed=1&lens=truth&lookahead=0');
+  await page.goto('/?scenario=/cut-off.json&seed=4&lens=truth&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  await seekTo(page, 5550);
-  // T014 selected from its row in the Tracks list, as an operator selects it.
-  await page.getByTestId('list-slot').locator('button.list-row', { has: page.locator('.name', { hasText: /^T014$/ }) }).click();
+  await seekTo(page, 5400);
+  // T008 selected from its row in the Tracks list, as an operator selects it.
+  await page.getByTestId('list-slot').locator('button.list-row', { has: page.locator('.name', { hasText: /^T008$/ }) }).click();
   const panel = page.getByTestId('panel');
   const title = panel.locator('.card-head h2');
   const summary = panel.getByTestId('summary');
   const origin = panel.locator('[data-fact="Origin"] dd');
   const absent = 'Not in the operator picture at the time shown.';
-  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(title).toHaveText('T008', FRAME_WAIT);
   await expect(summary).not.toHaveText(absent);
-  // Premise: at the head T014 holds D1·#13, the identity T006 held until its drop at 3,299.
-  await expect(origin).toHaveText('origin D1 · #13');
-  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', origin: 1, seq: 13, number: 14 });
-  // T+06:00: the card names T014 and says it is not in the picture; the map shows T006's lost square, and no track the
-  // picture holds is D1·#13 or numbered 14.
-  await seekTo(page, 3600);
-  await expect(title).toHaveText('T014', FRAME_WAIT);
+  // Premise: at the head T008 holds D8·#2, the identity T007 held until its merge at 3,349.
+  await expect(origin).toHaveText('origin D8 · #2');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', origin: 8, seq: 2, number: 8 });
+  // T+05:35, between T007's merge and T008's confirmation: the card names T008 and says it is not in the picture, and no
+  // track the picture holds is D8·#2 or numbered 8.
+  await seekTo(page, 3355);
+  await expect(title).toHaveText('T008', FRAME_WAIT);
   await expect(summary).toHaveText(absent);
   const map = () =>
     page.evaluate(
-      ({ lost, track }) => {
+      ({ track }) => {
         const m = window.__skeinMarks;
         const kinds = Array.from({ length: m.count }, (_, i) => i);
         return {
-          t006Lost: kinds.some((i) => m.kind[i] === lost && m.a[i] === 6),
-          t014: kinds.some((i) => m.kind[i] === track && m.num[i] === 14),
-          d1n13: kinds.some((i) => m.kind[i] === track && m.a[i] === 1 && m.b[i] === 13),
+          tracks: kinds.filter((i) => m.kind[i] === track).length > 0,
+          t008: kinds.some((i) => m.kind[i] === track && m.num[i] === 8),
+          d8n2: kinds.some((i) => m.kind[i] === track && m.a[i] === 8 && m.b[i] === 2),
         };
       },
-      { lost: MARK.lost, track: MARK.track },
+      { track: MARK.track },
     );
-  expect(await map()).toEqual({ t006Lost: true, t014: false, d1n13: false });
+  expect(await map()).toEqual({ tracks: true, t008: false, d8n2: false });
   const selectedLabel = page.locator('.label.selected:not([hidden])');
   await expect(selectedLabel).toHaveCount(0);
-  // T+06:50, inside [3916, 4204): T014 is in the picture as D25·#1, and its card shows it. M2c Task 12 re-pinned the
-  // identity from D25·#5 and the interval from [3966, 4204) after the engine's healed coverage moved the confirmation: a scan
-  // of Cut Off seed 1's events for T014 (docs/perf/m2c/repins.md) reads TrackConfirmed D25·#1 at 3,916 and TrackRenamed to
-  // D1·#13 at 4,204, T006's drop at 3,299 unchanged; 4,100 stays inside the interval.
+  // T+06:50, inside [3361, 4200): T008 is in the picture as D10·#2, and its card shows it. (On seed 1 it was T014 as
+  // D25·#1 inside [3916, 4204), re-pinned once by M2c Task 12: docs/perf/m2c/repins.md.)
   await seekTo(page, 4100);
-  await expect(title).toHaveText('T014', FRAME_WAIT);
-  await expect(origin).toHaveText('origin D25 · #1', FRAME_WAIT);
-  // Every reader of the selection reads T014's track here, D25·#1, never identity D1·#13, which no track holds at T+06:50:
-  // F flies to D25·#1's mark, the selected label is T014's, on D25·#1's key, and with the view moved a stage's width off it
+  await expect(title).toHaveText('T008', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D10 · #2', FRAME_WAIT);
+  // Every reader of the selection reads T008's track here, D10·#2, never identity D8·#2, which no track holds at T+06:50:
+  // F flies to D10·#2's mark, the selected label is T008's, on D10·#2's key, and with the view moved a stage's width off it
   // the off-screen chevron points at it. (The custodian query, the HUD's next unheld and H are pinned by unit tests on the same
   // timeline.)
   const offCentre = () =>
@@ -9154,15 +9337,15 @@ test("after a seek the selected track's card names the selected track: Cut Off s
       ({ track, inset }) => {
         const [m, v] = [window.__skeinMarks, window.__skeinStage];
         const [x, y] = [(v.left + inset.left + v.right - inset.right) / 2, (v.top + inset.top + v.bottom - inset.bottom) / 2];
-        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 25 && m.b[i] === 1) return Math.hypot(m.x[i] - x, m.y[i] - y);
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === track && m.a[i] === 10 && m.b[i] === 2) return Math.hypot(m.x[i] - x, m.y[i] - y);
         return Infinity;
       },
       { track: MARK.track, inset: FIT_INSET },
     );
   await page.keyboard.press('f');
   await expect.poll(offCentre, FRAME_WAIT).toBeLessThan(2);
-  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 25 * TRACK_ORIGIN + 1), FRAME_WAIT);
-  await expect(selectedLabel.locator('.l1')).toHaveText('T014');
+  await expect(selectedLabel).toHaveAttribute('data-key', String(KEY.track + 10 * TRACK_ORIGIN + 2), FRAME_WAIT);
+  await expect(selectedLabel.locator('.l1')).toHaveText('T008');
   const chevron = page.getByTestId('offscreen-chevron');
   await expect(chevron).toBeHidden();
   // Zoomed in fourfold about it (the zoom buttons' fly, asked as they ask it), then moved a visible stage's width off it.
@@ -9175,7 +9358,7 @@ test("after a seek the selected track's card names the selected track: Cut Off s
   await page.evaluate(() => {
     const t = window.__skeinStore.getState().curr!.tracks;
     let [e, n] = [Number.NaN, Number.NaN];
-    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 25 && t[o + 1] === 1) [e, n] = [t[o + 2], t[o + 3]];
+    for (let o = 0; o + 14 <= t.length; o += 14) if (t[o] === 10 && t[o + 1] === 2) [e, n] = [t[o + 2], t[o + 3]];
     // A point fly keeps the scale: a visible stage's width east or west of the track, toward the tile's middle.
     const [v, w] = [window.__skeinView, window.__skeinStage];
     const d = (w.right - w.left) * v.mpp;
@@ -9183,17 +9366,17 @@ test("after a seek the selected track's card names the selected track: Cut Off s
     window.__skeinRender.request();
   });
   await flown();
-  await expect(chevron, `D25·#1 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
-  // The head again: T014, as D1·#13.
-  await seekTo(page, 5550);
-  await expect(title).toHaveText('T014', FRAME_WAIT);
-  await expect(origin).toHaveText('origin D1 · #13', FRAME_WAIT);
-  // T+03:20: D1·#13 is T006, whose row the Tracks list holds. The card reads T014, not in the picture; Esc closes it and
-  // hands the focus to the Tracks rail button, never to T006's row, which holds the identity T014 was selected under.
+  await expect(chevron, `D10·#2 off the visible stage: ${await offCentre()} px from the inset centre at ${await page.evaluate(() => window.__skeinView.mpp)} m/px`).toBeVisible(FRAME_WAIT);
+  // The head again: T008, as D8·#2.
+  await seekTo(page, 5400);
+  await expect(title).toHaveText('T008', FRAME_WAIT);
+  await expect(origin).toHaveText('origin D8 · #2', FRAME_WAIT);
+  // T+03:20: D8·#2 is T007, whose row the Tracks list holds. The card reads T008, not in the picture; Esc closes it and
+  // hands the focus to the Tracks rail button, never to T007's row, which holds the identity T008 was selected under.
   await seekTo(page, 2000);
-  await expect(title).toHaveText('T014', FRAME_WAIT);
+  await expect(title).toHaveText('T008', FRAME_WAIT);
   await expect(summary).toHaveText(absent);
-  await expect(page.locator('.list-row[data-key="track:6"]')).toBeVisible(FRAME_WAIT);
+  await expect(page.locator('.list-row[data-key="track:7"]')).toBeVisible(FRAME_WAIT);
   const focusNow = () =>
     page.evaluate(() => {
       const a = document.activeElement as HTMLElement | null;

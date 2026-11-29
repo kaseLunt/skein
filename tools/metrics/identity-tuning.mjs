@@ -22,6 +22,8 @@
 // scenario itself, digest for digest.
 //   node tools/metrics/identity-tuning.mjs                  run the grid and rewrite docs/perf/identity/tuning.json
 //                                                            (the code committed; about half an hour)
+// Each mode that writes a file refuses, before anything is built, once the code is no longer that of the commit the
+// file names: the grid, --radio and --contested. A file is a reading of its commit, and is held to itself with no run.
 //   node tools/metrics/identity-tuning.mjs --verify [FILE]  no run: the file's figures are its counts', its
 //                                                            rehearsal rows their seeds' against the "before", and
 //                                                            its choice the rule's
@@ -53,22 +55,25 @@
 //                                                            and rewrite the file. The "before" half is kept from the
 //                                                            committed file; with --before it is taken from skein
 //                                                            check-identity's output on the same cell, saved from a
-//                                                            checkout of d6ce1ee
+//                                                            checkout of d6ce1ee, which is how the file was first
+//                                                            made. Once the file holds a "before", --before is
+//                                                            refused for any other: nothing can make that half
+//                                                            again, so nothing replaces it
 //   node tools/metrics/identity-tuning.mjs --verify-contested [FILE]
 //                                                            no run: each half's rows' means are their seeds', the
 //                                                            after's figures its counts', the paired rows the two
 //                                                            halves', and the before the reading of d6ce1ee
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName } from './identity-lib.mjs';
+import { IDEAL, SEEDS, cellCommand, fail, transfersFromAnotherName, writtenOn } from './identity-lib.mjs';
 import {
   CONTESTED_BEFORE, CONTESTED_PROBE, GRID, KEYS, PARAMS, PROPOSED, RADIO_PROBE, TUNING, cellOf, choose, contestedHalf, contestedProbe,
-  contestedProblems, defaultsOf, differences, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor,
+  contestedProblems, defaultsOf, differences, keptBefore, pointNamed, pointOf, points, problems, radioProbe, radioProblems, samePoint, scenarioFor,
 } from './identity-tuning-lib.mjs';
 
 const here = process.cwd();
@@ -85,6 +90,17 @@ const usage =
 const [mode, ...rest] = process.argv.slice(2);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+/// A committed reading is of the commit it names (`commitOf` reads it out of the file). Once the code has changed since
+/// that commit, a run would write another code's reading over it: refused before anything is built or run.
+const refuseOver = (path, commitOf) => {
+  if (!existsSync(path)) return;
+  const commit = commitOf(read(path));
+  try {
+    git('diff', '--quiet', commit, '--', ...CODE);
+  } catch {
+    fail(writtenOn(path, commit));
+  }
+};
 const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
 const about =
@@ -184,6 +200,9 @@ const named = (point) => KEYS.map((key) => `${key} ${point[key]}`).join(', ');
 
 /// The build of the code as it stands, which must be committed: the commit it is of, and skein's commands on it.
 function built() {
+  // Past this line a build and a run begin. The tool's own tests ask for its refusals alone and set
+  // `IDENTITY_TUNING_NO_RUN`: with it nothing is built or run, whatever a refusal let through.
+  if (process.env.IDENTITY_TUNING_NO_RUN) fail('a run would begin here, and IDENTITY_TUNING_NO_RUN is set');
   const dirty = git('status', '--porcelain', '--', ...CODE);
   if (dirty) fail(`the code has changes that are not committed, so no commit names it:\n${dirty}`);
   // The commit the build is of: named now, since the runs take half an hour and HEAD may move under them.
@@ -267,6 +286,7 @@ async function run() {
 }
 
 if (mode === undefined && rest.length === 0) {
+  refuseOver(TUNED, (tuning) => tuning.code_commit);
   const made = await run();
   const wrong = problems(made, read(BEFORE));
   if (wrong.length) fail(`the tuning made is not sound:\n${wrong.join('\n')}`);
@@ -287,6 +307,7 @@ if (mode === undefined && rest.length === 0) {
   const c = tuning.choice;
   console.log(`${path}: its figures are its counts', its rehearsal its seeds', its choice the rule's: ${KEYS.map((k) => `${k} ${c.chosen[k]}`).join(', ')}${c.proposed_kept ? ' (the proposed point, kept)' : ''}`);
 } else if (mode === '--radio' && rest.length === 0) {
+  refuseOver(RADIO_FILE, (probe) => probe.code_commit);
   const tuning = read(TUNED);
   const { commit, skein } = built();
   const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
@@ -317,6 +338,13 @@ if (mode === undefined && rest.length === 0) {
   // resolved no claim, as that code's was.
   const before = rest.length === 2 ? contestedHalf(read(resolve(here, rest[1])), CONTESTED_BEFORE) : read(CONTESTED_FILE).before;
   if ('resolutions' in before) fail(`the "before" resolves claims, which the code of ${CONTESTED_BEFORE} could not: it is not a reading of that commit`);
+  // Once the file is committed its "before" is the reading of that commit, kept as it was read, and no code since can
+  // make it. `--before` made the file; it may pass the same reading again and may not put another in its place, which
+  // nothing here could tell from a reading of that commit. Refused before anything is built or run.
+  const kept = rest.length === 2 && existsSync(CONTESTED_FILE) ? read(CONTESTED_FILE).before : null;
+  if (kept !== null && JSON.stringify(before) !== JSON.stringify(kept)) fail(keptBefore(CONTESTED_FILE));
+  // The "after" half is a reading too, of the commit it names.
+  refuseOver(CONTESTED_FILE, (probe) => probe.after.code_commit);
   const { commit, skein } = built();
   const defaults = defaultsOf(readFileSync(PARAMS, 'utf8'));
   const identity = await skein('check-identity', ...cellCommand(CONTESTED_PROBE).args);

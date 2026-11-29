@@ -167,3 +167,10 @@ and a dense fleet hid what it costs: at fifty drones a searcher is always passin
   an answer; the opening stated outright; each seed's reading beside the mean; and what each arm does through a cut,
   written as it was counted.
 - The tool, the pilot and the count stay as they are in the repository, and nothing here is a result of the study.
+
+2026-11-28, for whoever writes the second addendum. While v0.3.2's committed readings were being made again,
+`scarce-fleet.mjs --pilot --check` was run once on the changed arms, on 2026-11-25. Before it compared anything the
+tool printed the pilot's reading, the team's watch at 50, 24, 16 and 12 drones on seeds 101 to 110, to the terminal
+of the agent that ran it. Nothing was kept, the committed pilot was not touched, and the tool has refused that
+command since (`c84ae23`). So the pilot's seeds have been seen once on the changed arms, by an implementer and not
+by whoever defines the family. The second addendum says so, and takes its new pilot on other seeds or says why not.

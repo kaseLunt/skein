@@ -6,6 +6,8 @@ const OPT_IN: Record<string, string | undefined> = {
   '@perf': process.env.PERF,
   '@capture': process.env.CAPTURE,
   '@readability': process.env.READABILITY,
+  // The README's pictures, written to docs/media/ (`e2e/capture-readme.spec.ts`): never in a default run.
+  '@media': process.env.MEDIA,
 };
 const skipped = Object.keys(OPT_IN).filter((tag) => !OPT_IN[tag]);
 /**

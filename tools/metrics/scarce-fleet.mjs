@@ -23,10 +23,13 @@
 //   node tools/metrics/scarce-fleet.mjs --derived    with no run, make every figure again that derives from the
 //                                                    per-seed values of each committed file, and the charts' bytes
 //   node tools/metrics/scarce-fleet.mjs --chart      draw the charts again from the committed files
-// --pilot --check and --behaviour --check run again and compare with the committed file in place of writing it, only
-// while the code is that of the commit the file was read on (`READ_ON`). Once the auction has changed, the committed
-// pilot and count of behaviour are readings of that commit and cannot be made again: the two refuse before any run,
-// and --derived and the tests are the checks that still hold.
+// --pilot and --behaviour run only while the code is that of the commit the committed file was read on (`READ_ON`):
+// to write the file, or with --check to run again and compare in place of writing. Once the auction has changed, the
+// committed pilot and count of behaviour are readings of that commit and cannot be made again. A run would write
+// another behaviour's figures over them, or with --check print them, and the pilot's seeds are to be read on changed
+// arms only as the design note's next addendum says. So both modes refuse before anything is built or run, with
+// --check and without it, and --derived and the tests are the checks that still hold. A new pilot begins by naming
+// its commit in `READ_ON`.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -105,9 +108,10 @@ if (mode === '--derived') {
 }
 
 // The committed pilot and count of behaviour are one commit's behaviour (`READ_ON`). With the code changed since, a
-// run is another behaviour's and cannot say whether the file is current: refused before anything is built or run. A
-// commit this checkout does not have is taken as changed code too, as tools/metrics/identity.mjs takes it.
-if (check && (mode === '--pilot' || mode === '--behaviour')) {
+// run is another behaviour's: with --check it cannot say whether the file is current, and without it it would write
+// that behaviour's figures over the reading. Refused either way, before anything is built or run. A commit this
+// checkout does not have is taken as changed code too, as tools/metrics/identity.mjs takes it.
+if (mode === '--pilot' || mode === '--behaviour') {
   try {
     execFileSync('git', ['diff', '--quiet', READ_ON, '--', ...CODE], { stdio: 'ignore' });
   } catch {
@@ -115,6 +119,9 @@ if (check && (mode === '--pilot' || mode === '--behaviour')) {
   }
 }
 
+// Past this line a run begins. The tool's own tests ask for its refusals alone and set `SCARCE_FLEET_NO_RUN`: with it
+// nothing is built or run, whatever a refusal above let through.
+if (process.env.SCARCE_FLEET_NO_RUN) fail('a run would begin here, and SCARCE_FLEET_NO_RUN is set');
 execFileSync('cargo', ['build', '--release', '-p', 'skein-cli'], { stdio: 'inherit' });
 const SKEIN = join('target', 'release', 'skein');
 // One `skein` a core, less two: each is one thread.

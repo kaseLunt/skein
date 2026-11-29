@@ -254,6 +254,13 @@ export const CONTESTED_PROBE = { scenario: CONTESTED, arm: 'decentralized', dron
 /// The commit the probe's "before" half is a reading of: the last before the rule was built. The auction has changed
 /// since, so that half cannot be made again from the code as it stands. It is kept as it was read, and names this.
 export const CONTESTED_BEFORE = 'd6ce1ee2133e06617c83c77f9e548a74d078a5b4';
+/// Why `--contested --before` will not put another "before" in place of the one `file` holds: the refusal it ends on,
+/// before any run.
+export const keptBefore = (file, readOn = CONTESTED_BEFORE) =>
+  `${file} holds a "before" already, the reading of ${readOn} kept as it was read, and the one passed with --before ` +
+  'differs from it. No code since that commit can make either, and nothing here can tell a reading of that commit ' +
+  'from another count, so the tool does not put one in place of the other. node tools/metrics/identity-tuning.mjs ' +
+  '--verify-contested is the check that still holds';
 
 /// One half of the jammed probe, from skein check-identity's output on its cell read on `commit`: each seed's final
 /// digest, which names its run, and the count's figures that the gate's rows 1 to 5 read. A half read on code that

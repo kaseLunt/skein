@@ -12,17 +12,19 @@ import type { SlotPanel } from '../ui/lists';
  * found by its premise (`tools/tour/scenes.mjs`, which states it, searches for it and writes docs/perf/tour/scenes.json), and
  * `steps.test.ts` holds every caption that names a moment to that record. The scenes below are the run's since a teammate's
  * claim is read by position (v0.3.2), which made every run another run: the design note's addendum lists what moved.
- * - Step 1 is Valley Watch seed 1 from T+06:03 at 1×: the count reads 11/12 held from tick 3315 to 3865 with no dip, and
- *   the twelfth vehicle's track is confirmed at tick 3866, where its third caption starts. The count stands at 12/12 to
- *   tick 3930, past that caption's reading (a duplicate track is confirmed at 3931 and merged at 3944). At 2×, as it first
- *   played, that caption would be read into the duplicate.
+ * - Step 1 is Valley Watch seed 7 from T+07:14 at 1×: the count reads 11/12 held from tick 4298 to 4569 with no dip, and
+ *   the twelfth vehicle's track is confirmed at tick 4570, where its third caption starts. The count then stands at 12/12
+ *   to tick 5050, past the end of the step: no count the captions do not teach is on screen while it is read. Seed 1,
+ *   where the step first stood, finds its twelfth vehicle at tick 3866 and confirms a duplicate track 6.5 s later, so its
+ *   count reads 13/12 · duplicates under the last caption; seed 7 is the first of seeds 1 to 20 with no such thing.
  * - Step 2 is Valley Watch seed 5, where custody of one vehicle passes from one drone to another ahead of a predicted
  *   loss of sight: D19 has held T017 since T+03:53 (45 s); at tick 2775 D35, which held no claim on it, takes it, and the
  *   station's row names both from 2776; at 2781 D19 is outbid, predicting the loss 18 s ahead, and watches until 2786,
- *   when D35 has reported; the count reads 11/12 throughout. The first seed of 1 to 20 with such a transfer, between a
- *   drone that had held the vehicle for 20 s and one that had not, in a run's first seven minutes. Half a second at 1×,
+ *   when D35 has reported; the count reads 11/12 to tick 2,915. The first seed of 1 to 20 with such a transfer, between a
+ *   drone that had held the vehicle for 20 s and one that had not, in a run's first eight minutes. Half a second at 1×,
  *   so the run pauses there (`hold`), and the map is framed on the two drones and the vehicle (`frame`). The first
- *   caption does not read the row, which names both drones for the half second before the hold.
+ *   caption does not read the row, which names both drones for the half second before the hold. The step ends on a
+ *   second hold, at tick 2,886, while the count still reads what its captions say: 29 ticks on it reads otherwise.
  * - Step 5 is Stranded seed 1 with its order (docs/specs/2026-11-21-heal-console.md): six drones behind a ridge, 4 km
  *   north of the station, in the tile's top right corner, so the map is framed on them. The team is out from 24.9 s, the
  *   order is made at 28.0 s, D3 climbs at 32.7 s, the station hears it again at 43.8 s and the last of the six at 44.7 s,
@@ -117,17 +119,17 @@ export const STEPS: readonly Step[] = [
   {
     title: 'Held at a glance',
     scenario: '/valley-watch.json',
-    seed: 1,
-    start: 363,
+    seed: 7,
+    start: 434,
     lens: 'picture',
     comms: false,
     select: null,
     speed: 1,
     captions: [
-      { at: 363, text: 'Fifty drones (blue) search five areas for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
-      { at: 373.6, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One is not found yet: 1 untracked.' },
-      { at: 386.6, text: '12/12 held: a drone has just found the twelfth vehicle.' },
-      { at: 392, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
+      { at: 434, text: 'Fifty drones (blue) search five areas for moving vehicles and keep the ones they find (yellow) in view. Each drone chooses its own task.' },
+      { at: 444, text: 'The count at the top, 11/12 held, is how many vehicles the ground station knows a drone is watching, out of the 12 in this scenario. One is not found yet: 1 untracked.' },
+      { at: 457, text: '12/12 held: a drone has just found the twelfth vehicle.' },
+      { at: 462.4, text: 'The list on the left names each tracked vehicle and the drone holding it. Click a row, or any drone or vehicle on the map, to open its card.' },
     ],
   },
   {
@@ -149,9 +151,22 @@ export const STEPS: readonly Step[] = [
       },
       { at: 278.6, text: 'Handed over. D19 is back to searching and the row reads held · D35. T017 was held throughout: the count stayed at 11/12 held.' },
       // D19's card says "Handed over to D35" until T+04:52, when it chooses its next search cell: D35's turn before that.
-      { at: 288.6, select: D35, text: 'D35 is selected now. Its card says it took custody of T017 from D19, and how much of the next 20 s it expects to see it.' },
-      // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after.
-      { at: 299.6, text: 'Handovers are rare on purpose. A drone that can follow its vehicle keeps it: over 20 runs of this scene, that rule cut custody transfers from 3,921 to 1,193.' },
+      // The step's last caption, and the run stops on it (`hold`). The count has read 11/12 since before the step opened
+      // and reads it to tick 2,915 and no further: at 2,916 the station's links show T007 with no custodian for one tick
+      // and the strip reads 10/12 held · 1 unheld, three seconds after the caption that says the count stayed. So the
+      // step ends here, at tick 2,886, with no count on screen that its captions do not teach (`tools/tour/scenes.mjs`,
+      // "The count on screen"). It was two captions, the second at T+04:59.6, played through that tick; as one, their
+      // words are fewer, to fit the card (260 characters).
+      // docs/perf/m2a/keep-station.json: Valley Watch, 20 seeds, transfers 3,921 before the rule and 1,193 after. The
+      // pair is the rule's own before and after, read when the rule was built (M2a). On the code as it stands the same
+      // 20 seeds give 1,155 (docs/perf/m2b/custody.json, each seed's churn summed), every run being another run since
+      // v0.3.2: a later change's figure, and not what this rule cut the count to.
+      {
+        at: 288.6,
+        hold: true,
+        select: D35,
+        text: 'D35 is selected. Its card says it took custody of T017 from D19, and how much of the next 20 s it expects to see it. Handovers are rare on purpose: a drone that can follow its vehicle keeps it. In 20 runs of this scene that cut transfers from 3,921 to 1,193.',
+      },
     ],
   },
   {
@@ -314,12 +329,14 @@ export function scriptedSeconds(steps: readonly Step[] = STEPS): number {
 }
 
 /**
- * How long a step's page takes to load and simulate its scene to the step's start, s: 8.1, 5.8, 8.8, 8.6 and 0.3 s for
- * the five steps on the desktop they were timed on (the median of three loads each in a headless browser, from the
- * address to the first caption), 6.3 s on average, and longer on a slower machine. The steps as first written took 7.4,
- * 5.4, 9.2, 7.9 and 2.8 s, 6.5 s on average.
+ * How long a step's page takes to open on its scene, s: 2.0, 1.8, 2.0, 2.0 and 1.5 s for the five steps on the desktop
+ * they were timed on (the median of three loads each in a headless browser, from the address to the first caption),
+ * 1.9 s on average, and longer on a slower machine. Each opens from a checkpoint of the engine's state at its start
+ * (`web/tour/step-*.bin`, built by `tools/tour/build-checkpoints.mjs`). A step whose checkpoint the page cannot take
+ * is simulated to its start, as every step was before there were checkpoints: step 1's scene then takes 8.7 s on the
+ * same desktop. Simulated so, the five took 8.5, 5.8, 8.8, 8.6 and 0.3 s, and this stood at 7.
  */
-export const LOAD_SECONDS = 7;
+export const LOAD_SECONDS = 2;
 
 /**
  * How long the tour takes, s: each step's load, its playback to its last caption, the reading of that caption, and the

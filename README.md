@@ -4,7 +4,7 @@ A command-and-control console for a team of 50 simulated drones that find moving
 track of them, and keep working when their radio network is jammed or cut. It runs entirely in the
 browser, on a deterministic simulation over real terrain.
 
-![The Skein console on the Cut Off scenario, seed 1, paused at T+06:00. A map of Valley of Fire with blue drone symbols and yellow vehicle symbols. The status strip reads 10/12 held, 2 untracked, and Mesh 35/50, 1 group out. A badge on the map reads 15 OUT, LAST 1:00, the silent drones are ringed where they were last heard, and track T006 is marked lost.](docs/media/hero-cut-off.png)
+![The Skein console on the Cut Off scenario, seed 1, paused at T+06:00. A map of Valley of Fire with blue drone symbols and yellow vehicle symbols. The status strip reads 11/12 held, 1 untracked, and Mesh 35/50, 1 group out. A badge on the map reads 15 OUT, LAST 1:00, and the silent drones are ringed where they were last heard.](docs/media/hero-cut-off.png)
 
 **[Open the live demo](https://kaselunt.github.io/skein/)** · **[Take the five-minute tour](https://kaselunt.github.io/skein/?tour=1)**
 
@@ -16,8 +16,8 @@ have no affiliation.
 
 - **No central controller.** Each drone runs its own tracker and bids in an auction for which
   vehicle to watch, using only what it has sensed and the messages that actually reached it.
-  [Measured against a station that assigns the work](#against-a-central-controller): neither
-  holds measurably more, and the team keeps watching without it.
+  [Measured against a station that assigns the work](#against-a-central-controller): on sixty
+  seeds neither is shown to hold more, and the team keeps watching without it.
 - **The ground station knows only what it hears.** The operator's picture is built from received
   reports. When a drone falls silent, the console shows where and when it was last heard, and says
   so.
@@ -46,13 +46,13 @@ The cut and the heal of moment 4, a frame for each simulated second from T+04:50
 
 Moment 5 where the tour leaves it, the relay selected:
 
-![Stranded, seed 1, with its order, at T+01:32 in the operator's picture, drone D3 selected. The status strip reads 3/3 held and Mesh 6/6. On the map D3 is ringed, with a small chevron above the ring and the label RELAY · 400 M AGL, alone in the south; to the north the other drones stand round a watch area, and lines join them to three tracks, T002, T007 and T009. The Orders panel on the left holds one card: Watch area · Loop west · P1, AT STATION, sent T+00:27, received by all 6. D3's card on the right carries the chip RELAY. Its summary reads: Relay for its team since it climbed at T+00:29: the station's heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it. A muted line under it says what the station has: its last heartbeat reported the climb and the station hears it directly. Task reads relay · holding its place, and under WHY the card gives why it climbed and why it holds its place.](docs/media/climb-relay.png)
+![Stranded, seed 1, with its order, at T+01:28 in the operator's picture, drone D3 selected. The status strip reads 3/3 held and Mesh 6/6. On the map D3 is ringed, with a small chevron above the ring and the label RELAY · 400 M AGL, alone in the south; to the north the other drones stand round a watch area, and lines join them to three tracks, T001, T006 and T007. The Orders panel on the left holds one card: Watch area · Loop west · P1, AT STATION, sent T+00:27, received by all 6. D3's card on the right carries the chip RELAY. Its summary reads: Relay for its team since it climbed at T+00:32: the station's heartbeat names it, so it holds its place and takes no vehicle, and the team keeps its link through it. A muted line under it says what the station has: its last heartbeat reported the climb and the station hears it directly. Task reads relay · holding its place, and under WHY the card gives why it climbed and why it holds its place.](docs/media/climb-relay.png)
 
 Moment 3 in the Truth lens, and a drone's reasons with their factors open:
 
-![Step 3 of the tour, Valley Watch (contested), seed 1, at T+05:39 in the Truth lens. A grey mark east of the ground station is the source of interference and wide hatching covers its footprint; finer hatched cells, labelled Interference (measured), are where the station has drones' reports. Three drones are labelled JAMMED. The tour's card at the lower left explains the view.](docs/media/jammed-truth.png)
+![Step 3 of the tour, Valley Watch (contested), seed 1, at T+05:39 in the Truth lens. A grey mark east of the ground station is the source of interference and wide hatching covers its footprint; finer hatched cells, labelled Interference (measured), are where the station has drones' reports. Four drones are labelled JAMMED. The tour's card at the lower left explains the view.](docs/media/jammed-truth.png)
 
-![Valley Watch, seed 9, at T+04:37 with drone D47 selected and Show factors open. Its card reads: Handing T018 over to D28 since T+04:37; it watches until D28 reports. Under WHY: Outbid by D28: line of sight predicted lost in 12 s. Below, each option it weighed with its score and the factors multiplied to give it, such as hold T018, claimed by D28 at 0.71, 0.62: weight 1.0 × visibility 0.59 × travel 1.00 × (1 + 0.05). Under "Claimed by another drone", hold T009, claimed by D20 at 1.00, scores 0.82: higher than its choice, and left because D20's bid is higher still.](docs/media/why-factors.png)
+![Valley Watch, seed 5, at T+04:38 with drone D19 selected and Show factors open. Its card reads: Handing T017 over to D35 since T+04:38; it watches until D35 reports. Under WHY: Outbid by D35: line of sight predicted lost in 18 s. Below, each option it weighed with its score and the factors multiplied to give it, such as hold T017, claimed by D35 at 0.83, 0.72: weight 1.0 × visibility 0.73 × travel 0.95 × (1 + 0.05). Under "Claimed by another drone", hold T009, claimed by D32 at 0.93, scores 0.83: higher than its choice, and left because D32's bid is higher still.](docs/media/why-factors.png)
 
 ## How it works
 
@@ -102,8 +102,9 @@ flowchart LR
 The architecture walkthrough is in [docs/architecture-walkthrough.md](docs/architecture-walkthrough.md), and the detailed design is in [docs/specs](docs/specs/). Each part has a study note that explains the idea, the
 equations, the tuning and the limits: [sensing and tracking](docs/study/m1a-sense-and-track.md),
 [search and custody](docs/study/m1b-search-and-custody.md), [the radio](docs/study/m2a-radio.md),
-[jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md) and
-[the comparison with a central controller](docs/study/v03-why-decentralized.md).
+[jamming](docs/study/m2b-jamming.md), [the heal](docs/study/m2c-heal.md),
+[the comparison with a central controller](docs/study/v03-why-decentralized.md) and
+[names that differ from drone to drone](docs/study/v032-identity.md).
 
 ## Measured, not asserted
 
@@ -119,17 +120,19 @@ Every figure below comes from a file or a command in this repository.
 | Jamming is found from the team's own measurements | first evidence 2.1 to 2.2 s after the source switches on; 176,886 raised reports, every one explained by the source, on 20 of 20 seeds | `skein check-interference --scenario scenarios/valley-watch-contested.json --seeds 20 --require-activation true` · [check-interference.json](docs/perf/m2c/check-interference.json) |
 | A team cut off by terrain gets back in touch by itself | on 100 of 100 seeds of Stranded a drone climbs and the station hears the team again, in 19.1 s at the median and 23.3 s at the 90th percentile, and no seed is cut off again; with no climb, 0 of 100 are heard again | `skein check-reconnect --scenario scenarios/stranded.json --seeds 100 --inputs scenarios/inputs/stranded-order.json --max-median 20 --max-p90 26` · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) · [with no help](docs/perf/m2c/check-reconnect-none.json) |
 | An order given during a cut lands when it heals | on Cut Off every cut-off drone holds the order within 0.1 s of the heal, on 34 of 34 seeds; on Stranded, 4.0 s after the heal at the median and 6.6 s at the most | `skein check-intent --scenario scenarios/cut-off.json --inputs scenarios/inputs/cut-off-order.json --seeds 34 --max-p90 1` · [check-intent.json](docs/perf/m2c/check-intent.json) · [check-reconnect.json](docs/perf/m2c/check-reconnect.json) |
-| The auction is measured against a controller | in 14 of 14 settings the team and a station that assigns custody are within two standard errors of each other in the operator's picture, over 60 paired seeds; the station led in all 14 until a fault in the team was repaired, and seed against seed that lead fell by 0.30 points of custody on a perfect network; what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [the reading before](docs/perf/why-decentralized/sweep-third.json) · [below](#against-a-central-controller) |
+| Two custodians of one vehicle contend for it, whatever each calls it | on Valley Watch every one of 20 seeds had two custodians on one vehicle for over 30 s, 4.55 such episodes a seed; since a claim carries where its author holds the track none has one, and all eight rows of a gate written before the change hold, read once. Such doubles do not start less often, and with gaps under a round bridged they start more often (82.5 a seed to 88.0); they last about 6 ticks. With jamming on, about half of the long ones remained on a probe | `node tools/metrics/identity.mjs --gate docs/perf/identity/after.json` (no run: it pairs the two committed readings) · [gate.json](docs/perf/identity/gate.json) · [before](docs/perf/identity/before.json) · [after](docs/perf/identity/after.json) · [probe](docs/perf/identity/contested-probe.json) · [study note](docs/study/v032-identity.md) |
+| The auction is measured against a controller | over 60 paired seeds the team and a station that assigns custody are within two standard errors of each other in the operator's picture in 14 of 14 settings, with the station's sign on every difference; the station led in all 14 before a fault in the team was repaired, and on a perfect network the team's custody then rose by 0.25 points (standard error 0.09); what a drone does when no order reaches it is not told apart | `node tools/metrics/why-decentralized.mjs --sample` · [sweep.json](docs/perf/why-decentralized/sweep.json) · [the reading before](docs/perf/why-decentralized/sweep-third.json) · [below](#against-a-central-controller) |
 | Native and browser builds agree | identical state digests on every tick, 16 of 16 cases, each also resumed from a snapshot mid-run | `bash tools/parity/parity.sh` |
-| The engine keeps up | 2.8 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms, measured on a busy desktop where the previous engine read 2.5 ms | [M2c measurements](docs/perf/m2c/measurements.md) · [wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
-| It is tested | 830 Rust tests, 1,480 web unit tests and 96 browser tests, with seven multi-seed gates and a sampled check of the comparison study in CI | [ci.yml](.github/workflows/ci.yml) |
+| The engine keeps up | 1.95 ms per tick in WebAssembly with a jammer on, against a budget of 3 ms: the best of five runs on 2026-11-28, with a claim read by position, on a desktop about 5 % busy. M2c's reading was 2.8 ms, on a busy desktop where the engine before it read 2.5 ms | [wasm-tick-merged.json](docs/perf/identity/wasm-tick-merged.json) · [M2c measurements](docs/perf/m2c/measurements.md) · [M2c's wasm-tick.json](docs/perf/m2c/wasm-tick.json) |
+| It is tested | 919 Rust tests and 7 more that run only in release, 1,503 web unit tests and 96 browser tests. CI runs them with the parity check, seven multi-seed gates and Ridge Handoff's 100 seeds, a sampled check of the comparison study, the identity readings held to themselves with no run, and the tour's scenes searched again and its checkpoints built again | `cargo test --workspace` · `cd web && npm test` · [ci.yml](.github/workflows/ci.yml) |
 
 ## Against a central controller
 
 Skein's team has no central controller. v0.3 built one and measured the team against it, with the
 question put so that it could come out either way. It came out against the auction, by a third of
-a point of custody that the study could not explain. v0.3.2 found a cause in the team, repaired
-it, and ran the whole study again. The two are no longer told apart in any setting.
+a point of custody that the study could not explain. v0.3.2 found a fault in the team, repaired
+it, and ran the whole study again. The team holds more than it did, and on the study's sixty
+seeds the controller's lead no longer shows.
 
 The controller is the ground station assigning every custody slot once a second, by an exact
 assignment over its own picture, with the same scoring, sensors, radio and seeds as the auction.
@@ -143,13 +146,15 @@ drones, on 60 paired seeds each: 3,360 runs.
 | Central, each for itself | takes a vehicle its own sensor is watching, and tells nobody |
 | Controller alone | keeps the task it was last given, then searches |
 
-- **Neither holds more custody than the other in any of the 14 settings.** In the operator's
-  picture the team is under the controller by 0.01 to 0.56 points of custody, and every one of
-  those differences is within two standard errors of zero. On a perfect network it is 0.02 points
-  with a standard error of 0.12. The 14 settings are one world and one set of seeds, so they are
-  not fourteen findings, and all 14 differences still have the controller's sign.
-- **The lead the controller had went with a fault in the team.** As first measured the controller
-  led in all 14 settings, by 0.32 points on a perfect network
+- **On sixty seeds neither is shown to hold more custody, in any of the 14 settings.** In the
+  operator's picture the team is under the controller by 0.01 to 0.56 points of custody, and every
+  one of those differences is within two standard errors of zero. On a perfect network it is 0.02
+  points with a standard error of 0.12. That is not the same as no difference. All 14 have the
+  controller's sign, the 14 settings are one world and one set of seeds, and the widest, 0.56
+  points with the station lost to 30 of the 50 drones, is 1.7 standard errors: sixty seeds cannot
+  tell it from a real lead.
+- **The team holds more than it did, and the controller's lead no longer shows.** As first
+  measured the controller led in all 14 settings, by 0.32 points on a perfect network
   ([the reading before](docs/perf/why-decentralized/sweep-third.json)). The team had a fault the
   controller did not: a claim named its vehicle by a track's identity, identities differ from
   drone to drone, and so two drones could hold one vehicle under two names for minutes without
@@ -158,11 +163,14 @@ drones, on 60 paired seeds each: 3,360 runs.
   own by position, and no seed has one ([gate.json](docs/perf/identity/gate.json),
   [design note](docs/specs/2026-11-24-identity-under-scarcity.md)). That the lead would shrink was
   predicted before the fix was built, and the rule for reading it was committed before the study
-  ran again. Seed against seed on a perfect network, the team's custody rose by 0.25 points
-  (standard error 0.09) and the lead fell by 0.30 (standard error 0.13). Sixty seeds could only
-  just have shown a lead of the old size, so it is that paired change which carries the result,
-  and not the absence of a lead.
-- **What a drone does when no order reaches it made no measurable difference.** The three arms with
+  ran again, though the team's own custody had by then been read on forty of the sixty seeds.
+  Seed against seed on a perfect network, the team's custody rose by 0.25 points (standard error
+  0.09), and the lead fell by 0.30 (standard error 0.13). The rise is shown. The fall passes the
+  rule on a test that could be relied on to show only a fall of 0.37 or more, which is more than
+  the whole lead, so that the repair accounts for the lead is the likely reading and is not
+  settled. It is to be read again on seeds the study did not use, by a rule written first
+  ([the note's correction](docs/specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
+- **What a drone does when no order reaches it made no difference that was shown.** The three arms with
   a controller are within 0.0011 of each other at all eight cells the design named for the claim,
   each inside two standard errors, where differences of 0.0002 to 0.0020 would have shown.
 - **The team keeps watching when it loses its station. The operator stops seeing.** With the

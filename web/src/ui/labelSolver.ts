@@ -351,17 +351,22 @@ function leaderFrom(b: LabelBuffers, i: number, x0: number, y0: number, out: Flo
  */
 function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number, skip: number): boolean {
   leaderFrom(b, i, x0, y0, seg);
+  leaderBox(seg, lead);
+  return clears(b, lead[0], lead[1], lead[2], lead[3], b.own[i], skip) && clearsHard(b, i, lead[0], lead[1], lead[2], lead[3]);
+}
+
+/** The box a leader's stroke covers, from its ends `s` (x1, y1, x2, y2), into `out` (x0, y0, x1, y1): half the width to each side, butt ends along it. */
+function leaderBox(s: Float64Array, out: Float64Array): void {
   const across = LEADER_PX / 2;
-  const level = seg[1] === seg[3];
-  const upright = seg[0] === seg[2];
+  const level = s[1] === s[3];
+  const upright = s[0] === s[2];
   // A slanting line (the far slots draw none) is taken as its whole bounding box, widened both ways.
   const padX = upright || !level ? across : 0;
   const padY = level || !upright ? across : 0;
-  lead[0] = Math.min(seg[0], seg[2]) - padX;
-  lead[1] = Math.min(seg[1], seg[3]) - padY;
-  lead[2] = Math.max(seg[0], seg[2]) + padX;
-  lead[3] = Math.max(seg[1], seg[3]) + padY;
-  return clears(b, lead[0], lead[1], lead[2], lead[3], b.own[i], skip) && clearsHard(b, i, lead[0], lead[1], lead[2], lead[3]);
+  out[0] = Math.min(s[0], s[2]) - padX;
+  out[1] = Math.min(s[1], s[3]) - padY;
+  out[2] = Math.max(s[0], s[2]) + padX;
+  out[3] = Math.max(s[1], s[3]) + padY;
 }
 
 /**
@@ -525,6 +530,107 @@ export function leaderInto(b: LabelBuffers, i: number, out: Float64Array): void 
   anchorAt(b, i, a);
   leaderFrom(b, i, b.x[i], b.y[i], out);
   anchorAt(b, i, 0);
+}
+
+/** What refused a place (`placesTried`): the label's layer, the stage's edge, or what stood there when the label's turn came. */
+export type Refusal = 'not allowed' | 'off the stage' | 'symbol' | 'chrome' | 'label' | 'leader' | 'hard';
+
+/** One place a label could have stood in (`placesTried`). */
+export interface PlaceTried {
+  /** `anchor * SLOTS + slot`, as `placeOf` gives it. */
+  place: number;
+  /** The label's box there (x0, y0, x1, y1), px: NaN by an anchor that is no point on the stage. */
+  box: [number, number, number, number];
+  /** What refused it, or null where it was free. */
+  why: Refusal | null;
+  /** The obstacle's index for a symbol or the chrome; the label's for a label or a label's leader; else −1. */
+  by: number;
+  /** A far place whose own box was free and whose leader's way was not: `why` and `by` say what the leader met. */
+  leader: boolean;
+  /** The leader's box (x0, y0, x1, y1), px, for a far place whose own box was free: what the leader was tried against. Null for any other place. */
+  lead: [number, number, number, number] | null;
+}
+
+/**
+ * Every place label `i` could have stood in on the solve just made, in the order `place` tries them with no remembered
+ * place, and what refused each: its layer's mask (`not allowed`), the visible stage's edge, a symbol other than its own,
+ * the stage chrome, a label placed before it or that label's leader, or one of its hard obstacles; for a far place whose
+ * box was free, what its leader met. So the first place left free is the one `solveLabels` takes from no remembered place,
+ * and a label it hid has none.
+ *
+ * A reading for tests and debugging, never the solver's own path: it replays `take`'s rules against what stood when the
+ * label's turn came, which is the symbols, the chrome, and the labels ahead of it in the placing order (`order`) that found
+ * a place, each stored grown by the gap as `take` stores it. It reads the first pass alone: a label of `COVER_PRIORITY` or
+ * more may still take, over symbols, a place it lists as refused by one. It allocates, and leaves the buffers as they were.
+ */
+export function placesTried(b: LabelBuffers, i: number, width: number, height: number, bounds?: Readonly<{ left: number; top: number; right: number; bottom: number }>): PlaceTried[] {
+  const stage = [Math.max(0, bounds?.left ?? 0), Math.max(0, bounds?.top ?? 0), Math.min(width, bounds?.right ?? width), Math.min(height, bounds?.bottom ?? height)];
+  const count = Math.min(b.count, MAX_LABELS);
+  const obstacles = Math.min(b.obstacles, MAX_OBSTACLES);
+  const symbols = obstacles - Math.min(b.chrome, obstacles);
+  const g = LABEL_GAP_PX;
+  // The boxes are held as float32, as the solver stores them.
+  const stored = (x0: number, y0: number, x1: number, y1: number) => [Math.fround(x0), Math.fround(y0), Math.fround(x1), Math.fround(y1)];
+  // The labels placed before this one, in the order they were placed, each with its leader's box where it has one.
+  let turn = 0;
+  while (turn < count && b.order[turn] !== i) turn++;
+  const before: { label: number; box: number[]; leader: number[] | null }[] = [];
+  for (let n = 0; n < turn; n++) {
+    const j = b.order[n];
+    if (b.slot[j] < 0) continue;
+    let leader: number[] | null = null;
+    if (b.slot[j] >= FAR_SLOT) {
+      leaderInto(b, j, seg);
+      leaderBox(seg, lead);
+      leader = stored(lead[0] - g, lead[1] - g, lead[2] + g, lead[3] + g);
+    }
+    before.push({ label: j, box: stored(b.x[j] - g, b.y[j] - g, b.x[j] + b.w[j] + g, b.y[j] + b.h[j] + g), leader });
+  }
+  const over = (k: number[], x0: number, y0: number, x1: number, y1: number) => x0 < k[2] && x1 > k[0] && y0 < k[3] && y1 > k[1];
+  /** What the box meets, in the order the boxes were stored: a symbol but its own, the chrome, a label or leader placed before, then a hard obstacle. */
+  const meets = (x0: number, y0: number, x1: number, y1: number): [Refusal, number] | null => {
+    for (let k = 0; k < obstacles; k++) {
+      if (k === b.own[i]) continue;
+      const o = k * 4;
+      const pad = k >= symbols ? g : 0;
+      if (over(stored(b.ob[o] - pad, b.ob[o + 1] - pad, b.ob[o + 2] + pad, b.ob[o + 3] + pad), x0, y0, x1, y1)) return [k >= symbols ? 'chrome' : 'symbol', k];
+    }
+    for (const e of before) {
+      if (over(e.box, x0, y0, x1, y1)) return ['label', e.label];
+      if (e.leader !== null && over(e.leader, x0, y0, x1, y1)) return ['leader', e.label];
+    }
+    return clearsHard(b, i, x0, y0, x1, y1) ? null : ['hard', -1];
+  };
+  const alts = b.altCount[i];
+  const places = SLOTS * (1 + alts);
+  const out: PlaceTried[] = [];
+  if (alts > 0) saveOwn(b, i);
+  for (let t = 0; t < places; t++) {
+    const p = placeAt(t, alts);
+    const a = (p / SLOTS) | 0;
+    const s = p - a * SLOTS;
+    if (alts > 0) anchorAt(b, i, a);
+    corner(b, i, s, at);
+    const [x0, y0, x1, y1] = [at[0], at[1], at[0] + b.w[i], at[1] + b.h[i]];
+    const tried: PlaceTried = { place: p, box: [x0, y0, x1, y1], why: null, by: -1, leader: false, lead: null };
+    if (((a > 0 ? b.altMask[b.altStart[i] + a - 1] : b.ownMask[i]) & (1 << s)) === 0) tried.why = 'not allowed';
+    // Written, as `isFree` is, so that a NaN coordinate fails too.
+    else if (!(x0 >= stage[0] && y0 >= stage[1] && x1 <= stage[2] && y1 <= stage[3])) tried.why = 'off the stage';
+    else {
+      let met = meets(x0, y0, x1, y1);
+      if (met === null && s >= FAR_SLOT) {
+        leaderFrom(b, i, x0, y0, seg);
+        leaderBox(seg, lead);
+        tried.lead = [lead[0], lead[1], lead[2], lead[3]];
+        met = meets(lead[0], lead[1], lead[2], lead[3]);
+        tried.leader = met !== null;
+      }
+      if (met !== null) [tried.why, tried.by] = met;
+    }
+    out.push(tried);
+  }
+  if (alts > 0) anchorAt(b, i, 0);
+  return out;
 }
 
 /**

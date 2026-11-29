@@ -45,7 +45,10 @@ team again at 37.8 s and every drone holds the order at 40.1 s (2026-11-25: sinc
 the station hears the team again at 43.8 s and every drone holds the order at 50.1 s;
 `docs/perf/m2c/check-reconnect.json`, seed 1).
 
-The story runs in about twenty seconds, so the step plays at 1× and holds where there is something to read:
+The story runs in about twenty seconds (2026-11-28: by the reading of 2026-11-25 above the same moments span 25.2 s,
+from the team out at 24.9 s to the order on every drone at 50.1 s, where they spanned 15.2 s;
+`docs/perf/m2c/check-reconnect.json`, seed 1, `episode_start_s`, `order_s` and `order_landed_s`), so the step plays at
+1× and holds where there is something to read:
 - the team falls silent and is shown as last heard; the order's line reads received by 0 of 6;
 - in Truth, one drone is climbing, which the operator's picture cannot know yet;
 - back in the operator's picture: the relay, marked and named, the team heard again, the order received by all 6;
@@ -76,4 +79,5 @@ note requires. A moment that cannot be shown honestly is reported, not faked.
 
 A receipt badge on a watch area on the map, the alert queue's "order done" and "back in contact" rows, designed
 suppression of a silent group's consequential alarms, Comms in View as, and the strip's message rate from what the
-station receives. The October plan (`docs/plans/2026-10-21-m2c-heal-ui.md`) describes them; they wait.
+station receives. The October plan (`2026-10-21-m2c-heal-ui.md`, kept in the plans folder of the
+`archive/build-history` branch since the plans left `main`, a local branch that is not on the remote) describes them; they wait.

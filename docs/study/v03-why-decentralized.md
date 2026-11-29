@@ -1,5 +1,25 @@
 # v0.3 Why decentralized — study note
 
+**2026-11-25: this note is the record of the study's first three readings, and its headline has been superseded.** On
+arms that read a claim by position the study was run again whole. The controller's lead is not shown in any setting
+now, the team is ahead in none, and all fourteen differences still have the controller's sign; sixty seeds could only
+just have shown a lead of the old size, so that result rests on the change measured seed against seed, and not on the
+absence of a lead. The fourth reading is in the [design note](../specs/2026-11-22-why-decentralized.md) and the
+[v0.3.2 study note](v032-identity.md). The file this note calls `sweep.json` is now kept as `sweep-third.json`, and
+the table at the end, [Since this note](#since-this-note), lists what moved.
+
+2026-11-28: the paragraph above says more than the fourth reading bears, and so does the first row of the table. What
+the reading shows is that the team's custody rose and that on the study's sixty seeds a lead is no longer seen. The
+lead's change passed the rule on a test that could be relied on to show only a change larger than the whole lead, the
+team's custody had been read on forty of the sixty seeds before the rule was written, and a review's runs on other
+seeds, which are not committed, gave a smaller change. So that the repair accounts for the lead is the likely reading and is not settled, and
+the cell is to be read again on seeds nothing has read
+([the design note's correction](../specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
+
+2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after the merge with
+`main` (`ac62861`), which moved code and unit tests into module files; the line numbers are no longer those of the
+commit named below.
+
 A study note explains one piece of work well enough to explain and defend it: the idea, the key equations and rules,
 the tuning, the measured results, and where each piece breaks. This one covers v0.3's comparison study on the branch
 `why-decentralized` at `4bef17a`, the commit of its last reading; line numbers in code links are that commit's. The
@@ -85,7 +105,7 @@ station, every 1 s, from its own view alone:
   send    = Assignment { slots: [slot, holder, the station's report of the slot's track], idle: [drones given none] }
 ```
 
-([`assign_within`](../../crates/skein-autonomy/src/central.rs#L96).) The station keeps no state for this, counts on at
+([`assign_within`](../../crates/skein-autonomy/src/central.rs#L104).) The station keeps no state for this, counts on at
 most 512 drones, and sends the assignment as an ordinary broadcast: counted in the bytes, lost where a link is down.
 
 **Key idea:** a controller is a fair baseline only if its assignment is the best there is, and a reproducible one only
@@ -137,8 +157,8 @@ uses none of the auction's mechanics, its 10 % hysteresis and 5 s lease: it solv
 ## 4. Following an order, the hand-over and the lapse
 
 **Which order, and what it changes.** A drone keeps the newest assignment from the station that names it and follows
-it while it is at most 10 s old ([`Order::live`](../../crates/skein-autonomy/src/central.rs#L239)). Following
-changes two steps of its [`round`](../../crates/skein-autonomy/src/custody.rs#L528) and nothing else. *Settle*: the
+it while it is at most 10 s old ([`Order::live`](../../crates/skein-autonomy/src/central.rs#L266)). Following
+changes two steps of its [`round`](../../crates/skein-autonomy/src/custody.rs#L560) and nothing else. *Settle*: the
 order's holders stand in place of the auction's winners, each with a bid of infinity, so the branch for "outbid"
 handles "the station gave my slot to another". *Take*: the slot the order gives, in place of a bid. The observation
 point, the search and the gossip of its claim are the auction's code, so its table is current for a fallback.
@@ -149,7 +169,7 @@ carries the station's `TrackReport` of its track, which the drone given the slot
 
 **The hand-over** (rule 3 of §7). A drone whose slot goes to another keeps watching and reporting until its successor's
 report of that track is fused, or 30 s, if its own sensor updated the track within the last second
-([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L316)); if not, it lets go at once, as it does a slot the
+([`check_duty`](../../crates/skein-autonomy/src/custody.rs#L347)); if not, it lets go at once, as it does a slot the
 order gives to nobody. **The swap that waits.** An exact assignment can send drone A to B's slot and B to A's. Each
 is then handing over to the other, and a drone takes its new slot only once it is free of the old one, so neither can
 report as the other's successor. Most such rings end within a second or two: a member already sees its new vehicle,
@@ -171,13 +191,13 @@ lapses 10 s later: with all 50 cut for 240 s, 96.25 % of drone-time inside the w
 
 ## 5. The measures, and how a difference is read
 
-**Custody** ([`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L82)). On every tick the evaluator, the only
+**Custody** ([`CUSTODY_RULE`](../../crates/skein-engine/src/evaluator.rs#L89)). On every tick the evaluator, the only
 code that sees truth, pairs vehicles with tracks of the operator's picture, which is the ground station's tracks. A
 pair is allowed when the vehicle's true position p is inside the track's 3σ gate, d² = (p − p̂)ᵀ P⁻¹ (p − p̂) ≤ 9 with
 P the track's position covariance, and the track's newest measurement is at most 5 s old. The pairing is one-to-one:
 the most pairs, then the least total d². Custody is held vehicle-ticks over all vehicle-ticks: "the M1 rule".
 
-**Watched by the team** ([`Evaluator::watch`](../../crates/skein-engine/src/evaluator.rs#L834)). The same rule read
+**Watched by the team** ([`Evaluator::watch`](../../crates/skein-engine/src/evaluator.rs#L910)). The same rule read
 from each drone's own confirmed tracks: the pairing runs once for each drone on that drone's list alone, and a vehicle
 is watched if any drone's pairing holds it, sampled once a second. Its level is never set against the picture's: it
 is custody nobody can use until the link is back, and one of fifty track lists passes a gate more easily than one
@@ -498,3 +518,50 @@ node tools/metrics/why-decentralized.mjs --sample    # two steps run again in ev
 
 **Read a null yourself.** From `ideal_baseline.by_seed.custody` in `sweep.json`, compute decentralized minus central
 on seeds 1 to 20 and then on 1 to 60, each with its standard error and 2.8 times it: §9's second failure.
+
+## Since this note
+
+Since v0.3.2 every arm reads another node's reference to a track by position, so every run of every arm is another
+run, and the study was run again whole on 2026-11-25
+([identity design note](../specs/2026-11-24-identity-under-scarcity.md); the study's
+[design note](../specs/2026-11-22-why-decentralized.md), its fourth addendum and "The fourth reading, read").
+
+The reading this note describes is kept, byte for byte, as `sweep-third.json`: it is the `sweep.json` of `4bef17a`. So
+every figure under "The note says" can still be read from a file. `sweep.json` now holds the fourth reading, and the
+column "What holds now" is read from it, by a script, unless another file is named. Files are in
+`docs/perf/why-decentralized/` unless a path is given. Differences are paired by seed ± the standard error of the
+mean, seeds 1 to 60, as in the note.
+
+| The note says | Where | What holds now | File and key | Last held at |
+|---|---|---|---|---|
+| "the controller leads by a third of a point even on a perfect network" | §1, the headline; §8, "Question 1" | The lead is not shown in any of the fourteen settings. The team is ahead in none, and all fourteen differences are still below zero, from −0.0001 to −0.0056. On the ideal channel decentralized minus central is −0.0002 ± 0.0012. Sixty seeds could only just have shown a lead of the old size (the cell could have shown 0.0035, and the lead was 0.0032), so what carries the result is the paired change, +0.0030 ± 0.0013, and the team's rise, +0.0025 ± 0.0009. (2026-11-28: of the two the rise is what is shown; the change passed a test that could be relied on to show only 0.0037 or more, and the note's dated line at its head says what follows.) The headline's other two clauses hold: the team holds more in no setting, and where drones are cut off the three arms with a controller are not told apart | `sweep.json` and `sweep-third.json`, `ideal_baseline.by_seed.custody` and each point's `by_seed.custody` | `4bef17a` |
+| `sweep.json` is "the last reading"; the design note has "three addenda" | Sources, and wherever the note names `sweep.json` | `sweep.json` is the fourth reading. The reading the note means is `sweep-third.json`. The design note has four addenda | `sweep-third.json` | `4bef17a` |
+| Across seeds custody has a standard deviation of 0.039 and the paired difference one of 0.008, so unpaired "would have needed about 45 times the seeds" | §5, "A paired difference" | 0.038 and 0.010: about 33 times | `sweep.json`, `ideal_baseline.by_seed.custody` | `4bef17a` |
+| At Cut Off's 120 s each for itself reads 0.0005 ± 0.0002 below the controller alone | §5, "Many cells" | 0.0004 ± 0.0004 below: within two standard errors. Still a description cell | `sweep.json`, Cut Off's point at 120 s, `by_seed.custody` | `4bef17a` |
+| The fourteen rows: each arm's custody, decentralized minus central, its standard errors and the seeds on each side | §8, the first table | Every row moved. Ideal channel: 0.8346, 0.8348, 0.8348 and 0.8348; −0.0002 ± 0.0012; 0.1 standard errors; 31 seeds lower and 29 higher. No row's difference is beyond two standard errors. The largest is at k = 30, −0.0056 ± 0.0034, which is 1.7. The study's design note sets all fourteen rows of the two readings side by side | `sweep.json`, `ideal_baseline` and `families[].points[]`, `by_seed.custody` | `4bef17a` |
+| "Question 1: no, at no step", and "the central arm is higher beyond two standard errors in every one" | §8, under the first table | No, at no step, still. And the central arm is higher beyond two standard errors in none. The two are not told apart at any step | The same | `4bef17a` |
+| The lead is "0.15 to 0.81 of a point, and two points at k = 45" | §8, "Question 1" | The differences are 0.01 to 0.56 of a point, the largest at k = 30, none beyond two standard errors | The same | `4bef17a` |
+| Against its own undisturbed step the gap widens in Cut Off (−0.0031 ± 0.0015 at 240 s) and at k = 45 (−0.0156 ± 0.0063) and closes at k = 50 (+0.0033 ± 0.0017) | §8, "Question 1" | −0.0006 ± 0.0015, −0.0024 ± 0.0064 and −0.0000 ± 0.0017: none beyond two standard errors | `sweep.json`, each point's `by_seed.custody` against its family's first point | `4bef17a` |
+| By what the team watches, decentralized minus central is within two standard errors at every setting, −0.0015 to −0.0031 | §8, "Question 1" | Within two at every setting, as it was: −0.0010 to +0.0004 | `sweep.json`, `by_seed.watched` | `4bef17a` |
+| The eight claim cells of questions 2 and 3, and what each could have shown | §8, the second table | k = 15: −0.00004 ± 0.00006 and −0.00005 ± 0.00005, each could have shown 0.0002. k = 30: −0.00019 ± 0.00015 and +0.00024 ± 0.00014, 0.0004. k = 45: −0.00105 ± 0.00070 and +0.00091 ± 0.00070, 0.0020. k = 50: −0.00087 ± 0.00070 and +0.00084 ± 0.00070, 0.0020. All eight are within two standard errors, as before, and the answer to both questions is as before. The cells at k = 45 and 50 are wider than they were | `sweep.json`, the third family's points, `by_seed.custody` | `4bef17a` |
+| Inside the window custody is the same in the three arms with a controller to four decimals at k = 15, 30 and 45 (0.8474, 0.7988, 0.5196) | §8, "How to read cells this tight" | The same to within 0.0001: 0.8413, 0.8414 and 0.8413; 0.7890 in all three; 0.5001, 0.5002 and 0.5002 | `sweep.json`, those points' `measures.inside_the_window.share` | `4bef17a` |
+| After the heal no two of the three differ by more than 0.0012 at any k, each within two standard errors, in cells that could have shown 0.0005 to 0.0033 | §8, the same paragraph; §11, question 5 | By no more than 0.0042 (each for itself against the controller alone at k = 45), each within two standard errors, in cells that could have shown 0.0006 to 0.0079 | `sweep.json`, `measures.after_the_window` | `4bef17a` |
+| Central minus controller alone is within two standard errors at every setting | §8, the same paragraph | At every setting but one. At k = 45 it reads −0.00014 ± 0.00007, which is 2.01 standard errors. It is a description cell and no claim rests on it | `sweep.json`, `measures.over_the_run.contrasts.central_minus_controller_alone` | `4bef17a` |
+| With the station lost to every drone, custody across the four arms is 0.7159 to 0.7177 in the 10 s before the cut, 0.0137 to 0.0139 inside the window, 0.9775 to 0.9813 in the first 10 s after it and 0.9880 to 0.9892 from its end | §8, "The station lost to every drone" | 0.7163 to 0.7176, 0.0136 to 0.0139, 0.9765 to 0.9823 and 0.9858 to 0.9894. By its 10 s bins the picture holds about a third in the cut's first 10 s, under 0.01 in every bin after that until the heal, and is back in the first 10 s after it | `sweep.json`, the point at k = 50, `by_10s.custody` and `measures` | `4bef17a` |
+| The team's watch over the run, with the cut against without: the decentralized team's the same on all 60 seeds, the central arm's −0.0007 ± 0.0004, each for itself's −0.0039 ± 0.0013, the controller alone's +0.0011 ± 0.0005 | §8, the same paragraph | The decentralized team's is the same on all 60 seeds, as before. The central arm's moves by −0.0002 ± 0.0003, each for itself's by −0.0049 ± 0.0016 and the controller alone's by +0.0015 ± 0.0006, the last two beyond two as before | `sweep.json`, the point at k = 50, `measures.watched_over_the_run.against_undisturbed` | `4bef17a` |
+| Watched by the team inside the window, three contrasts at k = 30, 45 and 50, "by up to a point and a half" | §8, the third table | In the table's order. k = 30: −0.0105 ± 0.0028, −0.0046 ± 0.0020, +0.0059 ± 0.0023. k = 45: −0.0141 ± 0.0044, −0.0042 ± 0.0021 (within two), +0.0099 ± 0.0039. k = 50: −0.0166 ± 0.0042, −0.0048 ± 0.0020, +0.0117 ± 0.0037. The arm whose drones take no new slot still watches the most, by up to 1.7 points. Central minus each for itself is now beyond two at all three. Description, as before | `sweep.json`, `measures.watched_inside_the_window.contrasts` | `4bef17a` |
+| Drone-time with no live order: 0.09 % and 0.15 % where every order arrives; Cut Off 2.3 to 14.8 % over the run and 25.50 to 29.25 % inside the window; the third family 9.8, 19.5, 29.2 and 32.4 % and 28.88, 57.75, 86.63 and 96.25 %; under the source 15.9 to 17.6 % at 900 s | §4, "The lapse"; §8, "Drone-time with no live order" | Unchanged to the digits shown, but for the source: 16.0 to 17.5 % at 900 s | `sweep.json`, `without_live_order` | `4bef17a` for the last figure |
+| Bytes a drone-second: the decentralized team about 765 on the ideal channel and 1,199 to 1,339 on the radio; the central arm 1.2 to 2.4 % more on the radio and 3.8 % more on the ideal channel; the station's stream from 69 to 1,998 bytes a second; the assignment 1.1 to 1.9 kB a second | §8, "Bytes" | About 926 and 1,339 to 1,500: a claim is 16 bytes longer, and the runs differ too. The central arm 1.4 to 2.5 % more on the radio and 4.0 % more on the ideal channel. The station's stream from 69 to 1,997. The assignment 1.1 to 1.9 kB a second: unchanged | `sweep.json`, `bytes_per_drone_second` and `station_bytes_per_second` | `4bef17a` |
+| On 60 seeds the baseline reads −0.0032 ± 0.0011, and −0.0042 ± 0.0012 on seeds 21 to 60 alone "(`sweep.json`, `ideal_baseline.by_seed`)" | §9, the second failure | Those are `sweep-third.json`'s. `sweep.json` reads −0.0002 ± 0.0012, and −0.0003 ± 0.0014 on seeds 21 to 60 | `ideal_baseline.by_seed.custody` | `4bef17a` |
+| The scripted disruption cost either arm at most 0.0087 of custody (`loss_reading`) | §9, the fourth | At most 0.0073: the decentralized team at Cut Off's 360 s, −0.0073 ± 0.0013 | `sweep.json`, Cut Off's `loss_reading` and `measures.over_the_run.against_undisturbed` | `4bef17a` |
+| The ring rule's effect: the central arm with it (`sweep-second.json`) minus the arm without (`sweep.json`); and the first reading's ten steps read the same in every seed | §9, the sixth | Both are comparisons with the central arm of the third reading, and both hold against `sweep-third.json`. The central arm of `sweep.json` reads by position and is another arm | `sweep-second.json`, `sweep-first.json`, `sweep-third.json` | `4bef17a` |
+| "Why the controller leads is not isolated" | §10; §11, question 4 | A cause was found. With every arm reading a claim by position the lead is not shown, and by the rule set before the run that is the first of four outcomes: names that had diverged account for the lead, as far as sixty seeds can show. The exact assignment, the absence of hysteresis and lease, and one fused picture are still not separated, and with no lead shown there is nothing to separate them by | The study's design note, "The fourth reading, read"; the v0.3.2 study note, §8 | `4bef17a` |
+| On the undisturbed Cut Off run about 0.0044 of the 0.0048 accrues between 120 and 540 s; the review's counts of how often each arm was outbid and of drone-time on custody duty; what the review ruled out | §11, question 4 | On that run the whole difference is now −0.0001. The review's figures were measured on the old arms and not again | `sweep.json`, Cut Off's point at 0 s, `by_10s.custody` | `4bef17a` |
+| "A slot the order gives nobody is let go at once", 4 to 8 times a run, nearly all a vehicle the station holds under another name; to be lifted by "names reconciled between the station and the fleet" | §10 | A drone now takes each slot of the station's order for one of its own tracks by position, and the station does the same with the slot a heartbeat reports (v0.3.2 study note, §4). Names are not reconciled. The count was not made again | `crates/skein-autonomy/src/central.rs` | not measured again |
+| The claim cells could have shown 0.0001 to 0.0008 | §11, question 5 | 0.0002 to 0.0020 | `sweep.json`, the third family's points | `4bef17a` |
+| With the station lost to all fifty, both arms hold 0.0137 inside the window and differ by nothing; from its end they differ by −0.0007 ± 0.0004; the −0.0015 ± 0.0007 over the run is the weakest of question 1's cells, at 2.2 standard errors | §11, question 9 | Over the run the difference is −0.0001 ± 0.0008, which is 0.1 standard errors: there is no lead here to account for. Inside the window the two hold 0.0136 and 0.0137; from its end they differ by −0.0005 ± 0.0003, within two | `sweep.json`, the point at k = 50, `measures` | `4bef17a` |
+| Stranded: heard again in 100 of 100 seeds by a climb and in 0 of 100 without it, custody 0.942 against 0.018 | §11, question 11 | 100 of 100 and 0 of 100, as before. Custody 0.945 against 0.019 | `docs/perf/m2c/check-reconnect.json` and `check-reconnect-none.json`, `censored` and `custody_mean` | `325a67b` |
+| "allocating custody by auction held no more than the station's exact assignment" | §11, question 11 | It still holds no more. It is no longer shown to hold less | `sweep.json` | `4bef17a` |
+| "Next is question 4: a lead of a third of a point of custody in the operator's picture, its cause narrowed and not found" | §11, question 12 | A cause was found and the lead is not shown. What is weakest in that finding is the v0.3.2 study note's to say (its §11, question 8) | The v0.3.2 study note | `4bef17a` |
+| From `sweep.json`, decentralized minus central on seeds 1 to 20 and on 1 to 60, each with 2.8 times its standard error | §12, "Read a null yourself" | The exercise as written is on `sweep-third.json`: −0.0013 ± 0.0019, which could have shown 0.0054, and −0.0032 ± 0.0011. On `sweep.json` the same sums give +0.0001 ± 0.0024, which could have shown 0.0068, and −0.0002 ± 0.0012, which could have shown 0.0035 | `ideal_baseline.by_seed.custody` in each file | `4bef17a` |
+| A heartbeat at most 1.0 s old; 27.8 % of the vehicles not yet found when a window opens; Cut Off at 0 s and the contested family at 0 s equal in all 72 bins; the three arms with a controller on one state digest in 60 of 60 seeds where every order arrives | §3; §8; §10 | Unchanged | `docs/metrics/valley-watch.json`, `evaluation.picture_age.heartbeat.max_s`; `sweep.json`, `opening_reading`, `by_10s`, `seeds_where_the_controller_arms_are_one_run` | holds |
