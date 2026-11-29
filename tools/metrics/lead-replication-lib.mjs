@@ -357,10 +357,17 @@ export function replicationFigures({ plan, all, run, study, made }) {
   const entries = all.map((s) => ({ s, ...settingOf(s.key, plan.settings) }));
   const claim = (s, own) => {
     if (!CLAIM_SETTINGS.includes(s.key)) return null;
-    // The baseline's claim is what remains in the cell, on all of the cell's seeds; the other's is on its own.
-    return s.key === BASELINE_KEY
-      ? { seeds: plan.cell, read_from: 'cell.custody.what_remains', decentralized_minus_central: verdict(difference(cell.of('custody').new)) }
-      : { seeds: plan.settings, read_from: 'this setting\'s custody', decentralized_minus_central: verdict(difference(own.of('custody'))) };
+    // The baseline's claim is what remains in the cell, on all of the cell's seeds; the other's is on its own. Beside
+    // each, what the team itself watches there on the same seeds.
+    const [seeds, from, of] = s.key === BASELINE_KEY
+      ? [plan.cell, 'cell.custody.what_remains', (value) => cell.of(value).new]
+      : [plan.settings, 'this setting\'s custody', own.of];
+    return {
+      seeds,
+      read_from: from,
+      decentralized_minus_central: verdict(difference(of('custody'))),
+      watched_by_the_team: { description: 'what the team itself watches there, on the claim\'s seeds: no claim rests on it', decentralized_minus_central: verdict(difference(of('watched'))) },
+    };
   };
   const seenCell = cellOf(plan.seen.cell);
   const seenLost = settingOf(STATION_LOST_TO_30, plan.seen.station_lost_to_30);
@@ -390,10 +397,12 @@ export function replicationFigures({ plan, all, run, study, made }) {
         'shown_ahead, the controller where the mean is below minus two standard errors, the team where it is above two, ' +
         'and otherwise neither. Two settings carry a claim, in the_claim: the station lost to 30 of the 50 drones, on its ' +
         'own seeds; and the baseline, whose entry is the cell\'s first seeds on the new code and whose claim is what ' +
-        'remains in the cell on all of the cell\'s seeds. The other twelve are description, and so is any count of ' +
+        'remains in the cell on all of the cell\'s seeds. Beside each claim is what the team watches there, on the ' +
+        'claim\'s seeds. The other twelve are description, and so is any count of ' +
         'settings. seen is what the review read before the rule existed, made again and kept apart: it enters no test ' +
         'and is pooled into no figure. described gives the figures over the study\'s seeds and this file\'s together: ' +
-        'description. guard.held is every value the two binaries were held to before any run. runs counts the runs by ' +
+        'description. guard.held is every value the two binaries were held to before any run, with the digest of the ' +
+        'run that gave it. runs counts the runs by ' +
         'part, the baseline\'s among the settings counted once, with the cell; runs.reused is how many of them were taken ' +
         `from the record of an interrupted run under ${TARGET}/ and not made again, which changes no figure: the ` +
         'simulation is deterministic, and a record made by other binaries is refused.',
@@ -412,7 +421,7 @@ export function replicationFigures({ plan, all, run, study, made }) {
           `Before any run, the old binary gave ${STUDY.old}'s custody and watch in both arms at the baseline on seeds ` +
           `${GUARD.baseline_seeds.join(', ')}, the new one ${STUDY.new}'s, and the new one ${STUDY.new}'s in both arms at each ` +
           `of the fourteen settings on seed ${GUARD.settings_seed}.`,
-        held: made.guard.map((g) => ({ code: g.code, held_to: STUDY[g.code], setting: g.setting, arm: g.arm, seed: g.seed, custody: g.custody, watched: g.watched })),
+        held: made.guard.map((g) => ({ code: g.code, held_to: STUDY[g.code], setting: g.setting, arm: g.arm, seed: g.seed, custody: g.custody, watched: g.watched, digest: g.digest })),
       },
     },
     cell: {
@@ -461,18 +470,20 @@ export function replicationFigures({ plan, all, run, study, made }) {
         'Description, and no test: each figure over the study\'s seeds and this file\'s together. The study\'s are the ' +
         'seeds the lead was found on. The review\'s seeds are in none.',
       study: { seeds: [1, SEEDS], old: STUDY.old, new: STUDY.new, counted_once: 'a seed of the study that this file runs itself is counted once' },
+      // The cell's are over all of the cell's seeds, and what remains there is the baseline's claim with the study's
+      // seeds beside it. Each setting's is over the settings' seeds, the baseline's like the rest.
       cell: Object.fromEntries(MEASURES.map(([name, value]) => [name, fourFigures(mapValues(cell.of(value), (own, code) => pooled(code, BASELINE_KEY, value, own)))])),
-      // The baseline's is over all of the cell's seeds, where its claim is read; every other setting's over its own.
       settings: entries.map(({ s, of }) => ({
         key: s.key,
-        ...Object.fromEntries(MEASURES.map(([name, value]) => [
-          name,
-          { decentralized_minus_central: difference(pooled('new', s.key, value, s.key === BASELINE_KEY ? cell.of(value).new : of(value))) },
-        ])),
+        ...Object.fromEntries(MEASURES.map(([name, value]) => [name, { decentralized_minus_central: difference(pooled('new', s.key, value, of(value))) }])),
       })),
     },
   };
 }
+
+/// A file as a run with no interruption writes it: its count of runs reused at 0, and nothing else touched. That count
+/// is the one thing in a file that an interruption changes.
+export const withoutReuse = (file) => ({ ...file, about: { ...file.about, runs: { ...file.about.runs, reused: 0 } } });
 
 /// The runs a file holds, by `runKey`, read by the plan's seeds: a list of `{ custody, watched, digest }` by seed is
 /// refused unless it is as long as its seeds, of shares and digests.
@@ -542,16 +553,22 @@ export function replicationMismatches(file, { all, study, reading = false }) {
   if (!hex(64, old?.binary_sha256) || !hex(64, now?.binary_sha256) || old.binary_sha256 === now.binary_sha256) out.push('about.codes: not two binaries\' SHA-256');
   if (!(typeof about.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(about.date))) out.push('about.date: not a date');
   if (!(Number.isInteger(about.runs?.reused) && about.runs.reused >= 0 && about.runs.reused <= planRuns(plan, all).length)) out.push('about.runs.reused: not a count of the runs');
-  // The guard as recorded: its runs, each with the value the committed study holds.
+  // The guard as recorded: its runs, each with the custody and the watch the committed study holds, and the run's
+  // digest, which the study does not keep.
   const guard = guardRuns(all).map((g) => ({ code: g.code, held_to: STUDY[g.code], setting: g.setting, arm: g.arm, seed: g.seed, ...held(study, all, g) }));
-  if (JSON.stringify(about.guard.held) !== JSON.stringify(guard)) out.push('about.guard.held: not the guard\'s runs with the values the committed study holds');
+  const recorded = about.guard.held.map((g) => ({ code: g?.code, held_to: g?.held_to, setting: g?.setting, arm: g?.arm, seed: g?.seed, custody: g?.custody, watched: g?.watched }));
+  if (JSON.stringify(recorded) !== JSON.stringify(guard) || !about.guard.held.every((g) => hex(64, g?.digest))) {
+    out.push('about.guard.held: not the guard\'s runs with the values the committed study holds');
+  }
   return out;
 }
 
 const f5 = (x) => x.toFixed(5);
 const signed = (x) => (x < 0 ? `−${f5(-x)}` : `+${f5(x)}`);
-const inSes = (f) => (f.in_standard_errors === null ? 'no standard error' : `${Math.abs(f.in_standard_errors).toFixed(1)} standard errors`);
+// The ratio to two places: one would print 2.0 for a mean just past two standard errors, beside "shown".
+const inSes = (f) => (f.in_standard_errors === null ? 'no standard error' : `${Math.abs(f.in_standard_errors).toFixed(2)} standard errors`);
 const range = ([first, last]) => `seeds ${first}–${last}`;
+const SAID = { the_rise: 'the rise', the_lead_before: 'the lead before', the_leads_change: 'the lead\'s change', what_remains: 'what remains' };
 
 /// The reading, in lines, from the file alone: printed once the file is written, and never before.
 export function readingLines(file) {
@@ -559,21 +576,20 @@ export function readingLines(file) {
   const ahead = (f) => `${signed(f.mean)} ± ${f5(f.standard_error)} (${inSes(f)}), ${f.shown_ahead === 'neither' ? 'neither arm shown ahead' : `${f.shown_ahead} shown ahead`}; could have shown ${f5(f.smallest_difference_it_could_show)}`;
   const names = Object.keys(FIGURES);
   const o = file.cell.outcome;
-  const out = [
+  return [
     `${file.about.kind === TRIAL.kind ? 'A TRIAL, and no reading. ' : ''}The cell, ${file.cell.what}, ${range(file.cell.seeds)}: custody in the operator's picture over the run, paired by seed, ± standard error.`,
-    ...names.map((name) => line(`${name.replace(/_/g, ' ')} (${FIGURES[name]})`, file.cell.custody[name])),
+    ...names.map((name) => line(`${SAID[name]} (${FIGURES[name]})`, file.cell.custody[name])),
     `Outcome ${o.number}: ${o.words}${/[.]$/.test(o.words) ? '' : '.'} (A lead before is ${o.a_lead_before_is}; its change is ${o.its_change_is}; what remains is ${o.what_remains_is}; the rise is ${o.the_rise_is}.)`,
     'What the team itself watches, as description:',
-    ...names.map((name) => line(name.replace(/_/g, ' '), file.cell.watched_by_the_team[name])),
+    ...names.map((name) => line(SAID[name], file.cell.watched_by_the_team[name])),
     `The fourteen settings on the new code, ${range(file.settings[0].seeds)}: decentralized less central, custody over the run. Two carry a claim; the rest are description.`,
     ...file.settings.map((s) => `  ${s.name}: ${ahead(s.custody.decentralized_minus_central)}`),
-    'The two claims:',
+    'The two claims, each with what the team itself watches there beside it, as description:',
     ...file.settings.filter((s) => s.claim_rests_on_this).flatMap((s) => [
       `  ${s.name}, ${range(s.the_claim.seeds)}: ${ahead(s.the_claim.decentralized_minus_central)}`,
-      `    what the team itself watches there, ${range(s.seeds)}, as description: ${ahead(s.watched_by_the_team.decentralized_minus_central)}`,
+      `    watched by the team: ${ahead(s.the_claim.watched_by_the_team.decentralized_minus_central)}`,
     ]),
   ];
-  return out;
 }
 
 /// The first line of the record of runs: what its runs were made by and on. `binaries` is each code's SHA-256, and

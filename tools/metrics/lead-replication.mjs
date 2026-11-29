@@ -42,7 +42,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CODES, CODE_PATHS, OLD_COMMIT, OLD_PATHS, OUT, PLAN, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, clock,
   estimate, fail, failedLine, guardRuns, heldMismatches, mayWrite, parseArgs, planRuns, readCache, readingLines,
-  replicationFigures, replicationMismatches, runKey, settings, studyFiles, timingKey,
+  replicationFigures, replicationMismatches, runKey, settings, studyFiles, timingKey, withoutReuse,
 } from './lead-replication-lib.mjs';
 import { ARMS, BASELINE, FAMILIES, checkedStep, compactJson, limiter, runArgs, runFigures } from './why-decentralized-lib.mjs';
 
@@ -202,7 +202,11 @@ if (unheld.differ.length > 0 || unheld.checked !== guard.length) {
   console.error(`the guard failed: ${unheld.differ.length} values of ${2 * guard.length} are not the committed study's. Nothing is written. Find the cause before anything else`);
   process.exit(1);
 }
-for (const g of guard) console.log(`guard: the ${g.code} code, ${g.setting}, ${g.arm}, seed ${g.seed}: custody ${g.custody}, watched ${g.watched}, as ${STUDY[g.code]} has them`);
+// The guard's values are the committed study's, on its seeds. The run that counts prints no custody at all until its
+// file is written, these included: they are in the file's `about`.
+if (args.mode !== 'reading') {
+  for (const g of guard) console.log(`guard: the ${g.code} code, ${g.setting}, ${g.arm}, seed ${g.seed}: custody ${g.custody}, watched ${g.watched}, as ${STUDY[g.code]} has them`);
+}
 console.log(`the guard holds: ${guard.length} runs, ${2 * guard.length} values, each the committed study's (${clock(guardSeconds)})`);
 if (args.mode === 'guard') process.exit(0);
 
@@ -292,12 +296,16 @@ if (plan === TRIAL) {
   }
   writeFileSync(allowed(TRIAL_OUT), text);
   console.log(`the trial holds: each of its ${runs.length} runs gave the custody and the watch the committed study has for it`);
-  console.log(`wrote ${TRIAL_OUT}, sha256 ${sha256(text)}`);
 } else {
   // The reading's file is made once: written only where no file stands.
   writeFileSync(allowed(OUT), text, { flag: 'wx' });
-  console.log(`wrote ${OUT}, sha256 ${sha256(text)}`);
 }
+// An interruption changes one thing in the file, its count of runs reused. With that set aside the file is the one an
+// uninterrupted run writes, byte for byte, and its hash says so.
+console.log(
+  `wrote ${plan === TRIAL ? TRIAL_OUT : OUT}, sha256 ${sha256(text)}` +
+  `${reused > 0 ? `; with its count of runs reused (${reused}) at 0, as a run with no interruption writes it, sha256 ${sha256(compactJson(withoutReuse(file)))}` : ''}`,
+);
 for (const line of readingLines(file)) console.log(line);
 console.log(`${runs.length} runs, ${reused} of them from the record of an interrupted run; ${workers} at a time; ${clock(elapsed())} in all`);
 

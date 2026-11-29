@@ -15,7 +15,7 @@ import {
   REPLICATION_ARMS, STATION_LOST_TO_30, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, checkPlan, classify, clock,
   couldShow, estimate, failedLine, figure, fourFigures, guardRuns, held, heldMismatches, mayWrite, parseArgs, planRuns,
   readCache, readingLines, replicationFigures, replicationMismatches, runKey, seedsOf, settings, shown, shownAhead,
-  studyFiles, timingKey,
+  studyFiles, timingKey, withoutReuse,
 } from './lead-replication-lib.mjs';
 import { ARMS, BASELINE, DETECTABLE_SE, FAMILIES, SEEDS, compactJson, stepScenario } from './why-decentralized-lib.mjs';
 
@@ -407,7 +407,7 @@ const MADE = {
   date: '2026-11-28',
   commits: { old: `4bef17a${'0'.repeat(33)}`, new: 'b'.repeat(40) },
   binaries: { old: 'c'.repeat(64), new: 'd'.repeat(64) },
-  guard: guardRuns(ALL).map((g) => ({ ...g, ...held(COMMITTED, ALL, g), seconds: 1 })),
+  guard: guardRuns(ALL).map((g) => ({ ...g, ...held(COMMITTED, ALL, g), digest: sha(`guard ${runKey(g)}`), seconds: 1 })),
   reused: 0,
 };
 const whole = (plan = PLAN, run = fake, made = MADE) => replicationFigures({ plan, all: ALL, run, study: COMMITTED, made });
@@ -427,7 +427,15 @@ test('the file is made whole from the runs: about, the cell and its outcome, fou
   assert.deepEqual(file.about.seeds, { cell: [3001, 3480], settings: [3001, 3240], seen: { cell: [1001, 1120], station_lost_to_30: [1001, 1060] } });
   assert.deepEqual(file.about.runs, { cell: 1920, settings: 6240, seen: 600, total: 8760, reused: 0 });
   assert.equal(file.about.guard.held.length, 40);
-  assert.deepEqual(file.about.guard.held[0], { code: 'old', held_to: STUDY.old, setting: BASELINE_KEY, arm: 'decentralized', seed: 12, ...held(COMMITTED, ALL, { code: 'old', setting: BASELINE_KEY, arm: 'decentralized', seed: 12 }) });
+  assert.deepEqual(file.about.guard.held[0], {
+    code: 'old',
+    held_to: STUDY.old,
+    setting: BASELINE_KEY,
+    arm: 'decentralized',
+    seed: 12,
+    ...held(COMMITTED, ALL, { code: 'old', setting: BASELINE_KEY, arm: 'decentralized', seed: 12 }),
+    digest: sha('guard old ideal_baseline decentralized 12'),
+  });
   assert.ok(!file.about.what.startsWith('A TRIAL') && file.about.what.includes('2.8 standard errors') && file.about.what.includes('4bef17a'));
 
   // The cell: every run by code, arm and seed; the four figures of custody; the same of the watch; the outcome.
@@ -479,6 +487,12 @@ test('the file is made whole from the runs: about, the cell and its outcome, fou
   assert.deepEqual(first.the_claim.decentralized_minus_central, { ...file.cell.custody.what_remains, shown_ahead: shownAhead(file.cell.custody.what_remains) });
   assert.notDeepEqual(first.the_claim.decentralized_minus_central, first.custody.decentralized_minus_central);
   assert.deepEqual([lost.the_claim.seeds, lost.the_claim.decentralized_minus_central], [[3001, 3240], lost.custody.decentralized_minus_central]);
+  // Beside each, what the team itself watches there, on the claim's own seeds: 480 at the baseline, 240 at the other.
+  assert.deepEqual(Object.keys(first.the_claim), ['seeds', 'read_from', 'decentralized_minus_central', 'watched_by_the_team']);
+  assert.deepEqual(first.the_claim.watched_by_the_team.decentralized_minus_central, { ...file.cell.watched_by_the_team.what_remains, shown_ahead: shownAhead(file.cell.watched_by_the_team.what_remains) });
+  assert.deepEqual(lost.the_claim.watched_by_the_team.decentralized_minus_central, lost.watched_by_the_team.decentralized_minus_central);
+  assert.deepEqual([first.the_claim.watched_by_the_team.decentralized_minus_central.n, lost.the_claim.watched_by_the_team.decentralized_minus_central.n], [480, 240]);
+  assert.ok(addendum.includes('say beside it what the team itself watches reads there'));
 
   // What the review saw: under a heading that says so, its own figures, and nothing read from them.
   assert.ok(file.seen.heading.includes('before the fifth addendum\'s rule') && file.seen.heading.includes('enter no test') && file.seen.heading.includes('pooled into no figure'));
@@ -490,11 +504,15 @@ test('the file is made whole from the runs: about, the cell and its outcome, fou
   const text = JSON.stringify(file.seen);
   for (const word of ['"outcome"', '"shown"', '"shown_ahead"', '"smallest_difference_it_could_show"', '"the_claim"']) assert.ok(!text.includes(word), word);
 
-  // The description: the study's sixty seeds and these together, 540 in the cell and 300 at a setting.
+  // The description: the study's sixty seeds and these together, 540 in the cell and 300 at each setting, the
+  // baseline's like the rest. What remains in the cell over its 540 is the baseline's claim with the study's beside it.
   assert.ok(file.described.heading.startsWith('Description, and no test'));
   assert.deepEqual([file.described.study.seeds, file.described.study.old, file.described.study.new], [[1, 60], STUDY.old, STUDY.new]);
+  assert.deepEqual(Object.keys(file.described.cell.custody), Object.keys(FIGURES));
   assert.deepEqual(Object.values(file.described.cell.custody).map((f) => f.n), [540, 540, 540, 540]);
-  assert.deepEqual(file.described.settings.map((s) => [s.key, s.custody.decentralized_minus_central.n, s.watched_by_the_team.decentralized_minus_central.n]), ALL.map((s) => [s.key, s.key === BASELINE_KEY ? 540 : 300, s.key === BASELINE_KEY ? 540 : 300]));
+  assert.deepEqual(Object.values(file.described.cell.watched_by_the_team).map((f) => f.n), [540, 540, 540, 540]);
+  assert.deepEqual(file.described.settings.map((s) => [s.key, s.custody.decentralized_minus_central.n, s.watched_by_the_team.decentralized_minus_central.n]), ALL.map((s) => [s.key, 300, 300]));
+  assert.ok(!JSON.stringify(file.described).includes('"shown'));
   // Worked for one figure: the fourth reading's sixty seeds of k = 30, then these 240.
   const pooled = (arm) => [
     ...seedsOf([1, 60]).map((seed) => ({ seed, value: held(COMMITTED, ALL, { code: 'new', setting: STATION_LOST_TO_30, arm, seed }).custody })),
@@ -528,11 +546,15 @@ test('a trial is the same file in miniature, on seeds of the study, and says it 
 test('the reading is printed from the file: the four figures, the outcome in the addendum\'s words, the settings and the two claims', () => {
   const lines = readingLines(JSON.parse(compactJson(whole())));
   assert.ok(lines[0].startsWith('The cell, Valley Watch on the ideal channel, on both codes, seeds 3001–3480: custody'));
-  assert.match(lines[1], /^ {2}the rise \(decentralized on the new code less decentralized on the old\): \+0\.\d{5} ± 0\.\d{5} \(\d+\.\d standard errors\), shown above zero; could have shown 0\.\d{5}$/);
+  assert.match(lines[1], /^ {2}the rise \(decentralized on the new code less decentralized on the old\): \+0\.\d{5} ± 0\.\d{5} \(\d+\.\d{2} standard errors\), shown above zero; could have shown 0\.\d{5}$/);
+  assert.ok(lines[3].startsWith('  the lead\'s change (decentralized less central on the new code, less the same on the old): '));
   assert.ok(lines.some((line) => line.startsWith('Outcome 2: The repair accounts for part of the lead. (A lead before is shown; its change is shown above zero; what remains is a lead beyond two standard errors; the rise is shown above zero.)')), lines.join('\n'));
   assert.equal(lines.filter((line) => /^ {2}\S.*: [+−]0\.\d{5} ± 0\.\d{5} .*shown ahead; could have shown/.test(line)).length, 14 + 2);
-  assert.ok(lines.includes('The two claims:'));
-  assert.ok(lines.some((line) => line.startsWith('  Valley Watch on the ideal channel, seeds 3001–3480: ')) && lines.some((line) => line.startsWith('  How many lose the station at 30 drones, seeds 3001–3240: ')));
+  // The two claims, each on its own seeds, with what the team watches there on the line after.
+  const claims = lines.indexOf('The two claims, each with what the team itself watches there beside it, as description:');
+  assert.equal(claims, lines.length - 5);
+  assert.ok(lines[claims + 1].startsWith('  Valley Watch on the ideal channel, seeds 3001–3480: ') && lines[claims + 3].startsWith('  How many lose the station at 30 drones, seeds 3001–3240: '));
+  for (const i of [2, 4]) assert.match(lines[claims + i], /^ {4}watched by the team: [+−]0\.\d{5} ± 0\.\d{5} \(\d+\.\d{2} standard errors\), .*shown ahead; could have shown 0\.\d{5}$/);
   // No setting is given without what it could have shown beside it.
   assert.ok(addendum.includes('No sentence says of a setting that neither arm is ahead without that figure beside it.'));
 });
@@ -557,6 +579,14 @@ test('a file checks itself: written and read back, nothing differs', () => {
   const text = compactJson(whole());
   assert.equal(JSON.parse(text).cell.by_seed.new.central.custody[17], fake('new', BASELINE_KEY, 'central', 3018).custody);
   assert.equal(compactJson(JSON.parse(text)), text);
+  // An interrupted run's file says how many runs it took from the record, and differs in nothing else: with that
+  // count at 0 it is the uninterrupted run's file, byte for byte.
+  const resumed = whole(PLAN, fake, { ...MADE, reused: 100 });
+  assert.equal(resumed.about.runs.reused, 100);
+  assert.deepEqual(mismatches(JSON.parse(compactJson(resumed))), []);
+  assert.notEqual(compactJson(resumed), text);
+  assert.equal(compactJson(withoutReuse(resumed)), text);
+  assert.equal(resumed.about.runs.reused, 100);
 });
 
 test('a file with one per-seed value altered is found', () => {
@@ -565,7 +595,7 @@ test('a file with one per-seed value altered is found', () => {
   const cell = tampered((f) => { f.cell.by_seed.new.central.custody[300] += 1e-6; });
   assert.ok(cell.includes(`cell.custody.what_remains.mean${WHY}`) && cell.includes(`cell.custody.the_leads_change.standard_error${WHY}`));
   assert.ok(cell.includes(`settings[0].the_claim.decentralized_minus_central.mean${WHY}`) && cell.includes(`described.cell.custody.what_remains.mean${WHY}`));
-  assert.ok(cell.every((where) => /^(cell\.custody|settings\[0\]\.the_claim|described\.(cell|settings\[0\])\.custody)\./.test(where)), cell.join('\n'));
+  assert.ok(cell.every((where) => /^(cell\.custody|settings\[0\]\.the_claim|described\.cell\.custody)\./.test(where)), cell.join('\n'));
   assert.ok(!cell.some((where) => where.startsWith('cell.custody.the_rise') || where.startsWith('cell.custody.the_lead_before')));
   // On the old code: the rise, the lead before and its change.
   const old = tampered((f) => { f.cell.by_seed.old.decentralized.custody[0] -= 1e-6; });
@@ -666,6 +696,8 @@ test('what no file can make again is checked for its form, and the guard\'s valu
   assert.deepEqual(tampered((f) => { f.about.guard.held[3].custody += 1e-9; }), ['about.guard.held: not the guard\'s runs with the values the committed study holds']);
   assert.deepEqual(tampered((f) => { f.about.guard.held.pop(); }), ['about.guard.held: not the guard\'s runs with the values the committed study holds']);
   assert.deepEqual(tampered((f) => { f.about.guard.held[12].seed = 34; }), ['about.guard.held: not the guard\'s runs with the values the committed study holds']);
+  assert.deepEqual(tampered((f) => { f.about.guard.held[39].digest = 'none'; }), ['about.guard.held: not the guard\'s runs with the values the committed study holds']);
+  assert.deepEqual(tampered((f) => { f.about.guard.held[0].held_to = STUDY.new; }), [`about.guard.held[0].held_to${WHY}`, 'about.guard.held: not the guard\'s runs with the values the committed study holds']);
   assert.deepEqual(tampered((f) => { delete f.about.guard; }), ['about.guard.held: not a list']);
 });
 
