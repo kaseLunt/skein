@@ -37,13 +37,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  ARM_NAMES, CONTRASTS, FAMILIES, SEEDS, armRuns, chartFiles, compactJson, derivedMismatches, differences, fail, limiter,
-  runArgs, stepMoves, stepScenario, sweepFigures,
+  ARM_NAMES, BASELINE, CONTRASTS, FAMILIES, SEEDS, armRuns, chartFiles, checkedStep, compactJson, derivedMismatches, fail,
+  limiter, runArgs, sweepFigures,
 } from './why-decentralized-lib.mjs';
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 const STEPS = 'target/why-decentralized';
-const BASELINE = 'scenarios/valley-watch.json';
 /// The sampled check's steps: the committed Cut Off, and the station lost to every drone.
 const SAMPLE = [['cut_off', 120], ['how_many_lose_the_station', 50]];
 const SAMPLE_SEEDS = 2;
@@ -104,9 +103,7 @@ const arms = (path, seeds) => armRuns((p, arm, seed) => skein(...runArgs(p, arm,
 /// A step's scenario, written under target/ and checked against the committed one: only its window differs (and the
 /// two paths, which point at the same files).
 function writeStep(f, committed, step) {
-  const scenario = stepScenario(f, committed, step, '../../scenarios/');
-  const moved = differences(committed, scenario).filter((p) => p !== 'terrain' && p !== 'roads');
-  if (JSON.stringify(moved) !== JSON.stringify(stepMoves(f, step))) fail(`${f.family} at ${step}: the step moves ${moved}`);
+  const scenario = checkedStep(f, committed, step, '../../scenarios/');
   mkdirSync(STEPS, { recursive: true });
   const path = `${STEPS}/${f.key}-${step}.json`;
   writeFileSync(path, `${JSON.stringify(scenario, null, 2)}\n`);

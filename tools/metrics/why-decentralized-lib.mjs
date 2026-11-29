@@ -106,6 +106,9 @@ export const FAMILIES = [
   },
 ];
 
+/// The ideal baseline's scenario: Valley Watch as written, on the ideal channel.
+export const BASELINE = 'scenarios/valley-watch.json';
+
 /// Every run is on seeds 1 to 60, the ideal baseline included (the second addendum: no "20, then 60 where it is close").
 export const SEEDS = 60;
 export const DT = 0.1;
@@ -181,6 +184,15 @@ export function differences(a, b, at = '') {
     if (keys.every((k) => k in a && k in b)) return keys.flatMap((k) => differences(a[k], b[k], at ? `${at}.${k}` : k));
   }
   return [at];
+}
+
+/// The scenario of family `f` at `step` for a file whose folder `rebase` leads from to the committed scenarios', checked
+/// against the committed one: only its window differs (and the two paths, which point at the same files).
+export function checkedStep(f, committed, step, rebase) {
+  const scenario = stepScenario(f, committed, step, rebase);
+  const moved = differences(committed, scenario).filter((p) => p !== 'terrain' && p !== 'roads');
+  if (JSON.stringify(moved) !== JSON.stringify(stepMoves(f, step))) fail(`${f.family} at ${step}: the step moves ${moved}`);
+  return scenario;
 }
 
 export const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
