@@ -315,12 +315,14 @@ export function scriptedSeconds(steps: readonly Step[] = STEPS): number {
 }
 
 /**
- * How long a step's page takes to load and simulate its scene to the step's start, s: 8.5, 5.8, 8.8, 8.6 and 0.3 s for
- * the five steps on the desktop they were timed on (the median of three loads each in a headless browser, from the
- * address to the first caption), 6.4 s on average, and longer on a slower machine. The steps as first written took 7.4,
- * 5.4, 9.2, 7.9 and 2.8 s, 6.5 s on average.
+ * How long a step's page takes to open on its scene, s: 2.0, 1.8, 2.0, 2.0 and 1.5 s for the five steps on the desktop
+ * they were timed on (the median of three loads each in a headless browser, from the address to the first caption),
+ * 1.9 s on average, and longer on a slower machine. Each opens from a checkpoint of the engine's state at its start
+ * (`web/tour/step-*.bin`, built by `tools/tour/build-checkpoints.mjs`). A step whose checkpoint the page cannot take
+ * is simulated to its start, as every step was before there were checkpoints: step 1's scene then takes 8.7 s on the
+ * same desktop. Simulated so, the five took 8.5, 5.8, 8.8, 8.6 and 0.3 s, and this stood at 7.
  */
-export const LOAD_SECONDS = 7;
+export const LOAD_SECONDS = 2;
 
 /**
  * How long the tour takes, s: each step's load, its playback to its last caption, the reading of that caption, and the

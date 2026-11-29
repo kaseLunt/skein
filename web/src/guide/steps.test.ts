@@ -410,9 +410,10 @@ describe('the tour’s steps against the committed scenarios (docs/specs/2026-11
     expect(tourSeconds()).toBeCloseTo(STEPS.length * LOAD_SECONDS + playback + reading, 6);
     expect(TOUR_MINUTES).toBe(Math.round(tourSeconds() / 60));
     // As it stands: the playback, the reading on top of it and the five loads, in whole seconds, and the minutes said.
-    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 98, 35, 5]);
-    // Five minutes with a second and a half to spare: the sum is under five and a half, where the minutes said would turn to six.
-    expect(tourSeconds()).toBeLessThan(330);
+    expect([Math.round(playback), Math.round(reading), STEPS.length * LOAD_SECONDS, TOUR_MINUTES]).toEqual([195, 98, 10, 5]);
+    // Five minutes: the sum is 303 s, under the five and a half where the minutes said would turn to six, and over the
+    // four and a half where they would turn to four. Each step opens from a checkpoint, so its load is 2 s and not 7.
+    expect([tourSeconds() < 330, tourSeconds() >= 270]).toEqual([true, true]);
     // Wherever the length is written, it is this one.
     const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TOUR_MINUTES];
     expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`[Take the ${word}-minute tour]`);
