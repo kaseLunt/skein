@@ -15,7 +15,7 @@ import {
   ADDENDUM, AFTER_S, AGAINST_THE_AUCTION, ANSWERS, BESIDE_ONE, BEYOND, CAME, CARGO_ELSEWHERE, CENTRAL_PILOT, CLAIMS, CLAIM_KEYS, CODE_PATHS, COUNT_PARTIAL,
   COUNT_RUN, CUT_S, DENSE, DIR, DOUBLED_SAID, EVERY_TICKS, FILES, FLEETS, FLEET_PAIRS, FULL, GUARD, HELP, HIGH_PRIORITY, MAY_CARRY, MAY_DIFFER, NOT_ONE_ANSWER,
   NOT_REACHING, NO_RUN, ONE_POINT, ON_VEHICLE_M, OPENINGS, OPENING_WITHIN, OPENING_WORDS, OUTCOMES, PARTIAL, PARTIAL_RUN, PILOT_RUN, PILOT_RUN_S, PLAN, REST,
-  SAME_RUN, SCARCE, SCARCITY, SEED_COUNTS, SHOWN, SIDES, SPREAD_RUN, STANDS, STUDY, TARGET, TOGETHER, TRIAL, TRIAL_DIR, WRITES, acrossTheScarceRange,
+  SAME_RUN, SCARCE, SCARCITY, SEED_COUNTS, SHOWN, SIDES, SPREAD_RUN, STANDS, STUDY, TARGET, TOGETHER, TOOL_FILES, TRIAL, TRIAL_DIR, WRITES, acrossTheScarceRange,
   againstScarcity, againstTheAuction, answerOne, answerThree, answerTwo, armSeeds, beforeFigureLines, beforeFigures, beforeMismatches, beforeRuleLines,
   besideQuestionOne, betweenFleets, beyondTwo, byItsTwoMeasures, cameHow, carriesTooMany, cellKey, cellOf, cellScenario, cells, centralDifferences,
   checkHolds, checkPlan, checkSpans, couldShow, couldShowAt, countExportShape, countFigures, countOf, countPartial, countRun, countRuns, countSplit,
@@ -2035,7 +2035,7 @@ test('the spread is made again after the reading with its values, and its standa
   assert.deepEqual(spreadAgainMismatches(written(s.file), { before: null, beforeSha256: null, study: COMMITTED }), ['no before-the-run.json beside it: the spread is set against that file\'s']);
 });
 
-const HEADER = recordHeader(TRIAL, 'reading', 'd'.repeat(64), { 'target/scarce-again/cells/16-no-cut-2400.json': 'e'.repeat(64) }, { opening_s: 1200, seeds: 240 });
+const HEADER = recordHeader(TRIAL, 'reading', 'a'.repeat(64), 'd'.repeat(64), { 'target/scarce-again/cells/16-no-cut-2400.json': 'e'.repeat(64) }, { opening_s: 1200, seeds: 240 });
 const TRIAL_RUNS = readingRuns(TRIAL, 240, 1200);
 const SHAPES = new Map(TRIAL_RUNS.map((run) => [runKey(run), shapeOf(run)]));
 const valueOf = (run) => {
@@ -2053,7 +2053,7 @@ test('the record of an interrupted call gives back the runs it holds, and a last
   assert.deepEqual(whole.runs.get(runKey(some[4])), valueOf(some[4]));
   assert.deepEqual(JSON.parse(lineOf(some[0])), { run: 'full 16 no-cut at 1200 decentralized 1', value: valueOf(some[0]) });
   assert.equal(runKey(some[4]), 'partial 12 cut at 1200 controller_alone 3 to the_windows_end');
-  assert.deepEqual(HEADER, { record: 'scarce-again', kind: 'a trial', step: 'reading', binary: 'd'.repeat(64), scenarios: { 'target/scarce-again/cells/16-no-cut-2400.json': 'e'.repeat(64) }, fixed: { opening_s: 1200, seeds: 240 } });
+  assert.deepEqual(HEADER, { record: 'scarce-again', kind: 'a trial', step: 'reading', tool: 'a'.repeat(64), binary: 'd'.repeat(64), scenarios: { 'target/scarce-again/cells/16-no-cut-2400.json': 'e'.repeat(64) }, fixed: { opening_s: 1200, seeds: 240 } });
   // Cut short in its last line: that run is dropped, and the rest kept as they stand.
   const cut = readRecord(recordOf(some).slice(0, -30), HEADER, SHAPES);
   assert.deepEqual([cut.runs.size, cut.torn, cut.keep], [4, true, recordOf(some.slice(0, 4))]);
@@ -2074,6 +2074,19 @@ test('a record is refused, and never reused, when another binary made it, a run 
     return recordOf(some, head);
   };
   assert.throws(() => readRecord(other((h) => { h.binary = 'f'.repeat(64); }), HEADER, SHAPES), /made by another binary: it is refused, and not reused/);
+  // What is kept of a run is the tool's own working of it, the count of an export above all: a record made by another
+  // form of the tool is refused, and so is one from before a record named its tool.
+  assert.throws(() => readRecord(other((h) => { h.tool = 'f'.repeat(64); }), HEADER, SHAPES), /made by another form of the tool, which may have taken something else of a run: it is refused, and not reused/);
+  assert.throws(() => readRecord(other((h) => { delete h.tool; }), HEADER, SHAPES), /made by another form of the tool/);
+  assert.deepEqual(TOOL_FILES, ['scarce-again.mjs', 'scarce-again-lib.mjs', 'scarce-fleet-lib.mjs', 'lead-replication-lib.mjs', 'why-decentralized-lib.mjs', 'arms-lib.mjs'].map((file) => `tools/metrics/${file}`));
+  // They are every file of this folder the tool and its lib read, by their own imports, and each is under what must be as committed.
+  const imports = (file) => [...readFileSync(join(root, file), 'utf8').matchAll(/from '\.\/([\w-]+\.mjs)'/g)].map((m) => `tools/metrics/${m[1]}`);
+  const reached = new Set(TOOL_FILES.slice(0, 1));
+  for (const file of reached) for (const next of imports(file)) reached.add(next);
+  assert.deepEqual([...reached].sort(), [...TOOL_FILES].sort());
+  assert.ok(TOOL_FILES.every((file) => file.startsWith('tools/metrics/') && CODE_PATHS.includes('tools/metrics')));
+  const tool = readFileSync(TOOL, 'utf8');
+  assert.ok(tool.includes("const TOOL = sha256(TOOL_FILES.map((path) => readFileSync(path, 'utf8')).join('\\n'));") && tool.includes('recordHeader(plan, step, TOOL, BIN.sha256, scenarioHash, fixed)'));
   assert.throws(() => readRecord(other((h) => { h.scenarios['target/scarce-again/cells/16-no-cut-2400.json'] = 'f'.repeat(64); }), HEADER, SHAPES), /made on other scenarios/);
   assert.throws(() => readRecord(other((h) => { h.kind = 'the study'; }), HEADER, SHAPES), /is not a trial's, of reading/);
   assert.throws(() => readRecord(other((h) => { h.step = 'before'; }), HEADER, SHAPES), /is not a trial's, of reading/);
@@ -2107,7 +2120,7 @@ test('a record is refused, and never reused, when another binary made it, a run 
   const before = new Map(every.filter(recorded).map((run) => [runKey(run), shapeOf(run)]));
   assert.equal(before.size, 16 + 2 * 288);
   assert.ok([...before.keys()].every((key) => !key.startsWith('spread') && !/^pilot .* central /.test(key)));
-  const head = recordHeader(TRIAL, 'before', 'd'.repeat(64), {}, {});
+  const head = recordHeader(TRIAL, 'before', 'a'.repeat(64), 'd'.repeat(64), {}, {});
   const central = { kind: 'pilot', fleet: 16, cut: false, arm: 'central', seed: 1 };
   assert.throws(() => readRecord(`${JSON.stringify(head)}\n${recordLine(central, { spans: { 1200: [0.5, 0.5], 1500: [0.5, 0.5] } })}\n`, head, before), /line 2: not a run of the plan/);
   assert.throws(() => readRecord(`${JSON.stringify(head)}\n${recordLine(spreadRuns(TRIAL, 1200)[0], { digest: sha('x'), custody: 0.5, watched_inside_the_window: 0.5 })}\n`, head, before), /line 2: not a run of the plan/);

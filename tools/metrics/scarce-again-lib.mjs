@@ -28,6 +28,9 @@ export const STUDY = 'docs/perf/why-decentralized/sweep.json';
 /// What must be as committed before anything is built, and again when the runs are made: the code, the scenarios, the
 /// tools and their libs, the committed study the binary is held to, this study's own files, and cargo's configuration.
 export const CODE_PATHS = ['crates', 'scenarios', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/metrics', 'docs/perf/why-decentralized', DIR, '.cargo'];
+/// The files that say what is taken of a run: the tool, its lib and the libs they read. A record of finished runs
+/// names them by one SHA-256, and a record made by another form of them is refused.
+export const TOOL_FILES = ['scarce-again.mjs', 'scarce-again-lib.mjs', 'scarce-fleet-lib.mjs', 'lead-replication-lib.mjs', 'why-decentralized-lib.mjs', 'arms-lib.mjs'].map((file) => `tools/metrics/${file}`);
 /// The one thing that stops any mode from building or running, for the tool's own tests to set.
 export const NO_RUN = 'SCARCE_AGAIN_NO_RUN';
 
@@ -1700,9 +1703,10 @@ export function readingLines(file) {
 }
 
 /// The first line of a record of runs: what its runs were made by and on. `step` is 'before', 'reading' or
-/// 'spread-again'; `binary` the binary's SHA-256; `scenarios` each cell's scenario's; `plan` what fixes the runs
-/// beyond the seeds, the opening and the number of seeds.
-export const recordHeader = (plan, step, binary, scenarios, fixed) => ({ record: 'scarce-again', kind: plan.kind, step, binary, scenarios, fixed });
+/// 'spread-again'; `tool` the SHA-256 of the tool's own files (`TOOL_FILES`), which say what is taken of a run;
+/// `binary` the binary's SHA-256; `scenarios` each cell's scenario's; `fixed` what fixes the runs beyond the seeds,
+/// the opening and the number of seeds.
+export const recordHeader = (plan, step, tool, binary, scenarios, fixed) => ({ record: 'scarce-again', kind: plan.kind, step, tool, binary, scenarios, fixed });
 /// A finished run's line in the record: what names it, and what is kept of it.
 export const recordLine = (run, value) => JSON.stringify({ run: runKey(run), value });
 export const failedLine = (run) => JSON.stringify({ failed: runKey(run) });
@@ -1711,8 +1715,8 @@ export const spoiledLine = (why) => JSON.stringify({ spoiled: String(why) });
 /// The record of an interrupted call, read: `text` is the file, `header` what this call's record begins with, and
 /// `shapes` maps the key of each run the record may hold to what its value must be. Returns the runs it holds by key,
 /// and the text to keep: a last line cut short by the interruption is dropped (`torn`). Refused, and never reused: a
-/// record made by another binary, on other scenarios, or of another plan, step, opening or number of seeds; a record
-/// in which a run failed; a record whose runs read something that changed while they were made; a line that is no run
+/// record made by another form of the tool or by another binary, on other scenarios, or of another plan, step,
+/// opening or number of seeds; a record in which a run failed; a record whose runs read something that changed while they were made; a line that is no run
 /// of the plan or whose values cannot be taken; and one run with two values.
 export function readRecord(text, header, shapes) {
   if (text.trim() === '') return { runs: new Map(), keep: '', torn: false };
@@ -1726,6 +1730,7 @@ export function readRecord(text, header, shapes) {
     fail('the record of runs does not begin with what made it');
   }
   if (first.record !== header.record || first.kind !== header.kind || first.step !== header.step) fail(`the record of runs is not ${header.kind}'s, of ${header.step}`);
+  if (first.tool !== header.tool) fail('the record of runs was made by another form of the tool, which may have taken something else of a run: it is refused, and not reused. Move it away, and every run is made again');
   if (first.binary !== header.binary) fail('the record of runs was made by another binary: it is refused, and not reused. Move it away, and every run is made again');
   if (JSON.stringify(first.scenarios) !== JSON.stringify(header.scenarios)) fail('the record of runs was made on other scenarios: it is refused, and not reused');
   if (JSON.stringify(first.fixed) !== JSON.stringify(header.fixed)) fail('the record of runs was made at another opening or number of seeds: it is refused, and not reused');

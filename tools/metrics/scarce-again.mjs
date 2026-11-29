@@ -43,8 +43,9 @@
 // - While it runs it prints counts and time alone, to stderr. Nothing of a seed is printed until its file is written.
 // - Each finished run that may be kept is appended to a record under target/scarce-again/, and a run already there
 //   is not made again: an interrupted call goes on where it stopped. A record made by another binary, on other
-//   scenarios or at another opening is refused. A run that fails of itself is marked in the record, which is refused
-//   from then on. A run ended from outside, by a signal or with its console, is an interruption and no failure.
+//   scenarios or at another opening is refused, and so is one made by another form of this tool, whose files the
+//   record names by their SHA-256: what is kept of a run is the tool's own working, the count of an export above all.
+//   A run that fails of itself is marked in the record, which is refused from then on. A run ended from outside, by a signal or with its console, is an interruption and no failure.
 // - When a step's runs are made, and before anything is derived, written or printed, what they read is held again to
 //   what they began on: the binary's copy and each scenario by hash, the refusal of uncommitted files, and the commit.
 import { execFile, execFileSync } from 'node:child_process';
@@ -54,7 +55,8 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CARGO_ELSEWHERE, CODE_PATHS, DIR, FILES, FLEETS, GUARD, HELP, NO_RUN, OPENINGS, PLAN, SEED_COUNTS, STUDY, TARGET, TRIAL, TRIAL_DIR, WRITES,
+  CARGO_ELSEWHERE, CODE_PATHS, DIR, FILES, FLEETS, GUARD, HELP, NO_RUN, OPENINGS, PLAN, SEED_COUNTS, STUDY, TARGET, TOOL_FILES, TRIAL, TRIAL_DIR,
+  WRITES,
   beforeFigureLines, beforeFigures, beforeMismatches, beforeRuleLines, cellKey, cellOf, cellScenario, cells, centralDifferences, clock,
   countFigures, countOf, countRuns, cutShort, decisionOf, estimate, fail, failedLine, guardFamily, guardKey, guardRuns, heldMismatches,
   mayWrite, parseArgs, pilotCells, pilotFigures, pilotRuns, readRecord, readingFigures, readingLines, readingMismatches, readingRuleLines,
@@ -183,6 +185,8 @@ function kept(built) {
 }
 const BIN = kept(`target/release/skein${EXE}`);
 say(`the binary of ${commit} is ${BIN.path}`);
+// The tool's own files, as committed: a record of finished runs names them, since they say what is taken of a run.
+const TOOL = sha256(TOOL_FILES.map((path) => readFileSync(path, 'utf8')).join('\n'));
 // The run, and the spread made again, are by the binary that made the pilot, the count and the spread.
 if (BEFORE !== null && BEFORE.file.about.binary_sha256 !== BIN.sha256) {
   fail(`the binary now built is ${BIN.sha256}, and ${WRITES.before} was made by ${BEFORE.file.about.binary_sha256}: the reading refuses a binary other than the one that made the pilot, the count and the spread`);
@@ -304,7 +308,7 @@ async function failedRun(record, run, error) {
 /// the seeds. Returns the record's path and the runs it already holds.
 function opened(step, all, fixed) {
   const path = `${TARGET}/${trial ? 'trial-' : ''}${step}.jsonl`;
-  const header = `${JSON.stringify(recordHeader(plan, step, BIN.sha256, scenarioHash, fixed))}\n`;
+  const header = `${JSON.stringify(recordHeader(plan, step, TOOL, BIN.sha256, scenarioHash, fixed))}\n`;
   let had = new Map();
   if (existsSync(path)) {
     const record = readRecord(readFileSync(path, 'utf8'), JSON.parse(header), new Map(all.filter(recorded).map((run) => [runKey(run), shapeOf(run)])));
