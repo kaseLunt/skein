@@ -204,7 +204,7 @@ read as that neighbour's.
 
 **Why "previous slot first".** Greedy placement is unstable: a small camera move can reorder which
 slots are free, and labels would flip sides every frame. Trying last frame's slot first is
-hysteresis. [`SlotMemory`](../../web/src/ui/labelSolver.ts#L638) remembers each label's slot by its
+hysteresis. [`SlotMemory`](../../web/src/ui/labelSolver.ts#L641) remembers each label's slot by its
 key rather than its buffer index, so labels keep their place when others come and go.
 
 **The cost.** Each label runs at most eight slot tests per pass, sixteen for an alert over its two

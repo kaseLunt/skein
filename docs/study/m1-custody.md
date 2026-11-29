@@ -477,9 +477,9 @@ the laptop or the phone (OD5), so those columns say "not measured".
 <details><summary><b>7. A cold visitor clicked a label and nothing happened. What did you change, and what did you not?</b></summary>
 
 Labels still take no pointer events, so a drag that starts on one pans the map. On a click, the stage
-asks [`clickTarget`](../../web/src/ui/LabelLayer.tsx#L1720) what to select, in this order:
+asks [`clickTarget`](../../web/src/ui/LabelLayer.tsx#L1747) what to select, in this order:
 - the symbol drawn under the pointer, so an alert's label covering a symbol never blocks it;
-- then what a label under the pointer names ([`labelTarget`](../../web/src/ui/LabelLayer.tsx#L1691));
+- then what a label under the pointer names ([`labelTarget`](../../web/src/ui/LabelLayer.tsx#L1718));
 - then anything within the 14 px pick radius.
 
 What stayed: the label layer's per-frame path. The question is asked on a click, not every frame, and

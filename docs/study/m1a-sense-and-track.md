@@ -1,5 +1,9 @@
 # M1a Sense and Track — study note
 
+2026-11-28: this note's figures are as read when it was written. One file it cites,
+`docs/metrics/valley-watch-m0.json`, has been made again since, on later code, and the table at the
+note's end, [Since this note](#since-this-note), lists what moved.
+
 2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after
 the merge with `main` (`ac62861`), which moved code and unit tests into module files; the line
 numbers are no longer those of the commit named below.
@@ -698,3 +702,22 @@ are fully correlated, and which when they are independent.
 - H. W. Kuhn, "The Hungarian method for the assignment problem," *Naval Research Logistics
   Quarterly*, 1955.
 - E. B. Wilson, M. M. Hilferty, "The distribution of chi-square," *PNAS*, 1931.
+
+## Since this note
+
+`docs/metrics/valley-watch-m0.json` is seed 1 of this note's Valley Watch, which the file names
+Valley Watch (M0), on the code as it stands. It was last what this note quotes at `d54c3b6`, on
+2026-09-24. The next commit to change it, which flies the drones as small multirotors (`c5ea260`),
+moved every figure below, and later ones moved some again: the custody rule and the time a track is
+first held (`0c9b790`), how position error is taken (`0238ae1`), message headers and the station's
+heartbeat (M2a), the intent version in a heartbeat (M2c). v0.3.2 moved none of them: it added its
+own counts to the file and moved the final digest. The table covers the Valley Watch rows of "Numbers to know" and the places in the text
+that repeat them. The note's other numbers come from tests, commands and the M1a release note, and
+were not read again here.
+
+| The note says | Where | The file says now | File | Last held at |
+|---|---|---|---|---|
+| Valley Watch custody fraction 0.8207 | §10 | 0.7832 | `docs/metrics/valley-watch-m0.json`, `evaluation.custody_fraction` | `d54c3b6` |
+| Breaks / identity changes / swaps 303 / 174 / 141 (137 crowded); "141 identity swaps, 137 of them" with another vehicle within 100 m | §10; §6, "Crowding"; §11's table; §12 | 312 / 161 / 107 (106 crowded) | The same file, `evaluation.breaks`, `id_changes`, `swaps` and `crowded_swaps` | `d54c3b6` |
+| Mean position error / mean track age 6.31 m / 0.42 s | §10 | 6.36 m / 0.43 s | The same file, `evaluation.position_error_m.mean` and `track_age_s.mean` | `d54c3b6` |
+| Message load 2.95 messages, 384 bytes per drone-second | §10; §12 | 2.98 messages, 412 bytes per drone-second, the drones' own. The ground station has sent a heartbeat since M2a, one message and 69 bytes a second, which the file counts apart | The same file, `load.drone_mean` and `load.station` | `d54c3b6` |
