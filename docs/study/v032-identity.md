@@ -42,12 +42,15 @@ it lasts more than 300 ticks. "Custody" with no qualifier is custody in the oper
 > and every reader takes it for one of its own tracks by where it is, with the name as evidence between vehicles close
 > together. The count of the fault was committed before anything decided differently, the gate's eight rows were
 > written before the rule was built, and the rule's constants were fixed on other seeds before the gate's were read.
-> The gate passed, read once: no seed has a duplicate over 30 s, at fifty, sixteen or twelve drones. Duplicates start
-> as often as they did. They are short. Every run of every arm changed, so the comparison with a central controller
-> was run again whole. The controller's lead of a third of a point of custody is not shown in any setting now, the
-> team is ahead in none, and all fourteen differences still have the controller's sign. Sixty seeds could only just
-> have shown a lead of the old size, so that result rests on the change measured seed against seed, and not on the
-> absence of a lead.
+> The gate passed, read once: no seed has a duplicate over 30 s, at fifty, sixteen or twelve drones. Duplicates do
+> not start less often, and with gaps under a round bridged they start more often. They are short. Every run of every
+> arm changed, so the comparison with a central controller was run again whole. The team's custody rose, and that is
+> shown. On the study's sixty seeds the controller's lead of a third of a point is no longer seen in any setting, the
+> team is ahead in none, and all fourteen differences keep the controller's sign. That the repair accounts for the
+> lead is the likely reading and is not settled: the test of the lead's change could be relied on to show only a
+> change larger than the whole lead, the team's custody had been read on forty of the sixty seeds before the rule for
+> reading was written, and a review's runs on other seeds gave a smaller change. The cell is to be read again on
+> seeds nothing has read, by a rule written first.
 
 **Why now.** The design note gives three reasons, each written before the rule was built (`614a1d2`).
 
@@ -168,8 +171,11 @@ launch to the scenario's end (`cells[i].role`, `arm`, `drones`, `seeds`):
 | 6 | tuning | decentralized, ideal | 12 | 201 to 220 |
 
 The smaller fleets take seeds above 100 so that the scarce-fleet study's own, 1 to 60 on Cut Off's world at those
-sizes, stay unread. No custody or watch figure is computed at sixteen or twelve drones, and nothing of the central
-arm there.
+sizes, stay unread. The count's cells hold no custody or watch figure at sixteen or twelve drones, and nothing of the
+central arm there. On the study's seeds no such figure was computed anywhere in this slice. On the pilot's seeds, 101
+to 110 of that world, one was seen once: the pilot's `--check` was run on the changed arms on 2026-11-25 and printed
+the team's watch at each fleet size before it compared anything. Nothing was kept
+([the scarce-fleet note](../specs/2026-11-23-scarce-fleet.md), its line of 2026-11-28).
 
 **What the count costs.** About 0.03 ms of a browser tick of 2.0 ms: 1.978 ms before the count and 2.009 ms with it on
 Valley Watch (contested), each the best of five in one session (`docs/perf/identity/wasm-tick-before.json` and
@@ -424,11 +430,14 @@ seed was 1,039 s and is 7.5 s; with gaps under a round bridged, 1,199.9 s and 13
 
 **What stands beside the rows, with no rule.**
 
-- **Duplicates start as often, and they are short.** The cell has 105.2 duplicate episodes a seed before and 105.2
-  after (105.15 and 105.2: `cells[0].mean.duplicate_episodes`). With gaps under a round bridged it has 82.5 before and
-  88.0 after, a rise of 5.5 with a standard error of 1.5. Two drones still win one slot in the same round as often as
+- **Duplicates do not start less often, and they are short.** The cell has 105.2 duplicate episodes a seed before and
+  105.2 after (105.15 and 105.2: `cells[0].mean.duplicate_episodes`). With gaps under a round bridged it has 82.5
+  before and 88.0 after (`duplicate_bridged_episodes`), a rise of 5.5 with a standard error of 1.5, which is 3.7
+  standard errors: by that count they start more often. The same count rose at sixteen drones, 63.55 to 72.8, by 3.1
+  of its standard errors, and on the radio channel, 81.8 to 87.65, by 3.2 (cells 2 and 4); at twelve drones and on
+  the two tuning cells its rise is within two. So two drones still win one slot in the same round at least as often as
   they did. What changed is how long that lasts: 8,666 duplicated vehicle-ticks a seed became 664, about 6 ticks an
-  episode. A result that says duplicates are gone is wrong.
+  episode. A result that says duplicates are gone is wrong, and so is one that says they start no more often.
 - **Row 7's 76.** 76 of the 1,155 transfers after are from a claim under another name (`gate.json`,
   `beside_row_7.after`). They are takes that were plain wins before, which the "before" could not count. Without them
   the "after" has 1,079. The design note said before the read that row 7 counts part of the repair, kept the row as
@@ -482,17 +491,23 @@ Each seed is paired with its "before". A number in brackets is the mean fall ove
 - **Scarce fleets.** The repair is as whole at sixteen and twelve drones as at fifty: no episode over 30 s on any
   seed. A fleet of sixteen had 0.76 of a drone a tick on a vehicle whose slots were filled, and has 0.06, and a
   vehicle once found goes without a drone about half as often. At twelve that last figure falls by 1.4 of its
-  standard errors, which does not show a fall. No custody or watch figure was computed at these fleets. What the
-  freed drones do for the watch is the scarce-fleet study's to read, on a new pilot.
+  standard errors, which does not show a fall. No custody or watch figure was computed at these fleets on the study's
+  seeds, and the count's cells hold none. On the pilot's seeds the team's watch was printed once and not kept (§3).
+  What the freed drones do for the watch is the scarce-fleet study's to read, on a new pilot.
 - **The radio channel** reads as the ideal one does.
 - **The central arm changed.** It had no episode over 30 s and has none. Its vehicles once found go without a drone
   less often, and it has fewer short duplicates. It reads by the same rule, as the fairness rule requires, so it is
   another arm now, and that is why the four-arm study was run again whole (§8).
-- **Names do not converge, and the rule was not built to make them.** Vehicles under two names a tick are 1.61 before
-  and 1.53 after on the gate's cell, 1.77 and 1.53 at sixteen drones, 1.55 and 1.42 at twelve
+- **Names are not shown to converge, and the rule was not built to make them.** Vehicles under two names a tick are
+  1.61 before and 1.53 after on the gate's cell, 1.77 and 1.53 at sixteen drones, 1.55 and 1.42 at twelve
   (`mean.vehicles_under_two_names`). The largest of those falls is 1.1 of its standard errors. On the twelve-drone
-  tuning cell the figure rose, 0.84 to 1.02 (cell 6). Neither a fall nor a rise is shown. The rule takes a name as
-  evidence, so names that stay apart cost it something.
+  tuning cell the figure rose, 0.84 to 1.02, by 1.0 (cell 6). On the fifty-drone tuning cell it fell, 2.15 to 1.64, by
+  1.7, and the other count there, names on two vehicles, fell from 1.33 to 0.91, by 2.2 of its standard errors
+  (cell 5, `mean.names_on_two_vehicles`). That is the one figure of the fourteen, two counts on seven cells, beyond
+  two, and it is on the cell the constants were chosen on. On the gate's cell names on two vehicles are 1.00 and
+  0.91, a fall of 0.4 of a standard error. So the files show names a little fewer in six cells of seven and a
+  convergence in none that was not tuned on. The rule takes a name as evidence, so names that stay apart cost it
+  something.
 
 **The rule mends what is heard.** The gate is on the ideal channel, where a claim is read within a second of being
 made. Two probes read the rule off it, on seeds 21 to 40 at fifty drones, with no rule and no part in the choice of
@@ -550,6 +565,15 @@ The addendum also said what was already known, and so no prediction: the identit
 study's sixty baseline seeds, and there the team's custody rose by 0.0027 with a standard error of 0.0016. The study's
 tool had not been run on the new code, in whole or in sample.
 
+That list was short, and the study's design note now says so (its correction of 2026-11-28). The tuning of the
+identity rule had read the team's custody at the chosen constants on the same cell at seeds 21 to 40: the
+rehearsal's row 6 in `tuning.json`, whose twenty "after" values are the fourth reading's on those seeds, seed for
+seed. So when the rule for reading was written the team's custody on the new arms was known on forty of the cell's
+sixty seeds, 1 to 40, and the controller's on none. On those forty the team's rise is 0.0019 ± 0.0009, which is 1.98
+of its standard errors: the test of the rise stood a hair under its bar on two thirds of its data when the bar was
+set. The team's custody over the run on Cut Off's seeds 1 to 20, with the cut and without, two of the study's
+settings, had been read too, when M2a's paired arms were made again (`31a1660`).
+
 **The run.** Once, whole, 3,360 runs, at `70cf891`. Its files were committed as they came (`1a4e2ee`), before anything
 was written about them.
 
@@ -561,17 +585,36 @@ was written about them.
   +0.0030 ± 0.0013, which is 2.3 standard errors. The lead is shown smaller.
 - *What remains* is within two standard errors of zero. The team is higher in 29 seeds and lower in 31.
 
-That is the first of the four outcomes: names that had diverged account for the lead, as far as sixty seeds can show.
+By the rule that is the first of the four outcomes. What the reading shows is narrower than the outcome's name: the
+team's custody rose, and a lead is no longer seen on these sixty seeds. That names which had diverged account for the
+lead is the likely reading and is not settled. This note first said they did, "as far as sixty seeds can show", and
+the study's design note said the comparison "had been measuring that fault". The design note has withdrawn that
+sentence (its correction of 2026-11-28), and this note follows it.
 
-**How far that is.** Two things must be said with the result every time it is given.
+**How far that is.** Five things must be said with the result every time it is given.
 
-1. *The controller's lead is not shown in any setting now, and the team is ahead in none, and all fourteen
-   differences still have the controller's sign.* The result is not "the auction matches the controller". In these
-   scenes a difference is not shown at the sizes the cells could show.
+1. *On sixty seeds the controller's lead is no longer seen in any setting, the team is ahead in none, and all
+   fourteen differences keep the controller's sign.* The result is not "the auction matches the controller", and it
+   is not "no difference". In these scenes a difference is not shown at the sizes the cells could show.
 2. *The null alone would not carry it.* A cell could have shown, four times in five, a difference of 2.8 of its
    standard errors. On the ideal channel that is 0.0035, and the lead it had was 0.0032. Sixty seeds could only just
-   have shown a lead of the old size. What shows that the lead fell is the paired change, +0.0030 ± 0.0013, and the
-   rise, +0.0025 ± 0.0009.
+   have shown a lead of the old size.
+3. *The test of the lead's change was the weaker of the two.* Its standard error is 0.0013, so by the same measure it
+   could have shown a change of 0.0037, which is more than the whole lead. Had the repair removed all of the lead,
+   the test would have shown it about two times in three. It passed at 2.3 standard errors. The rise, at 2.9, is
+   what the reading shows.
+4. *Forty of the sixty seeds were not unread.* On seeds 1 to 40, where the team's custody was known before the rule
+   was written, the lead's change is +0.0016 ± 0.0014. On seeds 41 to 60 it is +0.0060 ± 0.0027, and the rise there
+   is 0.0039 ± 0.0019. Most of the change the rule read is on twenty seeds.
+5. *On other seeds a review found less.* The review of this reading ran the rule's cell on both codes on 120 seeds
+   that no document names. Those runs are not committed and are no reading of this study. The design note's
+   correction of 2026-11-28 reports them, and is the source for this: the rise came again, +0.0021 ± 0.0006; the
+   lead on the old code was half the size, −0.0016 ± 0.0007; and its change was +0.0014 ± 0.0008, which by the rule
+   is the third outcome, a rise shown and the lead not shown to have moved. The central arm did not fall there, so
+   the arm compared against was not made worse.
+
+So the cell is to be read again on both codes, and the fourteen settings on the new one, on seeds nothing has read,
+by a rule in an addendum committed before the run.
 
 **The fourteen settings, in short.** Decentralized minus central, custody in the operator's picture over the run,
 paired by seed ± its standard error, seeds 1 to 60; the last column is the fourth reading's difference less the
@@ -604,7 +647,11 @@ table, with each arm's custody and the seeds on each side.
   k = 30.
 - **k = 30 is the least settled.** With the station lost to 30 of the 50 drones it is the one setting where the
   team's custody is lower than it was (−0.0008 ± 0.0033), its lead is not shown to have moved, and what remains is the
-  largest of the fourteen, −0.0056 ± 0.0034, which is 1.7 of its standard errors.
+  largest of the fourteen, −0.0056 ± 0.0034, which is 1.7 of its standard errors: sixty seeds cannot tell it from a
+  real lead. The review ran sixty further seeds of that setting, uncommitted as its other runs are, and the design
+  note's correction of 2026-11-28 reports them: −0.0052 ± 0.0032 there, and −0.0054 ± 0.0023 on the 120 together,
+  which is beyond two standard errors. By what the team itself watches the two arms do not differ there
+  (+0.0002 ± 0.0015, the same correction). "Not told apart in any setting" is true of sixty seeds.
 - What a cell could have shown, at 2.8 of its standard errors, runs from 0.0023 at k = 50 to 0.0165 at k = 45.
 
 **Arm by arm.** Each arm's custody in the fourth reading less the same seed's in the third.
@@ -623,7 +670,11 @@ change: only if the team were ahead beyond two standard errors at more than one 
 - *Question 1, does the team hold more than the central arm as disruption grows: no, at no step, and the central arm
   leads at none.* The answer changes for no family. What changed is what the third reading said beside it. By what
   the team itself watches, as description, decentralized minus central is within two standard errors at every
-  setting, as it was: −0.0010 to +0.0004, where the third reading had −0.0031 to −0.0015.
+  setting, as it was: −0.0010 to +0.0004, where the third reading had −0.0031 to −0.0015. That range moved, and the
+  two ranges alone say more than the move bears. By that measure the change is beyond two standard errors at no
+  setting, the largest being 1.7. At the rule's cell it is +0.0021 ± 0.0016, and most of it is the central arm lower,
+  −0.0014 ± 0.0011, with the rest the team higher, +0.0006 ± 0.0010; the central arm's change is below zero in all
+  fourteen settings (`by_seed.watched` in the two files; the design note's correction of 2026-11-28).
 - *Questions 2 and 3, what a drone's own initiative buys and what coordinating buys beyond that: as before.* All
   eight claim cells are within two standard errors of zero, the largest of them 0.00105 ± 0.00070. The cells at
   k = 45 and 50 are wider than they were: they could have shown 0.0004 to 0.0008 and now could show 0.0020.
@@ -659,11 +710,17 @@ How that was done is part of what was built, and each commit's message says what
   SHA-256, and `gate.json` is held to what `--gate` prints from the two (`2d985b3`). The jamming probe, which the
   design note first cited from no file, was committed with a `--verify-contested` of its own (`eb9bbe1`). CI's
   `parity` job runs the five `--verify` modes, none of which needs a run (`e26ea41`). The scarce-fleet pilot's
-  `--check` now refuses to run, since on this code it would overwrite a reading of another behaviour (`c84ae23`).
+  `--check` refuses to run (`c84ae23`). A `--check` never writes: on this code it would run the pilot's seeds on
+  another behaviour and print their reading before comparing, which it did once (§3). `--pilot` and `--behaviour`
+  without `--check` do write, and until the review of this slice they did not refuse: a run would have put another
+  behaviour's figures over the reading. Both now refuse either way, before anything is built, and tests pin the
+  bytes of `pilot.json`, `behaviour.json` and `sweep-third.json` as they pin `before.json` and `after.json`. The
+  jamming probe's "before" half is pinned too, and `--contested --before` no longer puts another in its place.
 - **Records stay as written.** A study note of an earlier milestone is the record of what was read then. Five of
   them gained a dated line under the title and a table at the end, "Since this note", of what each figure reads now,
   its file and the commit that last held the note's figure (`e1ca54e` to `4e8784d`). The M1, M1b and v0.3 notes
-  gained theirs after this note was first written. The M1a note has none.
+  gained theirs after this note was first written, and the M1a note last, for the figures of its "Numbers to know"
+  that `docs/metrics/` no longer gives.
 
 **Tests, found again by premise.** A test that pins a moment of a run says, when it fails after a change of
 behaviour, only that the moment is gone. Each such test was restated by what it is for, and the moment found again.
@@ -693,11 +750,17 @@ moved (`steps[]` in that file, and [the tour's design note](../specs/2026-11-20-
 
 - step 1 moved from Valley Watch seed 1 to seed 7, because seed 1 now confirms a duplicate track 6.5 s after its
   twelfth vehicle and shows a count the captions do not teach (`69e56ba`);
-- step 2 moved from seed 9, which has no such handover left, to seed 5;
+- step 2 moved from seed 9, which has no such handover left, to seed 5. It ends earlier than it did: on seed 5 the
+  count the step teaches stands for 12.9 s after the handover and then reads otherwise for a tick, and no seed of 1
+  to 20 holds it for the 33 s the step played on. Its last two captions are one now, on which the run stops (the
+  tour's design note, the section after its addendum);
 - step 3 did not change, and step 4 kept its times and changed what its last caption reads;
 - step 5 keeps its seed, and its climb comes at 32.7 s where it came at 29.0 s (`climb_tick` 327).
 
-CI's `parity` job runs the search again after the parity script (`4eee2ed`).
+CI's `parity` job runs the search again after the parity script (`4eee2ed`). Since the merge with `main` each step
+opens from a checkpoint of the engine's state at its start (`web/tour/step-*.bin`). The same job builds the five
+again and compares them byte for byte, because the page takes a checkpoint by its scenario, seed, inputs and the
+engine's version string, and that string does not change when behaviour does.
 
 **The README's pictures, made by a suite that asserts their alt text.** The five pictures had been captured by hand
 on runs that no longer happen. `web/e2e/capture-readme.spec.ts` makes them now: each test opens the scene its
@@ -712,19 +775,20 @@ picture's alt text names, holds the page to what the alt text says is on it, and
 |---|---|---|
 | One scenario, twenty seeds a cell, every claim heard | The gate's cell is Valley Watch on the ideal channel (§6) | The same gate on another world. Not run |
 | Under jamming about half of the long duplicates remain | `contested-probe.json`: 14.15 episodes over 30 s a seed before, 7.65 after. The gate does not reach there | First, a count that says whether a duplicate's two custodians heard each other. If §7's inference is right, no way of reading a claim mends the rest |
-| Duplicates start as often as before | 105.2 episodes a seed before and after; bridged, 82.5 and 88.0 (§6) | A rule that stops two drones winning one slot in one round. Not designed |
+| Duplicates start at least as often as before | 105.2 episodes a seed before and after. With gaps under a round bridged, 82.5 and 88.0, a rise of 3.7 standard errors, and of 3.1 at sixteen drones (§6) | A rule that stops two drones winning one slot in one round. Not designed |
 | Crossed names nearer than about 21 m are resolved by name, wrongly, for good | On static worlds a crossed pair up to 20.6 m apart leaves one vehicle with two custodians and the other with none. With 5 m of noise an axis, 35 m to 150 m is clean and 25 m to 35 m has later episodes of a round or less (`heal_convergence.rs`, its tests pin each) | The spec's §5.4, an identity's originator has authority over it. Not built |
 | The gate reaches further the older the thing it places | 46 m fresh, 118 m at 5 s, 280 m to 300 m for an order at 10 s (§5; the last is pinned by `at_the_orders_age_limit_the_gate_reaches_nearly_300_m`). Computed, not measured. The radio probe does not measure the rule at 5 s (§7) | A reading of resolutions by a claim's age |
-| Names still do not converge | Vehicles under two names: 1.61 to 1.53 on the gate's cell, no fall shown; a rise from 0.84 to 1.02 on the twelve-drone tuning cell (§7) | The spec's §5.4. Not built |
+| Names are not shown to converge | Vehicles under two names: 1.61 to 1.53 on the gate's cell, no fall shown; a rise from 0.84 to 1.02 on the twelve-drone tuning cell. One figure of fourteen is beyond two standard errors, names on two vehicles from 1.33 to 0.91, on the fifty-drone cell the constants were chosen on (§7) | The spec's §5.4. Not built |
 | An operator's order is still matched by name | The spec's §5.3 is not built. On Crossing seed 3, high priority on a name that stands for one vehicle at the station and another at a drone gives the name's second slot on both, over 400 m apart (`crossing_parity_inputs_change_the_digest_and_do_what_they_are_for`) | §5.3: a high-priority reference that carries the station's estimate |
 | The tracker still lets a passing vehicle capture a track | Not in this slice. The rule makes the team recover when that leaves two custodians on one vehicle. It does not stop it | Association through a pass, a slice of its own |
 | The constants' choice is inside the seeds' noise | §5, points 1 to 3. On the rehearsal the chosen point and the proposed one differ in row 7 alone | A larger tuning set. Not planned |
-| The comparison's result rests on one cell's paired change | +0.0030 ± 0.0013 on Valley Watch's ideal channel; twenty of its sixty seeds had been read by the identity gate before the rule for reading was written; all fourteen differences keep the controller's sign; k = 30 is unsettled (§8) | The same study on seeds not yet read, or on another world |
-| The scarce-fleet study is not run | Its design note's addendum stops it, and its tool's `--check` refuses on this code (`c84ae23`). At sixteen and twelve drones this slice counts duties and computes no custody or watch | A second addendum that defines the family again on a new pilot. It is next on the roadmap |
+| Whether the repair accounts for the controller's lead is not settled | The team's rise is shown, +0.0025 ± 0.0009. The lead's change, +0.0030 ± 0.0013 on Valley Watch's ideal channel, passed a test that could be relied on to show only 0.0037 or more, where the whole lead was 0.0032. The team's custody had been read on forty of the cell's sixty seeds before the rule for reading was written, and on those the change is +0.0016 ± 0.0014. A review's runs on other seeds, not committed, gave +0.0014 ± 0.0008. All fourteen differences keep the controller's sign, and k = 30's is 1.7 standard errors (§8) | The cell on both codes, and the fourteen settings, on seeds nothing has read, by a rule committed first. It is next on the roadmap |
+| The scarce-fleet study is not run, and its pilot's seeds have been seen once | Its design note's addendum stops it, and its tool refuses `--pilot` and `--behaviour` on this code, with `--check` and without (§9). At sixteen and twelve drones this slice counts duties and computed no custody or watch on the study's seeds. On the pilot's seeds the team's watch on the changed arms was printed once, on 2026-11-25, and not kept (§3) | A second addendum that defines the family again, which says so and takes its new pilot on other seeds or says why not |
 | What the count of resolutions covers | Every claim a drone's round read, in rounds under a live order too, where the reading decides nothing. Not the order's own resolutions at a drone, and not the station's of a heartbeat. The reading by name beside it is made inside the new run, and is not exactly what the old code read | A count at readers 2 and 3 |
-| The rule's own cost in the tick is not measured apart | The count's is (§3). The M2c tick gate was not read again in this slice | `tools/perf/wasm-tick-best.mjs` on the code as it stands |
-| At T+05:10 of the default run an area's label is crowded out | Junction watch, a P1 area 70 px across at that fit with three drones inside, has no legal place for its label under design rule 4: all 56 places are refused. The smoke suite's swarm gate holds that by the solver's own record of the frame ([build notes](../specs/2026-09-29-m1-5-c2-frame-build-notes.md), the sentence dated 2026-11-28; `5cfb656`) | A place the rule allows, or a rule for an area smaller than its label. Not designed |
+| The rule's own cost in the tick is not measured apart | The count's is (§3). The M2c tick gate was read again on the merged tree and holds: 1.950 ms on Valley Watch (contested) against 3.0 ms, the best of five on 2026-11-28 (`docs/perf/identity/wasm-tick-merged.json`). The count's readings, 1.978 ms before it and 2.009 ms with it, were made on another day, and the three are within a day's spread of each other | The code before the rule and the code after it timed in one session |
+| At T+05:10 of the default run an area's label is crowded out | Junction watch, a P1 area 70 px across at that fit with three drones inside, has no legal place for its label under design rule 4: all 56 places are refused. The smoke suite's swarm gate holds that by the solver's record of the frame, and holds the record to the candidate rule's count of places and to the frame's own geometry for each refusal it gives ([build notes](../specs/2026-09-29-m1-5-c2-frame-build-notes.md), the sentence dated 2026-11-28; `5cfb656`) | A place the rule allows, or a rule for an area smaller than its label. Not designed |
 | The gated capture and readability suites of past milestones pin moments of runs that no longer happen | They are not in CI's default run and were not found again in this slice. Several of their tests fail on the code as it stands, by a run of the suites that is in no committed file | Each found again by its premise, as the default suite's were (§9) |
+| Two release-only tests found again hold less than they did | The Cut Off test pinned seed 1's takes and transfers. It now asserts, on three seeds, that the regains after the heal name no previous holder and that some takes and not all are transfers, so a change in how many takes the log names passes it, a link's move logged as a take among them. The Valley Watch test exempts a win the station cannot place from being named within a heartbeat period, or at all, and asserts that seed 1 has one; how many there are is held by nothing. The figures 8 of 2,673 and 9 of 2,805 (§9) are from a probe on seeds 1 to 20 that was not kept, and no command gives them | The probe as a committed check with a bound on the share of such wins, and the link moves counted apart in the Cut Off test. Not done |
 | What had been seen of the gate's seeds | Five tests' failures on seeds 1, 8, 13 and 16, and the churn counts of two partial runs, 100 s and 10 s of two runs' 1,200 s, printed in them (design note, second addendum). They bear on rows 7 and 8 alone | Nothing: it is stated |
 
 ## 11. Questions to be able to answer
@@ -737,10 +801,17 @@ were written before the rule was built (`40c6976` before `1f68ee0`), and so was 
 the truth: custody is not in that figure, no controller is in those cells, and none of their seeds is the gate's.
 The code was fixed (`1b6545d`) before the gate's seeds were read, and the gate was read once (`5f144c1`). The rule
 for reading the study was committed (`218d692`) before the study ran, and the study ran once (`1a4e2ee`). What was
-not blind: the reading of the sentence that chose 10 m over 20 m was settled after the grid had been seen (§5); five
-tests' failures touched the gate's seeds (§10); and twenty of the study's sixty baseline seeds had been read by the
-identity gate before the study's rule was written, which the addendum itself lists. Since the code was fixed nothing
-under `crates/` has changed but tests, the study's run included (`git diff 1b6545d 4eee2ed -- crates scenarios`).
+not blind, in four parts. The reading of the sentence that chose 10 m over 20 m was settled after the grid had been
+seen (§5). Five tests' failures touched the gate's seeds (§10). The team's custody had been read on forty of the
+study's sixty baseline seeds before the study's rule was written: twenty by the identity gate, which the addendum
+lists, and twenty by the tuning's rehearsal, which it did not (§8). And the scarce-fleet pilot's seeds were seen once
+on the changed arms, by the implementer who made the readings again (§3). No controller's figure was read before
+its rule, on any seed, as far as the committed files show. So the answer stands, and it is an answer about tuning:
+it does not carry the sentence this note first drew beside it, that the repair accounts for the lead (§8). Up to
+the study's run nothing under `crates/` changed but tests since the code was fixed
+(`git diff 1b6545d 4eee2ed -- crates scenarios`). The merge with `main` after it moved code between files, and the
+checks that hold the committed readings to the code pass on the merged tree (`tools/metrics/summaries.sh --check`,
+`why-decentralized.mjs --sample`, `tools/tour/scenes.mjs --check`, the parity script).
 
 **2. Why position, and not a shared global name?** A name here is `(origin, seq)`, given by each node alone. A name
 the whole team shares needs someone to hand it out or a way to agree on it, and neither is there when it is needed:
@@ -767,12 +838,15 @@ after they were found: 0.086 of a vehicle a tick became 0.046 (row 5). A fall of
 of a point of the vehicle-ticks, which is the size of the rise in custody, 0.27 of a point on these twenty seeds and
 0.25 on sixty. The two are different measures, one by the drones' own duties and one in the operator's picture, so
 that is a comparison of sizes and no more. Whether the freed drone is worth more at twelve drones is what the
-scarce-fleet study asks. This slice computed no custody there.
+scarce-fleet study asks. This slice computed no custody there on the study's seeds, and kept none from the pilot's
+(§3).
 
 **5. Is "no difference" a finding or a lack of power?** At the baseline, close to a lack of power, and the note says
 so. The cell could have shown 0.0035 and the old lead was 0.0032. A reader shown only "−0.0002 ± 0.0012" should not
-conclude the lead is gone. What is a finding is the paired change: on the same sixty seeds the difference moved by
-+0.0030 ± 0.0013, and the team's custody rose by +0.0025 ± 0.0009. For questions 2 and 3 the answer is the v0.3
+conclude the lead is gone. What is a finding is the rise: on the same sixty seeds the team's custody rose by
++0.0025 ± 0.0009. The difference moved by +0.0030 ± 0.0013, which passed the rule, on the weaker test: it could be
+relied on to show only a change of 0.0037 or more, and the lead was 0.0032 (§8). For questions 2 and 3 the answer is
+the v0.3
 note's: the cells are tight, and the measure cannot see what a cut-off drone does until the cut is over.
 
 **6. The central arm changed too. Is the comparison still fair?** It is the fairness rule that changed it: one rule
@@ -785,15 +859,23 @@ order arrives, in 60 of 60 seeds. The two arms that read no claim after a lapse 
 their definitions.
 
 **7. What would change your mind?** About the repair: an episode over 30 s on the ideal channel on seeds not yet
-read, or row 5 or row 6 going the wrong way on another world. About the comparison: the lead back beyond two
-standard errors on new seeds; or k = 30's −0.0056 holding up on more seeds, which would say a lead remains where
-thirty drones lose the station. About the mechanism under jamming: a count that shows the two custodians of a long
+read, or row 5 or row 6 going the wrong way on another world. About the comparison this note first named two
+things: the lead back beyond two standard errors on new seeds, or k = 30's −0.0056 holding up on more seeds, which
+would say a lead remains where thirty drones lose the station. A review then ran other seeds, and by the design
+note's correction of 2026-11-28 the second happened: sixty further seeds gave −0.0052 ± 0.0032 at k = 30, and the
+120 together are beyond two standard errors. At the rule's cell the lead on the old code was half its size there,
+and its change did not pass the rule. Those runs are not committed, so they changed what this note claims and not
+what it has measured: it no longer says the repair accounts for the lead, nor that no setting tells the arms apart
+beyond these sixty seeds. What would settle either is the reading that comes next (§8). About the mechanism under
+jamming: a count that shows the two custodians of a long
 duplicate did hear each other, which would mean the rule is failing and not the radio.
 
 **8. What is the weakest part?** For the repair, that the gate is one scenario where every claim is heard, and that
 half of the long duplicates remain under jamming for a reason that is inferred and not counted. For the comparison,
-that the result is a change of 2.3 standard errors in one world on one set of seeds, twenty of which had been read
-before the rule for reading was set, with every difference still on the controller's side. Next is the choice of
+that what it says of the lead is a change of 2.3 standard errors in one world on one set of seeds, by a test that
+could not be relied on to show a change the size of the lead, with forty of the seeds read for the team before the
+rule for reading was set, every difference still on the controller's side, and a review's other seeds giving less.
+Next is the choice of
 10 m: the rule's sentence was read after the grid was seen, and the figure does not tell 10 m from 20 m.
 
 ## 12. Try it
