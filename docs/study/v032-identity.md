@@ -819,7 +819,7 @@ each side of a partition names new tracks by itself. Position is something every
 holds, at the cost of 16 bytes a claim, and the central arm needed no new bytes at all. A name is still used, as
 evidence: between two gated tracks the claim's own name is worth 4.0 in units of d². The spec's other half, an
 identity's originator having authority over it (§5.4), is the part meant to stop a collided name circulating. It is
-not built, and the count says names do not converge (§7).
+not built, and the count does not show names converging on any cell that was not tuned on (§7).
 
 **3. What stops a claim resolving to the wrong vehicle, and how often does it?** Three things: the gate, which a
 claim on a vehicle far away fails against every track; the cost of another name, which keeps a claim on its own

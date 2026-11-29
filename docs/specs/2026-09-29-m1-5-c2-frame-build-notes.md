@@ -581,7 +581,14 @@ are committed as `docs/perf/m1-5/d-five-seconds.json` (`191bbac`), and the captu
 five-second shots read the same three answers off the screen and list the areas named. The smoke
 suite's swarm gate holds the "where" answer: at both ticks, at the 1600 × 900 fit, every area with
 three or more drones inside has its label on screen, reading the Areas list's count (OD42 1, OD43 1).
-*As built (2026-11-28, v0.3.2):* the gate holds what rule 4 promises and no more. At both ticks every such
+*As built (2026-11-28, v0.3.2; and later that day, after the slice's review):* the record the gate reads is the
+solver's own word, so the gate now holds the record too, for every area's label on both frames: it has the places
+the candidate rule gives, eight about the vertex mean and a near and a far one on each side of each point along the
+outline, and each reason it gives is one the frame bears out, by arithmetic in the test: a place "in a neighbour" has
+its centre or a corner inside another area's outline, one "not wholly inside its outline" has its centre outside its
+own or a side within a pixel of its box, and one refused by a symbol overlaps a symbol where it is drawn. A place the
+layer's mask refuses for none of those reads "not allowed", and is not excused. The rest of this paragraph is as it
+was written. The gate holds what rule 4 promises and no more. At both ticks every such
 area has its label on screen reading the list's count, or the solver's record of that frame
 (`window.__skeinLabelPlaces`, a reading for the tests that replays the solver's rules against what stood
 when the label's turn came) shows the label written with that count and every place it could have stood

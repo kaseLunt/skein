@@ -590,6 +590,13 @@ before and 88.0 after, a rise of 5.5 with a standard error of 1.5. Two drones st
 often as they did. What changed is how long that lasts: 8,666 duplicated vehicle-ticks a seed became 664, about 6
 ticks an episode. A result that says duplicates are gone is wrong. They are short.
 
+(2026-11-28, from the review of this slice: "as often as they did" is true of the episodes as counted, 105.2 and
+105.2, and not of the bridged count the same paragraph gives. A rise of 5.5 with a standard error of 1.5 is 3.7
+standard errors, so with gaps under a round bridged duplicates start more often than they did. The same count rose
+at sixteen drones, 63.55 to 72.8, by 3.1 standard errors, and on the radio channel, 81.8 to 87.65, by 3.2; at twelve
+drones and on the two tuning cells its rise is within two (`before.json` and `after.json`,
+`by_seed[].identity.duplicate_custody_bridged.episodes`, cell by cell).)
+
 ### Custody, and the prediction
 
 Row 6 asks only that custody not fall, and it did not. This note predicted that it would rise. It rose by 0.0027,
@@ -635,6 +642,12 @@ The table stands as it was written.)
   vehicle once found goes without a drone about half as often. At twelve that last figure falls less, by 1.4 of its
   standard errors, which does not show a fall. No custody or watch figure was computed at these fleets, as the
   count's rule has it. What the freed drones do for the watch is the scarce-fleet study's to read, on a new pilot.
+
+  (2026-11-28, from the review: that is true of this count's cells and of the scarce-fleet study's seeds. It is not
+  true of the scarce-fleet pilot's seeds. On 2026-11-25, while the committed readings were being made again, the
+  pilot's `--check` was run once on the changed arms and printed the team's watch at each fleet size before it
+  compared anything. Nothing was kept. [The scarce-fleet note](2026-11-23-scarce-fleet.md) has the dated line, and
+  its tool now refuses that command and the two that would write.)
 - **The radio channel** reads as the ideal one does.
 - **The central arm changed.** It had no episode over 30 s and has none. Its vehicles once found go without a drone
   less often, and it has fewer short duplicates. It reads claims by the same rule, as this note's fairness rule
@@ -643,6 +656,13 @@ The table stands as it was written.)
   sixteen drones, 1.55 and 1.42 at twelve. The largest of those falls is 1.1 of its standard errors. The rise on the
   twelve-drone tuning cell (0.84 to 1.02), the fourth limit above, is not repeated on these seeds, and no fall is
   shown either. The rule does not make names converge, and was not built to.
+
+  (2026-11-28, from the review: this cited the twelve-drone tuning cell and not the fifty-drone one. There, cell 5,
+  names on two vehicles fell from 1.33 to 0.91, by 2.2 of its standard errors, and vehicles under two names from 2.15
+  to 1.64, by 1.7. Of the two counts on the seven cells that is the one fall beyond two standard errors, and it is on
+  the cell the constants were chosen on. On the gate's cell names on two vehicles are 1.00 and 0.91, a fall of 0.4 of
+  a standard error. So names are not shown to converge on any cell that was not tuned on, which is less than "do not
+  converge" (`before.json` and `after.json`, `by_seed[].identity.names`, cell by cell).)
 
 ### The two gates that waited
 
@@ -678,3 +698,12 @@ Both halves of the prediction hold. The study's design note has all fourteen set
 the reading does not say. Two things from there belong beside the figures above. The lead was already at the edge of
 what sixty seeds show, so it is the change that carries the result and not the null. And the central arm is ahead in
 no setting now, and the team is ahead in none either.
+
+(2026-11-28, from the review of that reading: "both halves hold" is true by the rule and says more than the reading
+bears. The first half, the rise, is shown, and a review's runs on other seeds found it again. The second passed a
+test that could be relied on to show only a change of 0.0037 or more, the whole lead being 0.0032; the team's
+custody had been read on forty of the sixty seeds before the rule was written, on which the change is
++0.0016 ± 0.0014; and on the review's seeds it was smaller and did not pass. So the lead is no longer seen on these
+sixty seeds, and that the repair accounts for it is the likely reading and is not settled.
+[The study's design note](2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not) has the correction and
+what follows from it.)

@@ -8,6 +8,14 @@ absence of a lead. The fourth reading is in the [design note](../specs/2026-11-2
 [v0.3.2 study note](v032-identity.md). The file this note calls `sweep.json` is now kept as `sweep-third.json`, and
 the table at the end, [Since this note](#since-this-note), lists what moved.
 
+2026-11-28: the paragraph above says more than the fourth reading bears, and so does the first row of the table. What
+the reading shows is that the team's custody rose and that on the study's sixty seeds a lead is no longer seen. The
+lead's change passed the rule on a test that could be relied on to show only a change larger than the whole lead, the
+team's custody had been read on forty of the sixty seeds before the rule was written, and a review's runs on other
+seeds gave a smaller change. So that the repair accounts for the lead is the likely reading and is not settled, and
+the cell is to be read again on seeds nothing has read
+([the design note's correction](../specs/2026-11-22-why-decentralized.md#what-this-says-and-what-it-does-not)).
+
 2026-11-28: the code links were anchored again. Each opens on its symbol as the tree stands after the merge with
 `main` (`ac62861`), which moved code and unit tests into module files; the line numbers are no longer those of the
 commit named below.
@@ -526,7 +534,7 @@ mean, seeds 1 to 60, as in the note.
 
 | The note says | Where | What holds now | File and key | Last held at |
 |---|---|---|---|---|
-| "the controller leads by a third of a point even on a perfect network" | §1, the headline; §8, "Question 1" | The lead is not shown in any of the fourteen settings. The team is ahead in none, and all fourteen differences are still below zero, from −0.0001 to −0.0056. On the ideal channel decentralized minus central is −0.0002 ± 0.0012. Sixty seeds could only just have shown a lead of the old size (the cell could have shown 0.0035, and the lead was 0.0032), so what carries the result is the paired change, +0.0030 ± 0.0013, and the team's rise, +0.0025 ± 0.0009. The headline's other two clauses hold: the team holds more in no setting, and where drones are cut off the three arms with a controller are not told apart | `sweep.json` and `sweep-third.json`, `ideal_baseline.by_seed.custody` and each point's `by_seed.custody` | `4bef17a` |
+| "the controller leads by a third of a point even on a perfect network" | §1, the headline; §8, "Question 1" | The lead is not shown in any of the fourteen settings. The team is ahead in none, and all fourteen differences are still below zero, from −0.0001 to −0.0056. On the ideal channel decentralized minus central is −0.0002 ± 0.0012. Sixty seeds could only just have shown a lead of the old size (the cell could have shown 0.0035, and the lead was 0.0032), so what carries the result is the paired change, +0.0030 ± 0.0013, and the team's rise, +0.0025 ± 0.0009. (2026-11-28: of the two the rise is what is shown; the change passed a test that could be relied on to show only 0.0037 or more, and the note's dated line at its head says what follows.) The headline's other two clauses hold: the team holds more in no setting, and where drones are cut off the three arms with a controller are not told apart | `sweep.json` and `sweep-third.json`, `ideal_baseline.by_seed.custody` and each point's `by_seed.custody` | `4bef17a` |
 | `sweep.json` is "the last reading"; the design note has "three addenda" | Sources, and wherever the note names `sweep.json` | `sweep.json` is the fourth reading. The reading the note means is `sweep-third.json`. The design note has four addenda | `sweep-third.json` | `4bef17a` |
 | Across seeds custody has a standard deviation of 0.039 and the paired difference one of 0.008, so unpaired "would have needed about 45 times the seeds" | §5, "A paired difference" | 0.038 and 0.010: about 33 times | `sweep.json`, `ideal_baseline.by_seed.custody` | `4bef17a` |
 | At Cut Off's 120 s each for itself reads 0.0005 ± 0.0002 below the controller alone | §5, "Many cells" | 0.0004 ± 0.0004 below: within two standard errors. Still a description cell | `sweep.json`, Cut Off's point at 120 s, `by_seed.custody` | `4bef17a` |
