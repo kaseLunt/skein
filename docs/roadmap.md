@@ -107,6 +107,9 @@ demo is built around:
   five showed three, the fourth's label having lost its place to a track's at the same rank. The
   picture's test holds the page to its alt text before it writes, so the picture is right. A
   test that counts labels on such a frame can fail once in a while, and a visitor can see either.
+  Once, in a whole run of the browser suite, that frame of Valley Watch showed no track label at
+  all for 20 s, which a remembered place does not explain. It has not happened again in over forty
+  tries and its cause is not known; the test that met it now reports what the page held.
 
 ## Not planned for now
 
