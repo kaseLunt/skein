@@ -709,3 +709,30 @@ file to its SHA-256.
 
 The README, About, the v0.3.2 study note, its release note and the roadmap say what this reading shows, under
 whichever outcome it is. The fourth reading's section keeps its words and its corrections.
+
+### Made plain before the run
+
+Written on 2026-11-28, after the tool was built and reviewed and before it has run on any seed this addendum names.
+No figure of the reading exists. The review of the tool found the rule unclear in four places and wrong in one fact.
+What follows changes no seed, no figure's definition and no outcome's condition.
+
+- **What remains, under the fourth outcome.** The fourth outcome gives the change and what remains as description,
+  and the settings' paragraph names what remains at the baseline as a cell that carries a claim. Both stand, since
+  they answer different questions. As part of the account of the repair, what remains is description when no lead
+  before is shown: there is no lead for it to be the remainder of. As the baseline's reading among the settings it
+  is read by the settings' rule under every outcome, on the cell's 480 seeds: the controller shown ahead below minus
+  two standard errors, and the team above two.
+- **The baseline among the fourteen.** Its entry on seeds 3001 to 3240, beside the other thirteen, is description.
+  Its claim is the cell's, on 480 seeds, and that is the figure the documents quote.
+- **A run that is stopped, and a run that fails.** A run stopped from outside, by the machine or by whoever makes the
+  reading, is made again and the reading goes on: the simulation is deterministic, so it is the same run. A run that
+  fails of itself stops the reading with nothing written. If its cause is in the tool or the machine, the cause is
+  mended and the whole reading is made again on the same seeds. If its cause is in the engine, there is no reading
+  under this addendum: it is reported, and a new addendum says what is read next. No seed is dropped in any case.
+- **The edge, and the rest of the fourth outcome.** A mean at exactly two standard errors is not shown, as everywhere
+  in the study. The fourth outcome is every reading in which the controller's lead before is not shown, the team
+  shown ahead on the old code among them.
+- **How long.** By the tool's trials the run takes five to six hours of the desktop, and not three to four.
+
+While it runs, each finished run's values are kept in a record under `target/`, so that a run stopped from outside
+can go on. Nobody opens that record before the reading's file is written and committed.
