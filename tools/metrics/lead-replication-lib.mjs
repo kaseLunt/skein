@@ -607,6 +607,8 @@ export const failedLine = (run) => JSON.stringify({ failed: { code: run.code, se
 /// scenarios, or of another plan; a record in which a run failed (the addendum: the whole reading is made again); a
 /// line that is no run of the plan; and one run with two values.
 export function readCache(text, header, known) {
+  // A record with nothing in it holds no run, and is begun again by whoever reads it (`keep` is empty).
+  if (text.trim() === '') return { runs: new Map(), keep: '', torn: false };
   const lines = text.split('\n');
   const torn = lines.pop() !== '';
   if (lines.length === 0) return { runs: new Map(), keep: '', torn };
@@ -641,6 +643,14 @@ export function readCache(text, header, known) {
   });
   return { runs, keep: `${lines.join('\n')}\n`, torn };
 }
+
+/// The status Windows gives a process ended by Ctrl-C, by Ctrl-Break or by the closing of its console.
+export const ENDED_WITH_ITS_CONSOLE = 0xc000013a;
+/// Whether a run that gave no figures was ended from outside, and did not fail by itself: it ended by a signal, or was
+/// killed by the tool as it stopped, or has the status above. `error` is what `execFile` gives. Such a run is an
+/// interruption: nothing is marked, and the same command goes on from the record. A run that exits by itself with an
+/// error, or cannot be started, or prints what is no summary, is a run that failed.
+export const cutShort = (error) => Boolean(error) && (typeof error.signal === 'string' || error.killed === true || error.code === ENDED_WITH_ITS_CONSOLE);
 
 /// What a run's seconds are counted under: its code, setting and arm.
 export const timingKey = (r) => `${r.code} ${r.setting} ${r.arm}`;

@@ -11,9 +11,9 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDENDUM, BASELINE_KEY, CLAIM_SETTINGS, CODES, CODE_PATHS, FIGURES, GUARD, OLD_COMMIT, OLD_PATHS, OUT, OUTCOMES, PLAN,
-  REPLICATION_ARMS, STATION_LOST_TO_30, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, checkPlan, classify, clock,
-  couldShow, estimate, failedLine, figure, fourFigures, guardRuns, held, heldMismatches, mayWrite, parseArgs, planRuns,
+  ADDENDUM, BASELINE_KEY, CLAIM_SETTINGS, CODES, CODE_PATHS, ENDED_WITH_ITS_CONSOLE, FIGURES, GUARD, OLD_COMMIT, OLD_PATHS, OUT,
+  OUTCOMES, PLAN, REPLICATION_ARMS, STATION_LOST_TO_30, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, checkPlan,
+  classify, clock, couldShow, cutShort, estimate, failedLine, figure, fourFigures, guardRuns, held, heldMismatches, mayWrite, parseArgs, planRuns,
   readCache, readingLines, replicationFigures, replicationMismatches, runKey, seedsOf, settings, shown, shownAhead,
   studyFiles, timingKey, withoutReuse,
 } from './lead-replication-lib.mjs';
@@ -722,6 +722,10 @@ test('the record of an interrupted run gives back the runs it holds, and a last 
   assert.deepEqual(readCache(record([]), header, known), { runs: new Map(), keep: record([]), torn: false });
   assert.deepEqual(readCache('', header, known), { runs: new Map(), keep: '', torn: false });
   assert.deepEqual(readCache('{"record":"lead-rep', header, known), { runs: new Map(), keep: '', torn: true });
+  // A record with nothing in it but an end of line holds no run either: it is begun again, and not refused.
+  for (const blank of ['\n', '\n\n', ' \r\n']) assert.deepEqual(readCache(blank, header, known), { runs: new Map(), keep: '', torn: false });
+  // The tool begins a record again wherever there is nothing to keep, and drops a last line cut short.
+  assert.ok(readFileSync(TOOL, 'utf8').includes("if (record.torn || record.keep === '') writeFileSync(allowed(RECORD), record.keep || header);"));
   // The same run twice with the same values is the same run.
   assert.equal(readCache(record([some[0], some[1], some[0]]), header, known).runs.size, 2);
 });
@@ -749,6 +753,29 @@ test('a record is refused, and never reused, when other binaries made it, a run 
   // One run with two values is no deterministic simulation's.
   const twice = `${record(some)}${cacheLine(some[1], { ...fake(some[1].code, some[1].setting, some[1].arm, some[1].seed), custody: 0.5 })}\n`;
   assert.throws(() => readCache(twice, header, known), /two values for the one run old ideal_baseline decentralized 2/);
+});
+
+test('a run ended from outside is an interruption, and a run that fails by itself is a failure', () => {
+  // What `execFile` gives for a run ended by a signal, for one the tool killed as it stopped, and for one Windows
+  // ended with its console (Ctrl-C, Ctrl-Break, the window closed): status 0xC000013A.
+  assert.equal(ENDED_WITH_ITS_CONSOLE, 3221225786);
+  for (const error of [{ signal: 'SIGINT', code: null }, { signal: 'SIGTERM', code: null }, { signal: 'SIGKILL', code: null }, { killed: true, signal: null, code: null }, { code: 3221225786, signal: null, killed: false }]) {
+    assert.equal(cutShort(error), true, JSON.stringify(error));
+  }
+  // A run that exits with an error of its own, one that cannot be started, one that printed too much, and this
+  // tool's own refusal of a summary: failures, and the addendum's rule is theirs.
+  for (const error of [{ code: 1, signal: null, killed: false }, { code: 101, signal: null, killed: false }, { code: 'ENOENT' }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, new Error('lead-replication: the run printed no summary that can be read'), null, undefined]) {
+    assert.equal(cutShort(error), false, String(error?.code ?? error));
+  }
+  // In the tool: the keys' interruption, a request to end, the console's closing and Ctrl-Break all end it as an
+  // interruption, which marks nothing; and a run is asked whether it was cut short before the record is marked.
+  const source = readFileSync(TOOL, 'utf8');
+  assert.ok(source.includes("for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => interrupted(signal));"));
+  const [asked, marked] = ['if (cutShort(error)) return interrupted(', 'appendFileSync(allowed(RECORD), `${failedLine(run)}\\n`);'].map((mark) => source.indexOf(mark));
+  assert.ok(asked > 0 && marked > asked, `${asked} ${marked}`);
+  assert.equal(source.match(/failedLine\(/g).length, 1);
+  const stop = source.slice(source.indexOf('function interrupted(how) {'), source.indexOf('// The keys\' interruption'));
+  assert.ok(stop.includes('process.exit(130)') && !stop.includes('appendFileSync') && !stop.includes('failedLine'));
 });
 
 test('the whole run is estimated from what a run took by code, setting and arm', () => {

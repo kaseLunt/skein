@@ -32,7 +32,8 @@
 // - Each finished run is appended to a record under target/lead-replication/, and a run already there is not made
 //   again: an interrupted run goes on where it stopped. A record made by other binaries is refused. A run that fails
 //   is another matter: it is marked in the record, and the record is refused from then on (the addendum: the cause is
-//   found and the whole reading is made again).
+//   found and the whole reading is made again). A run ended from outside, by a signal or with its console, is an
+//   interruption and no failure.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +42,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CODES, CODE_PATHS, OLD_COMMIT, OLD_PATHS, OUT, PLAN, STUDY, TARGET, TRIAL, TRIAL_OUT, cacheHeader, cacheLine, clock,
-  estimate, fail, failedLine, guardRuns, heldMismatches, mayWrite, parseArgs, planRuns, readCache, readingLines,
+  cutShort, estimate, fail, failedLine, guardRuns, heldMismatches, mayWrite, parseArgs, planRuns, readCache, readingLines,
   replicationFigures, replicationMismatches, runKey, settings, studyFiles, timingKey, withoutReuse,
 } from './lead-replication-lib.mjs';
 import { ARMS, BASELINE, FAMILIES, checkedStep, compactJson, limiter, runArgs, runFigures } from './why-decentralized-lib.mjs';
@@ -57,8 +58,10 @@ if (args.mode === 'verify') {
   const path = asked ?? OUT;
   if (!existsSync(path)) fail(asked ? `no ${path}` : `no ${OUT} yet: the reading has not been made`);
   const file = read(path);
-  // The committed file is the run that counts, and no trial; a file that is named may be either.
-  const wrong = replicationMismatches(file, { all: settings(read), study: committedStudy(), reading: resolve(path) === resolve(OUT) });
+  // The committed file is the run that counts, and no trial; a file that is named may be either. (Windows names a
+  // file without regard to case.)
+  const named = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+  const wrong = replicationMismatches(file, { all: settings(read), study: committedStudy(), reading: named(path) === named(OUT) });
   for (const where of wrong) console.error(`${path}, ${where}`);
   if (wrong.length > 0) process.exit(1);
   console.log(
@@ -227,7 +230,8 @@ let had = new Map();
 if (existsSync(RECORD)) {
   const record = readCache(readFileSync(RECORD, 'utf8'), JSON.parse(header), new Set(runs.map(runKey)));
   had = record.runs;
-  if (record.torn) writeFileSync(allowed(RECORD), record.keep || header);
+  // A last line cut short is dropped from the file, and a record with nothing in it begins again with what makes it.
+  if (record.torn || record.keep === '') writeFileSync(allowed(RECORD), record.keep || header);
 } else {
   writeFileSync(allowed(RECORD), header);
 }
@@ -238,31 +242,37 @@ let done = reused;
 let said = 0;
 const runsFrom = performance.now();
 /// Counts and time, and nothing else: runs done of the total, elapsed, and what is left at the rate of the runs made.
+/// A line a minute through the hours of the run that counts, and four a minute in a trial.
 function progress(always) {
-  if (!always && performance.now() - said < 15000) return;
+  if (!always && performance.now() - said < (plan === TRIAL ? 15000 : 60000)) return;
   said = performance.now();
   const each = (performance.now() - runsFrom) / 1000 / (done - reused);
   const left = done > reused ? `, about ${clock(each * (runs.length - done))} left` : '';
   console.error(`lead-replication: ${done} of ${runs.length} runs (${reused} from the record), ${clock(elapsed())} elapsed${left}`);
 }
 progress(true);
+/// An interruption: the record is left as it stands, and the same command goes on from it.
+function interrupted(how) {
+  console.error(`lead-replication: interrupted (${how}) at ${done} of ${runs.length} runs. Nothing is written. Those made are in ${RECORD}, and the same command goes on from them`);
+  return process.exit(130);
+}
+// The keys' interruption, a request to end, the console's closing, and Windows' Ctrl-Break.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => interrupted(signal));
 let failing = false;
-/// A run that failed: marked in the record, which is refused from then on. An interruption that killed the run ends
-/// this process too, within the second, and marks nothing.
+/// A run that gave no figures. Cut short from outside (`cutShort`), it is an interruption, whichever of this process
+/// and its runs hears of it first: an interruption that reaches this process ends it within the second. Otherwise the
+/// run failed: it is marked in the record, which is refused from then on.
 async function failedRun(run, error) {
   if (failing) return new Promise(() => {});
   failing = true;
   await new Promise((go) => setTimeout(go, 1000));
+  if (cutShort(error)) return interrupted(`the run ${runKey(run)} was ended from outside`);
   appendFileSync(allowed(RECORD), `${failedLine(run)}\n`);
   // What the command was and what `skein` said of it on stderr, or this tool's own refusal of its summary: no figure.
   console.error(`lead-replication: the run ${runKey(run)} failed: ${String(error.message ?? error).trim().split('\n').slice(0, 3).join(' | ')}`);
   console.error(`Nothing is written. The addendum: the cause is found and the whole reading is made again on the same seeds. ${RECORD} is marked, and is refused until it is moved away`);
   return process.exit(1);
 }
-process.on('SIGINT', () => {
-  console.error(`lead-replication: interrupted at ${done} of ${runs.length} runs. Those made are in ${RECORD}, and the same command goes on from them`);
-  process.exit(130);
-});
 await Promise.all(runs.filter((run) => !had.has(runKey(run))).map(async (run) => {
   const got = await skein(run).catch((error) => failedRun(run, error));
   const value = { custody: got.custody, watched: got.watched, digest: got.digest };
